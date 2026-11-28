@@ -1325,8 +1325,8 @@ const LINE_CONTROL_MARGIN = 8;
 
 /**
  * Where the selected line's controls go, in board pixels: across the line from it, never over
- * the line itself, beside a vertical line and above or below a horizontal one, clear of its
- * `ends` too where given. The controls are scaled as lines are, so their size here scales too;
+ * the line itself and the cards it joins, beside a vertical line and above or below a horizontal
+ * one, clear of its `ends` too where given. The controls are scaled as lines are, so their size here scales too;
  * the spot stays inside the visible board.
  */
 export function boardLineControlSpot(
@@ -1356,16 +1356,16 @@ export function boardLineControlSpot(
   const xs = points.map((point) => point.x);
   const spot = { ...middle };
   if (acrossX) {
-    const top = Math.min(...ys);
-    const bottom = Math.max(...ys);
+    const top = Math.min(...ys, from.y, to.y);
+    const bottom = Math.max(...ys, from.y + from.height, to.y + to.height);
     const above = top - visible.top;
     const below = visible.bottom - bottom;
     const room = height + gap + margin;
     const over = above >= room || above >= below;
     spot.y = over ? top - (height / 2 + gap) : bottom + height / 2 + gap;
   } else {
-    const left = Math.min(...xs);
-    const right = Math.max(...xs);
+    const left = Math.min(...xs, from.x, to.x);
+    const right = Math.max(...xs, from.x + from.width, to.x + to.width);
     const room = width + gap + margin;
     const after = visible.right - right >= room || visible.right - right >= left - visible.left;
     spot.x = after ? right + width / 2 + gap : left - (width / 2 + gap);

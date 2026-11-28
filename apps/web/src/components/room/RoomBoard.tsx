@@ -642,7 +642,7 @@ function Built<Parts>({
 
 /** Focuses an element as it mounts without the browser scrolling the board to it. */
 const focusInPlace = (element: HTMLElement | null) => {
-  element?.focus({ preventScroll: true });
+  element?.focus({ preventScroll: true, focusVisible: false });
 };
 
 /** Text-like controls match `:focus-visible` even when a mouse put the caret in them. */
