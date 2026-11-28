@@ -367,6 +367,7 @@ export function seatMember(
   input: {
     readonly account: string;
     readonly workspaceId: string;
+    readonly memberId: string;
     readonly sessionHash: string;
     readonly guestId: GuestId;
     readonly name: string;
@@ -385,14 +386,16 @@ export function seatMember(
       joinedAt: input.now,
       sessionHash: input.sessionHash,
       accountId: input.account,
+      workspaceMemberId: input.memberId,
     };
     seated = { ...room, guests: [...room.guests, guest], updatedAt: input.now };
   } else {
     const { locked: _locked, ...unlocked } = existing;
+    const seatedMember = { ...unlocked, workspaceMemberId: input.memberId };
     const opened = withAccountSession(
       {
         ...room,
-        guests: room.guests.map((guest) => (guest === existing ? unlocked : guest)),
+        guests: room.guests.map((guest) => (guest === existing ? seatedMember : guest)),
       },
       input.account,
       input.sessionHash,

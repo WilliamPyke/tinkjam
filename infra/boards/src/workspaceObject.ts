@@ -109,6 +109,11 @@ export class BoardWorkspace extends DurableObject<WorkspaceEnv> {
     return memberOf(await this.state(), account)?.role ?? null;
   }
 
+  /** The member id `account` is here, for their seat on one of its boards. */
+  async memberIdOf(account: string): Promise<string | null> {
+    return memberOf(await this.state(), account)?.memberId ?? null;
+  }
+
   /** Who a board of the workspace may `@` mention, by member id. */
   async memberIds(): Promise<ReadonlyArray<string>> {
     return (await this.state())?.members.map((member) => member.memberId) ?? [];

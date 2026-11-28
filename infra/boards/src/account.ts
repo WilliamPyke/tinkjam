@@ -31,6 +31,22 @@ const SESSIONS_PER_ACCOUNT = 8;
 export const accountGuestOf = (room: CloudRoom | null, account: string): CloudGuest | undefined =>
   room?.guests.find((guest) => guest.accountId === account);
 
+/** `room` with the workspace member `account` is recorded on their seat, when it was not yet. */
+export const withWorkspaceMember = (
+  room: CloudRoom,
+  account: string,
+  memberId: string,
+): CloudRoom => {
+  const guest = accountGuestOf(room, account);
+  if (guest === undefined || guest.workspaceMemberId === memberId) return room;
+  return {
+    ...room,
+    guests: room.guests.map((candidate) =>
+      candidate === guest ? { ...candidate, workspaceMemberId: memberId } : candidate,
+    ),
+  };
+};
+
 /** Locked out of the board's workspace: a fresh seat from the edit link is no way back in either. */
 export const lockedOutRefusal = (room: CloudRoom | null, account: string): RoomFailure | null =>
   accountGuestOf(room, account)?.locked === true ? REMOVED_FROM_WORKSPACE : null;
