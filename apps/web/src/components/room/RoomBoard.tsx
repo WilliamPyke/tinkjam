@@ -3159,6 +3159,7 @@ export function RoomBoard({
   const newNote = (
     fields: Partial<Pick<RoomBoardNote, "kind" | "url" | "text" | "mark">>,
     at: BoardPoint,
+    pointed = false,
   ) => {
     const id = randomUUID();
     const value = settleBoardValue({
@@ -3176,9 +3177,10 @@ export function RoomBoard({
     if (fields.kind === undefined && value.text === "") justAdded.current = id;
     const size = boardNewNoteSize(fields.kind, fields.url);
     const rect = { x: value.x, y: value.y, width: size.w, height: size.h };
-    if (touchFirst() && (fields.kind === undefined || fields.kind === "task"))
-      revealForTyping(rect);
-    else reveal(rect, true);
+    // A card put where a finger pointed stays under it: the keyboard, once it opens, moves the board.
+    if (touchFirst() && (fields.kind === undefined || fields.kind === "task")) {
+      if (!pointed) revealForTyping(rect);
+    } else reveal(rect, true);
     return id;
   };
   // A note typed on a phone shows below the header, where its keyboard leaves the board in sight.
@@ -3202,6 +3204,7 @@ export function RoomBoard({
     return newNote(
       fields,
       wanted ?? freeSpot(fields.kind, boardNewNoteSize(fields.kind, fields.url)),
+      wanted !== undefined,
     );
   };
   // Draws the card added at once and puts the caret in its text, so what is typed next goes there
