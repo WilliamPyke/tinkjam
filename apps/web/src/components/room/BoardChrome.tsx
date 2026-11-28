@@ -1,5 +1,12 @@
 import { ArrowDownIcon } from "lucide-react";
-import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -115,35 +122,40 @@ export function boardRailReach(root: ParentNode, left: number): number {
 /**
  * A card's body that scrolls on its own and stays at its newest text while it grows, so a
  * streaming reply never stretches the card. `column-reverse` anchors the scroll to the bottom;
- * `mb-auto` keeps short content at the top of a card taller than it.
+ * `mb-auto` keeps short content at the top of a card taller than it. Scrolled up, a way back to
+ * the newest text shows below it, where it covers none of the text.
  */
 export function BoardScrollTail({ className, children }: ComponentProps<"div">) {
   const [away, setAway] = useState(false);
+  const scroller = useRef<HTMLDivElement | null>(null);
   return (
-    <div
-      data-board-scroll
-      className={cn("flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain", className)}
-      // `column-reverse` counts scrollTop down from 0 at the bottom.
-      onScroll={(event) => setAway(event.currentTarget.scrollTop < -24)}
-    >
+    <>
+      <div
+        ref={scroller}
+        data-board-scroll
+        className={cn(
+          "flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain",
+          className,
+        )}
+        // `column-reverse` counts scrollTop down from 0 at the bottom.
+        onScroll={(event) => setAway(event.currentTarget.scrollTop < -24)}
+      >
+        <div className="mb-auto flex shrink-0 flex-col gap-2">{children}</div>
+      </div>
       {away ? (
-        <div className="sticky bottom-1.5 z-10 flex h-0 shrink-0 items-end justify-center">
+        <div className="flex shrink-0 justify-center pb-1.5">
           <Button
             size="micro"
             variant="outline"
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              const scroller = event.currentTarget.closest("[data-board-scroll]");
-              scroller?.scrollTo({ top: 0 });
-            }}
+            onClick={() => scroller.current?.scrollTo({ top: 0 })}
           >
             <ArrowDownIcon />
             Latest
           </Button>
         </div>
       ) : null}
-      <div className="mb-auto flex shrink-0 flex-col gap-2">{children}</div>
-    </div>
+    </>
   );
 }
 
