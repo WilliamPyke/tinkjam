@@ -193,6 +193,46 @@ describe("RoomBoard comments", () => {
     );
   });
 
+  it("says when a comment is resolved, with Undo", async () => {
+    const add = vi.spyOn(toastManager, "add");
+    const board = renderBoard([
+      { id: "pin", text: "Can we ship this?", x: 0, y: 0, kind: "comment" },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Comment from You" }));
+    await userEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        type: "comment.resolve",
+        noteId: "pin",
+        resolved: true,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "success",
+          title: "Comment resolved",
+          actionProps: expect.objectContaining({ children: "Undo" }),
+        }),
+      ),
+    );
+    const toast = add.mock.calls
+      .map(([options]) => options)
+      .find((options) => options.title === "Comment resolved");
+    const undo = (toast?.actionProps as { readonly onClick?: () => void } | undefined)?.onClick;
+    expect(undo).toBeDefined();
+    undo?.();
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        type: "comment.resolve",
+        noteId: "pin",
+        resolved: false,
+      }),
+    );
+  });
+
   it("comments by keyboard: Enter on a card with the Comment tool, or on the board itself", async () => {
     const board = renderBoard([{ id: "box", text: "Review", x: 500, y: 0, kind: "thread" }]);
     const { onChange } = board;
@@ -1271,7 +1311,7 @@ describe("RoomBoard keys and pointer", () => {
     }
     await using screen = await renderBoard([{ ...comment, resolved: true }]).screen;
     expect(screen.container.textContent).not.toMatch(/\(8+\)/);
-    expect(screen.container.textContent?.match(/Resolved \(1\)/g) ?? []).toHaveLength(1);
+    expect(screen.container.textContent?.match(/Show resolved \(1\)/g) ?? []).toHaveLength(1);
   });
 
   it("adds a note where the empty board is double-clicked, ready to write in", async () => {

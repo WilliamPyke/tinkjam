@@ -777,15 +777,6 @@ const ToolLabel = ({ children }: { readonly children: ReactNode }) => (
   <span className="sr-only @5xl/board:not-sr-only">{children}</span>
 );
 
-// One text, read the same everywhere; the rail shows only the number.
-const ResolvedCount = ({ count }: { readonly count: number }) => (
-  <span className="tabular-nums">
-    <span className="sr-only">Resolved (</span>
-    {count}
-    <span className="sr-only">)</span>
-  </span>
-);
-
 /** Whether a wheel turned over a card's text or content can still scroll that, not the board. */
 /** Whether the page may read the clipboard without the browser asking; Paste is offered only then. */
 async function clipboardReadable(): Promise<boolean> {
@@ -4879,13 +4870,25 @@ export function RoomBoard({
                 });
               }
         }
-        onResolve={(resolved) =>
-          void changeComment(openNote.id, {
-            type: "comment.resolve",
+        onResolve={(resolved) => {
+          const change = {
+            type: "comment.resolve" as const,
             noteId: openNote.id,
             resolved,
-          })
-        }
+          };
+          void changeComment(openNote.id, change).then((taken) => {
+            if (!taken || !resolved) return;
+            toastManager.add({
+              type: "success",
+              title: "Comment resolved",
+              description: "Find it again with Show resolved.",
+              actionProps: {
+                children: "Undo",
+                onClick: () => void changeComment(openNote.id, { ...change, resolved: false }),
+              },
+            });
+          });
+        }}
         onDelete={
           canEdit && isRoomCardOwnedBy(openNote, viewer)
             ? () => {
@@ -6388,7 +6391,7 @@ export function RoomBoard({
                         onClick={() => thenBoard(() => setShowResolved((shown) => !shown))}
                       >
                         <CircleCheckIcon />
-                        <ResolvedCount count={resolvedComments} />
+                        {showResolved ? "Hide resolved" : `Show resolved (${resolvedComments})`}
                       </Button>
                     </span>
                   ) : null}
