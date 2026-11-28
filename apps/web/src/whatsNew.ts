@@ -15,6 +15,11 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-11-28",
     title: "Questions stay in view, and Delete sits beside Share",
     items: [
+      "With the Line tool, press on one card and drag to another to draw a line. Clicking one card and then the other still works.",
+      "The line you are drawing shows above the cards, and a selected line's buttons stay clear of it.",
+      "Resolving a comment offers Undo, and the Resolved button is clearer.",
+      "A card that has every reaction it can hold now says so.",
+      "The list for mentioning a teammate shows each person once.",
       "A selected line has a Flip button to turn its arrow round, and stays selected when you click it again.",
       "Move a line's end with the keyboard: Tab to the end's handle, press Enter, then pick a card.",
       "If a line cannot be moved, it stays where it was. A line pinned to someone's agent can only be moved or flipped by them.",
