@@ -6572,9 +6572,10 @@ export function RoomBoard({
             // Select mode's drag draws the box; the grab cursor is only for boards one cannot edit,
             // where a drag still pans, and while the hand tool or Space overrides it inline.
             canEdit ? "cursor-default" : "cursor-grab active:cursor-grabbing",
-            // A resting finger never selects text or opens the browser's callout; a card it picked
-            // up lifts a little.
-            "data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg [&_[data-board-lifted]]:outline-2 [&_[data-board-lifted]]:-outline-offset-2 [&_[data-board-lifted]]:outline-primary/60",
+            // A note's text field scrolls itself, so until it is written in a finger's drag on it
+            // would be the browser's. A resting finger never selects text or opens the browser's
+            // callout; a card it picked up lifts a little.
+            "[&_[data-board-rest]:not(:focus)]:touch-none data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg [&_[data-board-lifted]]:outline-2 [&_[data-board-lifted]]:-outline-offset-2 [&_[data-board-lifted]]:outline-primary/60",
             following !== null && "transition-[background-position,background-size] duration-200",
             // Laid out still under the Plan, so Show on board finds each card where it is.
             planShown && "absolute inset-x-0 top-14 bottom-0 invisible",

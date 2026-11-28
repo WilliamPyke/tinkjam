@@ -1044,6 +1044,16 @@ describe("RoomBoard drags", () => {
     expect(window.getSelection()?.toString()).toBe("");
   });
 
+  // A text field scrolls on its own, so the board's touch-action stops at it and the browser would
+  // take a finger's drag partway through to scroll the text.
+  it("keeps a finger's drag on a note's text the board's until the text is being written", async () => {
+    await using screen = await renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]).screen;
+    const text = itemIn(screen.container, "note:a").querySelector("textarea")!;
+    expect(getComputedStyle(text).touchAction).toBe("none");
+    text.focus();
+    expect(getComputedStyle(text).touchAction).toBe("auto");
+  });
+
   it("puts a card back when Escape is pressed mid-drag, sending nothing and ending others' view of it", async () => {
     await using _viewport = await boardSizedViewport();
     const onCursor = vi.fn();
