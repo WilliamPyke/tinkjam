@@ -216,6 +216,7 @@ const STATUS_TONES: Readonly<Record<BoardAgentStatus["kind"], BoardChipTone>> = 
   "needs-you": "warning",
   working: "primary",
   queued: "neutral",
+  paused: "neutral",
   waiting: "neutral",
   unsent: "neutral",
   failed: "error",
@@ -628,7 +629,7 @@ export function BoardAgents({
                   </button>
                   {run !== undefined && entry.stop !== undefined ? (
                     <span className="pt-1.5">
-                      <BoxStopButton onStop={entry.stop} />
+                      <BoxStopButton onStop={entry.stop} queued={run.phase === "queued"} />
                     </span>
                   ) : null}
                 </div>

@@ -10,7 +10,7 @@ import { boardAgentTurnLine, formatBoardElapsed } from "./roomBoard.logic";
 /** What the Agents panel needs of a box's run in flight. Never its streaming text. */
 export type BoardAgentRun = Pick<
   RoomBoxProgress,
-  "phase" | "startedAt" | "guestId" | "askedBy" | "model"
+  "phase" | "startedAt" | "guestId" | "askedBy" | "model" | "held"
 >;
 
 /**
@@ -58,6 +58,7 @@ export type BoardAgentStatus =
       readonly kind:
         | "working"
         | "queued"
+        | "paused"
         | "waiting"
         | "unsent"
         | "idle"
@@ -90,12 +91,18 @@ export function boardAgentStatus(input: {
   }
   if (input.requests > 0 && input.canResolve) return { kind: "needs-you", need: "request" };
   if (run?.phase === "approval") return { kind: "waiting" };
-  if (run !== undefined) return { kind: run.phase === "queued" ? "queued" : "working" };
+  if (run?.phase === "queued") return { kind: run.held === true ? "paused" : "queued" };
+  if (run !== undefined) return { kind: "working" };
   if (input.requests > 0) return { kind: "unsent" };
   if (input.offline === true) return { kind: "offline" };
   if (input.ended !== undefined) return { kind: input.ended };
   return { kind: input.answered ? "done" : "idle" };
 }
+
+/** The prompt a Stop takes out of the queue: the run shown, while it still waits its turn. */
+export const boardQueuedRunToRemove = (
+  run: Pick<RoomBoxProgress, "phase" | "runId"> | undefined,
+) => (run?.phase === "queued" ? run.runId : undefined);
 
 /** A state in a few words: "Needs you", "Working · 1m 12s", "Stopped". */
 export function boardAgentStatusLabel(
@@ -112,6 +119,8 @@ export function boardAgentStatusLabel(
         : `Working · ${formatBoardElapsed(now - Date.parse(run.startedAt))}`;
     case "queued":
       return "Queued";
+    case "paused":
+      return "Paused";
     case "waiting":
       return "Waiting for an answer";
     case "unsent":
@@ -147,7 +156,11 @@ export function boardAgentModel(
 }
 
 const statusRank = (status: BoardAgentStatus) =>
-  status.kind === "needs-you" ? 0 : status.kind === "working" || status.kind === "queued" ? 1 : 2;
+  status.kind === "needs-you"
+    ? 0
+    : status.kind === "working" || status.kind === "queued" || status.kind === "paused"
+      ? 1
+      : 2;
 
 /** The panel's order: what needs the viewer, what is working, then the rest, latest first. */
 export function sortBoardAgents<

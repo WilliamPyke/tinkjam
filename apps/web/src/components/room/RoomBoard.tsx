@@ -1185,6 +1185,7 @@ export function RoomBoard({
   onRefreshPullRequest,
   boxPullRequestUrl,
   stopBox,
+  resumeBox,
   boxChatDeleter,
   boxRunEnd,
   roomModel,
@@ -1325,6 +1326,10 @@ export function RoomBoard({
   readonly boxPullRequestUrl?: ((boxId: string) => string | undefined) | undefined;
   /** Stops the run of a box's agent, where this viewer may: absent for a box they may not. */
   readonly stopBox?:
+    | ((boxId: string) => (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined)
+    | undefined;
+  /** Runs a box's queue a Stop paused, where this viewer may: absent for a box they may not. */
+  readonly resumeBox?:
     | ((boxId: string) => (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined)
     | undefined;
   /** Deletes a box's chat, where it is this viewer's own here: absent for a box whose it is not. */
@@ -5487,6 +5492,7 @@ export function RoomBoard({
           fallback={fallback}
           approval={renderBoxApproval?.(box.id)}
           onStop={stopBox?.(box.id)}
+          onResume={resumeBox?.(box.id)}
           ended={boxRunEnd?.(box.id)?.outcome ?? (boxAnswered(box.id) ? "done" : undefined)}
         />
         {work === undefined ? null : (

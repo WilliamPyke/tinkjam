@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { roomBoxExcerpt } from "@t3tools/shared/roomBoard";
-import { AppWindowIcon, MessagesSquareIcon, SquareIcon } from "lucide-react";
+import { AppWindowIcon, MessagesSquareIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
 import { type PointerEvent, type ReactNode, use, useState, useSyncExternalStore } from "react";
 
 import { cn } from "~/lib/utils";
@@ -44,6 +44,7 @@ import { RoomLiveContext, useBoxProgress, useBoxQueued } from "./roomBoardLive";
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
 type StopBoxAgent = () => Promise<AtomCommandResult<unknown, unknown>> | void;
+type ResumeBoxAgent = () => Promise<AtomCommandResult<unknown, unknown>>;
 
 const APPROVAL_FALLBACK = {
   command: "Command approval",
@@ -170,7 +171,7 @@ export function BoxTurns({
         <li key={run.startedAt} className="flex flex-col gap-1 text-sm">
           <span className="text-2xs font-medium text-muted-foreground">
             {boardPersonName(people, run.askedBy ?? run.guestId)}
-            {run.phase === "queued" ? " · Queued" : ""}
+            {run.phase === "queued" ? (run.held === true ? " · Paused" : " · Queued") : ""}
           </span>
           <p
             className={cn(
@@ -275,6 +276,7 @@ export function BoxProgress({
   fallback,
   approval,
   onStop,
+  onResume,
   ended,
 }: {
   readonly boxId: string;
@@ -284,6 +286,8 @@ export function BoxProgress({
   readonly approval?: ReactNode;
   /** Absent where this person may not stop the box's agent. */
   readonly onStop?: StopBoxAgent | undefined;
+  /** Runs a queue a Stop paused. Absent where this person may not. */
+  readonly onResume?: ResumeBoxAgent | undefined;
   /** How its last run ended, shown where the working status was until the next run. */
   readonly ended?: BoardAgentOutcome | undefined;
 }) {
@@ -299,17 +303,26 @@ export function BoxProgress({
       </div>
     );
   }
+  const queued = progress.phase === "queued";
+  const paused = queued && progress.held === true;
   const preview =
     progress.phase === "writing" && progress.preview !== undefined
       ? roomBoxExcerpt(progress.preview, ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH)
-      : "";
+      : paused
+        ? onResume === undefined
+          ? "Waiting to be resumed."
+          : "Stopped. Resume to run this prompt, or remove it."
+        : "";
   return (
     <div role="status" className="flex flex-col gap-1">
       <div className="flex items-center gap-1">
-        <BoardChip tone={progress.phase === "approval" ? "warning" : "primary"}>
+        <BoardChip
+          tone={progress.phase === "approval" ? "warning" : paused ? "neutral" : "primary"}
+        >
           <BoardProgressLine progress={progress} />
         </BoardChip>
-        {onStop === undefined ? null : <BoxStopButton onStop={onStop} />}
+        {paused && onResume !== undefined ? <BoxResumeButton onResume={onResume} /> : null}
+        {onStop === undefined ? null : <BoxStopButton onStop={onStop} queued={queued} />}
       </div>
       {progress.phase === "approval" ? (
         approval
@@ -317,7 +330,10 @@ export function BoxProgress({
         // Four lines from the start of the run, so the box keeps its size as the reply streams.
         <p
           aria-hidden={preview === "" ? true : undefined}
-          className="line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-foreground/4 px-2 py-1 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className={cn(
+            "line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-foreground/4 px-2 py-1 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]",
+            paused && "text-muted-foreground",
+          )}
         >
           {preview}
         </p>
@@ -326,14 +342,23 @@ export function BoxProgress({
   );
 }
 
-/** Stops a box's agent: quiet beside its working status, or on its row in the Agents panel. */
-export function BoxStopButton({ onStop }: { readonly onStop: StopBoxAgent }) {
+/**
+ * Stops a box's agent: quiet beside its working status, or on its row in the Agents panel. While
+ * the run shown still waits its turn, it takes that prompt out of the queue instead.
+ */
+export function BoxStopButton({
+  onStop,
+  queued = false,
+}: {
+  readonly onStop: StopBoxAgent;
+  readonly queued?: boolean;
+}) {
   const [stopping, setStopping] = useState(false);
   return (
     <Button
       size="micro"
       variant="ghost-muted"
-      aria-label="Stop the agent"
+      aria-label={queued ? "Remove this prompt" : "Stop the agent"}
       aria-busy={stopping}
       disabled={stopping}
       onPointerDown={stopPointer}
@@ -346,14 +371,47 @@ export function BoxStopButton({ onStop }: { readonly onStop: StopBoxAgent }) {
         if (result !== undefined && result._tag === "Failure") {
           toastManager.add({
             type: "error",
-            title: "Could not stop the agent",
+            title: queued ? "Could not remove the prompt" : "Could not stop the agent",
             description: "Try again.",
           });
         }
       }}
     >
-      {stopping ? <Spinner aria-hidden /> : <SquareIcon aria-hidden className="fill-current" />}
-      Stop
+      {stopping ? (
+        <Spinner aria-hidden />
+      ) : queued ? (
+        <XIcon aria-hidden />
+      ) : (
+        <SquareIcon aria-hidden className="fill-current" />
+      )}
+      {queued ? "Remove" : "Stop"}
+    </Button>
+  );
+}
+
+/** Runs the prompts a Stop left waiting in a box's queue. */
+function BoxResumeButton({ onResume }: { readonly onResume: ResumeBoxAgent }) {
+  const [resuming, setResuming] = useState(false);
+  return (
+    <Button
+      size="micro"
+      variant="outline"
+      aria-busy={resuming}
+      disabled={resuming}
+      onPointerDown={stopPointer}
+      onClick={async (event) => {
+        event.stopPropagation();
+        if (resuming) return;
+        setResuming(true);
+        const result = await onResume();
+        setResuming(false);
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: "Could not resume", description: "Try again." });
+        }
+      }}
+    >
+      {resuming ? <Spinner aria-hidden /> : <PlayIcon aria-hidden />}
+      Resume
     </Button>
   );
 }

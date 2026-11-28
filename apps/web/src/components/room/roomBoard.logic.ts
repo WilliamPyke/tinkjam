@@ -3379,14 +3379,17 @@ export function formatBoardElapsed(ms: number): string {
 
 /** A run's status line: its phase, its model, and how long it has run at `now`. */
 export const boardProgressLine = (
-  progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt">,
+  progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt" | "held">,
   now: number,
 ): string =>
-  [
-    boardProgressPhase(progress),
-    progress.model,
-    formatBoardElapsed(now - Date.parse(progress.startedAt)),
-  ]
+  (progress.phase === "queued" && progress.held === true
+    ? ["Paused", progress.model]
+    : [
+        boardProgressPhase(progress),
+        progress.model,
+        formatBoardElapsed(now - Date.parse(progress.startedAt)),
+      ]
+  )
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");
 

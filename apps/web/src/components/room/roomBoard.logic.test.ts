@@ -3043,6 +3043,13 @@ describe("box progress", () => {
       boardProgressLine({ phase: "writing", model: "Claude Opus 4.5", startedAt }, at(65)),
     ).toBe("Writing · Claude Opus 4.5 · 1m 05s");
     expect(boardProgressLine({ phase: "thinking", startedAt }, at(-3))).toBe("Thinking · 0s");
+    // A queue paused by a Stop waits on its owner, so how long it has waited says nothing.
+    expect(
+      boardProgressLine(
+        { phase: "queued", held: true, model: "Claude Opus 4.5", startedAt },
+        at(720),
+      ),
+    ).toBe("Paused · Claude Opus 4.5");
     expect(formatBoardElapsed(8_900)).toBe("8s");
     expect(formatBoardElapsed(3_840_000)).toBe("1h 04m");
   });

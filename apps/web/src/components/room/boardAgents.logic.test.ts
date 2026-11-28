@@ -1,4 +1,4 @@
-import { GuestId, type RoomBoardNote } from "@t3tools/contracts";
+import { GuestId, type RoomBoardNote, RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -13,6 +13,7 @@ import {
   boardAgentStatus,
   boardAgentStatusLabel,
   boardAltShortcutAllowed,
+  boardQueuedRunToRemove,
   sortBoardAgents,
 } from "./boardAgents.logic";
 
@@ -57,6 +58,11 @@ describe("boardAgentStatus", () => {
       "a run waiting its turn",
       { ...idle, run: run({ phase: "queued" }), viewer: null },
       { kind: "queued" },
+    ],
+    [
+      "a queue its owner stopped, waiting to be resumed",
+      { ...idle, run: run({ phase: "queued", held: true }), viewer: "sam" },
+      { kind: "paused" },
     ],
     [
       "a run that failed",
@@ -114,6 +120,7 @@ describe("boardAgentStatus", () => {
   it("tells a prompt waiting to be sent from a run waiting for an answer", () => {
     expect(boardAgentStatusLabel({ kind: "unsent" }, undefined, 0)).toBe("Waiting to be sent");
     expect(boardAgentStatusLabel({ kind: "waiting" }, undefined, 0)).toBe("Waiting for an answer");
+    expect(boardAgentStatusLabel({ kind: "paused" }, undefined, 0)).toBe("Paused");
   });
 });
 
@@ -160,6 +167,17 @@ describe("boardAgentRunTasks", () => {
       "right",
       "low",
     ]);
+  });
+});
+
+describe("boardQueuedRunToRemove", () => {
+  it("takes out a prompt still waiting its turn, and leaves a run at work to be stopped", () => {
+    const runId = RunId.make("run:1");
+    expect(boardQueuedRunToRemove({ phase: "queued", runId })).toBe(runId);
+    expect(boardQueuedRunToRemove({ phase: "thinking", runId })).toBeUndefined();
+    // An older computer does not say which run it is.
+    expect(boardQueuedRunToRemove({ phase: "queued" })).toBeUndefined();
+    expect(boardQueuedRunToRemove(undefined)).toBeUndefined();
   });
 });
 
