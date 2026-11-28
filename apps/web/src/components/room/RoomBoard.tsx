@@ -1646,7 +1646,7 @@ export function RoomBoard({
     };
   }, []);
   // A phone's keyboard covers the lower part of the board: the field typed in is panned into what
-  // it leaves in sight, below the header.
+  // it leaves in sight, below the header and above the zoom controls and a docked selection bar.
   const keepTypingInSight = useStableCallback(() => {
     const viewport = window.visualViewport;
     const surface = surfaceRef.current;
@@ -1662,10 +1662,19 @@ export function RoomBoard({
     ) {
       return;
     }
-    const top = Math.max(0, viewport.offsetTop - area.top, chromeCoverOf(surface).top);
-    const bottom = Math.min(area.height, viewport.offsetTop + viewport.height - area.top);
+    const cover = chromeCoverOf(surface);
+    const bar = surface.parentElement?.querySelector("[data-selection-bar][data-selection-docked]");
+    const top = Math.max(0, viewport.offsetTop - area.top, cover.top);
+    const bottom = Math.min(
+      area.height - cover.bottom,
+      bar === null || bar === undefined ? area.height : bar.getBoundingClientRect().top - area.top,
+      viewport.offsetTop + viewport.height - area.top,
+    );
     if (bottom - top < 48) return;
-    const drawn = field.getBoundingClientRect();
+    // The whole card where it fits, else the field.
+    const card = field.closest("[data-board-item]")?.getBoundingClientRect();
+    const drawn =
+      card !== undefined && card.height <= bottom - top ? card : field.getBoundingClientRect();
     const rect = clientRectToBoard(view, area, {
       x: drawn.left,
       y: drawn.top,
@@ -1685,6 +1694,10 @@ export function RoomBoard({
     viewport.addEventListener("resize", keepTypingInSight);
     return () => viewport.removeEventListener("resize", keepTypingInSight);
   }, [keepTypingInSight]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a keyboard that shrinks the page moves the docked chrome, which is only where it lands once the smaller board is laid out
+  useEffect(() => {
+    if (surfaceSize !== null && touchFirst()) keepTypingInSight();
+  }, [keepTypingInSight, surfaceSize]);
   // The board opens showing every card, once: after that the view is the viewer's to move. A
   // board just made from a template waits for its cards, which can reach it after it opens.
   const [fitAwaits] = useState(() => (viewKey === undefined ? 0 : roomBoardFitAwaits(viewKey)));

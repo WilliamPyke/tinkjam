@@ -1439,6 +1439,29 @@ describe("RoomBoard keys and pointer", () => {
     expect(box.top + 520).toBeLessThan(drawn.bottom);
   });
 
+  it("moves a note written in on a phone clear of the selection bar and the zoom controls", async () => {
+    await using _viewport = await boardSizedViewport(390, 844);
+    using _touch = matchingMedia("(pointer: coarse)");
+    rememberRoomBoardView("type-test:low", { x: 0, y: 0, zoom: 1 });
+    const board = renderBoard([{ id: "a", text: "Low", x: 100, y: 520 }], "type-test:low", {
+      containerSize: { width: 390, height: 780 },
+    });
+    await using screen = await board.screen;
+    const note = screen.container.querySelector<HTMLElement>(`[data-board-item="note:a"]`);
+    if (note === null) throw new Error("The board did not draw the note");
+    await userEvent.click(note, { position: { x: 150, y: 60 } });
+    const bar = screen.container.querySelector("[data-selection-bar][data-selection-docked]");
+    if (bar === null) throw new Error("The selection bar did not dock");
+    note.querySelector("textarea")!.focus();
+    const chrome = [bar, ...screen.container.querySelectorAll('[data-board-chrome="bottom"]')];
+    await vi.waitFor(() => {
+      const drawn = note.getBoundingClientRect();
+      for (const element of chrome) {
+        expect(drawn.bottom).toBeLessThanOrEqual(element.getBoundingClientRect().top);
+      }
+    });
+  });
+
   it("adds the Note tool's note centred where the board is clicked next, at any zoom, ready to write in", async () => {
     await using _viewport = await boardSizedViewport();
     rememberRoomBoardView("place-test:zoomed", { x: 300, y: 120, zoom: 0.5 });
