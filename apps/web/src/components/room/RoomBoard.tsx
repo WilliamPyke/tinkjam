@@ -7155,17 +7155,6 @@ export function RoomBoard({
                         />
                       );
                     })}
-                    {linking === null ? null : (
-                      <path
-                        ref={linkPath}
-                        d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
-                        fill="none"
-                        stroke="var(--color-primary)"
-                        style={{ strokeWidth: boardStroke(2.5) }}
-                        strokeDasharray="6 5"
-                        markerEnd={`url(#${markerId}-selected)`}
-                      />
-                    )}
                   </g>
                 </svg>
                 <BoardSnapGuides store={snapStore} zoom={view.zoom} />
@@ -7644,6 +7633,19 @@ export function RoomBoard({
                     tabIndex={-1}
                     transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}
                   />
+                  {linking === null ? null : (
+                    <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
+                      <path
+                        ref={linkPath}
+                        d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
+                        fill="none"
+                        stroke="var(--color-primary)"
+                        style={{ strokeWidth: boardStroke(2.5) }}
+                        strokeDasharray="6 5"
+                        markerEnd={`url(#${markerId}-selected)`}
+                      />
+                    </g>
+                  )}
                 </svg>
                 <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
               </div>
