@@ -4,6 +4,8 @@ import {
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
+  ROOM_BOARD_MAX_REACTIONS,
+  ROOM_COMMENT_MAX_REACTIONS,
   roomPullRequestOf,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
@@ -624,6 +626,18 @@ const keepReplyCards = (cards: Readonly<Record<string, string>>) => {
 const MAIN_BOX_TITLE = "Main agent box";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
+const reactionLimitReached = (
+  reactions: ReadonlyArray<RoomBoardReaction> | undefined,
+  emoji: RoomBoardReactionEmoji,
+  viewer: GuestId | null,
+  limit: number,
+) => {
+  const all = reactions ?? [];
+  const mine = all.some(
+    (reaction) => reaction.emoji === emoji && (reaction.guestId ?? null) === viewer,
+  );
+  return !mine && all.length >= limit;
+};
 
 /**
  * Renders what `build` makes, or nothing for null. `build` runs as this renders, not as the board
@@ -2925,10 +2939,19 @@ export function RoomBoard({
   // A team's relay may not take reactions yet, so only a room's cards offer them.
   const reactTo =
     canEdit && cards === undefined && onChange !== undefined
-      ? (note: RoomBoardNote, emoji: RoomBoardReactionEmoji) =>
+      ? (note: RoomBoardNote, emoji: RoomBoardReactionEmoji) => {
+          if (reactionLimitReached(note.reactions, emoji, viewer, ROOM_BOARD_MAX_REACTIONS)) {
+            toastManager.add({
+              type: "info",
+              title: "No more reactions fit",
+              description: "Take one off this card before adding another.",
+            });
+            return;
+          }
           void queueChange(noteRef(note.id), () =>
             onChange({ type: "note.react", noteId: note.id, emoji }),
-          )
+          );
+        }
       : undefined;
   // A vote is the thumbs-up reaction. On several cards it votes for all, or takes them all back.
   const voteOn = (notes: ReadonlyArray<RoomBoardNote>) => {
@@ -4833,13 +4856,28 @@ export function RoomBoard({
         onReact={
           reactTo === undefined || openNote === draftNote
             ? undefined
-            : (replyId, emoji) =>
+            : (replyId, emoji) => {
+                const entry =
+                  replyId === undefined
+                    ? openNote
+                    : openNote.replies?.find((reply) => reply.id === replyId);
+                if (
+                  reactionLimitReached(entry?.reactions, emoji, viewer, ROOM_COMMENT_MAX_REACTIONS)
+                ) {
+                  toastManager.add({
+                    type: "info",
+                    title: "No more reactions fit",
+                    description: "Take one off this comment before adding another.",
+                  });
+                  return;
+                }
                 void changeComment(openNote.id, {
                   type: "note.react",
                   noteId: openNote.id,
                   emoji,
                   ...(replyId === undefined ? {} : { replyId }),
-                })
+                });
+              }
         }
         onResolve={(resolved) =>
           void changeComment(openNote.id, {

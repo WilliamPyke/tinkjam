@@ -1,6 +1,7 @@
 import {
   GuestId,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_REACTIONS,
   type RoomBoardChange,
   type RoomBoardEdge,
   type RoomBoardNote,
@@ -2914,6 +2915,38 @@ describe("RoomBoard card menus", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
     await vi.waitFor(() =>
       expect(onChange).toHaveBeenCalledWith({ type: "note.react", noteId: "idea", emoji: "👍" }),
+    );
+  });
+
+  it("says why a reaction does not land on a full card", async () => {
+    const add = vi.spyOn(toastManager, "add");
+    const board = renderBoard(
+      [
+        {
+          id: "idea",
+          text: "Idea",
+          x: 0,
+          y: 0,
+          reactions: Array.from(
+            { length: ROOM_BOARD_MAX_REACTIONS },
+            () => ({ emoji: "👀" }) as const,
+          ),
+        },
+      ],
+      undefined,
+      { takes: async (change) => change.type !== "note.react" },
+    );
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Add reaction" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "info",
+          title: "No more reactions fit",
+          description: "Take one off this card before adding another.",
+        }),
+      ),
     );
   });
 });
