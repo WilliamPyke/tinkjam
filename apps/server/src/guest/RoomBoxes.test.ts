@@ -8,6 +8,7 @@ import {
   type OrchestrationV2TurnItem,
   ROOM_BOARD_MAX_THREADS,
   type RoomBoxProgress,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -250,7 +251,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
       assert.deepEqual(first.owner, [
         {
           boxId: "box:b",
-          runId: "run:box",
+          runId: RunId.make("run:box"),
           phase: "thinking",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
@@ -260,7 +261,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
         },
         {
           boxId: "thread",
-          runId: "run:room",
+          runId: RunId.make("run:room"),
           artifactId: "art:a",
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
@@ -269,7 +270,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
         },
         {
           boxId: "thread",
-          runId: "run:waiting",
+          runId: RunId.make("run:waiting"),
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
