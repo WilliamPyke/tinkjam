@@ -1086,8 +1086,9 @@ interface Linking {
   readonly to: BoardPoint;
   /** Where on screen the grip was pressed. */
   readonly press: BoardPoint;
-  /** The pointer dragging from a grip; absent with the Line tool, which picks by clicks. */
+  /** The pointer dragging the line; absent while the Line tool waits for its second click. */
   readonly pointerId?: number;
+  readonly tool?: true;
   /** A line's end being moved to another card; `from` is then the end that stays. */
   readonly again?: { readonly edge: RoomBoardEdge; readonly end: BoardLineEnd };
 }
@@ -1478,6 +1479,7 @@ export function RoomBoard({
   const [lineTool, setLineTool] = useState(false);
   const linkPath = useRef<SVGPathElement | null>(null);
   const linkTarget = useRef<HTMLElement | null>(null);
+  const skipLineClick = useRef(false);
   const drawnHeights = useBoardDrawnHeights(surfaceRef);
   // The card a line being drawn would land on, outlined; set on the page, not in state, so a
   // pointer moving over the board draws only the line.
@@ -4530,7 +4532,16 @@ export function RoomBoard({
   const endLink = useStableCallback((event: LinkPointer) => {
     if (linking === null || linking.pointerId !== event.pointerId) return;
     dropHeldPointer();
-    const { from, press, again } = linking;
+    const { from, press, again, tool } = linking;
+    if (event.type !== "pointercancel") {
+      const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y) >= CLICK_SLOP;
+      if (!moved && again === undefined && tool === true) {
+        skipLineClick.current = true;
+        markLinkTarget(null);
+        setLinking({ from, box: linking.box, to: linking.to, press, tool });
+        return;
+      }
+    }
     stopLinking();
     if (again !== undefined && edges.some((edge) => edge.id === again.edge.id)) {
       setSelectedEdge(again.edge.id);
@@ -4541,6 +4552,11 @@ export function RoomBoard({
     if (!moved && again === undefined) {
       setSelectedEdge(edgeAt(event.clientX, event.clientY));
       return;
+    }
+    if (tool === true) {
+      skipLineClick.current = true;
+      setLineTool(false);
+      surfaceRef.current?.focus({ preventScroll: true });
     }
     const to = moved ? linkTargetAt(event.clientX, event.clientY, from) : null;
     if (to === null) return;
@@ -4562,8 +4578,32 @@ export function RoomBoard({
       window.removeEventListener("pointercancel", endLink, true);
     };
   }, [linkPointer, moveLink, endLink]);
+  const pressLineTool = (event: PointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    skipLineClick.current = false;
+    if (event.button !== 0 || linking !== null || !canEdit) return;
+    const target = linkTargetAt(event.clientX, event.clientY, null);
+    const at = pointerOnBoard(event);
+    const box = target === null ? undefined : boxes.get(target.ref);
+    if (target === null || at === null || box === undefined) return;
+    holdPointer(event);
+    setSelectedEdge(null);
+    markLinkTarget(null);
+    setLinking({
+      from: target.ref,
+      box,
+      to: at,
+      press: { x: event.clientX, y: event.clientY },
+      pointerId: event.pointerId,
+      tool: true,
+    });
+  };
   /** With the Line tool: a click picks the card a line starts from, the next the one it ends on. */
   const pickLineEnd = (event: MouseEvent<HTMLElement>) => {
+    if (skipLineClick.current) {
+      skipLineClick.current = false;
+      return;
+    }
     const target = linkTargetAt(event.clientX, event.clientY, linking?.from ?? null);
     const at = pointerOnBoard(event);
     if (target === null || at === null) {
@@ -7116,7 +7156,6 @@ export function RoomBoard({
                       );
                     })}
                     {linking === null ? null : (
-                      // Moved on the page as the pointer goes; see `drawLinkTo`.
                       <path
                         ref={linkPath}
                         d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
@@ -7854,7 +7893,7 @@ export function RoomBoard({
               aria-hidden
               data-board-overlay
               className="absolute inset-0 z-20 cursor-crosshair"
-              onPointerDown={stopPointer}
+              onPointerDown={pressLineTool}
               onPointerMove={(event) => {
                 if (linking !== null) return drawLinkTo(event);
                 const target = linkTargetAt(event.clientX, event.clientY, null);
@@ -7878,7 +7917,7 @@ export function RoomBoard({
               }}
             >
               {linking === null
-                ? `${touchFirst() ? "Tap" : "Click"} the card the line starts from.`
+                ? `${touchFirst() ? "Tap" : "Click or drag from"} the card the line starts from.`
                 : linking.again?.end === "from"
                   ? `Now ${touchFirst() ? "tap" : "click"} the card the line starts from.`
                   : `Now ${touchFirst() ? "tap" : "click"} the card it points to.`}

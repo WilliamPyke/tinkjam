@@ -2055,6 +2055,74 @@ describe("RoomBoard lines", () => {
     expect(onChange.mock.calls.every(([change]) => change.type === "edge.put")).toBe(true);
   });
 
+  it("draws a line by dragging from one card to another with the Line tool", async () => {
+    await using _viewport = await boardSizedViewport();
+    using _motion = stillMotion();
+    const board = renderBoard([
+      { id: "a", text: "First", x: 0, y: -500, size: { w: 192, h: 144 } },
+      { id: "b", text: "Second", x: 400, y: -500, size: { w: 192, h: 144 } },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const middle = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    };
+    let before = "";
+    await vi.waitFor(() => {
+      const now = JSON.stringify(
+        screen.container
+          .querySelector(`[data-board-item="note:a"]`)
+          ?.getBoundingClientRect()
+          .toJSON(),
+      );
+      const stable = now === before;
+      before = now;
+      expect(stable).toBe(true);
+    });
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    if (!(surface instanceof HTMLElement)) throw new Error("No board");
+    surface.focus();
+    await userEvent.keyboard("l");
+    await expect.element(screen.getByText(/the line starts from/)).toBeVisible();
+    const from = middle("a");
+    const to = middle("b");
+    await commands.mouse([
+      { type: "down", ...from },
+      { type: "move", x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+      { type: "move", ...to },
+      { type: "up", ...to },
+    ]);
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+        expect.objectContaining({ type: "edge.put", from: "note:a", to: "note:b" }),
+      ]),
+    );
+    await expect.element(screen.getByText(/the line starts from/)).not.toBeInTheDocument();
+
+    surface.focus();
+    await userEvent.keyboard("l");
+    const under = surface.getBoundingClientRect();
+    const pick = (at: { readonly x: number; readonly y: number }) => ({
+      x: at.x - under.left,
+      y: at.y - under.top,
+    });
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: pick(to),
+    });
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: pick(from),
+    });
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+        expect.objectContaining({ type: "edge.put", from: "note:a", to: "note:b" }),
+        expect.objectContaining({ type: "edge.put", from: "note:b", to: "note:a" }),
+      ]),
+    );
+  });
+
   it("keeps focus on the board after closing or deleting a line from its menu", async () => {
     const board = renderBoard(
       [
