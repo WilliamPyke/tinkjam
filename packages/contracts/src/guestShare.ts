@@ -8,6 +8,7 @@ import {
   IsoDateTime,
   MessageId,
   NonNegativeInt,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
@@ -1445,6 +1446,10 @@ export const RoomBoxProgress = Schema.Struct({
   prompt: Schema.optional(RoomBoxTurn.fields.prompt),
   /** The guest whose request the owner sent. */
   askedBy: Schema.optional(GuestId),
+  /** The run, for the person whose agent it is, to stop or take out of the queue. */
+  runId: Schema.optional(RunId),
+  /** For `queued`: the queue waits for its person to resume it, as after a Stop. */
+  held: Schema.optional(Schema.Boolean),
 });
 export type RoomBoxProgress = typeof RoomBoxProgress.Type;
 

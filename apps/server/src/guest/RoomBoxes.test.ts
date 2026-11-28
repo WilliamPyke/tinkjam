@@ -125,11 +125,18 @@ const linkedAtStart = [
   { roomThreadId: ThreadId.make("thread:full"), boxThreadId: ThreadId.make("thread:other-box") },
 ];
 
-const run = (id: string, threadId: ThreadId, status: string, type = "run.updated") =>
+const run = (
+  id: string,
+  threadId: ThreadId,
+  status: string,
+  type = "run.updated",
+  fields: object = {},
+) =>
   ({
     type,
     threadId,
     payload: {
+      ...fields,
       id,
       status,
       userMessageId: id === "run:box" ? "message:asked" : `message:${id}`,
@@ -243,6 +250,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
       assert.deepEqual(first.owner, [
         {
           boxId: "box:b",
+          runId: "run:box",
           phase: "thinking",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
@@ -252,6 +260,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
         },
         {
           boxId: "thread",
+          runId: "run:room",
           artifactId: "art:a",
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
@@ -260,6 +269,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
         },
         {
           boxId: "thread",
+          runId: "run:waiting",
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
@@ -301,6 +311,23 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
         owner: [],
         guests: [],
       });
+      // A queue held after a Stop shows at once, so its owner can resume it or take a prompt out.
+      yield* Queue.offer(
+        events,
+        run("run:waiting", roomThreadId, "queued", "run.updated", { queueHeld: true }),
+      );
+      const held = yield* until((views) => views.owner.some((entry) => entry.held === true));
+      assert.deepInclude(
+        held.owner.find((entry) => entry.runId === "run:waiting"),
+        {
+          phase: "queued",
+          held: true,
+        },
+      );
+      // Guests see it paused, with nothing to act on.
+      const guestHeld = held.guests.find((entry) => entry.held === true);
+      assert.isDefined(guestHeld);
+      assert.notProperty(guestHeld, "runId");
 
       // A thread linked since the server started is its box's once its share says so.
       yield* Queue.offerAll(events, [
