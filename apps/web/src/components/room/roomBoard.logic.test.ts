@@ -1489,8 +1489,26 @@ describe("boardLineControlSpot", () => {
     const middle = { x: 250, y: 190 };
     expect(boardLineControlSpot(horizontalFrom, horizontalTo, middle, view, area)).toEqual({
       x: 250,
-      y: 162,
+      y: 122,
     });
+  });
+
+  it("keeps the controls clear of the cards a short line joins", () => {
+    const spot = boardLineControlSpot(horizontalFrom, horizontalTo, { x: 250, y: 190 }, view, area);
+    const controls = {
+      left: spot.x - 120,
+      right: spot.x + 120,
+      top: spot.y - 16,
+      bottom: spot.y + 16,
+    };
+    for (const card of [horizontalFrom, horizontalTo]) {
+      const overlap =
+        controls.left < card.x + card.width &&
+        controls.right > card.x &&
+        controls.top < card.y + card.height &&
+        controls.bottom > card.y;
+      expect(overlap).toBe(false);
+    }
   });
 
   it("sits above the whole of a sloping line, so its far end and handle stay in view", () => {
@@ -1503,12 +1521,13 @@ describe("boardLineControlSpot", () => {
       area,
       ends,
     );
-    expect(spot).toEqual({ x: 250, y: 92 });
+    expect(spot).toEqual({ x: 250, y: 52 });
   });
 
   it("goes below a horizontal line without room above", () => {
-    const middle = { x: 250, y: 30 };
-    expect(boardLineControlSpot(horizontalFrom, horizontalTo, middle, view, area).y).toBe(58);
+    const from = { x: 100, y: 0, width: 100, height: 40 };
+    const to = { x: 300, y: 0, width: 100, height: 40 };
+    expect(boardLineControlSpot(from, to, { x: 250, y: 20 }, view, area).y).toBe(68);
   });
 
   it("sits beside a vertical line, clear of its whole width", () => {
@@ -1517,9 +1536,9 @@ describe("boardLineControlSpot", () => {
       { x: 250, y: 250, width: 100, height: 100 },
       { x: 300, y: 200 },
       view,
-      area,
+      { width: 800, height: 400 },
     );
-    expect(spot).toEqual({ x: 432, y: 200 });
+    expect(spot).toEqual({ x: 482, y: 200 });
   });
 
   it("stays inside the visible board", () => {

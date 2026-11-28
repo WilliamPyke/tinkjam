@@ -65,16 +65,19 @@ describe("mentionPeopleOf", () => {
       [
         { id: "g-me", name: "Me" },
         { id: "g-sam", name: "Sam" },
+        { id: "g-ada", name: "Ada 2", workspaceMemberId: "m-ada" },
       ],
       [
         { memberId: "m-me", name: "Me", you: true },
         { memberId: "m-sam", name: "sam" },
+        { memberId: "m-ada", name: "Ada" },
         { memberId: "m-maya", name: "Maya" },
       ],
       "g-me",
     );
     expect(people).toEqual([
       { key: "guest:g-sam", guestId: "g-sam", name: "Sam" },
+      { key: "guest:g-ada", guestId: "g-ada", name: "Ada 2" },
       { key: "member:m-maya", memberId: "m-maya", name: "Maya" },
     ]);
   });

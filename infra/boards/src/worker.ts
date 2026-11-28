@@ -157,6 +157,7 @@ import {
   retitledAccountBoard,
   withAccountBoard,
   withAccountSession,
+  withWorkspaceMember,
   withoutAccountBoard,
   type OutlineReader,
 } from "./account.ts";
@@ -1334,14 +1335,25 @@ export class BoardRoom extends DurableObject<Env> {
     if (shareId === undefined) return null;
     const token = makeSecret(shareId);
     const hash = await hashSecret(token);
+    const workspaceId = this.room?.workspaceId;
+    const memberId =
+      workspaceId === undefined
+        ? null
+        : await workspaceOf(this.env, workspaceId)
+            .memberIdOf(account)
+            .catch(() => null);
+    // Read again after the workspace answered: a change made in between stays.
     const opened = withAccountSession(this.room, account, hash);
     if (Result.isFailure(opened)) return null;
-    await this.save(opened.success.room);
+    const room =
+      memberId === null
+        ? opened.success.room
+        : withWorkspaceMember(opened.success.room, account, memberId);
+    await this.save(room);
+    const guest = accountGuestOf(room, account) ?? opened.success.guest;
     return {
       token,
-      board: this.withPreview(
-        accountBoardOf(opened.success.room, opened.success.guest, { addedAt: nowIso() }),
-      ),
+      board: this.withPreview(accountBoardOf(room, guest, { addedAt: nowIso() })),
     };
   }
 
@@ -1423,6 +1435,7 @@ export class BoardRoom extends DurableObject<Env> {
     account: string,
     workspaceId: string,
     name: string,
+    memberId: string,
   ): Promise<Answer<CloudBoardAccountOpenResult>> {
     const shareId = this.room?.shareId;
     if (shareId === undefined) return { failure: roomFailure("ended") };
@@ -1431,6 +1444,7 @@ export class BoardRoom extends DurableObject<Env> {
     const seated = seatMember(this.room, {
       account,
       workspaceId,
+      memberId,
       sessionHash,
       guestId: GuestId.make(crypto.randomUUID()),
       name,

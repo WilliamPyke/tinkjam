@@ -1,6 +1,7 @@
 import {
   GuestId,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_REACTIONS,
   type RoomBoardChange,
   type RoomBoardEdge,
   type RoomBoardNote,
@@ -189,6 +190,46 @@ describe("RoomBoard comments", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm delete comment" }));
     await vi.waitFor(() =>
       expect(onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: "pin" }),
+    );
+  });
+
+  it("says when a comment is resolved, with Undo", async () => {
+    const add = vi.spyOn(toastManager, "add");
+    const board = renderBoard([
+      { id: "pin", text: "Can we ship this?", x: 0, y: 0, kind: "comment" },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Comment from You" }));
+    await userEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        type: "comment.resolve",
+        noteId: "pin",
+        resolved: true,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "success",
+          title: "Comment resolved",
+          actionProps: expect.objectContaining({ children: "Undo" }),
+        }),
+      ),
+    );
+    const toast = add.mock.calls
+      .map(([options]) => options)
+      .find((options) => options.title === "Comment resolved");
+    const undo = (toast?.actionProps as { readonly onClick?: () => void } | undefined)?.onClick;
+    expect(undo).toBeDefined();
+    undo?.();
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        type: "comment.resolve",
+        noteId: "pin",
+        resolved: false,
+      }),
     );
   });
 
@@ -1270,7 +1311,7 @@ describe("RoomBoard keys and pointer", () => {
     }
     await using screen = await renderBoard([{ ...comment, resolved: true }]).screen;
     expect(screen.container.textContent).not.toMatch(/\(8+\)/);
-    expect(screen.container.textContent?.match(/Resolved \(1\)/g) ?? []).toHaveLength(1);
+    expect(screen.container.textContent?.match(/Show resolved \(1\)/g) ?? []).toHaveLength(1);
   });
 
   it("adds a note where the empty board is double-clicked, ready to write in", async () => {
@@ -2053,6 +2094,74 @@ describe("RoomBoard lines", () => {
     await vi.waitFor(() => expect(lines()).toHaveLength(2));
     expect(lines()[1]).toMatchObject({ from: "note:b", to: "note:a" });
     expect(onChange.mock.calls.every(([change]) => change.type === "edge.put")).toBe(true);
+  });
+
+  it("draws a line by dragging from one card to another with the Line tool", async () => {
+    await using _viewport = await boardSizedViewport();
+    using _motion = stillMotion();
+    const board = renderBoard([
+      { id: "a", text: "First", x: 0, y: -500, size: { w: 192, h: 144 } },
+      { id: "b", text: "Second", x: 400, y: -500, size: { w: 192, h: 144 } },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const middle = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    };
+    let before = "";
+    await vi.waitFor(() => {
+      const now = JSON.stringify(
+        screen.container
+          .querySelector(`[data-board-item="note:a"]`)
+          ?.getBoundingClientRect()
+          .toJSON(),
+      );
+      const stable = now === before;
+      before = now;
+      expect(stable).toBe(true);
+    });
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    if (!(surface instanceof HTMLElement)) throw new Error("No board");
+    surface.focus();
+    await userEvent.keyboard("l");
+    await expect.element(screen.getByText(/the line starts from/)).toBeVisible();
+    const from = middle("a");
+    const to = middle("b");
+    await commands.mouse([
+      { type: "down", ...from },
+      { type: "move", x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+      { type: "move", ...to },
+      { type: "up", ...to },
+    ]);
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+        expect.objectContaining({ type: "edge.put", from: "note:a", to: "note:b" }),
+      ]),
+    );
+    await expect.element(screen.getByText(/the line starts from/)).not.toBeInTheDocument();
+
+    surface.focus();
+    await userEvent.keyboard("l");
+    const under = surface.getBoundingClientRect();
+    const pick = (at: { readonly x: number; readonly y: number }) => ({
+      x: at.x - under.left,
+      y: at.y - under.top,
+    });
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: pick(to),
+    });
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: pick(from),
+    });
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+        expect.objectContaining({ type: "edge.put", from: "note:a", to: "note:b" }),
+        expect.objectContaining({ type: "edge.put", from: "note:b", to: "note:a" }),
+      ]),
+    );
   });
 
   it("keeps focus on the board after closing or deleting a line from its menu", async () => {
@@ -2846,6 +2955,38 @@ describe("RoomBoard card menus", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
     await vi.waitFor(() =>
       expect(onChange).toHaveBeenCalledWith({ type: "note.react", noteId: "idea", emoji: "👍" }),
+    );
+  });
+
+  it("says why a reaction does not land on a full card", async () => {
+    const add = vi.spyOn(toastManager, "add");
+    const board = renderBoard(
+      [
+        {
+          id: "idea",
+          text: "Idea",
+          x: 0,
+          y: 0,
+          reactions: Array.from(
+            { length: ROOM_BOARD_MAX_REACTIONS },
+            () => ({ emoji: "👀" }) as const,
+          ),
+        },
+      ],
+      undefined,
+      { takes: async (change) => change.type !== "note.react" },
+    );
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Add reaction" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "info",
+          title: "No more reactions fit",
+          description: "Take one off this card before adding another.",
+        }),
+      ),
     );
   });
 });

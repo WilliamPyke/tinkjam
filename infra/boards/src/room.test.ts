@@ -182,6 +182,14 @@ describe("cloud room", () => {
     expect(view.guests.map((guest) => guest.name)).toEqual(["Ada", "Grace"]);
     expect(view).not.toHaveProperty("guests.0.sessionHash");
     expect(view.cloud).toBe(true);
+    const membered = {
+      ...changed,
+      guests: changed.guests.map((guest, index) =>
+        index === 0 ? { ...guest, workspaceMemberId: "member-ada" } : guest,
+      ),
+    };
+    expect(viewFor(membered, membered.guests[0]!).guests[0]?.workspaceMemberId).toBe("member-ada");
+    expect(viewFor(membered, null).guests[0]).not.toHaveProperty("workspaceMemberId");
   });
 
   it("applies one page's changes in order, each answered alone, and drops older ones arriving late", () => {
@@ -753,7 +761,12 @@ describe("cloud room", () => {
       preview: string;
       previewTimer: ReturnType<typeof setTimeout> | null;
       ctx: { readonly storage: object };
-      openAsMember(account: string, workspaceId: string, name: string): Promise<unknown>;
+      openAsMember(
+        account: string,
+        workspaceId: string,
+        name: string,
+        memberId: string,
+      ): Promise<unknown>;
       keepTaskIndex(previous: CloudRoom | null, room: CloudRoom): Promise<void>;
     };
     object.room = before;
@@ -776,7 +789,7 @@ describe("cloud room", () => {
     });
     const read = vi.spyOn(crypto.subtle, "digest").mockImplementation(() => gate);
     try {
-      const opened = object.openAsMember("user_sam", "workspace-one", "Sam");
+      const opened = object.openAsMember("user_sam", "workspace-one", "Sam", "member-sam");
       object.room = renameRoom(before, "Newer title", NOW);
       release(digest);
       await opened;

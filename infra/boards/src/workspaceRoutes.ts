@@ -237,13 +237,14 @@ export async function workspaceRoute(
       const open = await body(decodeOpen);
       if (isFailure(open)) return failureResponse(open);
       // Being in the workspace now, and the workspace listing the board, is what opens it.
-      if ((await workspace.roleOf(account)) === null) {
+      const memberId = await workspace.memberIdOf(account);
+      if (memberId === null) {
         return failureResponse(roomFailure("not_member"));
       }
       if (!(await workspace.hasBoard(shareId))) {
         return failureResponse(roomFailure("not_in_workspace"));
       }
-      const opened = await board.openAsMember(account, workspaceId, open.name);
+      const opened = await board.openAsMember(account, workspaceId, open.name, memberId);
       if ("failure" in opened) {
         const reason = opened.failure.reason;
         if (reason === "ended" || reason === "not_in_workspace") {

@@ -31,6 +31,10 @@ function setup(members: ReadonlyArray<string>) {
         calls.push(`roleOf ${account}`);
         return members.includes(account) ? "member" : null;
       },
+      memberIdOf: async (account: string) => {
+        calls.push(`memberIdOf ${account}`);
+        return members.includes(account) ? `member-${account}` : null;
+      },
       hasBoard: async () => true,
       forgetBoard: async () => undefined,
       read: async (account: string) => {
@@ -39,8 +43,13 @@ function setup(members: ReadonlyArray<string>) {
       },
     })),
     BOARDS: namespace(() => ({
-      openAsMember: async (account: string, workspaceId: string, name: string) => {
-        calls.push(`open ${account} ${workspaceId} ${name}`);
+      openAsMember: async (
+        account: string,
+        workspaceId: string,
+        name: string,
+        memberId: string,
+      ) => {
+        calls.push(`open ${account} ${workspaceId} ${name} ${memberId}`);
         return { failure: roomFailure("ended") };
       },
       outlineFor: async (reader: object) => {
@@ -110,11 +119,11 @@ describe("workspace routes", () => {
       `${scoped(CLOUD_WORKSPACE_OPEN_ROUTE)}&account=user_grace`,
       body,
     );
-    expect(calls).toEqual(["roleOf user_ada", "open user_ada ws-one-0000 Ada"]);
+    expect(calls).toEqual(["memberIdOf user_ada", "open user_ada ws-one-0000 Ada member-user_ada"]);
     calls.length = 0;
     const outsider = await send("user_eve", "POST", scoped(CLOUD_WORKSPACE_OPEN_ROUTE), body);
     expect(outsider.status).toBe(403);
-    expect(calls).toEqual(["roleOf user_eve"]);
+    expect(calls).toEqual(["memberIdOf user_eve"]);
   });
 
   it("names what is on a board to a member, and asks the board nothing for anyone else", async () => {

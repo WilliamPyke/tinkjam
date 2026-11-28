@@ -77,6 +77,8 @@ export interface CloudGuest {
   readonly machineSessions?: ReadonlyArray<string>;
   /** The Tinkjam account (Clerk user id) this person is, once they signed in with it here. */
   readonly accountId?: string;
+  /** The workspace member this person is, once the board knows. */
+  readonly workspaceMemberId?: string;
   /** Sessions the account opened on its other devices, each the same person as this one. */
   readonly accountSessions?: ReadonlyArray<string>;
   /**
@@ -713,7 +715,12 @@ export function viewFor(
     title: room.title,
     guestName: guest?.name ?? VIEWER_NAME,
     ...(guest === null ? {} : { guestId: guest.id }),
-    guests: room.guests.map(({ id, name, joinedAt }): ThreadGuest => ({ id, name, joinedAt })),
+    guests: room.guests.map(({ id, name, joinedAt, workspaceMemberId }): ThreadGuest => ({
+      id,
+      name,
+      joinedAt,
+      ...(workspaceMemberId === undefined || guest === null ? {} : { workspaceMemberId }),
+    })),
     direct: false,
     signIn: false,
     expiresAt: FAR_EXPIRY,

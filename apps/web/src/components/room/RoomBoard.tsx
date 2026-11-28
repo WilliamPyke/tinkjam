@@ -4,6 +4,8 @@ import {
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
+  ROOM_BOARD_MAX_REACTIONS,
+  ROOM_COMMENT_MAX_REACTIONS,
   roomPullRequestOf,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
@@ -624,6 +626,18 @@ const keepReplyCards = (cards: Readonly<Record<string, string>>) => {
 const MAIN_BOX_TITLE = "Main agent box";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
+const reactionLimitReached = (
+  reactions: ReadonlyArray<RoomBoardReaction> | undefined,
+  emoji: RoomBoardReactionEmoji,
+  viewer: GuestId | null,
+  limit: number,
+) => {
+  const all = reactions ?? [];
+  const mine = all.some(
+    (reaction) => reaction.emoji === emoji && (reaction.guestId ?? null) === viewer,
+  );
+  return !mine && all.length >= limit;
+};
 
 /**
  * Renders what `build` makes, or nothing for null. `build` runs as this renders, not as the board
@@ -642,7 +656,7 @@ function Built<Parts>({
 
 /** Focuses an element as it mounts without the browser scrolling the board to it. */
 const focusInPlace = (element: HTMLElement | null) => {
-  element?.focus({ preventScroll: true });
+  element?.focus({ preventScroll: true, focusVisible: false });
 };
 
 /** Text-like controls match `:focus-visible` even when a mouse put the caret in them. */
@@ -761,15 +775,6 @@ const BoardToolDivider = () => (
 /** A toolbar button's words, read out but not shown while the board is too narrow for them. */
 const ToolLabel = ({ children }: { readonly children: ReactNode }) => (
   <span className="sr-only @5xl/board:not-sr-only">{children}</span>
-);
-
-// One text, read the same everywhere; the rail shows only the number.
-const ResolvedCount = ({ count }: { readonly count: number }) => (
-  <span className="tabular-nums">
-    <span className="sr-only">Resolved (</span>
-    {count}
-    <span className="sr-only">)</span>
-  </span>
 );
 
 /** Whether a wheel turned over a card's text or content can still scroll that, not the board. */
@@ -1086,8 +1091,9 @@ interface Linking {
   readonly to: BoardPoint;
   /** Where on screen the grip was pressed. */
   readonly press: BoardPoint;
-  /** The pointer dragging from a grip; absent with the Line tool, which picks by clicks. */
+  /** The pointer dragging the line; absent while the Line tool waits for its second click. */
   readonly pointerId?: number;
+  readonly tool?: true;
   /** A line's end being moved to another card; `from` is then the end that stays. */
   readonly again?: { readonly edge: RoomBoardEdge; readonly end: BoardLineEnd };
 }
@@ -1478,6 +1484,7 @@ export function RoomBoard({
   const [lineTool, setLineTool] = useState(false);
   const linkPath = useRef<SVGPathElement | null>(null);
   const linkTarget = useRef<HTMLElement | null>(null);
+  const skipLineClick = useRef(false);
   const drawnHeights = useBoardDrawnHeights(surfaceRef);
   // The card a line being drawn would land on, outlined; set on the page, not in state, so a
   // pointer moving over the board draws only the line.
@@ -2923,10 +2930,19 @@ export function RoomBoard({
   // A team's relay may not take reactions yet, so only a room's cards offer them.
   const reactTo =
     canEdit && cards === undefined && onChange !== undefined
-      ? (note: RoomBoardNote, emoji: RoomBoardReactionEmoji) =>
+      ? (note: RoomBoardNote, emoji: RoomBoardReactionEmoji) => {
+          if (reactionLimitReached(note.reactions, emoji, viewer, ROOM_BOARD_MAX_REACTIONS)) {
+            toastManager.add({
+              type: "info",
+              title: "No more reactions fit",
+              description: "Take one off this card before adding another.",
+            });
+            return;
+          }
           void queueChange(noteRef(note.id), () =>
             onChange({ type: "note.react", noteId: note.id, emoji }),
-          )
+          );
+        }
       : undefined;
   // A vote is the thumbs-up reaction. On several cards it votes for all, or takes them all back.
   const voteOn = (notes: ReadonlyArray<RoomBoardNote>) => {
@@ -4530,7 +4546,16 @@ export function RoomBoard({
   const endLink = useStableCallback((event: LinkPointer) => {
     if (linking === null || linking.pointerId !== event.pointerId) return;
     dropHeldPointer();
-    const { from, press, again } = linking;
+    const { from, press, again, tool } = linking;
+    if (event.type !== "pointercancel") {
+      const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y) >= CLICK_SLOP;
+      if (!moved && again === undefined && tool === true) {
+        skipLineClick.current = true;
+        markLinkTarget(null);
+        setLinking({ from, box: linking.box, to: linking.to, press, tool });
+        return;
+      }
+    }
     stopLinking();
     if (again !== undefined && edges.some((edge) => edge.id === again.edge.id)) {
       setSelectedEdge(again.edge.id);
@@ -4541,6 +4566,11 @@ export function RoomBoard({
     if (!moved && again === undefined) {
       setSelectedEdge(edgeAt(event.clientX, event.clientY));
       return;
+    }
+    if (tool === true) {
+      skipLineClick.current = true;
+      setLineTool(false);
+      surfaceRef.current?.focus({ preventScroll: true });
     }
     const to = moved ? linkTargetAt(event.clientX, event.clientY, from) : null;
     if (to === null) return;
@@ -4562,8 +4592,32 @@ export function RoomBoard({
       window.removeEventListener("pointercancel", endLink, true);
     };
   }, [linkPointer, moveLink, endLink]);
+  const pressLineTool = (event: PointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    skipLineClick.current = false;
+    if (event.button !== 0 || linking !== null || !canEdit) return;
+    const target = linkTargetAt(event.clientX, event.clientY, null);
+    const at = pointerOnBoard(event);
+    const box = target === null ? undefined : boxes.get(target.ref);
+    if (target === null || at === null || box === undefined) return;
+    holdPointer(event);
+    setSelectedEdge(null);
+    markLinkTarget(null);
+    setLinking({
+      from: target.ref,
+      box,
+      to: at,
+      press: { x: event.clientX, y: event.clientY },
+      pointerId: event.pointerId,
+      tool: true,
+    });
+  };
   /** With the Line tool: a click picks the card a line starts from, the next the one it ends on. */
   const pickLineEnd = (event: MouseEvent<HTMLElement>) => {
+    if (skipLineClick.current) {
+      skipLineClick.current = false;
+      return;
+    }
     const target = linkTargetAt(event.clientX, event.clientY, linking?.from ?? null);
     const at = pointerOnBoard(event);
     if (target === null || at === null) {
@@ -4793,21 +4847,48 @@ export function RoomBoard({
         onReact={
           reactTo === undefined || openNote === draftNote
             ? undefined
-            : (replyId, emoji) =>
+            : (replyId, emoji) => {
+                const entry =
+                  replyId === undefined
+                    ? openNote
+                    : openNote.replies?.find((reply) => reply.id === replyId);
+                if (
+                  reactionLimitReached(entry?.reactions, emoji, viewer, ROOM_COMMENT_MAX_REACTIONS)
+                ) {
+                  toastManager.add({
+                    type: "info",
+                    title: "No more reactions fit",
+                    description: "Take one off this comment before adding another.",
+                  });
+                  return;
+                }
                 void changeComment(openNote.id, {
                   type: "note.react",
                   noteId: openNote.id,
                   emoji,
                   ...(replyId === undefined ? {} : { replyId }),
-                })
+                });
+              }
         }
-        onResolve={(resolved) =>
-          void changeComment(openNote.id, {
-            type: "comment.resolve",
+        onResolve={(resolved) => {
+          const change = {
+            type: "comment.resolve" as const,
             noteId: openNote.id,
             resolved,
-          })
-        }
+          };
+          void changeComment(openNote.id, change).then((taken) => {
+            if (!taken || !resolved) return;
+            toastManager.add({
+              type: "success",
+              title: "Comment resolved",
+              description: "Find it again with Show resolved.",
+              actionProps: {
+                children: "Undo",
+                onClick: () => void changeComment(openNote.id, { ...change, resolved: false }),
+              },
+            });
+          });
+        }}
         onDelete={
           canEdit && isRoomCardOwnedBy(openNote, viewer)
             ? () => {
@@ -6310,7 +6391,7 @@ export function RoomBoard({
                         onClick={() => thenBoard(() => setShowResolved((shown) => !shown))}
                       >
                         <CircleCheckIcon />
-                        <ResolvedCount count={resolvedComments} />
+                        {showResolved ? "Hide resolved" : `Show resolved (${resolvedComments})`}
                       </Button>
                     </span>
                   ) : null}
@@ -7115,18 +7196,6 @@ export function RoomBoard({
                         />
                       );
                     })}
-                    {linking === null ? null : (
-                      // Moved on the page as the pointer goes; see `drawLinkTo`.
-                      <path
-                        ref={linkPath}
-                        d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
-                        fill="none"
-                        stroke="var(--color-primary)"
-                        style={{ strokeWidth: boardStroke(2.5) }}
-                        strokeDasharray="6 5"
-                        markerEnd={`url(#${markerId}-selected)`}
-                      />
-                    )}
                   </g>
                 </svg>
                 <BoardSnapGuides store={snapStore} zoom={view.zoom} />
@@ -7605,6 +7674,19 @@ export function RoomBoard({
                     tabIndex={-1}
                     transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}
                   />
+                  {linking === null ? null : (
+                    <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
+                      <path
+                        ref={linkPath}
+                        d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
+                        fill="none"
+                        stroke="var(--color-primary)"
+                        style={{ strokeWidth: boardStroke(2.5) }}
+                        strokeDasharray="6 5"
+                        markerEnd={`url(#${markerId}-selected)`}
+                      />
+                    </g>
+                  )}
                 </svg>
                 <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
               </div>
@@ -7854,7 +7936,7 @@ export function RoomBoard({
               aria-hidden
               data-board-overlay
               className="absolute inset-0 z-20 cursor-crosshair"
-              onPointerDown={stopPointer}
+              onPointerDown={pressLineTool}
               onPointerMove={(event) => {
                 if (linking !== null) return drawLinkTo(event);
                 const target = linkTargetAt(event.clientX, event.clientY, null);
@@ -7878,7 +7960,7 @@ export function RoomBoard({
               }}
             >
               {linking === null
-                ? `${touchFirst() ? "Tap" : "Click"} the card the line starts from.`
+                ? `${touchFirst() ? "Tap" : "Click or drag from"} the card the line starts from.`
                 : linking.again?.end === "from"
                   ? `Now ${touchFirst() ? "tap" : "click"} the card the line starts from.`
                   : `Now ${touchFirst() ? "tap" : "click"} the card it points to.`}

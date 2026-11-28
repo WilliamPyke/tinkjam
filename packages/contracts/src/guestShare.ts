@@ -1536,6 +1536,8 @@ export const ThreadGuest = Schema.Struct({
   joinedAt: IsoDateTime,
   /** Set when they joined as a team member: their name then comes from their account. */
   member: Schema.optional(GuestTeamMember),
+  /** The workspace member this person on a cloud board is, once the board knows. */
+  workspaceMemberId: Schema.optional(TrimmedNonEmptyString),
   /** Set once the guest signs in, so the owner knows who they are beyond a typed name. */
   account: Schema.optional(GuestAccount),
   /** The owner lets this guest's messages reach the agent without sending each one. */

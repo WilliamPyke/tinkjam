@@ -84,11 +84,15 @@ export const mentionOf = (person: MentionPerson): RoomBoardMention =>
     : { guestId: GuestId.make(person.guestId), name: person.name };
 
 /**
- * Who can be mentioned: the people on the board, then members of its workspace whose name
- * nobody on the board has, never the person looking.
+ * Who can be mentioned: the people on the board, then members of its workspace not on it, never
+ * the person looking.
  */
 export function mentionPeopleOf(
-  guests: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+  guests: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly workspaceMemberId?: string | undefined;
+  }>,
   members: ReadonlyArray<{
     readonly memberId: string;
     readonly name: string;
@@ -104,8 +108,18 @@ export function mentionPeopleOf(
       name: guest.name,
     }));
   const named = new Set(guests.map((guest) => guest.name.toLowerCase()));
+  const seated = new Set(
+    guests.flatMap((guest) =>
+      guest.workspaceMemberId === undefined ? [] : [guest.workspaceMemberId],
+    ),
+  );
   const others = members
-    .filter((member) => member.you !== true && !named.has(member.name.toLowerCase()))
+    .filter(
+      (member) =>
+        member.you !== true &&
+        !named.has(member.name.toLowerCase()) &&
+        !seated.has(member.memberId),
+    )
     .map((member) => ({
       key: roomMentionKey({ memberId: member.memberId }),
       memberId: member.memberId,

@@ -181,6 +181,7 @@ const seat = (room: CloudRoom, account: string, sessionHash: string, workspaceId
   seatMember(room, {
     account,
     workspaceId,
+    memberId: `member-${account}`,
     sessionHash,
     guestId: GuestId.make(`guest-${account}`),
     name: "Grace",

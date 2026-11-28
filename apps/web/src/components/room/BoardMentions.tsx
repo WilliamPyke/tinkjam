@@ -42,7 +42,11 @@ export function BoardMentionsProvider({
   children,
 }: {
   readonly shareId: string;
-  readonly guests: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly guests: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly workspaceMemberId?: string | undefined;
+  }>;
   /** Who is looking, or null for someone looking on from the view link. */
   readonly viewer: string | null;
   readonly children: ReactNode;
