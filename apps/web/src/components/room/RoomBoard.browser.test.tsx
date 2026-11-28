@@ -113,10 +113,13 @@ async function boardSizedViewport(width = 1100, height = 800) {
 }
 
 /** Reduced motion for a test of where things are, not of how they move; put back when disposed. */
-function stillMotion(): Disposable {
+const stillMotion = () => matchingMedia("(prefers-reduced-motion: reduce)");
+
+/** A media query that matches, as on a device it describes; put back when disposed. */
+function matchingMedia(matched: string): Disposable {
   const before = window.matchMedia;
   window.matchMedia = ((query: string) => {
-    if (query !== "(prefers-reduced-motion: reduce)") return before(query);
+    if (query !== matched) return before(query);
     return {
       matches: true,
       media: query,
@@ -1085,6 +1088,16 @@ describe("RoomBoard drags", () => {
     expect(window.getSelection()?.toString()).toBe("");
   });
 
+  // A text field scrolls on its own, so the board's touch-action stops at it and the browser would
+  // take a finger's drag partway through to scroll the text.
+  it("keeps a finger's drag on a note's text the board's until the text is being written", async () => {
+    await using screen = await renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]).screen;
+    const text = itemIn(screen.container, "note:a").querySelector("textarea")!;
+    expect(getComputedStyle(text).touchAction).toBe("none");
+    text.focus();
+    expect(getComputedStyle(text).touchAction).toBe("auto");
+  });
+
   it("puts a card back when Escape is pressed mid-drag, sending nothing and ending others' view of it", async () => {
     await using _viewport = await boardSizedViewport();
     const onCursor = vi.fn();
@@ -1446,6 +1459,48 @@ describe("RoomBoard keys and pointer", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Hide getting started" }));
     await expect.element(guide).not.toBeInTheDocument();
+  });
+
+  it("keeps a note tapped onto a phone's board where the finger put it", async () => {
+    await using _viewport = await boardSizedViewport(390, 844);
+    using _touch = matchingMedia("(pointer: coarse)");
+    const board = renderBoard([], undefined, { containerSize: { width: 390, height: 780 } });
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Note", exact: true }));
+    const layer = screen.container.querySelector<HTMLElement>('[data-board-place="note"]');
+    if (layer === null) throw new Error("The Note tool did not wait for a click");
+    const box = layer.getBoundingClientRect();
+    await userEvent.click(layer, { position: { x: 200, y: 520 } });
+    await vi.waitFor(() => expect(puts(board.onChange)).toHaveLength(1));
+    const card = screen.container.querySelector("[data-board-item^='note:']");
+    if (card === null) throw new Error("The board did not draw the note");
+    // Where the finger was is still on the note, so a drag from there takes it.
+    const drawn = card.getBoundingClientRect();
+    expect(box.top + 520).toBeGreaterThan(drawn.top);
+    expect(box.top + 520).toBeLessThan(drawn.bottom);
+  });
+
+  it("moves a note written in on a phone clear of the selection bar and the zoom controls", async () => {
+    await using _viewport = await boardSizedViewport(390, 844);
+    using _touch = matchingMedia("(pointer: coarse)");
+    rememberRoomBoardView("type-test:low", { x: 0, y: 0, zoom: 1 });
+    const board = renderBoard([{ id: "a", text: "Low", x: 100, y: 520 }], "type-test:low", {
+      containerSize: { width: 390, height: 780 },
+    });
+    await using screen = await board.screen;
+    const note = screen.container.querySelector<HTMLElement>(`[data-board-item="note:a"]`);
+    if (note === null) throw new Error("The board did not draw the note");
+    await userEvent.click(note, { position: { x: 150, y: 60 } });
+    const bar = screen.container.querySelector("[data-selection-bar][data-selection-docked]");
+    if (bar === null) throw new Error("The selection bar did not dock");
+    note.querySelector("textarea")!.focus();
+    const chrome = [bar, ...screen.container.querySelectorAll('[data-board-chrome="bottom"]')];
+    await vi.waitFor(() => {
+      const drawn = note.getBoundingClientRect();
+      for (const element of chrome) {
+        expect(drawn.bottom).toBeLessThanOrEqual(element.getBoundingClientRect().top);
+      }
+    });
   });
 
   it("adds the Note tool's note centred where the board is clicked next, at any zoom, ready to write in", async () => {

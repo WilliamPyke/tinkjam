@@ -9,6 +9,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { boardTouchFirst } from "../room/roomBoard.logic";
 
 // Boards made in this tab whose name is not yet confirmed: they open with the name being edited,
 // so the first keys typed name the board instead of reaching a prompt. A reload forgets them.
@@ -34,8 +35,9 @@ export function BoardTitle({
   readonly rename?: (title: string) => Promise<string | null>;
 }) {
   // A new board's shell can arrive after it opens, so its draft starts from the name it was made with.
-  const [draft, setDraft] = useState<string | null>(
-    () => boardsToName.get(boardKey(threadRef)) ?? null,
+  // On a touch screen the keyboard would open over the empty board: the name waits for a tap.
+  const [draft, setDraft] = useState<string | null>(() =>
+    boardTouchFirst() ? null : (boardsToName.get(boardKey(threadRef)) ?? null),
   );
   const [cut, setCut] = useState(false);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {

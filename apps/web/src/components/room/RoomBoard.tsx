@@ -1658,7 +1658,7 @@ export function RoomBoard({
     };
   }, []);
   // A phone's keyboard covers the lower part of the board: the field typed in is panned into what
-  // it leaves in sight, below the header.
+  // it leaves in sight, below the header and above the zoom controls and a docked selection bar.
   const keepTypingInSight = useStableCallback(() => {
     const viewport = window.visualViewport;
     const surface = surfaceRef.current;
@@ -1674,10 +1674,19 @@ export function RoomBoard({
     ) {
       return;
     }
-    const top = Math.max(0, viewport.offsetTop - area.top, chromeCoverOf(surface).top);
-    const bottom = Math.min(area.height, viewport.offsetTop + viewport.height - area.top);
+    const cover = chromeCoverOf(surface);
+    const bar = surface.parentElement?.querySelector("[data-selection-bar][data-selection-docked]");
+    const top = Math.max(0, viewport.offsetTop - area.top, cover.top);
+    const bottom = Math.min(
+      area.height - cover.bottom,
+      bar === null || bar === undefined ? area.height : bar.getBoundingClientRect().top - area.top,
+      viewport.offsetTop + viewport.height - area.top,
+    );
     if (bottom - top < 48) return;
-    const drawn = field.getBoundingClientRect();
+    // The whole card where it fits, else the field.
+    const card = field.closest("[data-board-item]")?.getBoundingClientRect();
+    const drawn =
+      card !== undefined && card.height <= bottom - top ? card : field.getBoundingClientRect();
     const rect = clientRectToBoard(view, area, {
       x: drawn.left,
       y: drawn.top,
@@ -1697,6 +1706,10 @@ export function RoomBoard({
     viewport.addEventListener("resize", keepTypingInSight);
     return () => viewport.removeEventListener("resize", keepTypingInSight);
   }, [keepTypingInSight]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a keyboard that shrinks the page moves the docked chrome, which is only where it lands once the smaller board is laid out
+  useEffect(() => {
+    if (surfaceSize !== null && touchFirst()) keepTypingInSight();
+  }, [keepTypingInSight, surfaceSize]);
   // The board opens showing every card, once: after that the view is the viewer's to move. A
   // board just made from a template waits for its cards, which can reach it after it opens.
   const [fitAwaits] = useState(() => (viewKey === undefined ? 0 : roomBoardFitAwaits(viewKey)));
@@ -3180,6 +3193,7 @@ export function RoomBoard({
   const newNote = (
     fields: Partial<Pick<RoomBoardNote, "kind" | "url" | "text" | "mark">>,
     at: BoardPoint,
+    pointed = false,
   ) => {
     const id = randomUUID();
     const value = settleBoardValue({
@@ -3197,9 +3211,10 @@ export function RoomBoard({
     if (fields.kind === undefined && value.text === "") justAdded.current = id;
     const size = boardNewNoteSize(fields.kind, fields.url);
     const rect = { x: value.x, y: value.y, width: size.w, height: size.h };
-    if (touchFirst() && (fields.kind === undefined || fields.kind === "task"))
-      revealForTyping(rect);
-    else reveal(rect, true);
+    // A card put where a finger pointed stays under it: the keyboard, once it opens, moves the board.
+    if (touchFirst() && (fields.kind === undefined || fields.kind === "task")) {
+      if (!pointed) revealForTyping(rect);
+    } else reveal(rect, true);
     return id;
   };
   // A note typed on a phone shows below the header, where its keyboard leaves the board in sight.
@@ -3223,6 +3238,7 @@ export function RoomBoard({
     return newNote(
       fields,
       wanted ?? freeSpot(fields.kind, boardNewNoteSize(fields.kind, fields.url)),
+      wanted !== undefined,
     );
   };
   // Draws the card added at once and puts the caret in its text, so what is typed next goes there
@@ -6659,9 +6675,10 @@ export function RoomBoard({
             // Select mode's drag draws the box; the grab cursor is only for boards one cannot edit,
             // where a drag still pans, and while the hand tool or Space overrides it inline.
             canEdit ? "cursor-default" : "cursor-grab active:cursor-grabbing",
-            // A resting finger never selects text or opens the browser's callout; a card it picked
-            // up lifts a little.
-            "data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg [&_[data-board-lifted]]:outline-2 [&_[data-board-lifted]]:-outline-offset-2 [&_[data-board-lifted]]:outline-primary/60",
+            // A note's text field scrolls itself, so until it is written in a finger's drag on it
+            // would be the browser's. A resting finger never selects text or opens the browser's
+            // callout; a card it picked up lifts a little.
+            "[&_[data-board-rest]:not(:focus)]:touch-none data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg [&_[data-board-lifted]]:outline-2 [&_[data-board-lifted]]:-outline-offset-2 [&_[data-board-lifted]]:outline-primary/60",
             following !== null && "transition-[background-position,background-size] duration-200",
             // Laid out still under the Plan, so Show on board finds each card where it is.
             planShown && "absolute inset-x-0 top-14 bottom-0 invisible",
