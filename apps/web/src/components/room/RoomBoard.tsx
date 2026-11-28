@@ -1191,6 +1191,7 @@ export function RoomBoard({
   onRefreshPullRequest,
   boxPullRequestUrl,
   stopBox,
+  resumeBox,
   boxChatDeleter,
   boxRunEnd,
   roomModel,
@@ -1331,6 +1332,10 @@ export function RoomBoard({
   readonly boxPullRequestUrl?: ((boxId: string) => string | undefined) | undefined;
   /** Stops the run of a box's agent, where this viewer may: absent for a box they may not. */
   readonly stopBox?:
+    | ((boxId: string) => (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined)
+    | undefined;
+  /** Runs a box's queue a Stop paused, where this viewer may: absent for a box they may not. */
+  readonly resumeBox?:
     | ((boxId: string) => (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined)
     | undefined;
   /** Deletes a box's chat, where it is this viewer's own here: absent for a box whose it is not. */
@@ -5568,6 +5573,7 @@ export function RoomBoard({
           fallback={fallback}
           approval={renderBoxApproval?.(box.id)}
           onStop={stopBox?.(box.id)}
+          onResume={resumeBox?.(box.id)}
           ended={boxRunEnd?.(box.id)?.outcome ?? (boxAnswered(box.id) ? "done" : undefined)}
         />
         {work === undefined ? null : (
@@ -9068,7 +9074,10 @@ function BoardNote({
               {box.body}
             </BoardScrollTail>
             {box.footer === undefined ? null : (
-              <div className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">
+              <div
+                data-board-controls
+                className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
+              >
                 {box.footer}
               </div>
             )}
@@ -9312,7 +9321,9 @@ function BoardCard({
         {children}
       </BoardScrollTail>
       {footer === undefined ? null : (
-        <div className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">{footer}</div>
+        <div data-board-controls className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">
+          {footer}
+        </div>
       )}
       <ItemHandles
         from={cardRef(id)}

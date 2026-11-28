@@ -57,7 +57,7 @@ import { BoardChatPanel, BoardChatPanelNote } from "./BoardChatPanel";
 import { BoardSharing } from "./BoardSharing";
 import { BoardThreadPicker } from "./BoardThreadPicker";
 import { BoardModelPicker, ThreadBoardModelPicker, composerDraftPick } from "./BoardModelPicker";
-import { boardAgentEndOf } from "./boardAgents.logic";
+import { boardAgentEndOf, boardQueuedRunToRemove } from "./boardAgents.logic";
 import {
   type BoardLocalModelPick,
   boardBoxModelPick,
@@ -405,16 +405,32 @@ export function ThreadRoomBoard({
     return ref === null ? undefined : () => void deleteThread(ref);
   };
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, "stop the agent");
+  const cancelQueuedRun = useAtomCommand(threadEnvironment.cancelQueuedRun, {
+    reportFailure: false,
+  });
+  const resumeQueue = useAtomCommand(threadEnvironment.resumeThreadQueue, {
+    reportFailure: false,
+  });
   // The owner's agent runs their own boxes and the guests' requests they sent, in the box's thread.
+  // Stop on a prompt still waiting its turn takes it out of the queue; there is no run to stop.
   const stopBox = (boxId: string) => {
+    const ref = boxThreadRef(boxId);
+    if (ref === null) return undefined;
+    return () => {
+      const runId = boardQueuedRunToRemove(live.box(boxId));
+      return runId === undefined
+        ? interruptTurn({ environmentId: ref.environmentId, input: { threadId: ref.threadId } })
+        : cancelQueuedRun({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, runId },
+          });
+    };
+  };
+  const resumeBox = (boxId: string) => {
     const ref = boxThreadRef(boxId);
     return ref === null
       ? undefined
-      : () =>
-          interruptTurn({
-            environmentId: ref.environmentId,
-            input: { threadId: ref.threadId },
-          });
+      : () => resumeQueue({ environmentId: ref.environmentId, input: { threadId: ref.threadId } });
   };
   const requests = useGuestMessageResolver(threadRef);
   const resolveRequest = (message: ThreadGuestMessage, decision: "send" | "dismiss") =>
@@ -591,6 +607,7 @@ export function ThreadRoomBoard({
               openingPullRequest={openingPullRequest}
               onPromptBox={canPrompt ? promptBox : undefined}
               stopBox={canPrompt ? stopBox : undefined}
+              resumeBox={canPrompt ? resumeBox : undefined}
               boxChatDeleter={boxChatDeleter}
               boxRunEnd={boxRunEnd}
               roomModel={

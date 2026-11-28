@@ -138,6 +138,8 @@ interface TrackedRun {
   work: Exclude<RoomBoxProgress["phase"], "approval">;
   /** The run's requests waiting on the owner: an approval, or an answer to a question. */
   readonly waitingOn: Set<string>;
+  /** Queued behind a queue its owner must resume, as after a Stop. */
+  held: boolean;
   detail: string | undefined;
   sharedDetail: string | undefined;
   preview: string | undefined;
@@ -165,6 +167,8 @@ const progressOf = (run: TrackedRun): RoomBoxProgress => {
     ...(run.model === undefined ? {} : { model: run.model }),
     ...(run.prompt === "" ? {} : { prompt: run.prompt }),
     ...(run.askedBy === undefined ? {} : { askedBy: run.askedBy }),
+    runId: run.runId,
+    ...(phase === "queued" && run.held ? { held: true } : {}),
   };
 };
 
@@ -176,7 +180,7 @@ const guestRoomBoxProgress = (
   progress: RoomBoxProgress,
   sharedDetail: string | undefined,
 ): RoomBoxProgress => {
-  const { detail: _detail, ...rest } = progress;
+  const { detail: _detail, runId: _runId, ...rest } = progress;
   return progress.boxId === ROOM_BOARD_ROOM_BOX && sharedDetail !== undefined
     ? { ...rest, detail: sharedDetail }
     : rest;
@@ -971,6 +975,7 @@ const make = Effect.gen(function* () {
           startedAt: DateTime.formatIso(run.startedAt ?? run.requestedAt),
           work: workOf(run.status, undefined),
           waitingOn: new Set(),
+          held: run.queueHeld === true,
           detail: undefined,
           sharedDetail: undefined,
           preview: undefined,
@@ -983,6 +988,14 @@ const make = Effect.gen(function* () {
         return yield* publish(entry, false);
       }
       const work = workOf(run.status, known.work);
+      const held = run.queueHeld === true;
+      if (held !== known.held) {
+        known.work = work;
+        known.held = held;
+        // Paused and resumed show at once, like waiting on the owner.
+        known.publishedAt = yield* nowMillis;
+        return yield* publish(known, false);
+      }
       if (work === known.work) return;
       known.work = work;
       return yield* show(known);

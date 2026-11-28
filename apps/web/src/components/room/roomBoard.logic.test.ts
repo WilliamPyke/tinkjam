@@ -297,8 +297,20 @@ describe("selectionBarSpot", () => {
       cards: [{ x: 0, y: 600, width: 1000, height: 100 }],
       spot: { left: 350, top: 660 },
     },
-  ])("$name", ({ selection, cover, cards, spot }) => {
-    expect(selectionBarSpot(selection, bar, board, cover, cards)).toEqual(spot);
+    {
+      name: "goes below rather than over an agent box's prompt and model just above",
+      selection: { x: 400, y: 300, width: 200, height: 100 },
+      controls: [{ x: 380, y: 230, width: 320, height: 60 }],
+      spot: { left: 350, top: 408 },
+    },
+    {
+      name: "sits above anyway when every spot covers a box's controls",
+      selection: { x: 400, y: 300, width: 200, height: 100 },
+      controls: [{ x: 0, y: 0, width: 1000, height: 700 }],
+      spot: { left: 350, top: 260 },
+    },
+  ])("$name", ({ selection, cover, cards, controls, spot }) => {
+    expect(selectionBarSpot(selection, bar, board, cover, cards, controls)).toEqual(spot);
   });
 });
 
@@ -3062,6 +3074,13 @@ describe("box progress", () => {
       boardProgressLine({ phase: "writing", model: "Claude Opus 4.5", startedAt }, at(65)),
     ).toBe("Writing · Claude Opus 4.5 · 1m 05s");
     expect(boardProgressLine({ phase: "thinking", startedAt }, at(-3))).toBe("Thinking · 0s");
+    // A queue paused by a Stop waits on its owner, so how long it has waited says nothing.
+    expect(
+      boardProgressLine(
+        { phase: "queued", held: true, model: "Claude Opus 4.5", startedAt },
+        at(720),
+      ),
+    ).toBe("Paused · Claude Opus 4.5");
     expect(formatBoardElapsed(8_900)).toBe("8s");
     expect(formatBoardElapsed(3_840_000)).toBe("1h 04m");
   });

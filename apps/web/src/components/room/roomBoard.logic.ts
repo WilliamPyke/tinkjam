@@ -3379,14 +3379,17 @@ export function formatBoardElapsed(ms: number): string {
 
 /** A run's status line: its phase, its model, and how long it has run at `now`. */
 export const boardProgressLine = (
-  progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt">,
+  progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt" | "held">,
   now: number,
 ): string =>
-  [
-    boardProgressPhase(progress),
-    progress.model,
-    formatBoardElapsed(now - Date.parse(progress.startedAt)),
-  ]
+  (progress.phase === "queued" && progress.held === true
+    ? ["Paused", progress.model]
+    : [
+        boardProgressPhase(progress),
+        progress.model,
+        formatBoardElapsed(now - Date.parse(progress.startedAt)),
+      ]
+  )
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");
 
@@ -3900,10 +3903,9 @@ export function boardSelectionItems(
 const SELECTION_BAR_GAP = 8;
 
 /**
- * Where the selection's bar goes, in board screen pixels: centred above the cards, else below,
- * else beside them (right, then left), else docked at the board's bottom, as near the middle as it
- * goes without covering a selected card (`cards`), or in the middle when nowhere is clear; always
- * clear of the chrome floating over the board (`cover`, how far it reaches in from each edge).
+ * Where the selection's bar goes, in board pixels: above the cards, below, right or left, the first
+ * clear of other cards' controls (`controls`), else docked at the bottom beside selected `cards`;
+ * always clear of the chrome floating over the board (`cover`, its reach in from each edge).
  */
 export function selectionBarSpot(
   selection: BoardRect,
@@ -3914,6 +3916,7 @@ export function selectionBarSpot(
     bottom: 0,
   },
   cards: ReadonlyArray<BoardRect> = [],
+  controls: ReadonlyArray<BoardRect> = [],
 ): { readonly left: number; readonly top: number } {
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
   const highest = cover.top + SELECTION_BAR_GAP;
@@ -3922,14 +3925,26 @@ export function selectionBarSpot(
   const rightmost = Math.max(leftmost, board.width - SELECTION_BAR_GAP - bar.width);
   const centred = clamp(selection.x + selection.width / 2 - bar.width / 2, leftmost, rightmost);
   const above = selection.y - SELECTION_BAR_GAP - bar.height;
-  if (above >= highest) return { left: centred, top: Math.min(above, lowest) };
   const below = selection.y + selection.height + SELECTION_BAR_GAP;
-  if (below <= lowest) return { left: centred, top: below };
   const besideTop = clamp(selection.y, highest, lowest);
   const right = selection.x + selection.width + SELECTION_BAR_GAP;
-  if (right <= rightmost) return { left: right, top: besideTop };
   const left = selection.x - SELECTION_BAR_GAP - bar.width;
-  if (left >= leftmost) return { left, top: besideTop };
+  const spots = [
+    ...(above >= highest ? [{ left: centred, top: Math.min(above, lowest) }] : []),
+    ...(below <= lowest ? [{ left: centred, top: below }] : []),
+    ...(right <= rightmost ? [{ left: right, top: besideTop }] : []),
+    ...(left >= leftmost ? [{ left, top: besideTop }] : []),
+  ];
+  const covers = (spot: { readonly left: number; readonly top: number }) =>
+    controls.some(
+      (rect) =>
+        spot.left < rect.x + rect.width &&
+        spot.left + bar.width > rect.x &&
+        spot.top < rect.y + rect.height &&
+        spot.top + bar.height > rect.y,
+    );
+  const spot = spots.find((candidate) => !covers(candidate)) ?? spots[0];
+  if (spot !== undefined) return spot;
   const middle = clamp((board.width - bar.width) / 2, leftmost, rightmost);
   const blocked = cards
     .filter((card) => card.y < lowest + bar.height && card.y + card.height > lowest)

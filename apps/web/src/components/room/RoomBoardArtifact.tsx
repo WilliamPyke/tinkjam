@@ -503,7 +503,7 @@ function ArtifactMarkField({
 export function BoardProgressLine({
   progress,
 }: {
-  readonly progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt">;
+  readonly progress: Pick<RoomBoxProgress, "phase" | "detail" | "model" | "startedAt" | "held">;
 }) {
   const now = useBoardNow();
   return <>{boardProgressLine(progress, now)}</>;

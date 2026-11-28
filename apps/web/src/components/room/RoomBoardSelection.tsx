@@ -216,6 +216,16 @@ export function SelectionBar({
       return [new DOMRect(drawn.left, top, drawn.width, drawn.bottom - top)];
     });
     if (rects.length === 0) return;
+    const local = (rect: DOMRect) => ({
+      x: rect.left - area.left,
+      y: rect.top - area.top,
+      width: rect.width,
+      height: rect.height,
+    });
+    // Another box's prompt and model, which the bar would make hard to reach.
+    const controls = [...board.querySelectorAll("[data-board-controls]")]
+      .filter((element) => element.closest("[data-board-selected]") === null)
+      .map((element) => local(element.getBoundingClientRect()));
     const left = Math.min(...rects.map((rect) => rect.left));
     const top = Math.min(...rects.map((rect) => rect.top));
     const spot = selectionBarSpot(
@@ -232,12 +242,8 @@ export function SelectionBar({
         bottom: reach("bottom"),
         left: board.parentElement === null ? 0 : boardRailReach(board.parentElement, area.left),
       },
-      rects.map((rect) => ({
-        x: rect.left - area.left,
-        y: rect.top - area.top,
-        width: rect.width,
-        height: rect.height,
-      })),
+      rects.map(local),
+      controls,
     );
     bar.style.left = `${spot.left}px`;
     bar.style.top = `${spot.top}px`;
