@@ -15,6 +15,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-11-28",
     title: "Questions stay in view, and Delete sits beside Share",
     items: [
+      "On a phone, dragging a note with a finger moves it all the way, and a note you add stays where you tapped.",
+      "On a phone, a note you are writing in stays clear of the header, the zoom buttons and the selection bar. A new board no longer opens the keyboard on its title.",
+      "The selection bar no longer covers an agent box's prompt or model, and the Latest button sits under a reply.",
       "With the Line tool, press on one card and drag to another to draw a line. Clicking one card and then the other still works.",
       "The line you are drawing shows above the cards, and a selected line's buttons stay clear of it.",
       "Resolving a comment offers Undo, and the Resolved button is clearer.",
