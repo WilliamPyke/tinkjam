@@ -8992,7 +8992,10 @@ function BoardNote({
               {box.body}
             </BoardScrollTail>
             {box.footer === undefined ? null : (
-              <div className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">
+              <div
+                data-board-controls
+                className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
+              >
                 {box.footer}
               </div>
             )}
@@ -9236,7 +9239,9 @@ function BoardCard({
         {children}
       </BoardScrollTail>
       {footer === undefined ? null : (
-        <div className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">{footer}</div>
+        <div data-board-controls className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">
+          {footer}
+        </div>
       )}
       <ItemHandles
         from={cardRef(id)}

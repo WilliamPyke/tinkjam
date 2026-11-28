@@ -297,8 +297,20 @@ describe("selectionBarSpot", () => {
       cards: [{ x: 0, y: 600, width: 1000, height: 100 }],
       spot: { left: 350, top: 660 },
     },
-  ])("$name", ({ selection, cover, cards, spot }) => {
-    expect(selectionBarSpot(selection, bar, board, cover, cards)).toEqual(spot);
+    {
+      name: "goes below rather than over an agent box's prompt and model just above",
+      selection: { x: 400, y: 300, width: 200, height: 100 },
+      controls: [{ x: 380, y: 230, width: 320, height: 60 }],
+      spot: { left: 350, top: 408 },
+    },
+    {
+      name: "sits above anyway when every spot covers a box's controls",
+      selection: { x: 400, y: 300, width: 200, height: 100 },
+      controls: [{ x: 0, y: 0, width: 1000, height: 700 }],
+      spot: { left: 350, top: 260 },
+    },
+  ])("$name", ({ selection, cover, cards, controls, spot }) => {
+    expect(selectionBarSpot(selection, bar, board, cover, cards, controls)).toEqual(spot);
   });
 });
 
