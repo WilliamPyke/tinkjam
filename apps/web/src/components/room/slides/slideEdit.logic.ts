@@ -1,12 +1,16 @@
 import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
 
+import { slideArranged } from "./slideArrange.logic";
 import { slideEditPage } from "./slideEditFrame";
+import { slidePageWithMotion } from "./slideMotionPage";
 
 /** What tells the slide editor's messages from a slide page's own. */
 export const SLIDE_EDIT_SOURCE = "tinkjam-slide-edit";
 export const SLIDE_WIDTH = 1920;
 export const SLIDE_HEIGHT = 1080;
 export const SLIDE_FULL = "This slide is full. Remove something first.";
+/** Room around the slide inside the editing frame, in slide pixels, so handles near an edge show. */
+export const SLIDE_EDIT_MARGIN = 240;
 
 /** The longest section a frame may send: more than a slide can hold, so the editor can say so. */
 const SECTION_MAX_LENGTH = ROOM_ARTIFACT_MAX_LENGTH * 4;
@@ -96,7 +100,8 @@ function disarm(root: Element) {
 
 const FRAME_STYLE = `html,body{margin:0!important;padding:0!important;overflow:hidden!important}
 body>section{position:relative;width:${SLIDE_WIDTH}px;height:${SLIDE_HEIGHT}px;overflow:hidden;margin:0}`;
-const EDIT_STYLE = `body{-webkit-user-select:none;user-select:none}
+const EDIT_STYLE = `html{color-scheme:light!important;background:transparent!important}
+body{-webkit-user-select:none;user-select:none;background:transparent!important;padding:${SLIDE_EDIT_MARGIN}px!important}
 section,section *{cursor:inherit!important;pointer-events:auto!important}
 [contenteditable]{-webkit-user-select:text!important;user-select:text!important;cursor:text!important;outline:none!important}`;
 
@@ -131,7 +136,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     htmlMax: SECTION_MAX_LENGTH,
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
-  })})}catch(error){}`;
+  })},${slideArranged.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -145,10 +150,16 @@ export function slideEditSection(body: string): string {
   return section.outerHTML;
 }
 
-/** A slide's page without its section, to tell whether two versions differ only in the slide. */
+/**
+ * A slide's page without its section, name and notes, to tell whether two versions differ only in
+ * what the editing frame can take in without loading again.
+ */
 export function slideFrame(body: string): string {
   const doc = parse(body);
   sectionOf(doc)?.replaceWith(doc.createElement("section"));
+  for (const extra of Array.from(doc.querySelectorAll('title, meta[name="tinkjam-notes" i]'))) {
+    extra.remove();
+  }
   return serialize(doc);
 }
 
@@ -158,6 +169,24 @@ export function slideStillDocument(body: string): string {
   disarm(doc.documentElement);
   quietHead(doc, "script-src 'none'; object-src 'none'; base-uri 'none'", FRAME_STYLE);
   return serialize(doc);
+}
+
+/**
+ * A slide's page for playing its animations in the editor: none of its own scripts or handlers,
+ * only the motion script, which the policy lets run by its `nonce`.
+ */
+export function slidePreviewDocument(body: string, nonce: string): string {
+  const doc = parse(body);
+  disarm(doc.documentElement);
+  quietHead(
+    doc,
+    `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; form-action 'none'`,
+    `${FRAME_STYLE}
+html{color-scheme:light}`,
+  );
+  const page = slidePageWithMotion(serialize(doc));
+  const at = page.lastIndexOf("<script>try{");
+  return at < 0 ? page : `${page.slice(0, at)}<script nonce="${nonce}">${page.slice(at + 8)}`;
 }
 
 /**
@@ -188,9 +217,8 @@ export function slidePageWithSection(base: string, sectionHtml: string): string 
       continue;
     }
     const keepIndex = el.getAttribute(KEEP);
-    for (const name of el.getAttributeNames()) {
-      if (name.startsWith("data-tj-")) el.removeAttribute(name);
-    }
+    el.removeAttribute(KEEP);
+    el.removeAttribute(SCRIPT);
     if (keepIndex === null) continue;
     for (const [name, value] of kept.attributes[Number(keepIndex)] ?? []) {
       el.setAttribute(name, value);
@@ -206,10 +234,18 @@ export const slideFits = (body: string) => body.length <= ROOM_ARTIFACT_MAX_LENG
 const escapeAttribute = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export type SlideInsertKind = "text" | "note" | "rectangle" | "ellipse";
+export type SlideInsertKind = "text" | "note" | "rectangle" | "ellipse" | "line" | "arrow";
 
 /** A new element for a slide, with inline styles only; the frame puts it in the middle. */
 export function slideInsertHtml(kind: SlideInsertKind): string {
+  if (kind === "line" || kind === "arrow") {
+    const tip =
+      kind === "arrow"
+        ? `<path data-tj-tip="504" data-tj-tip-y="24" d="M504 24L480 35L480 13Z" fill="#17141c"/>`
+        : "";
+    const end = kind === "arrow" ? 490 : 504;
+    return `<svg data-tj-line="" width="528" height="48" viewBox="0 0 528 48" style="position:absolute;left:0px;top:0px;width:528px;height:48px;overflow:visible"><line x1="24" y1="24" x2="${end}" y2="24" stroke="transparent" stroke-width="24"/><line x1="24" y1="24" x2="${end}" y2="24" stroke="#17141c" stroke-width="6" stroke-linecap="round"/>${tip}</svg>`;
+  }
   if (kind === "text") {
     return `<p style="position:absolute;left:0px;top:0px;width:720px;margin:0;font:400 32px/1.35 'Instrument Sans',Arial,sans-serif;color:#17141c">Text</p>`;
   }
@@ -245,14 +281,28 @@ export function slideImageHtml(
   return `<img src="${escapeAttribute(url)}" alt="" style="position:absolute;left:0px;top:0px;width:${width}px;height:${Math.round(width * ratio)}px;margin:0;object-fit:cover">`;
 }
 
-export type SlideElementKind = "text" | "note" | "shape" | "image" | "other" | "group";
+export type SlideElementKind =
+  | "text"
+  | "note"
+  | "shape"
+  | "image"
+  | "line"
+  | "group"
+  | "other"
+  | "many";
 export type SlideAlign = "left" | "center" | "right";
+export type SlideList = "none" | "bullets" | "numbers";
+export type SlideSizing = "auto-width" | "auto-height" | "fixed";
 
-/** What is selected in the frame: enough for the toolbar, read from the frame and checked. */
+/** What is selected in the frame: enough for the panel, read from the frame and checked. */
 export interface SlideSelection {
   readonly count: number;
   readonly kind: SlideElementKind | null;
   readonly editing: boolean;
+  /** Whether a group is open for editing what is inside it. */
+  readonly inGroup: boolean;
+  /** The selected elements as indexes among the section's children (a group's, inside one). */
+  readonly indexes: ReadonlyArray<number>;
   readonly box: {
     readonly x: number;
     readonly y: number;
@@ -263,23 +313,66 @@ export interface SlideSelection {
     readonly size: number;
     readonly weight: number;
     readonly italic: boolean;
+    readonly underline: boolean;
     /** `#rrggbb`, or empty when it cannot be told. */
     readonly color: string;
     readonly align: SlideAlign;
+    readonly lineHeight: number;
+    readonly letterSpacing: number;
+    /** Null where the element's markup is too rich to turn into a list and back. */
+    readonly list: SlideList | null;
+    readonly sizing: SlideSizing;
   } | null;
-  /** `#rrggbb`, empty for none, or null where fill does not apply. */
+  /** `#rrggbb`, empty for none, or null where fill does not apply. A line's colour. */
   readonly fill: string | null;
+  readonly border: { readonly color: string; readonly width: number } | null;
+  readonly shadow: boolean | null;
   readonly radius: number | null;
+  readonly rotation: number | null;
+  /** 0 to 100. */
+  readonly opacity: number | null;
+  readonly flip: { readonly x: boolean; readonly y: boolean };
+  readonly image: { readonly fit: "cover" | "contain"; readonly src: string } | null;
+  readonly line: { readonly width: number; readonly arrow: boolean } | null;
+  readonly locked: boolean;
+  readonly hidden: boolean;
   /** The slide's own background, `#rrggbb` or empty. */
   readonly background: string;
 }
 
 export type SlideFrameMessage =
   | { readonly type: "ready" | "undo" | "redo" | "paste" | "full" }
-  | { readonly type: "section" | "copy"; readonly html: string }
-  | { readonly type: "selection"; readonly selection: SlideSelection };
+  | { readonly type: "section"; readonly html: string; readonly tag: string | null }
+  | { readonly type: "copy"; readonly html: string }
+  | { readonly type: "selection"; readonly selection: SlideSelection }
+  | { readonly type: "menu"; readonly x: number; readonly y: number; readonly on: boolean }
+  | {
+      readonly type: "wheel";
+      readonly dx: number;
+      readonly dy: number;
+      readonly zoom: boolean;
+      readonly x: number;
+      readonly y: number;
+    }
+  | { readonly type: "pan"; readonly dx: number; readonly dy: number }
+  | {
+      readonly type: "unheard";
+      readonly key: string;
+      readonly shift: boolean;
+      readonly mod: boolean;
+      readonly alt: boolean;
+    };
 
-const KINDS: ReadonlyArray<SlideElementKind> = ["text", "note", "shape", "image", "other", "group"];
+const KINDS: ReadonlyArray<SlideElementKind> = [
+  "text",
+  "note",
+  "shape",
+  "image",
+  "line",
+  "group",
+  "other",
+  "many",
+];
 
 const colorOf = (value: unknown): string =>
   typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
@@ -291,6 +384,94 @@ const numberIn = (value: unknown, least: number, most: number): number | null =>
 
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
   typeof value === "object" && value !== null ? { ...value } : null;
+
+const oneOf = <Value extends string>(list: ReadonlyArray<Value>, value: unknown): Value | null =>
+  list.find((known) => known === value) ?? null;
+
+function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | null {
+  const count = numberIn(said.count, 0, 10_000);
+  if (count === null) return null;
+  const kind = oneOf(KINDS, said.kind);
+  const box = recordOf(said.box);
+  const boxed =
+    box === null
+      ? null
+      : {
+          x: numberIn(box.x, -FRAME_REACH, FRAME_REACH),
+          y: numberIn(box.y, -FRAME_REACH, FRAME_REACH),
+          width: numberIn(box.width, 0, FRAME_REACH),
+          height: numberIn(box.height, 0, FRAME_REACH),
+        };
+  const text = recordOf(said.text);
+  const size = text === null ? null : numberIn(text.size, 1, 2_000);
+  const weight = text === null ? null : numberIn(text.weight, 1, 1_000);
+  const border = recordOf(said.border);
+  const flip = recordOf(said.flip);
+  const image = recordOf(said.image);
+  const line = recordOf(said.line);
+  const src = typeof image?.src === "string" ? slideImageAddress(image.src) : null;
+  const indexes = Array.isArray(said.indexes)
+    ? said.indexes
+        .slice(0, 500)
+        .filter(
+          (index): index is number =>
+            typeof index === "number" && Number.isInteger(index) && index >= 0 && index < 10_000,
+        )
+    : [];
+  return {
+    count: Math.round(count),
+    kind: count === 0 ? null : kind,
+    editing: said.editing === true,
+    inGroup: said.inGroup === true,
+    indexes,
+    box:
+      boxed === null ||
+      boxed.x === null ||
+      boxed.y === null ||
+      boxed.width === null ||
+      boxed.height === null
+        ? null
+        : { x: boxed.x, y: boxed.y, width: boxed.width, height: boxed.height },
+    text:
+      text === null || size === null || weight === null
+        ? null
+        : {
+            size: Math.round(size * 10) / 10,
+            weight: Math.round(weight),
+            italic: text.italic === true,
+            underline: text.underline === true,
+            color: colorOf(text.color),
+            align: text.align === "center" || text.align === "right" ? text.align : "left",
+            lineHeight: Math.round((numberIn(text.lineHeight, 0.5, 4) ?? 1.2) * 100) / 100,
+            letterSpacing: Math.round((numberIn(text.letterSpacing, -50, 200) ?? 0) * 10) / 10,
+            list: oneOf(["none", "bullets", "numbers"] as const, text.list),
+            sizing: oneOf(["auto-width", "auto-height", "fixed"] as const, text.sizing) ?? "fixed",
+          },
+    fill: said.fill === null || said.fill === undefined ? null : colorOf(said.fill),
+    border:
+      border === null
+        ? null
+        : { color: colorOf(border.color), width: Math.round(numberIn(border.width, 0, 200) ?? 0) },
+    shadow: typeof said.shadow === "boolean" ? said.shadow : null,
+    radius: numberIn(said.radius, 0, 2_000),
+    rotation: numberIn(said.rotation, -360, 360),
+    opacity: numberIn(said.opacity, 0, 100),
+    flip: { x: flip?.x === true, y: flip?.y === true },
+    image:
+      image === null
+        ? null
+        : { fit: image.fit === "contain" ? "contain" : "cover", src: src ?? "" },
+    line:
+      line === null
+        ? null
+        : { width: Math.round(numberIn(line.width, 1, 80) ?? 6), arrow: line.arrow === true },
+    locked: said.locked === true,
+    hidden: said.hidden === true,
+    background: colorOf(said.background),
+  };
+}
+
+const KEY_MAX_LENGTH = 20;
 
 /**
  * What the editing frame posted, read as untrusted: every field is checked and capped, nothing is
@@ -310,54 +491,302 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     return { type };
   }
   if (type === "section" || type === "copy") {
-    return typeof said.html === "string" && said.html.length <= SECTION_MAX_LENGTH
-      ? { type, html: said.html }
+    if (typeof said.html !== "string" || said.html.length > SECTION_MAX_LENGTH) return null;
+    if (type === "copy") return { type, html: said.html };
+    const tag = typeof said.tag === "string" && said.tag.length <= 80 ? said.tag : null;
+    return { type, html: said.html, tag };
+  }
+  if (type === "menu") {
+    const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);
+    const y = numberIn(said.y, -FRAME_REACH, FRAME_REACH);
+    return x === null || y === null ? null : { type, x, y, on: said.on === true };
+  }
+  if (type === "wheel") {
+    const dx = numberIn(said.dx, -FRAME_REACH, FRAME_REACH);
+    const dy = numberIn(said.dy, -FRAME_REACH, FRAME_REACH);
+    const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);
+    const y = numberIn(said.y, -FRAME_REACH, FRAME_REACH);
+    return dx === null || dy === null || x === null || y === null
+      ? null
+      : { type, dx, dy, x, y, zoom: said.zoom === true };
+  }
+  if (type === "pan") {
+    const dx = numberIn(said.dx, -FRAME_REACH, FRAME_REACH);
+    const dy = numberIn(said.dy, -FRAME_REACH, FRAME_REACH);
+    return dx === null || dy === null ? null : { type, dx, dy };
+  }
+  if (type === "unheard") {
+    return typeof said.key === "string" && said.key.length <= KEY_MAX_LENGTH
+      ? {
+          type,
+          key: said.key,
+          shift: said.shift === true,
+          mod: said.mod === true,
+          alt: said.alt === true,
+        }
       : null;
   }
   if (type !== "selection") return null;
-  const count = numberIn(said.count, 0, 10_000);
-  if (count === null) return null;
-  const kind = KINDS.find((known) => known === said.kind) ?? null;
-  const box = recordOf(said.box);
-  const boxed =
-    box === null
-      ? null
-      : {
-          x: numberIn(box.x, -FRAME_REACH, FRAME_REACH),
-          y: numberIn(box.y, -FRAME_REACH, FRAME_REACH),
-          width: numberIn(box.width, 0, FRAME_REACH),
-          height: numberIn(box.height, 0, FRAME_REACH),
-        };
-  const text = recordOf(said.text);
-  const size = text === null ? null : numberIn(text.size, 1, 2_000);
-  const weight = text === null ? null : numberIn(text.weight, 1, 1_000);
-  return {
-    type,
-    selection: {
-      count: Math.round(count),
-      kind: count === 0 ? null : kind,
-      editing: said.editing === true,
-      box:
-        boxed === null ||
-        boxed.x === null ||
-        boxed.y === null ||
-        boxed.width === null ||
-        boxed.height === null
-          ? null
-          : { x: boxed.x, y: boxed.y, width: boxed.width, height: boxed.height },
-      text:
-        text === null || size === null || weight === null
-          ? null
-          : {
-              size: Math.round(size * 10) / 10,
-              weight: Math.round(weight),
-              italic: text.italic === true,
-              color: colorOf(text.color),
-              align: text.align === "center" || text.align === "right" ? text.align : "left",
-            },
-      fill: said.fill === null || said.fill === undefined ? null : colorOf(said.fill),
-      radius: numberIn(said.radius, 0, 2_000),
-      background: colorOf(said.background),
-    },
+  const selection = selectionOf(said);
+  return selection === null ? null : { type, selection };
+}
+
+/** One of a slide's elements, as the Layers list shows it. */
+export interface SlideLayer {
+  /** Its index among the section's children, as the editing frame and motion address it. */
+  readonly index: number;
+  readonly label: string;
+  /** Whether `label` is a name someone gave it. */
+  readonly named: boolean;
+  readonly kind: "text" | "image" | "line" | "group" | "shape";
+  readonly locked: boolean;
+  readonly hidden: boolean;
+}
+
+const LAYER_SKIP = /^(template|style|script|meta|link|title|noscript|base)$/;
+const LABEL_MAX_LENGTH = 40;
+
+/** A slide's elements, the top-most last, as they stand in its page. */
+export function slideLayersOf(body: string): Array<SlideLayer> {
+  const section = sectionOf(parse(body));
+  if (section === null) return [];
+  return Array.from(section.children).flatMap((el, index) => {
+    const tag = el.localName.toLowerCase();
+    if (LAYER_SKIP.test(tag)) return [];
+    const name = (el.getAttribute("data-tj-name") ?? "").replace(/\s+/g, " ").trim();
+    const words = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    const kind: SlideLayer["kind"] = el.hasAttribute("data-tj-group")
+      ? "group"
+      : el.hasAttribute("data-tj-line")
+        ? "line"
+        : tag === "img" || tag === "picture" || tag === "video" || el.querySelector("img") !== null
+          ? "image"
+          : words !== "" && tag !== "svg"
+            ? "text"
+            : "shape";
+    const fallback =
+      kind === "group"
+        ? "Group"
+        : kind === "line"
+          ? el.querySelector("[data-tj-tip]") === null
+            ? "Line"
+            : "Arrow"
+          : kind === "image"
+            ? "Image"
+            : kind === "text"
+              ? words.length > LABEL_MAX_LENGTH
+                ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
+                : words
+              : "Shape";
+    return [
+      {
+        index,
+        label: name === "" ? fallback : name.slice(0, 60),
+        named: name !== "",
+        kind,
+        locked: el.hasAttribute("data-tj-lock"),
+        hidden: el.hasAttribute("data-tj-hide"),
+      },
+    ];
+  });
+}
+
+/** The page with its `<section>` changed by `edit`; null when it has none. */
+function pageWithEditedSection(
+  body: string,
+  edit: (section: HTMLElement, doc: Document) => void,
+): string | null {
+  const doc = parse(body);
+  const section = sectionOf(doc);
+  if (section === null) return null;
+  edit(section, doc);
+  return serialize(doc);
+}
+
+export const slideSkipped = (body: string) =>
+  sectionOf(parse(body))?.hasAttribute("data-tj-skip") ?? false;
+
+/** Marks the slide to be left out when presenting, or not. */
+export const slideSkipSet = (body: string, skip: boolean) =>
+  pageWithEditedSection(body, (section) => {
+    if (skip) section.setAttribute("data-tj-skip", "");
+    else section.removeAttribute("data-tj-skip");
+  });
+
+export const slideNameOf = (body: string) => parse(body).title.trim();
+
+/** Names the slide: its page's `<title>`. */
+export const slideNameSet = (body: string, name: string) =>
+  pageWithEditedSection(body, (_section, doc) => {
+    const clean = name
+      .replace(/[\p{Cc}\s]+/gu, " ")
+      .trim()
+      .slice(0, 120);
+    let title = doc.head.querySelector("title");
+    if (title === null) {
+      title = doc.createElement("title");
+      doc.head.append(title);
+    }
+    title.textContent = clean;
+  });
+
+interface Hunk {
+  /** The base's elements it replaces, `[start, end)`; empty for an insertion. */
+  readonly start: number;
+  readonly end: number;
+  readonly elements: ReadonlyArray<string>;
+}
+
+/** How `next` differs from `base`, as runs of elements replaced, by a longest common subsequence. */
+function hunksOf(base: ReadonlyArray<string>, next: ReadonlyArray<string>): Array<Hunk> {
+  const rows = base.length + 1;
+  const cols = next.length + 1;
+  const common = new Uint16Array(rows * cols);
+  for (let i = base.length - 1; i >= 0; i--) {
+    for (let j = next.length - 1; j >= 0; j--) {
+      common[i * cols + j] =
+        base[i] === next[j]
+          ? (common[(i + 1) * cols + j + 1] ?? 0) + 1
+          : Math.max(common[(i + 1) * cols + j] ?? 0, common[i * cols + j + 1] ?? 0);
+    }
+  }
+  const hunks: Array<Hunk> = [];
+  let i = 0;
+  let j = 0;
+  let open: { start: number; elements: Array<string> } | null = null;
+  const close = () => {
+    if (open !== null) hunks.push({ start: open.start, end: i, elements: open.elements });
+    open = null;
   };
+  while (i < base.length || j < next.length) {
+    if (i < base.length && j < next.length && base[i] === next[j]) {
+      close();
+      i += 1;
+      j += 1;
+      continue;
+    }
+    open ??= { start: i, elements: [] };
+    if (
+      j < next.length &&
+      (i >= base.length || (common[i * cols + j + 1] ?? 0) >= (common[(i + 1) * cols + j] ?? 0))
+    ) {
+      open.elements.push(next[j] ?? "");
+      j += 1;
+    } else i += 1;
+  }
+  close();
+  return hunks;
+}
+
+const clashes = (a: Hunk, b: Hunk) =>
+  (a.start < b.end && b.start < a.end) ||
+  (a.start === a.end && b.start === b.end && a.start === b.start) ||
+  (a.start === a.end && b.start < a.start && a.start < b.end) ||
+  (b.start === b.end && a.start < b.start && b.start < a.end);
+
+const sameHunk = (a: Hunk, b: Hunk) =>
+  a.start === b.start &&
+  a.end === b.end &&
+  a.elements.length === b.elements.length &&
+  a.elements.every((element, index) => element === b.elements[index]);
+
+/** Both sides' element changes applied to `base`, or null where they touch the same elements. */
+function mergedElements(
+  base: ReadonlyArray<string>,
+  mine: ReadonlyArray<string>,
+  theirs: ReadonlyArray<string>,
+): Array<string> | null {
+  const ours = hunksOf(base, mine);
+  const others = hunksOf(base, theirs).filter((hunk) => !ours.some((own) => sameHunk(own, hunk)));
+  if (ours.some((own) => others.some((other) => clashes(own, other)))) return null;
+  const all = [...ours, ...others].toSorted(
+    (a, b) => a.start - b.start || (a.start === a.end ? -1 : 1) - (b.start === b.end ? -1 : 1),
+  );
+  const out: Array<string> = [];
+  let at = 0;
+  for (const hunk of all) {
+    out.push(...base.slice(at, hunk.start), ...hunk.elements);
+    at = hunk.end;
+  }
+  out.push(...base.slice(at));
+  return out;
+}
+
+/** The one of three versions that changed, the same change twice, or null when both differ. */
+const pick = <Value>(base: Value, mine: Value, theirs: Value): { value: Value } | null =>
+  mine === base || mine === theirs ? { value: theirs } : theirs === base ? { value: mine } : null;
+
+interface PageParts {
+  readonly doc: Document;
+  readonly section: HTMLElement;
+  readonly head: string;
+  readonly outside: string;
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly elements: ReadonlyArray<string>;
+}
+
+const partsOf = (body: string): PageParts | null => {
+  const doc = parse(body);
+  const section = sectionOf(doc);
+  if (section === null) return null;
+  // Loose words straight inside the slide have no element to follow: too unsure to merge.
+  if (
+    Array.from(section.childNodes).some(
+      (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+    )
+  ) {
+    return null;
+  }
+  const outside = doc.body.cloneNode(true);
+  if (!(outside instanceof HTMLElement)) return null;
+  const ownSection = outside.querySelector(":scope > section") ?? outside.querySelector("section");
+  ownSection?.replaceWith(doc.createElement("section"));
+  return {
+    doc,
+    section,
+    head: doc.head.outerHTML,
+    outside: outside.outerHTML,
+    attributes: new Map(
+      section.getAttributeNames().map((name) => [name, section.getAttribute(name) ?? ""]),
+    ),
+    elements: Array.from(section.children, (child) => child.outerHTML),
+  };
+};
+
+/**
+ * Two people's edits to one slide put together: `mine` and `theirs` both started from `base`.
+ * Each element, the slide's own attributes, the page's head and the rest of its body are taken
+ * from whichever side changed them. Null when both changed the same thing differently, or when
+ * the elements cannot be followed safely; the caller then keeps one side whole.
+ */
+export function slideMerged(base: string, mine: string, theirs: string): string | null {
+  if (mine === base) return theirs;
+  if (theirs === base || theirs === mine) return mine;
+  const b = partsOf(base);
+  const m = partsOf(mine);
+  const t = partsOf(theirs);
+  if (b === null || m === null || t === null) return null;
+  const head = pick(b.head, m.head, t.head);
+  const outside = pick(b.outside, m.outside, t.outside);
+  if (head === null || outside === null) return null;
+  const names = new Set([...b.attributes.keys(), ...m.attributes.keys(), ...t.attributes.keys()]);
+  const attributes = new Map<string, string>();
+  for (const name of names) {
+    const chosen = pick(b.attributes.get(name), m.attributes.get(name), t.attributes.get(name));
+    if (chosen === null) return null;
+    if (chosen.value !== undefined) attributes.set(name, chosen.value);
+  }
+  const elements = mergedElements(b.elements, m.elements, t.elements);
+  if (elements === null) return null;
+  const into = outside.value === m.outside ? m : t;
+  const doc = into.doc;
+  if (head.value !== doc.head.outerHTML) {
+    const source = head.value === m.head ? m.doc.head : t.doc.head;
+    doc.head.replaceWith(doc.importNode(source, true));
+  }
+  const section = into.section;
+  for (const name of section.getAttributeNames()) section.removeAttribute(name);
+  for (const [name, value] of attributes) section.setAttribute(name, value);
+  section.innerHTML = `\n${elements.join("\n")}\n`;
+  return serialize(doc);
 }
