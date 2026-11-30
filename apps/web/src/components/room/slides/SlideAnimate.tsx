@@ -171,7 +171,7 @@ function ElementAnimation({
           <FieldRow>
             <NumberField
               label="Duration"
-              prefix="Takes"
+              prefix="Duration"
               value={seconds(element.ms)}
               least={0.1}
               most={5}
@@ -184,7 +184,7 @@ function ElementAnimation({
             />
             <NumberField
               label="Delay"
-              prefix="Wait"
+              prefix="Delay"
               value={seconds(element.delay)}
               least={0}
               most={5}

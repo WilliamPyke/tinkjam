@@ -554,7 +554,14 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
     const tag = el.localName.toLowerCase();
     if (LAYER_SKIP.test(tag)) return [];
     const name = (el.getAttribute("data-tj-name") ?? "").replace(/\s+/g, " ").trim();
-    const words = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const pieces: Array<string> = [];
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.parentElement?.closest("style, script, template") == null) {
+        pieces.push(node.textContent ?? "");
+      }
+    }
+    const words = pieces.join(" ").replace(/\s+/g, " ").trim();
     const kind: SlideLayer["kind"] = el.hasAttribute("data-tj-group")
       ? "group"
       : el.hasAttribute("data-tj-line")

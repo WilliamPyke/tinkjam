@@ -85,7 +85,7 @@ export function SlideLayers({
   return (
     <section
       aria-label="Layers"
-      className={cn("flex shrink-0 flex-col border-t border-border", open && "max-h-[42%] min-h-0")}
+      className={cn("flex shrink-0 flex-col border-t border-border", open && "max-h-[36%] min-h-0")}
     >
       <button
         type="button"

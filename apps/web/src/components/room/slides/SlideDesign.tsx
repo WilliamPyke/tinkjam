@@ -318,7 +318,7 @@ function SelectionSettings({
             <Switch size="sm" checked={toSlide} onCheckedChange={setToSlide} />
           </label>
         )}
-        <FieldRow>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem] items-center gap-2">
           <NumberField
             label="X"
             prefix="X"
@@ -337,9 +337,10 @@ function SelectionSettings({
             disabled={!one}
             onCommit={(y, tag) => onStyle({ y }, tag)}
           />
-        </FieldRow>
+          <span aria-hidden />
+        </div>
         {kind === "line" ? null : (
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem] items-center gap-2">
             <NumberField
               label="Width"
               prefix="W"
@@ -612,9 +613,10 @@ function TextSettings({
 }) {
   return (
     <PanelSection title="Text">
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
         <NumberField
           label="Text size"
+          prefix="Size"
           value={text.size}
           least={4}
           most={800}

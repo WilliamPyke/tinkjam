@@ -60,7 +60,7 @@ export function LabelledField({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2">
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2">
       <span className="truncate text-xs text-muted-foreground">{label}</span>
       {children}
     </div>
