@@ -133,6 +133,8 @@ const CANVAS_MARGIN = 48;
 const ZOOM_LEAST = 0.05;
 const ZOOM_MOST = 4;
 const SENT_KEPT = 8;
+/** How soon after this person's save another's can still have been made without it. */
+const CONCURRENT_MS = 10_000;
 const PANEL_KEY = "tinkjam:slide-panel-open";
 
 interface History {
@@ -230,6 +232,11 @@ export function SlideEditor({
   // The stored version this person's working copy started from, to merge someone else's into.
   const baseRef = useRef<Owed | null>(null);
   const sentRef = useRef<ReadonlyArray<string>>([]);
+  // This person's last save as the board took it back, and the version it was made from: a save
+  // someone made at the same time, from that older version, lands after it.
+  const echoRef = useRef<{ slideId: string; body: string; from: string | null; at: number } | null>(
+    null,
+  );
   const lastTagRef = useRef<{ tag: string; at: number; slideId: string } | null>(null);
   const timerRef = useRef(0);
   const clipboardRef = useRef<string | null>(null);
@@ -631,13 +638,28 @@ export function SlideEditor({
     const known = mine ?? shown().base;
     const base = baseRef.current?.slideId === id ? baseRef.current.body : null;
     baseRef.current = { slideId: id, body: remote };
-    if (remote === known || sentRef.current.includes(remote)) return;
+    if (sentRef.current.includes(remote)) {
+      echoRef.current = { slideId: id, body: remote, from: base, at: Date.now() };
+      // It gave way to someone else's save that the board then took this one over.
+      if (mine === null && owedRef.current === null && remote !== known) show(remote);
+      return;
+    }
+    if (remote === known) return;
     if (mine === null) {
       show(remote);
       return;
     }
     // Someone else saved this slide while this person has changes of their own.
-    const merged = base === null ? null : slideMerged(base, mine, remote);
+    const echo = echoRef.current;
+    const from =
+      echo !== null &&
+      echo.slideId === id &&
+      echo.body === base &&
+      echo.from !== null &&
+      Date.now() - echo.at < CONCURRENT_MS
+        ? echo.from
+        : base;
+    const merged = from === null ? null : slideMerged(from, mine, remote);
     if (merged !== null && slideFits(merged)) {
       setWorkingBody(merged === remote ? null : { slideId: id, body: merged });
       show(merged);

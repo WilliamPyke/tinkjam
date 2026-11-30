@@ -333,4 +333,27 @@ describe("SlideEditor", () => {
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
+
+  it("keeps its saved change when someone else's, made at the same time, lands after it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await done();
+    const mine = String(onWrite.mock.calls.at(-1)?.[1]);
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: mine, removable: true }] }),
+    );
+    const theirs = FILLED.replace(">Subtitle<", ">Their subtitle<");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: theirs, removable: true }] }),
+    );
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
+    expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
+  });
 });
