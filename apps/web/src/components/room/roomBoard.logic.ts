@@ -4481,6 +4481,7 @@ export type BoardMenuEntry =
   | "add-section"
   | "add-thread"
   | "add-artifact"
+  | "add-slides"
   | "add-link"
   | "edit"
   | "connect"
@@ -4545,6 +4546,7 @@ export function boardMenuEntries(
     add("add-link", rights.canAdd);
     add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-artifact", rights.canAddArtifact && rights.roomBoard);
+    add("add-slides", rights.canAddArtifact && rights.roomBoard);
     add("paste", rights.canEdit && rights.canPaste);
     add("select-all", rights.canEdit);
     add("fit", true);

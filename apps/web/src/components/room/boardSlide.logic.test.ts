@@ -1,0 +1,249 @@
+import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  BOARD_SLIDE_CARD_SIZE,
+  boardDeckMoves,
+  boardDeckOf,
+  boardDeckSpot,
+  boardSlideCardSize,
+  boardSlidePage,
+  boardSlideTitle,
+  isBoardSlide,
+  newBoardSlide,
+} from "./boardSlide.logic";
+
+const SLIDE = BOARD_SLIDE_CARD_SIZE;
+
+const slide = (id: string, x: number, y: number, size = SLIDE): RoomBoardNote => ({
+  id,
+  text: "",
+  x,
+  y,
+  kind: "artifact",
+  size,
+  artifact: { body: newBoardSlide(id), turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
+});
+const section = (
+  id: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  text = "",
+): RoomBoardNote => ({
+  id,
+  text,
+  x,
+  y,
+  section: true,
+  size: { w, h },
+});
+const boardOf = (...notes: ReadonlyArray<RoomBoardNote>): RoomBoard => ({ positions: {}, notes });
+const ids = (notes: ReadonlyArray<RoomBoardNote>) => notes.map((note) => note.id);
+
+describe("isBoardSlide", () => {
+  it("knows a slide by the marker in its head, however its attributes are written", () => {
+    expect(isBoardSlide(newBoardSlide())).toBe(true);
+    for (const meta of [
+      `<meta content="slide" name="tinkjam">`,
+      `<META NAME='Tinkjam' CONTENT='Slide'>`,
+      `<meta name=tinkjam content=slide />`,
+    ]) {
+      expect(isBoardSlide(`<!doctype html><html><head>${meta}</head><body></body></html>`)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("leaves other pages and text alone", () => {
+    expect(isBoardSlide('# Plan\n<meta name="tinkjam" content="slide">')).toBe(false);
+    expect(
+      isBoardSlide(`<!doctype html><html><head><meta name="tinkjam" content="page"></head>`),
+    ).toBe(false);
+    expect(
+      isBoardSlide(
+        `<!doctype html><html><head></head><body><meta name="tinkjam" content="slide"></body>`,
+      ),
+    ).toBe(false);
+    expect(isBoardSlide(`<!doctype html><meta name="tinkjamx" content="slide">`)).toBe(false);
+  });
+});
+
+describe("a slide's page and name", () => {
+  it("puts our fit after the stored page, never in it", () => {
+    const body = newBoardSlide("Launch");
+    const page = boardSlidePage(body);
+    expect(page.startsWith(body)).toBe(true);
+    expect(page).toContain("scale(");
+    expect(boardSlidePage(body, "black")).toContain("background:#000");
+  });
+
+  it("names a slide by its first heading, else its title", () => {
+    expect(boardSlideTitle(newBoardSlide("Who it is for"))).toBe("Who it is for");
+    expect(
+      boardSlideTitle(
+        `<!doctype html><html><head><title>Fallback</title></head><body><section><h2>Price &amp; <b>plans</b></h2></section>`,
+      ),
+    ).toBe("Price & plans");
+    expect(
+      boardSlideTitle(`<!doctype html><html><head><title>Only this</title></head><body></body>`),
+    ).toBe("Only this");
+    expect(boardSlideTitle(`<!doctype html><html><body><section></section>`)).toBe("");
+  });
+
+  it("writes the title it is given as text", () => {
+    expect(newBoardSlide("<b>A</b> & B")).toContain("&lt;b&gt;A&lt;/b&gt; &amp; B");
+  });
+
+  it("keeps a slide card's page 16:9 at any width", () => {
+    expect(SLIDE.w).toBe(480);
+    for (const width of [300, 480, 777, 1600]) {
+      const { w, h } = boardSlideCardSize(width);
+      expect(Math.abs((h - 35) / (w - 2) - 9 / 16)).toBeLessThan(0.01);
+    }
+  });
+});
+
+describe("boardDeckOf", () => {
+  it("reads a section's slides in rows, top to bottom and left to right", () => {
+    const board = boardOf(
+      section("s", 0, 0, 2_000, 1_000, "Pitch"),
+      slide("c", 20, 400),
+      // A little lower than the first in its row, still in it.
+      slide("b", 600, 60),
+      slide("a", 40, 40),
+      slide("d", 600, 400),
+    );
+    const deck = boardDeckOf(board, "d");
+    expect(deck.sectionId).toBe("s");
+    expect(deck.title).toBe("Pitch");
+    expect(ids(deck.slides)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("starts a new row once a card's middle is more than half the shorter card below", () => {
+    const short = { w: 480, h: 100 };
+    const board = boardOf(slide("a", 0, 0), slide("b", 500, 250, short), slide("c", 1000, 0));
+    expect(ids(boardDeckOf(board, "a").slides)).toEqual(["a", "c", "b"]);
+  });
+
+  it("keeps a nested section's slides to that section", () => {
+    const board = boardOf(
+      section("outer", 0, 0, 3_000, 2_000, "Outer"),
+      section("inner", 1_000, 1_000, 1_200, 600, "Inner"),
+      slide("o1", 40, 40),
+      slide("i1", 1_040, 1_080),
+      slide("o2", 600, 40),
+      slide("i2", 1_600, 1_080),
+    );
+    expect(ids(boardDeckOf(board, "o2").slides)).toEqual(["o1", "o2"]);
+    const inner = boardDeckOf(board, "i1");
+    expect(inner.title).toBe("Inner");
+    expect(ids(inner.slides)).toEqual(["i1", "i2"]);
+  });
+
+  it("gathers the slides outside every section as one deck, without other cards", () => {
+    const page: RoomBoardNote = {
+      ...slide("page", 0, 0),
+      artifact: {
+        body: "<!doctype html><html><body>Plan</body></html>",
+        turnId: "t",
+        updatedAt: "x",
+      },
+    };
+    const board = boardOf(
+      section("s", 5_000, 0, 1_000, 1_000),
+      slide("in", 5_040, 40),
+      slide("two", 600, 0),
+      slide("one", 0, 400),
+      page,
+    );
+    const deck = boardDeckOf(board, "two");
+    expect(deck.sectionId).toBeUndefined();
+    expect(deck.title).toBe("Slides");
+    expect(ids(deck.slides)).toEqual(["two", "one"]);
+  });
+});
+
+describe("boardDeckSpot", () => {
+  const gap = 24;
+
+  it("puts a new slide right after the one it follows when that is clear", () => {
+    const board = boardOf(section("s", 0, 0, 2_200, 500), slide("a", 32, 72));
+    const deck = boardDeckOf(board, "a");
+    expect(boardDeckSpot(board, deck, "a")).toEqual({ x: 32 + SLIDE.w + gap, y: 72, size: SLIDE });
+  });
+
+  it("takes the next clear spot in reading order when the one after is taken", () => {
+    const board = boardOf(
+      section("s", 0, 0, 2_200, 800),
+      slide("a", 32, 72),
+      slide("b", 32 + SLIDE.w + gap, 72),
+      slide("c", 32, 72 + SLIDE.h + gap),
+    );
+    const deck = boardDeckOf(board, "a");
+    expect(boardDeckSpot(board, deck, "a")).toEqual({
+      x: 32 + (SLIDE.w + gap) * 2,
+      y: 72,
+      size: SLIDE,
+    });
+  });
+
+  it("grows the section down when its last row is full", () => {
+    const width = 32 * 2 + SLIDE.w * 2 + gap;
+    const board = boardOf(
+      section("s", 0, 0, width, 72 + SLIDE.h + 32),
+      slide("a", 32, 72),
+      slide("b", 32 + SLIDE.w + gap, 72),
+    );
+    const deck = boardDeckOf(board, "b");
+    const spot = boardDeckSpot(board, deck, "b");
+    expect(spot).toMatchObject({ x: 32, y: 72 + SLIDE.h + gap, size: SLIDE });
+    expect(spot.grow).toEqual({
+      sectionId: "s",
+      size: { w: width, h: 72 + SLIDE.h * 2 + gap + 32 },
+    });
+  });
+
+  it("goes beside a loose slide, past any card in the way", () => {
+    const board = boardOf(slide("a", 0, 0), {
+      id: "note",
+      text: "Hi",
+      x: SLIDE.w + gap + 10,
+      y: 10,
+      size: { w: 200, h: 200 },
+    });
+    const spot = boardDeckSpot(board, boardDeckOf(board, "a"), "a");
+    expect(spot).toEqual({ x: (SLIDE.w + gap) * 2, y: 0, size: SLIDE });
+  });
+});
+
+describe("boardDeckMoves", () => {
+  const grid = boardOf(
+    slide("a", 0, 0),
+    slide("b", 500, 0),
+    slide("c", 1_000, 0),
+    slide("d", 0, 400),
+  );
+  const deck = boardDeckOf(grid, "a");
+
+  it("trades places so only the order changes", () => {
+    expect(boardDeckMoves(deck, "d", 1)).toEqual([
+      { noteId: "d", x: 500, y: 0 },
+      { noteId: "b", x: 1_000, y: 0 },
+      { noteId: "c", x: 0, y: 400 },
+    ]);
+    expect(boardDeckMoves(deck, "a", 3)).toEqual([
+      { noteId: "b", x: 0, y: 0 },
+      { noteId: "c", x: 500, y: 0 },
+      { noteId: "d", x: 1_000, y: 0 },
+      { noteId: "a", x: 0, y: 400 },
+    ]);
+  });
+
+  it("moves nothing for the place it has, a place past the end, or a card not in the deck", () => {
+    expect(boardDeckMoves(deck, "b", 1)).toEqual([]);
+    expect(boardDeckMoves(deck, "d", 99)).toEqual([]);
+    expect(boardDeckMoves(deck, "zzz", 0)).toEqual([]);
+  });
+});

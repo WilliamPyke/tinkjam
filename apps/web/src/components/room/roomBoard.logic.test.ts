@@ -4293,6 +4293,7 @@ describe("boardMenuEntries", () => {
         "add-link",
         "add-thread",
         "add-artifact",
+        "add-slides",
         "paste",
         "select-all",
         "fit",

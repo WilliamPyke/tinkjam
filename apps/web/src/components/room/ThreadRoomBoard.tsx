@@ -115,7 +115,7 @@ function useOwnerRoom(threadRef: ScopedThreadRef | null) {
           (change.type === "artifact.copy" ||
             change.type === "artifact.view" ||
             boardChangeOutgrowsOlderHosts(change) ||
-            boardChangeOutgrowsOlderPageCap(kept, change)
+            boardChangeOutgrowsOlderPageCap(kept?.board ?? null, change)
             ? changeBoardQuietly
             : changeBoard)({
             environmentId: threadRef.environmentId,
