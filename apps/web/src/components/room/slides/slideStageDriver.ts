@@ -282,10 +282,12 @@ export class SlideStageDriver {
     if (incoming === undefined) return;
     if (incoming.step !== move.step) this.send(move.to, { type: "goto", step: move.step });
     if (!incoming.ready || !incoming.loaded) {
-      if (incoming.ready && this.loadWait === null) {
+      // A page whose fonts never finish, or whose own scripts broke ours, is shown anyway.
+      if ((incoming.ready || incoming.loaded) && this.loadWait === null) {
         this.loadWait = setTimeout(() => {
           this.loadWait = null;
           incoming.loaded = true;
+          incoming.ready = true;
           this.update();
         }, LOAD_WAIT_MS);
       }
