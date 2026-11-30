@@ -247,7 +247,7 @@ export function SlidePresenterView({
             {audience === "open"
               ? "Audience window open. Move it to the projector and press F in it."
               : audience === "blocked"
-                ? "Your browser blocked the audience window. Allow pop-ups for this site."
+                ? "The audience window could not open. If the browser blocked it, allow pop-ups for this site."
                 : "No audience window."}
           </p>
           <Button variant="overlay" size="sm" onClick={onAudience}>

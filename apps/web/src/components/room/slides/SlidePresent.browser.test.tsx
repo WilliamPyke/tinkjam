@@ -149,6 +149,29 @@ describe("SlidePresent", () => {
     await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
   });
 
+  it("shows the presenter view in this window when the audience window cannot open", async () => {
+    const shown = present(
+      [
+        { id: "a", body: slide("A") },
+        { id: "b", body: slide("B") },
+      ],
+      "a",
+    );
+    await using _screen = await shown.screen;
+    using _open = vi.spyOn(window, "open").mockReturnValue(null);
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
+    await userEvent.keyboard("p");
+    await expect
+      .element(view.getByText("The audience window could not open.", { exact: false }))
+      .toBeVisible();
+    await userEvent.click(view.getByRole("button", { name: "Next", exact: true }));
+    await expect.element(view.getByText(/^Slide 2 of 2/)).toBeInTheDocument();
+    await userEvent.click(view.getByRole("button", { name: "Leave presenter view" }));
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["b"]));
+    await expect.element(view.getByText(/^2 \/ 2/)).toBeInTheDocument();
+  });
+
   it("keeps the presenter view and the audience window in step", async () => {
     const shown = present(
       [

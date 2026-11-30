@@ -497,7 +497,14 @@ export function SlidePresent({
               timeScale={timeScale}
               primary={!audienceOpen}
               audience={audienceOpen ? "open" : audienceBlocked ? "blocked" : "closed"}
-              tools={tools}
+              tools={
+                <>
+                  {tools}
+                  <ToolButton label="Leave presenter view" shortcut="P" onClick={togglePresenter}>
+                    <PresentationIcon />
+                  </ToolButton>
+                </>
+              }
               laser={laserOn ? laser : null}
               onPointer={laserOn ? pointed : undefined}
               onNotesSize={(by) => {
