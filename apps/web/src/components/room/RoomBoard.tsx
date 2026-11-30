@@ -517,6 +517,7 @@ import {
 import {
   BOARD_SLIDE_CARD_SIZE,
   type BoardDeck,
+  boardDeckDropIndex,
   boardDeckMoves,
   boardDeckOf,
   boardDeckSpot,
@@ -2924,7 +2925,12 @@ export function RoomBoard({
     const hand =
       dropTarget === null || inGroup(target) ? undefined : handOf(note, dropTarget.on)?.run;
     setDropTarget(null);
-    if (hand === undefined) return dropItem(target);
+    if (hand === undefined) {
+      const reorder = inGroup(target) ? undefined : slideDropOrder(note);
+      dropItem(target);
+      reorder?.();
+      return;
+    }
     endSnap();
     const value = held.current.get(boardEditKey(target));
     held.current.delete(boardEditKey(target));
@@ -3501,6 +3507,33 @@ export function RoomBoard({
     reveal({ x: at.x, y: at.y, width: size.w, height: size.h }, true);
     openSlideEditor(id);
     return id;
+  };
+  // A slide dropped on another in its deck takes that one's place, the rest moving along.
+  const slideDropOrder = (note: RoomBoardNote) => {
+    const key = noteRef(note.id);
+    const before = gestureFrom.current.get(key);
+    const after = held.current.get(key);
+    if (
+      slideBodyOf(note) === undefined ||
+      before === undefined ||
+      before === null ||
+      !("text" in before) ||
+      after === undefined ||
+      !("text" in after)
+    ) {
+      return undefined;
+    }
+    const deck = boardDeckOf(
+      {
+        ...slideBoard,
+        notes: slideBoard.notes.map((each) =>
+          each.id === note.id ? { ...each, x: before.x, y: before.y } : each,
+        ),
+      },
+      note.id,
+    );
+    const to = boardDeckDropIndex(deck, note.id, after);
+    return to === null ? undefined : () => moveSlide(deck, note.id, to);
   };
   const moveSlide = (deck: BoardDeck, slideId: string, toIndex: number) => {
     for (const move of boardDeckMoves(deck, slideId, toIndex)) {

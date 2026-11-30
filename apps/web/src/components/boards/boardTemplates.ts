@@ -1,3 +1,4 @@
+import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "../room/boardSlide.logic";
 import {
   ROOM_BOARD_THREAD_CARD,
   roomBoardCardRef,
@@ -32,6 +33,14 @@ type BoardTemplateItem =
       /** A thread box is named by its text, and starts empty on the default model. */
       readonly kind: "task" | "artifact" | "thread";
       readonly text: string;
+      readonly x: number;
+      readonly y: number;
+    }
+  | {
+      readonly key: string;
+      /** A title slide with this title, written as the board is laid out. */
+      readonly kind: "slide";
+      readonly title: string;
       readonly x: number;
       readonly y: number;
     };
@@ -522,6 +531,29 @@ export const BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
     ],
     lines: [],
   },
+  {
+    id: "slides",
+    name: "Slides",
+    description: "A deck to write and present together: a title slide and three to fill in.",
+    thread: { x: 2200, y: 40 },
+    items: [
+      {
+        key: "deck",
+        kind: "section",
+        text: "Slides",
+        x: 40,
+        y: 40,
+        w: 2056,
+        h: 440,
+        color: "blue",
+      },
+      { key: "title", kind: "slide", title: "Title", x: 72, y: 112 },
+      { key: "problem", kind: "slide", title: "The problem", x: 576, y: 112 },
+      { key: "idea", kind: "slide", title: "Our idea", x: 1080, y: 112 },
+      { key: "next", kind: "slide", title: "Next steps", x: 1584, y: 112 },
+    ],
+    lines: [],
+  },
 ];
 
 /** The few templates a first board is offered from: blank, and two that fill in. */
@@ -549,23 +581,32 @@ export function boardTemplateChanges(
   ];
   return [
     { type: "card.move", cardId: ROOM_BOARD_THREAD_CARD, ...template.thread },
-    ...ordered.map((item): RoomBoardChange => {
-      const base = {
-        type: "note.put",
-        noteId: ids.get(item.key)!,
-        text: item.text,
-        x: item.x,
-        y: item.y,
-      } as const;
+    ...ordered.flatMap((item): ReadonlyArray<RoomBoardChange> => {
+      const noteId = ids.get(item.key)!;
+      if (item.kind === "slide") {
+        return [
+          {
+            type: "note.put",
+            noteId,
+            text: "",
+            x: item.x,
+            y: item.y,
+            kind: "artifact",
+            size: BOARD_SLIDE_CARD_SIZE,
+          },
+          { type: "artifact.write", noteId, body: newBoardSlide(item.title) },
+        ];
+      }
+      const base = { type: "note.put", noteId, text: item.text, x: item.x, y: item.y } as const;
       switch (item.kind) {
         case "section":
-          return { ...base, section: true, size: { w: item.w, h: item.h }, color: item.color };
+          return [{ ...base, section: true, size: { w: item.w, h: item.h }, color: item.color }];
         case "note":
-          return { ...base, color: item.color };
+          return [{ ...base, color: item.color }];
         case "task":
         case "artifact":
         case "thread":
-          return { ...base, kind: item.kind };
+          return [{ ...base, kind: item.kind }];
       }
     }),
     ...template.lines.map((line): RoomBoardChange => ({
@@ -594,6 +635,8 @@ export function boardTemplateShapes(
           return { kind: "task", x: item.x, y: item.y, ...TASK_SIZE };
         case "artifact":
           return { kind: "artifact", x: item.x, y: item.y, ...ARTIFACT_SIZE };
+        case "slide":
+          return { kind: "artifact", x: item.x, y: item.y, ...BOARD_SLIDE_CARD_SIZE };
         case "thread":
           return { kind: "thread", x: item.x, y: item.y, ...BOX_SIZE };
       }

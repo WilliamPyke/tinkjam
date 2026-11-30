@@ -60,6 +60,7 @@ export function SlideEditorHost(props: SlideEditorHostProps) {
                   <Button
                     size="xs"
                     variant={each.id === slideId ? "secondary" : "ghost"}
+                    className="w-full min-w-0 justify-start"
                     onClick={() => onOpen(each.id)}
                   >
                     <span className="truncate">

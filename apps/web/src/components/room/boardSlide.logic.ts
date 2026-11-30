@@ -57,15 +57,16 @@ function boardSlideFit(size: { readonly width: number; readonly height: number }
   window.addEventListener("resize", fit);
 }
 
+// The neutral backdrop gives way to the page's own; presenting is always on black.
 const slideFitParts = (backdrop: string) =>
-  `<style>:where(html){background:${backdrop}}html,body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}body>section{width:${BOARD_SLIDE_WIDTH}px;height:${BOARD_SLIDE_HEIGHT}px;overflow:hidden;position:absolute!important;left:0!important;top:0!important;margin:0!important;transform-origin:0 0!important}</style>` +
+  `<style>${backdrop}html,body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}body>section{width:${BOARD_SLIDE_WIDTH}px;height:${BOARD_SLIDE_HEIGHT}px;overflow:hidden;position:absolute!important;left:0!important;top:0!important;margin:0!important;transform-origin:0 0!important}</style>` +
   `<script>try{(${boardSlideFit.toString()})(${JSON.stringify({
     width: BOARD_SLIDE_WIDTH,
     height: BOARD_SLIDE_HEIGHT,
   })})}catch(error){}</script>`;
 
-const SLIDE_FIT = slideFitParts("#e4e4e7");
-const SLIDE_FIT_DARK = slideFitParts("#000");
+const SLIDE_FIT = slideFitParts(":where(html){background:#e4e4e7}");
+const SLIDE_FIT_DARK = slideFitParts("html,body{background:#000!important}");
 
 /**
  * A slide as a frame shows it outside the editor: the stored page with our fit code after it, on
@@ -391,4 +392,24 @@ export function boardDeckMoves(
       ? []
       : [{ noteId: slide.id, x: slot.x, y: slot.y }];
   });
+}
+
+/**
+ * Where a slide dragged within its deck goes in its order: the place of the slide its middle was
+ * dropped on, or null when it landed on none of them and simply moves.
+ */
+export function boardDeckDropIndex(
+  deck: BoardDeck,
+  noteId: string,
+  dropped: { readonly x: number; readonly y: number },
+): number | null {
+  const slide = deck.slides.find((candidate) => candidate.id === noteId);
+  if (slide === undefined) return null;
+  const size = roomBoardNoteSize(slide);
+  const x = dropped.x + size.w / 2;
+  const y = dropped.y + size.h / 2;
+  const index = deck.slides.findIndex(
+    (candidate) => candidate.id !== noteId && holds(rectOf(candidate), x, y),
+  );
+  return index === -1 ? null : index;
 }

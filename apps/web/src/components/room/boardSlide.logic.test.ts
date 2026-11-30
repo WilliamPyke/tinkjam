@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BOARD_SLIDE_CARD_SIZE,
+  boardDeckDropIndex,
   boardDeckMoves,
   boardDeckOf,
   boardDeckSpot,
@@ -239,6 +240,13 @@ describe("boardDeckMoves", () => {
       { noteId: "d", x: 1_000, y: 0 },
       { noteId: "a", x: 0, y: 400 },
     ]);
+  });
+
+  it("reads a slide dropped on another as taking that one's place, and one dropped clear as none", () => {
+    expect(boardDeckDropIndex(deck, "a", { x: 1_020, y: 10 })).toBe(2);
+    expect(boardDeckDropIndex(deck, "c", { x: 10, y: 380 })).toBe(3);
+    expect(boardDeckDropIndex(deck, "a", { x: 3_000, y: 0 })).toBeNull();
+    expect(boardDeckDropIndex(deck, "a", { x: 0, y: 0 })).toBeNull();
   });
 
   it("moves nothing for the place it has, a place past the end, or a card not in the deck", () => {

@@ -538,6 +538,7 @@ describe("cloud board templates", () => {
       "build-agents",
       "design-review",
       "retro",
+      "slides",
     ]);
     // Every template a first board is offered works in the cloud.
     for (const template of STARTER_BOARD_TEMPLATES) expect(fits).toContain(template.id);
