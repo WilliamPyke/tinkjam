@@ -528,7 +528,7 @@ import {
   boardSlideTitle,
   newBoardSlide,
 } from "./boardSlide.logic";
-import { SlideEditorHost } from "./slides/SlideEditorHost";
+import { SlideEditor } from "./slides/SlideEditor";
 import { SlidePresent } from "./slides/SlidePresent";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 
@@ -8118,7 +8118,7 @@ export function RoomBoard({
             </SelectionBar>
           )}
           {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
-            <SlideEditorHost
+            <SlideEditor
               slides={deckSlides(slideEditorDeck)}
               slideId={slideEditor.slideId}
               title={slideEditorDeck.title}
