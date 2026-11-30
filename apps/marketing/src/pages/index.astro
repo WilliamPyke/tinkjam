@@ -33,8 +33,17 @@ const samples = SAMPLE_BOARDS.map((board) => ({
 
 <Layout navOver>
   <script is:inline>
-    // Without scripts the whole page shows at once.
-    document.documentElement.classList.add("gate");
+    // Without scripts the whole page shows at once. The opening plays on a first visit and on a
+    // reload, not on the way back from another page of the site.
+    (() => {
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem("tinkjam:opening") === "seen";
+        sessionStorage.setItem("tinkjam:opening", "seen");
+      } catch {}
+      const [entry] = performance.getEntriesByType("navigation");
+      if (!seen || (entry && entry.type === "reload")) document.documentElement.classList.add("gate");
+    })();
   </script>
   <section class="hero">
     <div class="hero__stage">
@@ -383,7 +392,10 @@ const samples = SAMPLE_BOARDS.map((board) => ({
   // "Draw it again" goes back to the board alone, so the camera plays the whole way again.
   document
     .querySelector("[data-replay]")
-    ?.addEventListener("click", () => root.classList.replace("revealed", "gate"));
+    ?.addEventListener("click", () => {
+      root.classList.remove("revealed");
+      root.classList.add("gate");
+    });
 
   if (board && stage) {
     // WebKit gets the CSS fallback for the board's scale wrong, so it is set from the stage's width.
