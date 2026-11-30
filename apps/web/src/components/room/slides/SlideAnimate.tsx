@@ -124,6 +124,7 @@ function ElementAnimation({
       .flatMap((row) => row.entries)
       .find((entry) => entry.index === element.index && entry.kind === kind)?.when ?? "click";
   const animated = element.build !== null || element.exit !== null || element.emphasis !== null;
+  const opening = rows[0]?.entries[0];
   return (
     <PanelSection title="Animation">
       {CUES.map(({ kind, title, effects }) => {
@@ -158,7 +159,11 @@ function ElementAnimation({
                 <ChoiceField
                   label={`When ${title.toLowerCase()} starts`}
                   value={whenOf(kind)}
-                  choices={WHENS}
+                  choices={
+                    opening?.index === element.index && opening.kind === kind
+                      ? WHENS.slice(0, 1)
+                      : WHENS
+                  }
                   onPick={(when) => onWhen(element.index, kind, when)}
                 />
               </LabelledField>

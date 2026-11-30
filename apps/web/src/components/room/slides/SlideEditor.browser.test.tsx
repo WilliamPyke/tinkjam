@@ -197,6 +197,13 @@ describe("SlideEditor", () => {
     await expect.element(page.getByText("2 selected")).toBeVisible();
     await userEvent.keyboard("{Control>}g{/Control}");
     await expect.element(page.getByRole("button", { name: "Ungroup" })).toBeVisible();
+    // Double-click goes into the group to pick one thing in it; Escape comes back out.
+    await userEvent.dblClick(slideFrame(), { position: onFrame(300, 290) });
+    await expect
+      .element(page.getByRole("heading", { name: "Text", exact: true }).first())
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("heading", { name: "Group", exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Lock", exact: true }));
     await userEvent.click(slideFrame(), { position: onFrame(40, 1060) });
     await userEvent.click(slideFrame());

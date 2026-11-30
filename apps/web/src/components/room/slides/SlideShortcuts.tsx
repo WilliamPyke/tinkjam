@@ -67,20 +67,20 @@ export function SlideShortcuts({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup>
+      <DialogPopup className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>On a Mac, use Cmd for Ctrl and Option for Alt.</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {GROUPS.map((group) => (
               <section key={group.title} className="flex flex-col gap-1.5">
                 <h3 className="text-xs font-semibold text-muted-foreground">{group.title}</h3>
                 <dl className="flex flex-col gap-1">
                   {group.keys.map(([what, keys]) => (
                     <div key={what} className="flex items-start justify-between gap-3 text-sm">
-                      <dt className="min-w-0">{what}</dt>
+                      <dt className="min-w-0 text-pretty">{what}</dt>
                       <dd className="shrink-0">
                         <KbdGroup>
                           {keys.map((key) => (

@@ -702,7 +702,8 @@ export function SlideEditor({
       return;
     }
     const always = mod
-      ? ["d", "c", "x", "a", "g", "l", "h", "[", "]", "{", "}"].includes(letter)
+      ? ["d", "c", "x", "a", "g", "[", "]", "{", "}"].includes(letter) ||
+        (event.shiftKey && (letter === "l" || letter === "h"))
       : ["Escape", "Delete", "Backspace"].includes(event.key);
     const free = !mod && (event.key.startsWith("Arrow") || event.key === "Enter");
     if (always || (free && target?.closest(CONTROL) == null)) {

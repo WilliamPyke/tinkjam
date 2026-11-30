@@ -133,7 +133,7 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
 };
 
 const SIZINGS: ReadonlyArray<{ readonly value: SlideSizing; readonly label: string }> = [
-  { value: "auto-width", label: "Grow with text" },
+  { value: "auto-width", label: "Grow wider" },
   { value: "auto-height", label: "Grow taller" },
   { value: "fixed", label: "Fixed size" },
 ];
@@ -770,8 +770,8 @@ function ImageSettings({
           if (fit === "cover" || fit === "contain") onStyle({ fit });
         }}
       >
-        <ToggleGroupItem value="cover">Fill the box</ToggleGroupItem>
-        <ToggleGroupItem value="contain">Show it all</ToggleGroupItem>
+        <ToggleGroupItem value="cover">Fill</ToggleGroupItem>
+        <ToggleGroupItem value="contain">Fit</ToggleGroupItem>
       </ToggleGroup>
       <form
         className="flex flex-col gap-1.5"
