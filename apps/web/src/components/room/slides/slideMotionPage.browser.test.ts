@@ -163,6 +163,7 @@ describe("slidePageWithMotion", () => {
         "",
         '<div data-tj-name="Card" style="left:100px;top:100px;width:200px;height:200px;background:rgb(255, 0, 0)"></div>',
       ),
+      1,
     );
     await using incoming = await openSlide(
       slide(
@@ -200,6 +201,13 @@ describe("slidePageWithMotion", () => {
       width: 400,
       background: "rgb(0, 0, 255)",
     });
+
+    // Going back, the slide before plays the leaving slide's Smart move into itself.
+    outgoing.send({ type: "from-boxes", boxes: await incoming.boxes() });
+    outgoing.send({ type: "enter" });
+    expect((await outgoing.boxes())[0]?.x).toBe(100);
+    outgoing.send({ type: "enter", smart: { ms: 3000, ease: "linear" } });
+    expect((await outgoing.boxes())[0]?.x).toBeCloseTo(1000, 0);
   });
 });
 

@@ -493,11 +493,10 @@ describe("slideFrameTransition", () => {
         back: true,
       },
     );
-    expect(smartBack.outgoing).toEqual([
-      { opacity: 1 },
-      { opacity: 1, offset: 0.65 },
-      { opacity: 0 },
-    ]);
+    // The slide before plays Smart move into itself, from the leaving slide's boxes.
+    expect(smartBack).toEqual(
+      slideFrameTransition({ effect: "smart", ms: 800, ease: "out" }, { reducedMotion: false }),
+    );
   });
 
   it("is nothing for none, and a quick fade with reduced motion", () => {

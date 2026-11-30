@@ -1,0 +1,263 @@
+import {
+  AArrowDownIcon,
+  AArrowUpIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MonitorUpIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
+import type { ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+
+import { Button } from "../../ui/button";
+import type { PresentAt, PresentPlace, PresentSlide } from "./slidePresent.logic";
+import { type SlidePoint, SlideStage } from "./SlideStage";
+
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** Elapsed time as people read it on a stopwatch: 4:05, 1:02:09. */
+const presentElapsed = (ms: number): string => {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0
+    ? `${hours}:${two(minutes)}:${two(seconds % 60)}`
+    : `${minutes}:${two(seconds % 60)}`;
+};
+
+/**
+ * What the presenter sees while the audience sees the slide: the slide now, what comes next,
+ * the speaker notes, a timer and the clock, and the controls.
+ */
+export function SlidePresenterView({
+  slides,
+  deck,
+  at,
+  next,
+  place,
+  notes,
+  notesSize,
+  elapsed,
+  timing,
+  now,
+  timeScale,
+  primary,
+  audience,
+  tools,
+  laser,
+  onPointer,
+  onNotesSize,
+  onTiming,
+  onResetTimer,
+  onBack,
+  onNext,
+  onAudience,
+  onClose,
+  onSettled,
+  onFrameKey,
+}: {
+  readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
+  readonly deck: ReadonlyArray<PresentSlide>;
+  readonly at: PresentAt;
+  readonly next: PresentAt | null;
+  readonly place: PresentPlace;
+  readonly notes: string;
+  readonly notesSize: number;
+  readonly elapsed: number;
+  readonly timing: boolean;
+  readonly now: Date;
+  readonly timeScale: number;
+  /** Whether this window's slide is the one the audience sees: no audience window is open. */
+  readonly primary: boolean;
+  readonly audience: "open" | "blocked" | "closed";
+  readonly tools: ReactNode;
+  readonly laser: SlidePoint | null;
+  readonly onPointer: ((point: SlidePoint | null, click: boolean) => void) | undefined;
+  readonly onNotesSize: (size: number) => void;
+  readonly onTiming: () => void;
+  readonly onResetTimer: () => void;
+  readonly onBack: () => void;
+  readonly onNext: () => void;
+  readonly onAudience: () => void;
+  readonly onClose: () => void;
+  readonly onSettled: (at: PresentAt) => void;
+  readonly onFrameKey: (key: string) => void;
+}) {
+  const nextLabel =
+    next === null ? "End of slides" : next.slideId === at.slideId ? "Next step" : "Next slide";
+  return (
+    <div className="absolute inset-0 flex flex-col bg-black text-white" data-slide-presenter>
+      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-white/10 px-5">
+        <p className="text-sm tabular-nums text-white/85" aria-live="polite">
+          Slide {place.number} of {place.total}
+          {place.steps > 0 ? (
+            <span className="text-white/50">
+              {" "}
+              · Step {place.step} of {place.steps}
+            </span>
+          ) : null}
+        </p>
+        <div className="ml-auto flex items-center gap-1.5">
+          <span
+            className={cn(
+              "min-w-16 text-right font-medium text-lg tabular-nums",
+              timing ? "text-white" : "text-white/55",
+            )}
+            aria-label="Time presenting"
+            data-present-timer
+          >
+            {presentElapsed(elapsed)}
+          </span>
+          <Button
+            size="icon-sm"
+            variant="overlay"
+            aria-label={timing ? "Pause timer" : "Start timer"}
+            onClick={onTiming}
+          >
+            {timing ? <PauseIcon /> : <PlayIcon />}
+          </Button>
+          <Button size="icon-sm" variant="overlay" aria-label="Reset timer" onClick={onResetTimer}>
+            <RotateCcwIcon />
+          </Button>
+        </div>
+        <p
+          className="text-right text-sm whitespace-nowrap tabular-nums text-white/60"
+          aria-label="Clock"
+        >
+          {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+        </p>
+        <Button size="icon-sm" variant="overlay" aria-label="Stop presenting" onClick={onClose}>
+          <XIcon />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-5 p-5">
+        <section aria-label="Current slide" className="flex min-w-0 flex-[1.7] flex-col gap-2">
+          <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Now</h2>
+          <div className="relative min-h-0 flex-1" style={{ containerType: "size" }}>
+            <SlideStage
+              slides={slides}
+              deck={deck}
+              at={at}
+              label={`Slide ${place.number}`}
+              timeScale={timeScale}
+              laser={laser}
+              onPointer={onPointer}
+              onSettled={primary ? onSettled : undefined}
+              onFrame={(message) => {
+                if (message.type === "key") onFrameKey(message.key);
+                else if (message.type === "click" && primary) onNext();
+              }}
+              className="absolute inset-0 m-auto max-h-full rounded-md ring-1 ring-white/10"
+              style={{ width: "min(100cqw, calc(100cqh * 16 / 9))", aspectRatio: "16 / 9" }}
+            />
+          </div>
+          {place.steps > 0 ? (
+            <ol className="flex h-2 items-center gap-1.5" aria-label="Steps on this slide">
+              {Array.from({ length: place.steps }, (_, index) => (
+                <li
+                  key={index}
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    index < place.step ? "bg-primary" : "bg-white/25",
+                  )}
+                />
+              ))}
+            </ol>
+          ) : (
+            <div className="h-2" />
+          )}
+        </section>
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
+          <section aria-label={nextLabel} className="flex flex-col gap-2">
+            <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">
+              {nextLabel}
+            </h2>
+            {next === null ? (
+              <div className="grid aspect-video place-items-center rounded-md text-sm text-white/45 ring-1 ring-white/10">
+                That was the last slide.
+              </div>
+            ) : (
+              <SlideStage
+                slides={slides}
+                deck={deck}
+                at={next}
+                label={nextLabel}
+                timeScale={0}
+                preload={false}
+                className="aspect-video rounded-md ring-1 ring-white/10"
+              />
+            )}
+          </section>
+          <section aria-label="Speaker notes" className="flex min-h-0 flex-1 flex-col gap-2">
+            <div className="flex items-center gap-1">
+              <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Notes</h2>
+              <Button
+                size="icon-xs"
+                variant="overlay"
+                aria-label="Smaller notes"
+                className="ml-auto"
+                disabled={notesSize <= NOTES_SIZES[0]}
+                onClick={() => onNotesSize(-1)}
+              >
+                <AArrowDownIcon />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="overlay"
+                aria-label="Larger notes"
+                disabled={notesSize >= (NOTES_SIZES.at(-1) ?? 0)}
+                onClick={() => onNotesSize(1)}
+              >
+                <AArrowUpIcon />
+              </Button>
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto rounded-md bg-white/[0.04] px-4 py-3 whitespace-pre-wrap text-white/90 leading-snug"
+              style={{ fontSize: notesSize }}
+              data-present-notes
+            >
+              {notes.trim() === "" ? (
+                <span className="text-white/40" style={{ fontSize: 15 }}>
+                  No notes on this slide.
+                </span>
+              ) : (
+                notes
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer className="flex h-16 shrink-0 items-center gap-2 border-t border-white/10 px-5">
+        <Button variant="overlay" size="sm" onClick={onBack} disabled={place.atStart}>
+          <ChevronLeftIcon />
+          Back
+        </Button>
+        <Button variant="default" size="sm" onClick={onNext} disabled={place.atEnd}>
+          Next
+          <ChevronRightIcon />
+        </Button>
+        <div className="mx-2 h-5 w-px bg-white/15" />
+        {tools}
+        <div className="ml-auto flex items-center gap-3">
+          <p className="text-xs text-white/55" aria-live="polite">
+            {audience === "open"
+              ? "Audience window open. Move it to the projector and press F in it."
+              : audience === "blocked"
+                ? "The audience window could not open. If the browser blocked it, allow pop-ups for this site."
+                : "No audience window."}
+          </p>
+          <Button variant="overlay" size="sm" onClick={onAudience}>
+            <MonitorUpIcon />
+            {audience === "open" ? "Show audience window" : "Open audience window"}
+          </Button>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export const NOTES_SIZES = [16, 18, 20, 22, 26, 30, 36, 44] as const;

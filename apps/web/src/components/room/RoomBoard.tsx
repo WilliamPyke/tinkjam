@@ -531,6 +531,7 @@ import {
   newBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
 import { SlidePresent } from "./slides/SlidePresent";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 
@@ -3388,10 +3389,12 @@ export function RoomBoard({
   // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
   // when that slide goes.
   const [slideEditor, setSlideEditor] = useState<SlideOpen | null>(null);
-  // Presenting from the editor goes back to it, on the slide presented last.
+  // Presenting from the editor goes back to it, on the slide presented last; from a link, to
+  // the deck.
   const [presenting, setPresenting] = useState<
-    (SlideOpen & { readonly fromEditor: boolean }) | null
+    (SlideOpen & { readonly fromEditor: boolean; readonly fromLink?: boolean }) | null
   >(null);
+  const [presentAsked, setPresentAsked] = useState(presentAskedInAddress);
   const slideOpen = (slideId: string): SlideOpen => ({
     slideId,
     sectionId: slidePlaces.get(slideId)?.deck.sectionId,
@@ -3401,6 +3404,10 @@ export function RoomBoard({
     setSlideEditor(null);
     setPresenting({ ...slideOpen(noteId), fromEditor });
   };
+  if (presentAsked !== null && presenting === null && slidePlaces.has(presentAsked)) {
+    setPresentAsked(null);
+    setPresenting({ ...slideOpen(presentAsked), fromEditor: false, fromLink: true });
+  }
   const deckOfOpen = (open: SlideOpen): BoardDeck =>
     slidePlaces.get(open.slideId)?.deck ??
     slideDecks.find((deck) => deck.sectionId === open.sectionId) ?? {
@@ -8160,6 +8167,7 @@ export function RoomBoard({
               slides={deckSlides(presentedDeck)}
               slideId={presenting.slideId}
               title={presentedDeck.title}
+              linkTo={presentLinkOf}
               onShow={(slideId) =>
                 setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
               }
@@ -8169,6 +8177,11 @@ export function RoomBoard({
                   presentedDeck.slides[0]?.id;
                 if (presenting.fromEditor && canEdit && shownId !== undefined) {
                   setSlideEditor({ slideId: shownId, sectionId: presentedDeck.sectionId });
+                }
+                if (presenting.fromLink === true) {
+                  presentAskCleared();
+                  const deckCard = presentedDeck.sectionId ?? shownId;
+                  if (deckCard !== undefined) showCards([deckCard]);
                 }
                 setPresenting(null);
               }}
