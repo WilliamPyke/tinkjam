@@ -7,6 +7,7 @@ import {
   boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
+  boardDeckShrink,
   boardDeckSpot,
   boardSlideCardSize,
   boardSlidePage,
@@ -252,6 +253,34 @@ describe("boardDeckGapMoves", () => {
     ]);
     expect(boardDeckGapMoves(deck, "d")).toEqual([]);
     expect(boardDeckGapMoves(deck, "zzz")).toEqual([]);
+  });
+});
+
+describe("boardDeckShrink", () => {
+  it("takes away a row the deleted slide leaves empty, keeping any room below it", () => {
+    const rowY = 72 + SLIDE.h + 24;
+    const height = rowY + SLIDE.h + 32 + 100;
+    const board = boardOf(
+      section("s", 0, 0, 2_000, height),
+      slide("a", 32, 72),
+      slide("b", 32 + SLIDE.w + 24, 72),
+      slide("c", 32, rowY),
+    );
+    const deck = boardDeckOf(board, "a");
+    expect(boardDeckShrink(board, deck, "a")).toEqual({
+      sectionId: "s",
+      size: { w: 2_000, h: height - (SLIDE.h + 24) },
+    });
+    expect(boardDeckShrink(board, deck, "c")).toEqual(boardDeckShrink(board, deck, "a"));
+    const withNote = boardOf(...board.notes, {
+      id: "note",
+      text: "Keep me",
+      x: 900,
+      y: rowY,
+      size: { w: 200, h: SLIDE.h },
+    });
+    expect(boardDeckShrink(withNote, boardDeckOf(withNote, "a"), "c")).toBeUndefined();
+    expect(boardDeckShrink(board, boardDeckOf(board, "a"), "zzz")).toBeUndefined();
   });
 });
 

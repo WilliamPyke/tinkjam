@@ -1187,6 +1187,7 @@ function GuestThreadSession({
                   }
                 : {})}
               viewOnly={viewOnly}
+              viewLink={viewOnly && share.viewOnly === true ? share.token : undefined}
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
               ownerName={view.ownerName}

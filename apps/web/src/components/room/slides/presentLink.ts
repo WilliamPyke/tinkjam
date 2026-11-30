@@ -11,11 +11,12 @@ export function presentAskedInAddress(search = window.location.search): string |
 
 /**
  * This board's address, presenting `slideId`. Whoever can open the board here can open it: the
- * board's own address for people signed in, this browser's guest address for a guest.
+ * board's own address for people signed in, this browser's guest address for a guest. Opened by a
+ * view link, it is that view link, so anyone it is sent to can watch.
  */
-export function presentLinkOf(slideId: string, href = window.location.href): string {
+export function presentLinkOf(slideId: string, href = window.location.href, viewLink?: string) {
   const url = new URL(href);
-  url.hash = "";
+  url.hash = viewLink ?? "";
   url.searchParams.set(PRESENT_PARAM, slideId);
   return url.toString();
 }

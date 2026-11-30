@@ -523,6 +523,7 @@ import {
   boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
+  boardDeckShrink,
   boardDeckSpot,
   boardDecks,
   boardSlideBody,
@@ -1257,6 +1258,7 @@ export function RoomBoard({
   onViewChange,
   onToggleChat,
   viewOnly = false,
+  viewLink,
   marksStart,
 }: {
   readonly title: string;
@@ -1423,6 +1425,8 @@ export function RoomBoard({
   readonly onToggleChat?: (() => void) | undefined;
   /** The viewer can only look: the tools to add, undo and redo are not shown at all. */
   readonly viewOnly?: boolean | undefined;
+  /** The view link this viewer opened the board with, which a link to present then carries. */
+  readonly viewLink?: string | undefined;
   /**
    * The viewer says where new visitors start: a cloud board's maker. Absent: the room's owner
    * (no `viewer`) does.
@@ -8206,8 +8210,16 @@ export function RoomBoard({
                 const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
                 const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
                 // The editor asked first, and Undo could not bring a slide's page back.
+                const shrink = boardDeckShrink(slideBoard, slideEditorDeck, slideId);
                 removeNotes([slideId], false);
                 moveNotesTo(boardDeckGapMoves(slideEditorDeck, slideId));
+                const section =
+                  shrink === undefined
+                    ? undefined
+                    : shown.notes.find((note) => note.id === shrink.sectionId);
+                if (section !== undefined && shrink !== undefined) {
+                  changeNote(section, (current) => ({ ...current, size: shrink.size }));
+                }
                 if (next === undefined) setSlideEditor(null);
                 else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
               }}
@@ -8221,7 +8233,7 @@ export function RoomBoard({
               slides={deckSlides(presentedDeck)}
               slideId={presenting.slideId}
               title={presentedDeck.title}
-              linkTo={presentLinkOf}
+              linkTo={(slideId) => presentLinkOf(slideId, window.location.href, viewLink)}
               onShow={(slideId) =>
                 setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
               }
