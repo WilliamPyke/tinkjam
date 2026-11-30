@@ -106,7 +106,7 @@ export function SlideRail({
                 data-slide-thumb={slide.id}
                 onClick={() => onOpen(slide.id)}
                 className={cn(
-                  "relative cursor-pointer overflow-hidden rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                  "relative scroll-my-4 cursor-pointer overflow-hidden rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                   open ? "ring-2 ring-primary" : "ring-border hover:ring-foreground/25",
                   dragging === slide.id && "opacity-50",
                 )}

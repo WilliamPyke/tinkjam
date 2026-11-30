@@ -2038,7 +2038,7 @@ describe("RoomBoard slides", () => {
     artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
   });
 
-  it("shows slides as numbered tiles that open in the editor, which adds the next slide", async () => {
+  it("shows slides as numbered tiles that open in the editor, which adds the next slide after the open one", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
       { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_100, h: 420 } },
@@ -2046,12 +2046,16 @@ describe("RoomBoard slides", () => {
       slide("a", "Launch", 32),
     ]);
     await using screen = await board.screen;
-    const second = screen.getByRole("group", { name: "Slide 2", exact: true });
-    await expect.element(second.getByText("Who it is for")).toBeVisible();
-    await expect.element(screen.getByRole("group", { name: "Slide 1", exact: true })).toBeVisible();
-    await userEvent.dblClick(second);
-    await expect.element(page.getByText("Slide 2 of 2")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Add slide" }));
+    const first = screen.getByRole("group", { name: "Slide 1", exact: true });
+    await expect.element(first.getByText("Launch")).toBeVisible();
+    await expect
+      .element(
+        screen.getByRole("group", { name: "Slide 2", exact: true }).getByText("Who it is for"),
+      )
+      .toBeVisible();
+    await userEvent.dblClick(first);
+    await expect.element(page.getByRole("heading", { name: "Pitch" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "New slide" }));
     await vi.waitFor(() =>
       expect(board.onChange).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2063,8 +2067,15 @@ describe("RoomBoard slides", () => {
     const puts = board.onChange.mock.calls
       .map(([change]) => change)
       .filter((change) => change.type === "note.put");
-    // No room beside the last slide in its section: the next row, the section growing to hold it.
-    expect(puts.find((change) => change.kind === "artifact")).toMatchObject({
+    // The new slide takes the second place; the second moves on to a new row, the section
+    // growing to hold it.
+    expect(
+      puts.find((change) => change.kind === "artifact" && change.noteId !== "b"),
+    ).toMatchObject({
+      x: 540,
+      y: 100,
+    });
+    expect(puts.find((change) => change.noteId === "b")).toMatchObject({
       x: 32,
       y: 100 + BOARD_SLIDE_CARD_SIZE.h + 24,
     });

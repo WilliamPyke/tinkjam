@@ -343,13 +343,25 @@ export function SlideEditor({
   }, [stored, slides, onOpen, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed when the editor goes away
   useEffect(() => () => flush(), [flush]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the browser to warn before leaving while a save is owed
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed as the page is hidden or closed, and asks the browser to warn while it still is
   useEffect(() => {
     if (!saving) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const hidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    const warn = (event: BeforeUnloadEvent) => {
+      flush();
+      event.preventDefault();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [saving]);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [saving, flush]);
 
   const add = (after: string, page: string) => {
     addingRef.current = slides.map((slide) => slide.id);
@@ -413,7 +425,7 @@ export function SlideEditor({
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-24 flex-1 items-center gap-2">
               <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
                 {title.trim() || "Slides"}
               </DialogPrimitive.Title>
@@ -449,24 +461,30 @@ export function SlideEditor({
                 </Button>
               </Tip>
               <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => insert("text")}
-                data-slide-insert="text"
-              >
-                <TypeIcon />
-                Text
-              </Button>
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => insert("note")}
-                data-slide-insert="note"
-              >
-                <StickyNoteIcon />
-                Note
-              </Button>
+              <Tip label="Text">
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  aria-label="Text"
+                  onClick={() => insert("text")}
+                  data-slide-insert="text"
+                >
+                  <TypeIcon />
+                  <span className="max-lg:hidden">Text</span>
+                </Button>
+              </Tip>
+              <Tip label="Note">
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  aria-label="Note"
+                  onClick={() => insert("note")}
+                  data-slide-insert="note"
+                >
+                  <StickyNoteIcon />
+                  <span className="max-lg:hidden">Note</span>
+                </Button>
+              </Tip>
               <Tip label="Rectangle">
                 <Button
                   size="icon-sm"
@@ -680,9 +698,13 @@ function SlideImageTool({ onInsert }: { readonly onInsert: (html: string) => voi
         setProblem(null);
       }}
     >
-      <PopoverTrigger render={<Button size="compact" variant="ghost" data-slide-insert="image" />}>
+      <PopoverTrigger
+        render={
+          <Button size="compact" variant="ghost" aria-label="Image" data-slide-insert="image" />
+        }
+      >
         <ImageIcon />
-        Image
+        <span className="max-lg:hidden">Image</span>
       </PopoverTrigger>
       <PopoverPopup padding="compact" width="md">
         <form
