@@ -1403,24 +1403,27 @@ export function slideEditPage(
       commit();
       return;
     }
-    const one = selected.length === 1 ? selected[0] : undefined;
-    if (one !== undefined && (typeof x === "number" || typeof y === "number")) {
-      const box = boxOf(one);
+    // X and Y move the selection as a whole; W and H size each part of it.
+    const box = typeof x === "number" || typeof y === "number" ? unionOf(selected) : null;
+    if (box !== null) {
       const dx = typeof x === "number" ? x - box.l : 0;
       const dy = typeof y === "number" ? y - box.t : 0;
-      if (isLine(one)) {
-        const ends = endsOf(one);
-        setLine(
-          one,
-          { x: ends.a.x + dx, y: ends.a.y + dy },
-          { x: ends.b.x + dx, y: ends.b.y + dy },
-        );
-      } else shift(one, Math.round(dx), Math.round(dy));
+      for (const el of selected) {
+        if (isLine(el)) {
+          const ends = endsOf(el);
+          setLine(
+            el,
+            { x: ends.a.x + dx, y: ends.a.y + dy },
+            { x: ends.b.x + dx, y: ends.b.y + dy },
+          );
+        } else shift(el, Math.round(dx), Math.round(dy));
+      }
     }
-    if (one !== undefined && !isLine(one) && (typeof w === "number" || typeof h === "number")) {
-      const style = styleOf(one);
-      if (style !== null) {
-        pin(one);
+    if (typeof w === "number" || typeof h === "number") {
+      for (const el of selected) {
+        const style = isLine(el) ? null : styleOf(el);
+        if (style === null) continue;
+        pin(el);
         if (typeof w === "number") style.width = Math.round(w) + "px";
         if (typeof h === "number") style.height = Math.round(h) + "px";
       }

@@ -325,7 +325,6 @@ function SelectionSettings({
             value={box === null ? null : Math.round(box.x)}
             least={-20_000}
             most={20_000}
-            disabled={!one}
             onCommit={(x, tag) => onStyle({ x }, tag)}
           />
           <NumberField
@@ -334,7 +333,6 @@ function SelectionSettings({
             value={box === null ? null : Math.round(box.y)}
             least={-20_000}
             most={20_000}
-            disabled={!one}
             onCommit={(y, tag) => onStyle({ y }, tag)}
           />
           <span aria-hidden />
@@ -344,10 +342,10 @@ function SelectionSettings({
             <NumberField
               label="Width"
               prefix="W"
-              value={box === null ? null : Math.round(box.width)}
+              value={box === null || !one ? null : Math.round(box.width)}
+              mixed={!one}
               least={1}
               most={20_000}
-              disabled={!one}
               onCommit={(w, tag) =>
                 onStyle(ratioLocked ? { w, h: Math.round(w / ratio) } : { w }, tag)
               }
@@ -355,10 +353,10 @@ function SelectionSettings({
             <NumberField
               label="Height"
               prefix="H"
-              value={box === null ? null : Math.round(box.height)}
+              value={box === null || !one ? null : Math.round(box.height)}
+              mixed={!one}
               least={1}
               most={20_000}
-              disabled={!one}
               onCommit={(h, tag) =>
                 onStyle(ratioLocked ? { h, w: Math.round(h * ratio) } : { h }, tag)
               }
@@ -483,10 +481,10 @@ function SelectionSettings({
             label="Opacity"
             prefix="Opacity"
             value={selection.opacity}
+            mixed={!one}
             least={0}
             most={100}
             suffix="%"
-            disabled={!one}
             onCommit={(opacity, tag) => onStyle({ opacity }, tag)}
           />
           {one && selection.radius !== null ? (

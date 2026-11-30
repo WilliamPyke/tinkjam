@@ -221,6 +221,28 @@ describe("SlideEditor", () => {
     expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
   });
 
+  it("moves several selected things as one, and gives each the size and opacity typed", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(300, 290), modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.fill(page.getByRole("textbox", { name: "X" }), "100");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Width" }), "900");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Opacity" }), "50");
+    await userEvent.keyboard("{Enter}");
+    await done();
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector<HTMLElement>("section > h1");
+    const subtitle = saved.querySelector<HTMLElement>("section > p");
+    expect([title?.style.left, subtitle?.style.left]).toEqual(["132px", "100px"]);
+    expect([title?.style.width, subtitle?.style.width]).toEqual(["900px", "900px"]);
+    expect([title?.style.opacity, subtitle?.style.opacity]).toEqual(["0.5", "0.5"]);
+  });
+
   it("reorders the deck by dragging a slide in the rail", async () => {
     const onMove = vi.fn();
     await using _viewport = await desktop();

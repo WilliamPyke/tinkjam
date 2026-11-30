@@ -89,6 +89,7 @@ export function NumberField({
   decimals = 0,
   suffix,
   disabled = false,
+  mixed = false,
   onCommit,
 }: {
   /** What a screen reader says. */
@@ -102,6 +103,8 @@ export function NumberField({
   readonly decimals?: number;
   readonly suffix?: string;
   readonly disabled?: boolean;
+  /** The selection's parts differ: empty, yet a number typed applies to each. */
+  readonly mixed?: boolean;
   readonly onCommit: (value: number, tag: string | null) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -133,7 +136,7 @@ export function NumberField({
         size="compact"
         inputMode="decimal"
         aria-label={label}
-        disabled={disabled || value === null}
+        disabled={disabled || (value === null && !mixed)}
         value={draft ?? shown}
         placeholder={value === null ? "Mixed" : undefined}
         onChange={(event) => setDraft(event.target.value)}
