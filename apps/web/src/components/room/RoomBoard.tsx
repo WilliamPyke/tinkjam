@@ -517,7 +517,9 @@ import {
 import {
   BOARD_SLIDE_CARD_SIZE,
   type BoardDeck,
+  type BoardDeckMove,
   boardDeckDropIndex,
+  boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
   boardDeckSpot,
@@ -3386,15 +3388,18 @@ export function RoomBoard({
   // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
   // when that slide goes.
   const [slideEditor, setSlideEditor] = useState<SlideOpen | null>(null);
-  const [presenting, setPresenting] = useState<SlideOpen | null>(null);
+  // Presenting from the editor goes back to it, on the slide presented last.
+  const [presenting, setPresenting] = useState<
+    (SlideOpen & { readonly fromEditor: boolean }) | null
+  >(null);
   const slideOpen = (slideId: string): SlideOpen => ({
     slideId,
     sectionId: slidePlaces.get(slideId)?.deck.sectionId,
   });
   const openSlideEditor = (noteId: string) => setSlideEditor(slideOpen(noteId));
-  const presentSlides = (noteId: string) => {
+  const presentSlides = (noteId: string, fromEditor = false) => {
     setSlideEditor(null);
-    setPresenting(slideOpen(noteId));
+    setPresenting({ ...slideOpen(noteId), fromEditor });
   };
   const deckOfOpen = (open: SlideOpen): BoardDeck =>
     slidePlaces.get(open.slideId)?.deck ??
@@ -3442,6 +3447,7 @@ export function RoomBoard({
       const size = spot.grow.size;
       changeNote(section, (current) => ({ ...current, size }));
     }
+    moveNotesTo(spot.moves);
     const id = randomUUID();
     send(
       { kind: "note", id },
@@ -3535,16 +3541,22 @@ export function RoomBoard({
     const to = boardDeckDropIndex(deck, note.id, after);
     return to === null ? undefined : () => moveSlide(deck, note.id, to);
   };
-  const moveSlide = (deck: BoardDeck, slideId: string, toIndex: number) => {
-    for (const move of boardDeckMoves(deck, slideId, toIndex)) {
+  const moveNotesTo = (moves: ReadonlyArray<BoardDeckMove>) => {
+    for (const move of moves) {
       const note = shown.notes.find((candidate) => candidate.id === move.noteId);
       if (note !== undefined) changeNote(note, (current) => ({ ...current, x: move.x, y: move.y }));
     }
   };
+  const moveSlide = (deck: BoardDeck, slideId: string, toIndex: number) =>
+    moveNotesTo(boardDeckMoves(deck, slideId, toIndex));
   const slideEditorDeck = slideEditor === null ? undefined : deckOfOpen(slideEditor);
   const presentedDeck = presenting === null ? undefined : deckOfOpen(presenting);
   const deckSlides = (deck: BoardDeck) =>
-    deck.slides.map((slide) => ({ id: slide.id, body: slideBodyOf(slide) ?? "" }));
+    deck.slides.map((slide) => ({
+      id: slide.id,
+      body: slideBodyOf(slide) ?? "",
+      removable: isRoomCardOwnedBy(slide, viewer),
+    }));
   const slideCardOf = (note: RoomBoardNote): BoardSlideCard | undefined => {
     const body = slideBodyOf(note);
     if (body === undefined) return undefined;
@@ -5223,13 +5235,13 @@ export function RoomBoard({
       },
     ),
   ];
-  const removeNotes = (chosen: ReadonlyArray<string>) => {
+  const removeNotes = (chosen: ReadonlyArray<string>, offerUndo = true) => {
     const noteIds = withCommentsOn(chosen);
     const { edgeIds } = boardDeletion(shown, noteIds);
     for (const id of edgeIds) send({ kind: "edge", id }, null);
     for (const id of noteIds) send({ kind: "note", id }, null);
     const steps = batch.current;
-    if (steps === null) return;
+    if (steps === null || !offerUndo) return;
     const toast = toastManager.add({
       type: "info",
       title: chosen.length === 1 ? "Deleted" : `Deleted ${chosen.length}`,
@@ -8132,12 +8144,14 @@ export function RoomBoard({
               onRemove={(slideId) => {
                 const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
                 const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
-                deleteNotes([slideId]);
+                // The editor asked first, and Undo could not bring a slide's page back.
+                removeNotes([slideId], false);
+                moveNotesTo(boardDeckGapMoves(slideEditorDeck, slideId));
                 if (next === undefined) setSlideEditor(null);
                 else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
               }}
               onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
-              onPresent={presentSlides}
+              onPresent={(slideId) => presentSlides(slideId, true)}
               onClose={() => setSlideEditor(null)}
             />
           )}
@@ -8146,8 +8160,18 @@ export function RoomBoard({
               slides={deckSlides(presentedDeck)}
               slideId={presenting.slideId}
               title={presentedDeck.title}
-              onShow={(slideId) => setPresenting({ slideId, sectionId: presentedDeck.sectionId })}
-              onClose={() => setPresenting(null)}
+              onShow={(slideId) =>
+                setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
+              }
+              onClose={() => {
+                const shownId =
+                  presentedDeck.slides.find((slide) => slide.id === presenting.slideId)?.id ??
+                  presentedDeck.slides[0]?.id;
+                if (presenting.fromEditor && canEdit && shownId !== undefined) {
+                  setSlideEditor({ slideId: shownId, sectionId: presentedDeck.sectionId });
+                }
+                setPresenting(null);
+              }}
             />
           )}
           {pickingBox === null ? null : (

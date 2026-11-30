@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
+  CircleAlertIcon,
   CircleIcon,
   ImageIcon,
   PlayIcon,
@@ -8,16 +9,25 @@ import {
   StickyNoteIcon,
   TypeIcon,
   Undo2Icon,
+  XIcon,
 } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
-import { toastManager } from "../../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import {
   SLIDE_EDIT_SOURCE,
@@ -27,7 +37,6 @@ import {
   type SlideFrameMessage,
   type SlideInsertKind,
   type SlideSelection,
-  newSlideBody,
   slideEditDocument,
   slideEditSection,
   slideFits,
@@ -38,6 +47,7 @@ import {
   slideInsertHtml,
   slidePageWithSection,
 } from "./slideEdit.logic";
+import { newBoardSlide } from "../boardSlide.logic";
 import { SlideRail } from "./SlideRail";
 import { SlideProperties, type SlideStyleChange } from "./SlideToolbar";
 
@@ -45,6 +55,8 @@ export interface SlideEditorSlide {
   readonly id: string;
   /** The slide's stored page, in the slide format. Live: it changes when anyone saves the slide. */
   readonly body: string;
+  /** Whether this person may delete it: whoever added it, or the board's owner. */
+  readonly removable: boolean;
 }
 
 export interface SlideEditorProps {
@@ -67,6 +79,7 @@ export interface SlideEditorProps {
 }
 
 const SAVE_DELAY = 1_200;
+const NOTICE_MS = 5_000;
 const HISTORY_MAX = 200;
 /** Room around the slide on the canvas, in screen pixels. */
 const CANVAS_MARGIN = 48;
@@ -134,6 +147,8 @@ export function SlideEditor({
   const timerRef = useRef(0);
   const clipboardRef = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef(0);
   const [selection, setSelection] = useState<SlideSelection | null>(null);
   // The slides there were when this person asked for a new one, until the board adds it.
   const addingRef = useRef<ReadonlyArray<string> | null>(null);
@@ -207,7 +222,9 @@ export function SlideEditor({
   };
   const refuse = () => {
     post({ type: "section", html: shown().shown });
-    toastManager.add({ type: "error", title: SLIDE_FULL });
+    window.clearTimeout(noticeTimerRef.current);
+    setNotice(SLIDE_FULL);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
   };
   const accept = (html: string) => {
     const current = shown();
@@ -326,13 +343,25 @@ export function SlideEditor({
   }, [stored, slides, onOpen, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed when the editor goes away
   useEffect(() => () => flush(), [flush]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the browser to warn before leaving while a save is owed
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed as the page is hidden or closed, and asks the browser to warn while it still is
   useEffect(() => {
     if (!saving) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const hidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    const warn = (event: BeforeUnloadEvent) => {
+      flush();
+      event.preventDefault();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [saving]);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [saving, flush]);
 
   const add = (after: string, page: string) => {
     addingRef.current = slides.map((slide) => slide.id);
@@ -340,7 +369,10 @@ export function SlideEditor({
   };
   const duplicate = (id: string) =>
     add(id, id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? ""));
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const deletingNumber = slides.findIndex((slide) => slide.id === deleting) + 1;
   const remove = (id: string) => {
+    setDeleting(null);
     if (slides.length <= 1) return;
     if (id === slideId) {
       const index = slides.findIndex((slide) => slide.id === id);
@@ -393,7 +425,7 @@ export function SlideEditor({
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-24 flex-1 items-center gap-2">
               <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
                 {title.trim() || "Slides"}
               </DialogPrimitive.Title>
@@ -429,24 +461,30 @@ export function SlideEditor({
                 </Button>
               </Tip>
               <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => insert("text")}
-                data-slide-insert="text"
-              >
-                <TypeIcon />
-                Text
-              </Button>
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => insert("note")}
-                data-slide-insert="note"
-              >
-                <StickyNoteIcon />
-                Note
-              </Button>
+              <Tip label="Text">
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  aria-label="Text"
+                  onClick={() => insert("text")}
+                  data-slide-insert="text"
+                >
+                  <TypeIcon />
+                  <span className="max-lg:hidden">Text</span>
+                </Button>
+              </Tip>
+              <Tip label="Note">
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  aria-label="Note"
+                  onClick={() => insert("note")}
+                  data-slide-insert="note"
+                >
+                  <StickyNoteIcon />
+                  <span className="max-lg:hidden">Note</span>
+                </Button>
+              </Tip>
               <Tip label="Rectangle">
                 <Button
                   size="icon-sm"
@@ -502,15 +540,13 @@ export function SlideEditor({
           </div>
           <div className="flex min-h-0 flex-1">
             <SlideRail
-              slides={slides.map((slide) =>
-                slide.id === slideId ? { id: slide.id, body } : slide,
-              )}
+              slides={slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide))}
               openId={slideId}
               onOpen={open}
               onDuplicate={duplicate}
-              onRemove={remove}
+              onRemove={setDeleting}
               onMove={onMove}
-              onAdd={() => add(slideId, newSlideBody())}
+              onAdd={() => add(slideId, newBoardSlide())}
             />
             <div
               ref={measureCanvas}
@@ -530,10 +566,57 @@ export function SlideEditor({
               >
                 <SlideFrame key={stage.id} body={stage.body} scale={scale} frameRef={frameRef} />
               </div>
+              {notice === null ? null : (
+                <div
+                  role="alert"
+                  className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+                  data-slide-notice
+                >
+                  <CircleAlertIcon className="size-4 shrink-0 text-destructive-foreground" />
+                  {notice}
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Dismiss"
+                    onClick={() => setNotice(null)}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
+      <AlertDialog
+        open={deleting !== null && deletingNumber > 0}
+        onOpenChange={(next) => {
+          if (!next) setDeleting(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete slide {deletingNumber}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It goes for everyone on the board, and Undo cannot bring it back.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+              Cancel
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                if (deleting !== null) remove(deleting);
+              }}
+            >
+              Delete
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </DialogPrimitive.Root>
   );
 }
@@ -615,9 +698,13 @@ function SlideImageTool({ onInsert }: { readonly onInsert: (html: string) => voi
         setProblem(null);
       }}
     >
-      <PopoverTrigger render={<Button size="compact" variant="ghost" data-slide-insert="image" />}>
+      <PopoverTrigger
+        render={
+          <Button size="compact" variant="ghost" aria-label="Image" data-slide-insert="image" />
+        }
+      >
         <ImageIcon />
-        Image
+        <span className="max-lg:hidden">Image</span>
       </PopoverTrigger>
       <PopoverPopup padding="compact" width="md">
         <form
