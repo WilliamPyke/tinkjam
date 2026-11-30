@@ -12,6 +12,17 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-11-30",
+    title: "Slides",
+    items: [
+      "Pick the Slides tool to start a deck: a blank one, or a product review or workshop to fill in. Each slide is a tile in a section, and the section is the deck.",
+      "Choose Edit on a slide to change it with everyone on the board: retype text, move and resize things, add text, notes, shapes, lines and pictures, and write speaker notes.",
+      "New slide adds a slide in the deck's look, and the arrow beside it offers 19 layouts. Theme changes the look of every slide at once.",
+      "The Animate tab makes things appear, stand out or leave, on a click or after the one before, and sets how each slide arrives. Smart move carries things with the same name from one slide to the next.",
+      "Present shows the deck full window and plays every animation. Press P for your notes, the next step and a timer. Copy link to present opens the deck straight into Present.",
+    ],
+  },
+  {
     date: "2026-11-28",
     title: "Questions stay in view, and Delete sits beside Share",
     items: [

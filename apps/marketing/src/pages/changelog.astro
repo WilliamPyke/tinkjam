@@ -1,6 +1,29 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const nov30 = [
+  {
+    title: "Slides on the board",
+    text: "Pick the Slides tool to start a deck: a blank one, or a product review or workshop to fill in. Each slide is a tile in a section, and the section is the deck. Drag a slide onto another to change the order.",
+  },
+  {
+    title: "A slide editor",
+    text: "Choose Edit on a slide to change it with everyone on the board: retype text, move and resize things, add text, notes, shapes, lines and pictures, and write speaker notes. The slides run down the side.",
+  },
+  {
+    title: "Layouts and themes",
+    text: "New slide adds a slide in the deck's look, and the arrow beside it offers 19 layouts. Theme changes the look of every slide at once, and Undo takes it back.",
+  },
+  {
+    title: "Animations and transitions",
+    text: "The Animate tab makes things appear, stand out or leave, on a click or after the one before, and sets how each slide arrives. Smart move carries things with the same name from one slide to the next.",
+  },
+  {
+    title: "Present with a presenter view",
+    text: "Present shows the deck full window and plays every animation. Press P for your notes, the next step and a timer. Skipped slides stay out, and Copy link to present opens the deck straight into Present.",
+  },
+];
+
 const nov28 = [
   {
     title: "Notes behave on a phone",
@@ -335,6 +358,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>30 November</h2>
+      <ul class="changelog__list">
+        {
+          nov30.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>28 November</h2>
       <ul class="changelog__list">
