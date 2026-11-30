@@ -1425,7 +1425,7 @@ export function RoomBoard({
   readonly onToggleChat?: (() => void) | undefined;
   /** The viewer can only look: the tools to add, undo and redo are not shown at all. */
   readonly viewOnly?: boolean | undefined;
-  /** The view link this viewer opened the board with, which a link to present then carries. */
+  /** The view link this viewer opened the board with, which a link to present then is. */
   readonly viewLink?: string | undefined;
   /**
    * The viewer says where new visitors start: a cloud board's maker. Absent: the room's owner

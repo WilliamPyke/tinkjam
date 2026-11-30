@@ -15,8 +15,8 @@ export function presentAskedInAddress(search = window.location.search): string |
  * view link, it is that view link, so anyone it is sent to can watch.
  */
 export function presentLinkOf(slideId: string, href = window.location.href, viewLink?: string) {
-  const url = new URL(href);
-  url.hash = viewLink ?? "";
+  const url = new URL(viewLink ?? href);
+  if (viewLink === undefined) url.hash = "";
   url.searchParams.set(PRESENT_PARAM, slideId);
   return url.toString();
 }
