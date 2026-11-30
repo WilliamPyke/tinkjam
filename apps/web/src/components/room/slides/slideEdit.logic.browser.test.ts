@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   SLIDE_EDIT_SOURCE,
-  newSlideBody,
   slideEditDocument,
   slideEditSection,
   slideFits,
@@ -14,6 +13,7 @@ import {
   slidePageWithSection,
   slideStillDocument,
 } from "./slideEdit.logic";
+import { newBoardSlide } from "../boardSlide.logic";
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -43,7 +43,7 @@ const normal = (html: string) => `<!doctype html>\n${parsed(html).documentElemen
 
 describe("slidePageWithSection", () => {
   it("gives back the same page when the section comes back unchanged", () => {
-    const plain = newSlideBody();
+    const plain = newBoardSlide();
     expect(slidePageWithSection(plain, slideEditSection(plain))).toBe(normal(plain));
     const page = slidePageWithSection(PAGE, slideEditSection(PAGE));
     expect(page).not.toBeNull();
@@ -133,8 +133,8 @@ describe("slideFrame", () => {
 
 describe("slideFits", () => {
   it("refuses a page longer than a slide holds", () => {
-    expect(slideFits(newSlideBody())).toBe(true);
-    const full = newSlideBody().replace("Subtitle", "x".repeat(ROOM_ARTIFACT_MAX_LENGTH));
+    expect(slideFits(newBoardSlide())).toBe(true);
+    const full = newBoardSlide().replace("Subtitle", "x".repeat(ROOM_ARTIFACT_MAX_LENGTH));
     expect(slideFits(full)).toBe(false);
   });
 });

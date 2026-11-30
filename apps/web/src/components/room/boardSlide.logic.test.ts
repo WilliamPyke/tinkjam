@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   BOARD_SLIDE_CARD_SIZE,
   boardDeckDropIndex,
+  boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
   boardDeckSpot,
@@ -77,7 +78,7 @@ describe("a slide's page and name", () => {
     const page = boardSlidePage(body);
     expect(page.startsWith(body)).toBe(true);
     expect(page).toContain("scale(");
-    expect(boardSlidePage(body, "black")).toContain("background:#000");
+    expect(boardSlidePage(body, "black")).toContain('"black":true');
   });
 
   it("names a slide by its first heading, else its title", () => {
@@ -168,54 +169,89 @@ describe("boardDeckOf", () => {
 
 describe("boardDeckSpot", () => {
   const gap = 24;
+  const step = { x: SLIDE.w + gap, y: SLIDE.h + gap };
 
-  it("puts a new slide right after the one it follows when that is clear", () => {
+  it("puts a new slide right after the last one when that is clear", () => {
     const board = boardOf(section("s", 0, 0, 2_200, 500), slide("a", 32, 72));
     const deck = boardDeckOf(board, "a");
-    expect(boardDeckSpot(board, deck, "a")).toEqual({ x: 32 + SLIDE.w + gap, y: 72, size: SLIDE });
-  });
-
-  it("takes the next clear spot in reading order when the one after is taken", () => {
-    const board = boardOf(
-      section("s", 0, 0, 2_200, 800),
-      slide("a", 32, 72),
-      slide("b", 32 + SLIDE.w + gap, 72),
-      slide("c", 32, 72 + SLIDE.h + gap),
-    );
-    const deck = boardDeckOf(board, "a");
     expect(boardDeckSpot(board, deck, "a")).toEqual({
-      x: 32 + (SLIDE.w + gap) * 2,
+      x: 32 + step.x,
       y: 72,
       size: SLIDE,
+      moves: [],
     });
   });
 
-  it("grows the section down when its last row is full", () => {
+  it("puts a new slide next in the deck, each later slide moving along one place", () => {
+    const width = 32 * 2 + SLIDE.w * 3 + gap * 2;
+    const board = boardOf(
+      section("s", 0, 0, width, 72 + SLIDE.h * 2 + gap + 32),
+      slide("a", 32, 72),
+      slide("b", 32 + step.x, 72),
+      slide("c", 32 + step.x * 2, 72),
+      slide("d", 32, 72 + step.y),
+    );
+    const deck = boardDeckOf(board, "a");
+    expect(boardDeckSpot(board, deck, "a")).toEqual({
+      x: 32 + step.x,
+      y: 72,
+      size: SLIDE,
+      moves: [
+        { noteId: "b", x: 32 + step.x * 2, y: 72 },
+        { noteId: "c", x: 32, y: 72 + step.y },
+        { noteId: "d", x: 32 + step.x, y: 72 + step.y },
+      ],
+    });
+  });
+
+  it("wraps the last slide to a new row, growing the section to hold it", () => {
     const width = 32 * 2 + SLIDE.w * 2 + gap;
     const board = boardOf(
       section("s", 0, 0, width, 72 + SLIDE.h + 32),
       slide("a", 32, 72),
-      slide("b", 32 + SLIDE.w + gap, 72),
+      slide("b", 32 + step.x, 72),
     );
     const deck = boardDeckOf(board, "b");
-    const spot = boardDeckSpot(board, deck, "b");
-    expect(spot).toMatchObject({ x: 32, y: 72 + SLIDE.h + gap, size: SLIDE });
-    expect(spot.grow).toEqual({
+    const atEnd = boardDeckSpot(board, deck, "b");
+    expect(atEnd).toMatchObject({ x: 32, y: 72 + step.y, size: SLIDE, moves: [] });
+    expect(atEnd.grow).toEqual({
       sectionId: "s",
       size: { w: width, h: 72 + SLIDE.h * 2 + gap + 32 },
     });
+    const inMiddle = boardDeckSpot(board, deck, "a");
+    expect(inMiddle).toMatchObject({
+      x: 32 + step.x,
+      y: 72,
+      moves: [{ noteId: "b", x: 32, y: 72 + step.y }],
+    });
+    expect(inMiddle.grow).toEqual(atEnd.grow);
   });
 
-  it("goes beside a loose slide, past any card in the way", () => {
+  it("takes the next clear spot past a card in the deck's way", () => {
     const board = boardOf(slide("a", 0, 0), {
       id: "note",
       text: "Hi",
-      x: SLIDE.w + gap + 10,
+      x: step.x + 10,
       y: 10,
       size: { w: 200, h: 200 },
     });
     const spot = boardDeckSpot(board, boardDeckOf(board, "a"), "a");
-    expect(spot).toEqual({ x: (SLIDE.w + gap) * 2, y: 0, size: SLIDE });
+    expect(spot).toEqual({ x: step.x * 2, y: 0, size: SLIDE, moves: [] });
+  });
+});
+
+describe("boardDeckGapMoves", () => {
+  it("closes the gap a slide leaves, each later slide taking the place before it", () => {
+    const deck = boardDeckOf(
+      boardOf(slide("a", 0, 0), slide("b", 500, 0), slide("c", 1_000, 0), slide("d", 0, 400)),
+      "a",
+    );
+    expect(boardDeckGapMoves(deck, "b")).toEqual([
+      { noteId: "c", x: 500, y: 0 },
+      { noteId: "d", x: 1_000, y: 0 },
+    ]);
+    expect(boardDeckGapMoves(deck, "d")).toEqual([]);
+    expect(boardDeckGapMoves(deck, "zzz")).toEqual([]);
   });
 });
 

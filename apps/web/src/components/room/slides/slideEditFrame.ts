@@ -91,13 +91,19 @@ export function slideEditPage(config: {
     const o = origin();
     return { x: event.clientX - o.x, y: event.clientY - o.y };
   };
-  const hitAt = (x: number, y: number): Element | null => {
+  /**
+   * The element under a point. One covering almost the whole slide is its background: a click
+   * there reaches what is under it, or empty space, unless it is already selected or `backdrop`.
+   */
+  const hitAt = (x: number, y: number, backdrop = false): Element | null => {
     for (const hit of document.elementsFromPoint(x, y)) {
       if (hit === section || !section.contains(hit)) return null;
       // An inline SVG's empty area is not what someone clicked: look under it.
       if (hit instanceof SVGSVGElement && hit.parentElement === section) continue;
       const el = childOf(hit);
-      if (el !== null) return el;
+      if (el === null) continue;
+      if (!backdrop && !selected.includes(el) && isBackdrop(el)) continue;
+      return el;
     }
     return null;
   };
@@ -177,6 +183,10 @@ export function slideEditPage(config: {
             },
       null,
     );
+  const isBackdrop = (el: Element) => {
+    const box = boxOf(el);
+    return box.r - box.l >= W * 0.85 && box.b - box.t >= H * 0.85;
+  };
   const hex = (value: string): string => {
     const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(
       value,
@@ -228,6 +238,26 @@ export function slideEditPage(config: {
       return blockOf(node, el);
     }
     return null;
+  };
+  /** The elements in `el` that hold its text themselves, `el` too when it does. */
+  const textHolders = (el: Element): Array<HTMLElement> => {
+    const holders = new Set<HTMLElement>();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if ((node.textContent ?? "").trim() === "") continue;
+      const holder = node.parentElement;
+      if (holder === null || holder.closest("svg, style, template") !== null) continue;
+      if (holder instanceof HTMLElement) holders.add(holder);
+    }
+    return [...holders];
+  };
+  /** The text selected while retyping, when some is. */
+  const selectedRun = (block: HTMLElement): Range | null => {
+    const selection = window.getSelection();
+    if (selection === null || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (range.collapsed || !block.contains(range.commonAncestorContainer)) return null;
+    return range;
   };
   const sizeOf = (el: Element) =>
     el instanceof HTMLElement
@@ -308,7 +338,11 @@ export function slideEditPage(config: {
     const one = selected.length === 1 ? (selected[0] ?? null) : null;
     const kind = one !== null ? kindOf(one) : selected.length > 1 ? "group" : null;
     const box = unionOf(selected);
-    const target = one !== null ? textTarget(one) : null;
+    const run = editing === null ? null : selectedRun(editing.block);
+    const runStart = run?.startContainer ?? null;
+    const runHolder =
+      runStart === null ? null : runStart instanceof Element ? runStart : runStart.parentElement;
+    const target = runHolder ?? (one !== null ? textTarget(one) : null);
     const text = target === null ? null : getComputedStyle(target);
     const own = one instanceof HTMLElement ? getComputedStyle(one) : null;
     const align = text?.textAlign ?? "";
@@ -760,16 +794,64 @@ export function slideEditPage(config: {
       "radius",
       (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 2000,
     );
+    const restyle = (
+      holders: ReadonlyArray<HTMLElement>,
+      blocks: ReadonlyArray<HTMLElement>,
+      main: HTMLElement | null,
+    ) => {
+      // A new size scales every line by as much as the main one changes, so a name line stays
+      // smaller than its note.
+      const from = main === null ? 0 : parseFloat(getComputedStyle(main).fontSize);
+      const sizes = holders.map((holder) => parseFloat(getComputedStyle(holder).fontSize));
+      holders.forEach((holder, at) => {
+        if (typeof size === "number") {
+          const own = sizes[at] ?? from;
+          const next = from > 0 && own > 0 ? (own * size) / from : size;
+          holder.style.fontSize = Math.max(1, Math.round(next)) + "px";
+        }
+        if (typeof weight === "number") holder.style.fontWeight = String(weight);
+        if (typeof italic === "boolean") holder.style.fontStyle = italic ? "italic" : "normal";
+        if (typeof ink === "string") holder.style.color = ink;
+      });
+      if (typeof align === "string") for (const block of blocks) block.style.textAlign = align;
+    };
+    if (editing !== null) {
+      const { block } = editing;
+      const run = selectedRun(block);
+      if (run !== null && (size ?? weight ?? italic ?? ink) !== undefined) {
+        const span = document.createElement("span");
+        span.appendChild(run.extractContents());
+        run.insertNode(span);
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+        restyle([span, ...textHolders(span).filter((holder) => holder !== span)], [], span);
+        if (typeof align === "string") block.style.textAlign = align;
+      } else {
+        restyle(
+          [block, ...textHolders(block).filter((holder) => holder !== block)],
+          [block],
+          block,
+        );
+      }
+      commit();
+      return;
+    }
     for (const el of selected) {
       const style = styleOf(el);
       if (style === null) continue;
-      const target = textTarget(el);
-      if (target !== null) {
-        if (typeof size === "number") target.style.fontSize = Math.round(size) + "px";
-        if (typeof weight === "number") target.style.fontWeight = String(weight);
-        if (typeof italic === "boolean") target.style.fontStyle = italic ? "italic" : "normal";
-        if (typeof ink === "string") target.style.color = ink;
-        if (typeof align === "string") target.style.textAlign = align;
+      const holders = textHolders(el);
+      if (holders.length > 0) {
+        restyle(
+          holders,
+          [
+            ...new Set(
+              holders.map((holder) => blockOf(holder, el)).filter((block) => block !== null),
+            ),
+          ],
+          textTarget(el),
+        );
       }
       const kind = kindOf(el);
       if (typeof fill === "string" && (kind === "note" || kind === "shape"))
@@ -929,7 +1011,9 @@ export function slideEditPage(config: {
         const b = Math.max(marquee.from.y, at.y);
         const inside = items().filter((el) => {
           const box = boxOf(el);
-          return box.l < r && box.r > l && box.t < b && box.b > t && !marquee.base.includes(el);
+          if (marquee.base.includes(el)) return false;
+          if (isBackdrop(el)) return box.l >= l && box.r <= r && box.t >= t && box.b <= b;
+          return box.l < r && box.r > l && box.t < b && box.b > t;
         });
         selected = [...marquee.base, ...inside];
         draw();
@@ -955,8 +1039,12 @@ export function slideEditPage(config: {
     "dblclick",
     (event) => {
       event.preventDefault();
-      const el = hitAt(event.clientX, event.clientY);
+      const el = hitAt(event.clientX, event.clientY) ?? hitAt(event.clientX, event.clientY, true);
       if (el === null) return;
+      if (!selected.includes(el)) {
+        select([el]);
+        if (isBackdrop(el)) return;
+      }
       const under = document.elementFromPoint(event.clientX, event.clientY);
       let block = under === null ? null : blockOf(under, el);
       if (block !== null && block.innerText.trim() === "") block = null;
@@ -995,6 +1083,9 @@ export function slideEditPage(config: {
     true,
   );
   window.addEventListener("input", () => draw(), true);
+  document.addEventListener("selectionchange", () => {
+    if (editing !== null) report();
+  });
   window.addEventListener(
     "keydown",
     (event) => {

@@ -38,15 +38,40 @@ export function isBoardSlide(body: string): boolean {
 
 /**
  * Our code inside a slide's frame, as text: scales the 1920x1080 section to fit the frame and
- * centres it, again whenever the frame changes size. Runs before the page is first drawn.
+ * centres it, again whenever the frame changes size. Runs before the page is first drawn. On
+ * black, a section that shows its page's background through keeps that background.
  */
-function boardSlideFit(size: { readonly width: number; readonly height: number }): void {
+function boardSlideFit(config: {
+  readonly width: number;
+  readonly height: number;
+  readonly black: boolean;
+}): void {
+  const slide = document.body?.querySelector(":scope > section");
+  if (!(slide instanceof HTMLElement)) return;
+  if (config.black) {
+    const clear = (style: CSSStyleDeclaration) =>
+      style.backgroundImage === "none" &&
+      /^(transparent|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/.test(style.backgroundColor);
+    if (clear(getComputedStyle(slide))) {
+      const page = [document.body, document.documentElement]
+        .map((el) => getComputedStyle(el))
+        .find((style) => !clear(style));
+      if (page !== undefined) {
+        slide.style.setProperty("background-color", page.backgroundColor);
+        slide.style.setProperty("background-image", page.backgroundImage);
+        slide.style.setProperty("background-size", page.backgroundSize);
+        slide.style.setProperty("background-position", page.backgroundPosition);
+        slide.style.setProperty("background-repeat", page.backgroundRepeat);
+      }
+    }
+    for (const el of [document.documentElement, document.body]) {
+      el.style.setProperty("background", "#000", "important");
+    }
+  }
   const fit = () => {
-    const slide = document.body?.querySelector(":scope > section");
-    if (!(slide instanceof HTMLElement)) return;
-    const scale = Math.min(window.innerWidth / size.width, window.innerHeight / size.height);
-    const left = (window.innerWidth - size.width * scale) / 2;
-    const top = (window.innerHeight - size.height * scale) / 2;
+    const scale = Math.min(window.innerWidth / config.width, window.innerHeight / config.height);
+    const left = (window.innerWidth - config.width * scale) / 2;
+    const top = (window.innerHeight - config.height * scale) / 2;
     slide.style.setProperty(
       "transform",
       "translate(" + left + "px," + top + "px) scale(" + scale + ")",
@@ -57,16 +82,16 @@ function boardSlideFit(size: { readonly width: number; readonly height: number }
   window.addEventListener("resize", fit);
 }
 
-// The neutral backdrop gives way to the page's own; presenting is always on black.
-const slideFitParts = (backdrop: string) =>
-  `<style>${backdrop}html,body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}body>section{width:${BOARD_SLIDE_WIDTH}px;height:${BOARD_SLIDE_HEIGHT}px;overflow:hidden;position:absolute!important;left:0!important;top:0!important;margin:0!important;transform-origin:0 0!important}</style>` +
+const slideFitParts = (black: boolean) =>
+  `<style>${black ? "" : ":where(html){background:#e4e4e7}"}html,body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}body>section{width:${BOARD_SLIDE_WIDTH}px;height:${BOARD_SLIDE_HEIGHT}px;overflow:hidden;position:absolute!important;left:0!important;top:0!important;margin:0!important;transform-origin:0 0!important}</style>` +
   `<script>try{(${boardSlideFit.toString()})(${JSON.stringify({
     width: BOARD_SLIDE_WIDTH,
     height: BOARD_SLIDE_HEIGHT,
+    black,
   })})}catch(error){}</script>`;
 
-const SLIDE_FIT = slideFitParts(":where(html){background:#e4e4e7}");
-const SLIDE_FIT_DARK = slideFitParts("html,body{background:#000!important}");
+const SLIDE_FIT = slideFitParts(false);
+const SLIDE_FIT_DARK = slideFitParts(true);
 
 /**
  * A slide as a frame shows it outside the editor: the stored page with our fit code after it, on
@@ -93,12 +118,12 @@ export function newBoardSlide(title = "Title"): string {
 <meta name="tinkjam" content="slide">
 <title>${name}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..700&family=Instrument+Sans:wght@400..700&display=swap">
-<style>body{margin:0}section{position:relative;width:1920px;height:1080px;overflow:hidden;background:#ffffff;color:#111111}</style>
+<style>body{margin:0}section{position:relative;width:1920px;height:1080px;overflow:hidden;background:#ffffff}</style>
 </head>
 <body>
 <section>
-  <h1 style="position:absolute;left:128px;top:160px;width:1500px;margin:0;font:600 80px Outfit,Arial,sans-serif">${name}</h1>
-  <p style="position:absolute;left:128px;top:300px;width:1100px;margin:0;font:400 32px 'Instrument Sans',Arial,sans-serif;color:#555555">Subtitle</p>
+<h1 style="position:absolute;left:128px;top:160px;width:1500px;margin:0;font:600 80px/1.1 Outfit,Arial,sans-serif;color:#17141c">${name}</h1>
+<p style="position:absolute;left:128px;top:276px;width:1100px;margin:0;font:400 32px/1.4 'Instrument Sans',Arial,sans-serif;color:#4a4652">Subtitle</p>
 </section>
 </body>
 </html>
@@ -253,28 +278,78 @@ export function boardDecks(board: RoomBoard): ReadonlyArray<BoardDeck> {
   return decks;
 }
 
-/** Where a new slide goes, and how far its section grows to hold it, if at all. */
+/** A card's new place. */
+export interface BoardDeckMove {
+  readonly noteId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Where a new slide goes, the later slides' moves along the deck to make room for it, and how far
+ * its section grows to hold them, if at all.
+ */
 export interface BoardDeckSpot {
   readonly x: number;
   readonly y: number;
   readonly size: RoomBoardSize;
+  readonly moves: ReadonlyArray<BoardDeckMove>;
   readonly grow?: { readonly sectionId: string; readonly size: RoomBoardSize } | undefined;
 }
+
+type DeckEnd = Omit<BoardDeckSpot, "moves">;
 
 const DECK_SEARCH_ROWS = 200;
 const LOOSE_DECK_COLUMNS = 4;
 
 /**
- * Where a slide added after `afterNoteId` goes: just right of it, a gap away, when that is clear
- * and inside its section; else the first clear spot on the deck's grid after it, the section
- * growing down to hold it. Nothing already on the board moves.
+ * Where a slide added after `afterNoteId` goes: in the place of the slide that followed it, each
+ * later slide taking the next one's place and the last the deck's next spot, so the new slide is
+ * next in the deck. Same size as the slide it follows.
  */
 export function boardDeckSpot(
   board: RoomBoard,
   deck: BoardDeck,
   afterNoteId: string,
 ): BoardDeckSpot {
-  const after = deck.slides.find((slide) => slide.id === afterNoteId) ?? deck.slides.at(-1);
+  const index = deck.slides.findIndex((slide) => slide.id === afterNoteId);
+  const after = deck.slides[index === -1 ? deck.slides.length - 1 : index];
+  const end = deckEnd(board, deck);
+  const later = index === -1 ? [] : deck.slides.slice(index + 1);
+  const first = later[0];
+  if (first === undefined) {
+    return { ...end, size: after === undefined ? end.size : roomBoardNoteSize(after), moves: [] };
+  }
+  const places = [...later.slice(1), end];
+  return {
+    x: first.x,
+    y: first.y,
+    size: after === undefined ? end.size : roomBoardNoteSize(after),
+    moves: later.map((slide, at) => ({ noteId: slide.id, x: places[at]!.x, y: places[at]!.y })),
+    ...(end.grow === undefined ? {} : { grow: end.grow }),
+  };
+}
+
+/**
+ * The moves that close the gap a slide leaves in its deck: each later slide takes the place of
+ * the one before it.
+ */
+export function boardDeckGapMoves(deck: BoardDeck, noteId: string): ReadonlyArray<BoardDeckMove> {
+  const index = deck.slides.findIndex((slide) => slide.id === noteId);
+  if (index === -1) return [];
+  return deck.slides.slice(index + 1).map((slide, at) => {
+    const place = deck.slides[index + at]!;
+    return { noteId: slide.id, x: place.x, y: place.y };
+  });
+}
+
+/**
+ * The deck's next spot after its last slide: just right of it, a gap away, when that is clear and
+ * inside its section; else the first clear spot on the deck's grid after it, wrapping rows, the
+ * section growing down to hold it.
+ */
+function deckEnd(board: RoomBoard, deck: BoardDeck): DeckEnd {
+  const after = deck.slides.at(-1);
   const section =
     deck.sectionId === undefined
       ? undefined
@@ -344,10 +419,10 @@ export function boardDeckSpot(
 }
 
 function withGrowth(
-  spot: BoardDeckSpot,
+  spot: DeckEnd,
   section: RoomBoardNote | undefined,
   area: Rect | undefined,
-): BoardDeckSpot {
+): DeckEnd {
   if (section === undefined || area === undefined) return spot;
   const w = Math.max(area.w, spot.x + spot.size.w + BOARD_SECTION_PADDING - area.x);
   const h = Math.max(area.h, spot.y + spot.size.h + BOARD_SECTION_PADDING - area.y);
@@ -362,13 +437,6 @@ function withGrowth(
       },
     },
   };
-}
-
-/** A card's new place. */
-export interface BoardDeckMove {
-  readonly noteId: string;
-  readonly x: number;
-  readonly y: number;
 }
 
 /**

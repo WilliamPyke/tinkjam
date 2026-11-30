@@ -21,7 +21,11 @@ export function SlideRail({
   onMove,
   onAdd,
 }: {
-  readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
+  readonly slides: ReadonlyArray<{
+    readonly id: string;
+    readonly body: string;
+    readonly removable: boolean;
+  }>;
   readonly openId: string;
   readonly onOpen: (slideId: string) => void;
   readonly onDuplicate: (slideId: string) => void;
@@ -61,6 +65,7 @@ export function SlideRail({
               onDragOver={(event) => {
                 if (dragging === null) return;
                 event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
                 const rect = event.currentTarget.getBoundingClientRect();
                 setDropAt(event.clientY < rect.top + rect.height / 2 ? index : index + 1);
               }}
@@ -135,11 +140,16 @@ export function SlideRail({
                     <MenuSeparator />
                     <MenuItem
                       variant="destructive"
-                      disabled={slides.length <= 1}
+                      disabled={slides.length <= 1 || !slide.removable}
                       onClick={() => onRemove(slide.id)}
                     >
                       Delete
                     </MenuItem>
+                    {slide.removable ? null : (
+                      <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
+                        Only whoever added it, or the board owner, can delete it.
+                      </p>
+                    )}
                   </MenuPopup>
                 </Menu>
               </div>

@@ -27,30 +27,6 @@ export const SLIDE_PAINTS: ReadonlyArray<{ readonly name: string; readonly value
   { name: "Cobalt", value: "#2f5bea" },
 ];
 
-const FONTS =
-  "https://fonts.googleapis.com/css2?family=Outfit:wght@400..700&family=Instrument+Sans:wght@400..700&display=swap";
-
-/** A clean title slide in the slide format. */
-export function newSlideBody(): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="tinkjam" content="slide">
-<title>New slide</title>
-<link rel="stylesheet" href="${FONTS}">
-<style>body{margin:0}section{position:relative;width:1920px;height:1080px;overflow:hidden;background:#ffffff}</style>
-</head>
-<body>
-<section>
-<h1 style="position:absolute;left:128px;top:160px;width:1500px;margin:0;font:600 80px/1.1 Outfit,Arial,sans-serif;color:#17141c">Title</h1>
-<p style="position:absolute;left:128px;top:276px;width:1100px;margin:0;font:400 32px/1.4 'Instrument Sans',Arial,sans-serif;color:#4a4652">Subtitle</p>
-</section>
-</body>
-</html>
-`;
-}
-
 const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
 // Nothing after `</html>`: a parser would move it into the body, and the page would grow each time.
 const serialize = (doc: Document) => `<!doctype html>\n${doc.documentElement.outerHTML}`;
