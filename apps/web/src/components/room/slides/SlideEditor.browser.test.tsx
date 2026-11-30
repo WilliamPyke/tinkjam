@@ -188,6 +188,30 @@ describe("SlideEditor", () => {
     );
   });
 
+  it("groups what is selected into one element, and never picks a locked one on the slide", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(300, 290), modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.keyboard("{Control>}g{/Control}");
+    await expect.element(page.getByRole("button", { name: "Ungroup" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Lock", exact: true }));
+    await userEvent.click(slideFrame(), { position: onFrame(40, 1060) });
+    await userEvent.click(slideFrame());
+    await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
+    await done();
+    const group = lastSaved(onWrite).querySelector<HTMLElement>("section > div[data-tj-group]");
+    expect(group?.hasAttribute("data-tj-lock")).toBe(true);
+    expect(group?.style.left).toBe("128px");
+    const title = group?.querySelector<HTMLElement>(":scope > h1");
+    const subtitle = group?.querySelector<HTMLElement>(":scope > p");
+    // Each keeps its place on the slide, now measured from the group's corner.
+    expect([title?.style.left, title?.style.top]).toEqual(["32px", "0px"]);
+    expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
+  });
+
   it("reorders the deck by dragging a slide in the rail", async () => {
     const onMove = vi.fn();
     await using _viewport = await desktop();

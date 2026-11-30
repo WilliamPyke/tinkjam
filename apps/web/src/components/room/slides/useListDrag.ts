@@ -45,6 +45,10 @@ export function useListDrag(
       if (!moving && Math.hypot(moved.clientX - start.x, moved.clientY - start.y) < THRESHOLD) {
         return;
       }
+      if (!moving) {
+        window.getSelection()?.removeAllRanges();
+        document.documentElement.style.userSelect = "none";
+      }
       moving = true;
       moved.preventDefault();
       at = place(moved.clientY);
@@ -56,6 +60,7 @@ export function useListDrag(
       window.removeEventListener("pointercancel", stop);
       setDrag(null);
       if (!moving) return;
+      document.documentElement.style.removeProperty("user-select");
       const swallow = (click: MouseEvent) => {
         click.preventDefault();
         click.stopPropagation();
