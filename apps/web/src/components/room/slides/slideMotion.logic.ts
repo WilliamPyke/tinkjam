@@ -276,7 +276,14 @@ export type SlideMotionCommand =
   | { readonly type: "step" }
   | { readonly type: "back" }
   | { readonly type: "goto"; readonly step: number }
-  | { readonly type: "enter" }
+  /**
+   * Play the slide's arrival by Smart move. `smart` plays it even when the slide arrives some other
+   * way: going back, the leaving slide's Smart move plays into this one.
+   */
+  | {
+      readonly type: "enter";
+      readonly smart?: { readonly ms: number | null; readonly ease: SlideEase | null };
+    }
   | {
       readonly type: "preview";
       readonly index: SlideChildIndex;
@@ -435,7 +442,8 @@ const reversed = (frames: ReadonlyArray<SlideFrameKeyframe>): Array<SlideFrameKe
 
 /**
  * The keyframes for a slide's arrival. With `back`, the slide that arrived this way is leaving
- * towards the one before it, so the same motion plays in reverse. Reduced motion is a quick fade.
+ * towards the one before it, so the same motion plays in reverse; Smart move moves the shared
+ * elements back. Reduced motion is a quick fade.
  */
 export function slideFrameTransition(
   transition: SlideSectionCues["transition"],
@@ -459,7 +467,8 @@ export function slideFrameTransition(
     duration: transition?.ms ?? SLIDE_MOTION_DEFAULTS.transitionMs,
     easing: SLIDE_EASINGS[transition?.ease ?? SLIDE_MOTION_DEFAULTS.ease],
   };
-  if (options.back !== true) return { ...frames, ...timing };
+  // The arriving page plays Smart move, so going back it plays the same way, into the slide before.
+  if (options.back !== true || effect === "smart") return { ...frames, ...timing };
   return {
     outgoing: reversed(frames.incoming),
     incoming: reversed(frames.outgoing),

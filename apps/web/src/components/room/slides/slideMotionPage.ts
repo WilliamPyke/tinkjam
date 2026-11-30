@@ -235,8 +235,8 @@ function slideMotionPage(
     }
     say({ type: "boxes", boxes });
   };
-  const enter = () => {
-    const transition = own?.transition ?? null;
+  const enter = (given: { readonly ms: number | null; readonly ease: string | null } | null) => {
+    const transition = given === null ? (own?.transition ?? null) : { effect: "smart", ...given };
     if (transition?.effect !== "smart" || reduced()) return;
     stop();
     const options = {
@@ -312,8 +312,19 @@ function slideMotionPage(
     } else if (said.type === "measure") measure();
     else if (said.type === "from-boxes" && Array.isArray(said.boxes)) {
       fromBoxes = said.boxes.slice(0, config.maxBoxes).flatMap((box: unknown) => boxOf(box) ?? []);
-    } else if (said.type === "enter") enter();
-    else if (said.type === "preview" && typeof said.index === "number") {
+    } else if (said.type === "enter") {
+      const smart =
+        typeof said.smart === "object" && said.smart !== null
+          ? (said.smart as Readonly<Record<string, unknown>>)
+          : null;
+      const ms =
+        typeof smart?.ms === "number" && Number.isFinite(smart.ms)
+          ? Math.min(3000, Math.max(100, Math.round(smart.ms)))
+          : null;
+      const ease =
+        typeof smart?.ease === "string" && smart.ease in config.easings ? smart.ease : null;
+      enter(smart === null ? null : { ms, ease });
+    } else if (said.type === "preview" && typeof said.index === "number") {
       preview(Math.round(said.index), said.cue);
     }
   });
