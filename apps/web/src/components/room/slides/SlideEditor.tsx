@@ -475,24 +475,23 @@ export function SlideEditor({
     const kept = historyRef.current.get(id);
     const previous = kept?.past.at(-1);
     if (kept === undefined || previous === undefined) return;
-    if (step !== null) setThemeStepTo(null);
     lastTagRef.current = null;
     setHistoryOf(id, { past: kept.past.slice(0, -1), future: [...kept.future, bodyNow()] });
     show(previous);
     change(previous, false);
   };
+  // The theme change was the latest step: Redo brings the slide's own steps back first.
   const redo = () => {
     const step = themeStepRef.current;
-    if (step !== null && step.undone) {
-      restyleDeck((id) => (step.before.has(id) ? step.to : undefined));
-      setThemeStepTo({ ...step, undone: false });
-      return;
-    }
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const next = kept?.future.at(-1);
-    if (kept === undefined || next === undefined) return;
-    if (step !== null) setThemeStepTo(null);
+    if (kept === undefined || next === undefined) {
+      if (step === null || !step.undone) return;
+      restyleDeck((slideId) => (step.before.has(slideId) ? step.to : undefined));
+      setThemeStepTo({ ...step, undone: false });
+      return;
+    }
     lastTagRef.current = null;
     setHistoryOf(id, { past: [...kept.past, bodyNow()], future: kept.future.slice(0, -1) });
     show(next);
@@ -1022,7 +1021,29 @@ export function SlideEditor({
               </Button>
             </div>
           </header>
-          <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1">
+            {picking ? (
+              <>
+                <div
+                  aria-hidden
+                  className="absolute inset-0 z-30"
+                  onPointerDown={() => setPicking(false)}
+                />
+                <div className="absolute inset-y-3 left-58 z-30 flex max-w-[calc(100%-15rem)]">
+                  <SlideLayoutPicker
+                    themeId={deckTheme}
+                    onPick={(page) => {
+                      setPicking(false);
+                      add(slideId, page);
+                    }}
+                    onClose={() => {
+                      setPicking(false);
+                      focusFrame();
+                    }}
+                  />
+                </div>
+              </>
+            ) : null}
             <SlideRail
               slides={slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide))}
               openId={slideId}
@@ -1083,28 +1104,6 @@ export function SlideEditor({
                     />
                   </div>
                 )}
-                {picking ? (
-                  <>
-                    <div
-                      aria-hidden
-                      className="absolute inset-0 z-30"
-                      onPointerDown={() => setPicking(false)}
-                    />
-                    <div className="absolute inset-y-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)]">
-                      <SlideLayoutPicker
-                        themeId={deckTheme}
-                        onPick={(page) => {
-                          setPicking(false);
-                          add(slideId, page);
-                        }}
-                        onClose={() => {
-                          setPicking(false);
-                          focusFrame();
-                        }}
-                      />
-                    </div>
-                  </>
-                ) : null}
                 {notice === null ? null : (
                   <div
                     role="alert"

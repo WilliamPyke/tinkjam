@@ -286,7 +286,7 @@ describe("SlideEditor", () => {
     await expect.element(page.getByRole("dialog", { name: "New slide" })).not.toBeInTheDocument();
   });
 
-  it("changes the theme of every themed slide as one step that Undo takes back", async () => {
+  it("changes the theme of every themed slide as one step that Undo takes back and Redo repeats", async () => {
     const onWrite = vi.fn();
     const themed = [
       { id: "one", body: slideLayoutPage("title", "clean"), removable: true },
@@ -306,11 +306,13 @@ describe("SlideEditor", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(page.getByRole("button", { name: "Undo" }));
     expect(writes()).toEqual(new Map([["two", "paper"]]));
+    await userEvent.click(page.getByRole("button", { name: "Redo" }));
+    expect(writes()).toEqual(new Map([["two", "night"]]));
     await done();
     expect(writes()).toEqual(
       new Map([
-        ["two", "paper"],
-        ["one", "clean"],
+        ["two", "night"],
+        ["one", "night"],
       ]),
     );
     expect(onWrite.mock.calls.some(([id]) => id === "own")).toBe(false);
