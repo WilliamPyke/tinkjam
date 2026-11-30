@@ -35,7 +35,6 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
-import { newBoardSlide } from "../boardSlide.logic";
 import {
   type SlideCueKind,
   slideCueMoved,
@@ -66,10 +65,11 @@ import {
   slideNameOf,
   slideNameSet,
   slidePageWithSection,
-  slideSkipped,
   slideSkipSet,
 } from "./slideEdit.logic";
-import { Tip } from "./SlideFields";
+import { SlideThemeColors, Tip } from "./SlideFields";
+import { SlideLayoutPicker } from "./SlideLayoutPicker";
+import { slideDefaultPage } from "./slideLayouts";
 import { SlideMotionPreview, type SlidePreviewPlan } from "./SlideMotionPreview";
 import {
   type SlideChildIndex,
@@ -81,9 +81,19 @@ import {
   slideTransitionSet,
 } from "./slideMotion.logic";
 import { SlideNotes } from "./SlideNotes";
+import { slideSkipped } from "./slidePresent.logic";
 import { SlidePanel, type SlidePanelTab } from "./SlidePanel";
 import { SlideRail } from "./SlideRail";
 import { SlideShortcuts } from "./SlideShortcuts";
+import {
+  SLIDE_THEMES,
+  slideDeckTheme,
+  slideThemeApplies,
+  slideThemeColors,
+  slideThemeOf,
+  slideWithTheme,
+} from "./slideTheme.logic";
+import { SlideThemeMenu } from "./SlideThemeMenu";
 
 export interface SlideEditorSlide {
   readonly id: string;
@@ -129,10 +139,18 @@ interface History {
   readonly future: ReadonlyArray<string>;
 }
 const NO_HISTORY: History = { past: [], future: [] };
+const NO_COLORS: ReturnType<typeof slideThemeColors> = [];
 
 interface Owed {
   readonly slideId: string;
   readonly body: string;
+}
+
+/** The last deck-wide theme change: each changed slide's theme before it, and the one chosen. */
+interface ThemeStep {
+  readonly before: ReadonlyMap<string, string>;
+  readonly to: string;
+  readonly undone: boolean;
 }
 
 const MOTION_REFUSALS: Readonly<Record<string, string>> = {
@@ -227,6 +245,13 @@ export function SlideEditor({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [menu, setMenu] = useState<{ x: number; y: number; on: boolean } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [themeStep, setThemeStep] = useState<ThemeStep | null>(null);
+  const themeStepRef = useRef<ThemeStep | null>(null);
+  // Pages written here to slides that are not open, until the board's copy catches up.
+  const wroteRef = useRef<ReadonlyMap<string, { readonly over: string; readonly body: string }>>(
+    new Map(),
+  );
   const [preview, setPreview] = useState<{
     id: number;
     body: string;
@@ -244,6 +269,10 @@ export function SlideEditor({
   }
   const motion = slideMotionOf(body);
   const layers = slideLayersOf(body);
+  const deckBodies = () => slides.map((slide) => (slide.id === slideId ? body : slide.body));
+  const deckTheme = slideDeckTheme(deckBodies());
+  const openTheme = body.includes("data-tj-theme") ? slideThemeOf(body) : undefined;
+  const themeColors = openTheme === undefined ? NO_COLORS : slideThemeColors(openTheme);
   // The page the frame's section came from and the section it shows: for handlers only.
   const frameStateRef = useRef<{ stageId: number; base: string; shown: string } | null>(null);
   const shown = () => {
@@ -288,8 +317,13 @@ export function SlideEditor({
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(flush, SAVE_DELAY);
   };
+  const setThemeStepTo = (next: ThemeStep | null) => {
+    themeStepRef.current = next;
+    setThemeStep(next);
+  };
   const change = (next: string, remember: boolean, tag: string | null = null) => {
     const id = stage.slideId;
+    if (remember && themeStepRef.current !== null) setThemeStepTo(null);
     if (baseRef.current?.slideId !== id) baseRef.current = { slideId: id, body: storedNow() };
     if (remember) {
       const now = Date.now();
@@ -357,21 +391,99 @@ export function SlideEditor({
     }
     applyPage(edit.body, tag);
   };
+  /**
+   * Puts slides of the deck in another theme (`themeOf` says which, by slide), the open one shown
+   * and saved like any change and the rest saved at once. Their undo histories follow, so undoing
+   * an older change on a slide keeps its new theme. Answers each changed slide's theme before.
+   */
+  const restyleDeck = (themeOf: (slideId: string) => string | undefined) => {
+    const before = new Map<string, string>();
+    let full = 0;
+    for (const slide of slides) {
+      const themeId = themeOf(slide.id);
+      if (themeId === undefined) continue;
+      const open = slide.id === stage.slideId;
+      const wrote = wroteRef.current.get(slide.id);
+      const current = open
+        ? bodyNow()
+        : wrote !== undefined && wrote.over === slide.body
+          ? wrote.body
+          : slide.body;
+      const next = slideWithTheme(current, themeId);
+      if (typeof next !== "string") {
+        full += 1;
+        continue;
+      }
+      if (next === current) continue;
+      before.set(slide.id, slideThemeOf(current) ?? SLIDE_THEMES[0]!.id);
+      const kept = historyRef.current.get(slide.id);
+      if (kept !== undefined) {
+        const restyled = (page: string) => {
+          const done = slideWithTheme(page, themeId);
+          return typeof done === "string" ? done : page;
+        };
+        setHistoryOf(slide.id, {
+          past: kept.past.map(restyled),
+          future: kept.future.map(restyled),
+        });
+      }
+      if (open) {
+        lastTagRef.current = null;
+        show(next);
+        change(next, false);
+      } else {
+        wroteRef.current = new Map(wroteRef.current).set(slide.id, {
+          over: slide.body,
+          body: next,
+        });
+        onWrite(slide.id, next);
+      }
+    }
+    if (full > 0) {
+      notify(
+        `${full} ${full === 1 ? "slide is" : "slides are"} too full to change. Remove something from ${full === 1 ? "it" : "them"} first.`,
+      );
+    }
+    return before;
+  };
+  const chooseTheme = (themeId: string) => {
+    const applies = new Set(
+      slides
+        .filter((slide) => slideThemeApplies(slide.id === slideId ? body : slide.body))
+        .map((slide) => slide.id),
+    );
+    const before = restyleDeck((id) => (applies.has(id) ? themeId : undefined));
+    setThemeStepTo(before.size === 0 ? null : { before, to: themeId, undone: false });
+  };
   const undo = () => {
+    const step = themeStepRef.current;
+    if (step !== null && !step.undone) {
+      restyleDeck((id) => step.before.get(id));
+      setThemeStepTo({ ...step, undone: true });
+      return;
+    }
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const previous = kept?.past.at(-1);
     if (kept === undefined || previous === undefined) return;
+    if (step !== null) setThemeStepTo(null);
     lastTagRef.current = null;
     setHistoryOf(id, { past: kept.past.slice(0, -1), future: [...kept.future, bodyNow()] });
     show(previous);
     change(previous, false);
   };
   const redo = () => {
+    const step = themeStepRef.current;
+    if (step !== null && step.undone) {
+      restyleDeck((id) => (step.before.has(id) ? step.to : undefined));
+      setThemeStepTo({ ...step, undone: false });
+      return;
+    }
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const next = kept?.future.at(-1);
     if (kept === undefined || next === undefined) return;
+    if (step !== null) setThemeStepTo(null);
     lastTagRef.current = null;
     setHistoryOf(id, { past: [...kept.past, bodyNow()], future: kept.future.slice(0, -1) });
     show(next);
@@ -677,6 +789,7 @@ export function SlideEditor({
   };
 
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(TYPING) != null) return;
     const mod = event.ctrlKey || event.metaKey;
@@ -712,6 +825,8 @@ export function SlideEditor({
     }
   };
   const kept = history.get(slideId) ?? NO_HISTORY;
+  const canUndo = (themeStep !== null && !themeStep.undone) || kept.past.length > 0;
+  const canRedo = themeStep?.undone === true || kept.future.length > 0;
   const menuAnchor = {
     getBoundingClientRect: () =>
       DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),
@@ -753,7 +868,7 @@ export function SlideEditor({
                   size="icon-sm"
                   variant="ghost"
                   aria-label="Undo"
-                  disabled={kept.past.length === 0}
+                  disabled={!canUndo}
                   onClick={undo}
                 >
                   <Undo2Icon />
@@ -764,7 +879,7 @@ export function SlideEditor({
                   size="icon-sm"
                   variant="ghost"
                   aria-label="Redo"
-                  disabled={kept.future.length === 0}
+                  disabled={!canRedo}
                   onClick={redo}
                 >
                   <Redo2Icon />
@@ -839,6 +954,7 @@ export function SlideEditor({
               <SlideImageTool onInsert={insertImage} />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5">
+              <SlideThemeMenu themeId={deckTheme} bodies={deckBodies} onChoose={chooseTheme} />
               <Tip label="Keyboard shortcuts  ?">
                 <Button
                   size="icon-sm"
@@ -890,7 +1006,9 @@ export function SlideEditor({
               onDuplicate={duplicate}
               onRemove={setDeleting}
               onMove={onMove}
-              onAdd={() => add(slideId, newBoardSlide())}
+              onAdd={() => add(slideId, slideDefaultPage(slides.length, deckTheme))}
+              onPickLayout={() => setPicking((was) => !was)}
+              picking={picking}
             />
             <div className="flex min-w-0 flex-1 flex-col">
               <div
@@ -941,6 +1059,28 @@ export function SlideEditor({
                     />
                   </div>
                 )}
+                {picking ? (
+                  <>
+                    <div
+                      aria-hidden
+                      className="absolute inset-0 z-30"
+                      onPointerDown={() => setPicking(false)}
+                    />
+                    <div className="absolute inset-y-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)]">
+                      <SlideLayoutPicker
+                        themeId={deckTheme}
+                        onPick={(page) => {
+                          setPicking(false);
+                          add(slideId, page);
+                        }}
+                        onClose={() => {
+                          setPicking(false);
+                          focusFrame();
+                        }}
+                      />
+                    </div>
+                  </>
+                ) : null}
                 {notice === null ? null : (
                   <div
                     role="alert"
@@ -1002,48 +1142,54 @@ export function SlideEditor({
               />
             </div>
             {panelOpen ? (
-              <SlidePanel
-                tab={tab}
-                onTab={setTab}
-                selection={selection}
-                slide={{ name: slideNameOf(body), skipped: slideSkipped(body) }}
-                motion={motion}
-                layers={layers}
-                onStyle={style}
-                onArrange={arrange}
-                onOrder={(to) => post({ type: "order", to })}
-                onDuplicate={() => key("d", true)}
-                onDelete={() => key("Delete", false)}
-                onFlag={(flag) => post({ type: "flag", flag })}
-                onName={(name) => applyPage(slideNameSet(bodyNow(), name))}
-                onSkip={(skip) => applyPage(slideSkipSet(bodyNow(), skip))}
-                onElement={(index, patch, tag) =>
-                  applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
-                }
-                onWhen={(index, kind, when) =>
-                  applyMotion(slideCueWhenSet(bodyNow(), index, kind, when))
-                }
-                onCueMoved={(index, kind, step) =>
-                  applyMotion(slideCueMoved(bodyNow(), index, kind, step))
-                }
-                onStepReordered={(from, to) => applyMotion(slideStepReordered(bodyNow(), from, to))}
-                onTransition={(transition, tag) =>
-                  applyMotion(slideTransitionSet(bodyNow(), transition), tag ?? null)
-                }
-                onApplyToAll={applyTransitionToAll}
-                onAdvance={(ms, tag) => applyMotion(slideAdvanceSet(bodyNow(), ms), tag ?? null)}
-                onPlay={playOne}
-                onPlayAll={playAll}
-                onSelect={(index) => selectOnly([index])}
-                onLayerSelect={(index, more) =>
-                  selectOnly(more ? [...new Set([...(selection?.indexes ?? []), index])] : [index])
-                }
-                onRename={(index, name) => post({ type: "name", index, name })}
-                onRestack={(from, to) => post({ type: "restack", from, to })}
-                onLayerFlag={(flag, index, on) =>
-                  post({ type: "flag", flag, indexes: [index], on })
-                }
-              />
+              <SlideThemeColors value={themeColors}>
+                <SlidePanel
+                  tab={tab}
+                  onTab={setTab}
+                  selection={selection}
+                  slide={{ name: slideNameOf(body), skipped: slideSkipped(body) }}
+                  motion={motion}
+                  layers={layers}
+                  onStyle={style}
+                  onArrange={arrange}
+                  onOrder={(to) => post({ type: "order", to })}
+                  onDuplicate={() => key("d", true)}
+                  onDelete={() => key("Delete", false)}
+                  onFlag={(flag) => post({ type: "flag", flag })}
+                  onName={(name) => applyPage(slideNameSet(bodyNow(), name))}
+                  onSkip={(skip) => applyPage(slideSkipSet(bodyNow(), skip))}
+                  onElement={(index, patch, tag) =>
+                    applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
+                  }
+                  onWhen={(index, kind, when) =>
+                    applyMotion(slideCueWhenSet(bodyNow(), index, kind, when))
+                  }
+                  onCueMoved={(index, kind, step) =>
+                    applyMotion(slideCueMoved(bodyNow(), index, kind, step))
+                  }
+                  onStepReordered={(from, to) =>
+                    applyMotion(slideStepReordered(bodyNow(), from, to))
+                  }
+                  onTransition={(transition, tag) =>
+                    applyMotion(slideTransitionSet(bodyNow(), transition), tag ?? null)
+                  }
+                  onApplyToAll={applyTransitionToAll}
+                  onAdvance={(ms, tag) => applyMotion(slideAdvanceSet(bodyNow(), ms), tag ?? null)}
+                  onPlay={playOne}
+                  onPlayAll={playAll}
+                  onSelect={(index) => selectOnly([index])}
+                  onLayerSelect={(index, more) =>
+                    selectOnly(
+                      more ? [...new Set([...(selection?.indexes ?? []), index])] : [index],
+                    )
+                  }
+                  onRename={(index, name) => post({ type: "name", index, name })}
+                  onRestack={(from, to) => post({ type: "restack", from, to })}
+                  onLayerFlag={(flag, index, on) =>
+                    post({ type: "flag", flag, indexes: [index], on })
+                  }
+                />
+              </SlideThemeColors>
             ) : null}
           </div>
         </DialogPrimitive.Popup>

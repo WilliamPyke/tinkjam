@@ -1,16 +1,16 @@
-import { EllipsisIcon, EyeOffIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
+import { Group, GroupSeparator } from "../../ui/group";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { slideSkipped } from "./slidePresent.logic";
+import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
 
 const THUMB_WIDTH = 168;
-
-/** Whether a slide's page marks it to be left out when presenting. */
-const SKIPPED = /<section(?:\s[^>]*)?\sdata-tj-skip(?=[\s=>/])/i;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
 
@@ -23,6 +23,8 @@ export function SlideRail({
   onRemove,
   onMove,
   onAdd,
+  onPickLayout,
+  picking,
 }: {
   readonly slides: ReadonlyArray<{
     readonly id: string;
@@ -35,6 +37,9 @@ export function SlideRail({
   readonly onRemove: (slideId: string) => void;
   readonly onMove: (slideId: string, toIndex: number) => void;
   readonly onAdd: () => void;
+  /** Opens the layouts to add a slide from. */
+  readonly onPickLayout: () => void;
+  readonly picking: boolean;
 }) {
   const { drag, begin } = useListDrag("slide", "between", (from, at) => {
     const to = at > from ? at - 1 : at;
@@ -51,7 +56,7 @@ export function SlideRail({
       <ol className="flex flex-col gap-1 p-3" data-drag-list>
         {slides.map((slide, index) => {
           const open = slide.id === openId;
-          const skipped = SKIPPED.test(slide.body);
+          const skipped = slideSkipped(slide.body);
           return (
             <li key={slide.id} className="group/slide relative flex gap-2" data-drag-row="slide">
               {dropAt === index && dragging !== null ? (
@@ -144,10 +149,25 @@ export function SlideRail({
         })}
       </ol>
       <div className="px-3 pb-3 ps-9">
-        <Button size="sm" variant="outline" onClick={onAdd} data-slide-new>
-          <PlusIcon />
-          New slide
-        </Button>
+        <Group aria-label="New slide">
+          <Button size="sm" variant="outline" onClick={onAdd} data-slide-new>
+            <PlusIcon />
+            New slide
+          </Button>
+          <GroupSeparator />
+          <Tip label="New slide from a layout">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              aria-label="New slide from a layout"
+              aria-expanded={picking}
+              onClick={onPickLayout}
+              data-slide-layouts
+            >
+              <ChevronDownIcon />
+            </Button>
+          </Tip>
+        </Group>
       </div>
     </nav>
   );

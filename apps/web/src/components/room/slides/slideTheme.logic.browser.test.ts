@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { SLIDE_LAYOUTS } from "./slideLayouts";
 import {
   SLIDE_THEMES,
+  slideDeckTheme,
   slideThemeApplies,
   slideThemeHead,
   slideThemeOf,
@@ -109,5 +110,11 @@ describe("slide themes", () => {
     for (const layout of SLIDE_LAYOUTS) {
       expect(slideThemeApplies(layout.make("clean")), layout.id).toBe(true);
     }
+  });
+
+  it("takes a deck's theme from its first slide that has one", () => {
+    const [first, second] = SLIDE_LAYOUTS;
+    expect(slideDeckTheme([handMade, first!.make("night"), second!.make("clean")])).toBe("night");
+    expect(slideDeckTheme([handMade])).toBeUndefined();
   });
 });

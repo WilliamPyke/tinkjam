@@ -658,3 +658,42 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
       ]),
   },
 ];
+
+const layoutById = (layoutId: string): SlideLayout =>
+  SLIDE_LAYOUTS.find((layout) => layout.id === layoutId) ?? SLIDE_LAYOUTS[0]!;
+
+/** A new slide from the layout with this id (the first layout when none has it), in this theme. */
+export const slideLayoutPage = (layoutId: string, themeId?: string): string =>
+  layoutById(layoutId).make(themeId);
+
+/** The slide a plain "New slide" adds: a title to start a deck, then a title and body. */
+export const slideDefaultPage = (deckLength: number, themeId: string | undefined): string =>
+  layoutById(deckLength === 0 ? "title" : "title-body").make(themeId);
+
+export interface SlideStarterDeck {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly layouts: readonly string[];
+}
+
+/** Decks a new set of slides can start from, each a run of layouts. */
+export const SLIDE_STARTER_DECKS: readonly SlideStarterDeck[] = [
+  { id: "blank", name: "Blank deck", description: "A title slide", layouts: ["title"] },
+  {
+    id: "review",
+    name: "Product review",
+    description: "Six slides: results, numbers, a timeline",
+    layouts: ["title", "title-body", "three-numbers", "bar-chart", "timeline", "next-steps"],
+  },
+  {
+    id: "workshop",
+    name: "Workshop",
+    description: "Five slides: sections, ideas, a choice",
+    layouts: ["title", "section", "sticky-wall", "comparison", "thank-you"],
+  },
+];
+
+/** The pages of a starter deck, in order, in this theme. */
+export const slideStarterPages = (deck: SlideStarterDeck, themeId?: string): string[] =>
+  deck.layouts.map((layoutId) => layoutById(layoutId).make(themeId));

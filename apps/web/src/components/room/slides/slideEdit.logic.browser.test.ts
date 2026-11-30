@@ -16,11 +16,11 @@ import {
   slideNameSet,
   slidePageWithSection,
   slidePreviewDocument,
-  slideSkipped,
   slideSkipSet,
   slideStillDocument,
 } from "./slideEdit.logic";
 import { newBoardSlide } from "../boardSlide.logic";
+import { slideSkipped } from "./slidePresent.logic";
 
 const PAGE = `<!doctype html>
 <html lang="en">

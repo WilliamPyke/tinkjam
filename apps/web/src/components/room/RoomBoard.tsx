@@ -528,9 +528,15 @@ import {
   boardSlideCardSize,
   boardSlideCardWidthFor,
   boardSlideTitle,
-  newBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import {
+  SLIDE_STARTER_DECKS,
+  type SlideStarterDeck,
+  slideDefaultPage,
+  slideStarterPages,
+} from "./slides/slideLayouts";
+import { slideDeckTheme } from "./slides/slideTheme.logic";
 import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
 import { SlidePresent } from "./slides/SlidePresent";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
@@ -3434,7 +3440,7 @@ export function RoomBoard({
     });
   };
   // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
-  const addSlideAfter = (afterId: string, body: string = newBoardSlide()) => {
+  const addSlideAfter = (afterId: string, chosen?: string) => {
     if (!canEdit || onChange === undefined) return null;
     if (full || artifactsFull) {
       toastManager.add({
@@ -3445,6 +3451,12 @@ export function RoomBoard({
       return null;
     }
     const deck = boardDeckOf(slideBoard, afterId);
+    const body =
+      chosen ??
+      slideDefaultPage(
+        deck.slides.length,
+        slideDeckTheme(deck.slides.map((slide) => slideBodyOf(slide) ?? "")),
+      );
     const spot = boardDeckSpot(slideBoard, deck, afterId);
     const section =
       spot.grow === undefined
@@ -3475,15 +3487,19 @@ export function RoomBoard({
     reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
     return id;
   };
-  // A section titled "Slides" with a title slide in it, room for three more beside it.
-  const addSlides = (wanted?: BoardPoint) => {
+  // A section titled "Slides" holding a starter deck, four slides to a row, room for one more.
+  const addSlides = (wanted?: BoardPoint, starter: SlideStarterDeck = SLIDE_STARTER_DECKS[0]!) => {
     if (!canEdit || onChange === undefined || full || artifactsFull) return null;
+    const room = ROOM_BOARD_MAX_ARTIFACTS - shown.notes.filter((n) => n.kind === "artifact").length;
+    const pages = slideStarterPages(starter).slice(0, Math.max(1, room));
     const pad = 32;
     const title = 40;
     const gap = 24;
+    const columns = 4;
+    const rows = Math.ceil((pages.length + 1) / columns);
     const size = {
-      w: pad * 2 + BOARD_SLIDE_CARD_SIZE.w * 4 + gap * 3,
-      h: title + pad * 2 + BOARD_SLIDE_CARD_SIZE.h,
+      w: pad * 2 + BOARD_SLIDE_CARD_SIZE.w * columns + gap * (columns - 1),
+      h: title + pad * 2 + BOARD_SLIDE_CARD_SIZE.h * rows + gap * (rows - 1),
     };
     const at = wanted ?? freeSpot(undefined, size, false);
     const sectionId = randomUUID();
@@ -3491,7 +3507,7 @@ export function RoomBoard({
       { kind: "note", id: sectionId },
       settleBoardValue({
         id: sectionId,
-        text: "Slides",
+        text: starter.id === "blank" ? "Slides" : starter.name,
         x: at.x,
         y: at.y,
         size,
@@ -3499,27 +3515,30 @@ export function RoomBoard({
         ...(viewer === null ? {} : { guestId: viewer }),
       }),
     );
-    const id = randomUUID();
-    const body = newBoardSlide();
-    send(
-      { kind: "note", id },
-      settleBoardValue({
-        id,
-        text: "",
-        x: at.x + pad,
-        y: at.y + title + pad,
-        kind: "artifact",
-        size: BOARD_SLIDE_CARD_SIZE,
-        ...(viewer === null ? {} : { guestId: viewer }),
-      }),
-    );
-    setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
-    const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
-    void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
-    lastCard.current = noteRef(id);
+    const ids = pages.map((body, index) => {
+      const id = randomUUID();
+      send(
+        { kind: "note", id },
+        settleBoardValue({
+          id,
+          text: "",
+          x: at.x + pad + (index % columns) * (BOARD_SLIDE_CARD_SIZE.w + gap),
+          y: at.y + title + pad + Math.floor(index / columns) * (BOARD_SLIDE_CARD_SIZE.h + gap),
+          kind: "artifact",
+          size: BOARD_SLIDE_CARD_SIZE,
+          ...(viewer === null ? {} : { guestId: viewer }),
+        }),
+      );
+      setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+      const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
+      void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
+      return id;
+    });
+    const first = ids[0]!;
+    lastCard.current = noteRef(first);
     reveal({ x: at.x, y: at.y, width: size.w, height: size.h }, true);
-    openSlideEditor(id);
-    return id;
+    setSlideEditor({ slideId: first, sectionId });
+    return first;
   };
   // A slide dropped on another in its deck takes that one's place, the rest moving along.
   const slideDropOrder = (note: RoomBoardNote) => {
@@ -6671,16 +6690,45 @@ export function RoomBoard({
                     </WhyNot>
                   ) : null}
                   {cards === undefined ? (
-                    <WhyNot reason={cannotAddArtifact}>
-                      <BoardTool
-                        label="Slides"
-                        hint="Slides: a deck of slides in a section, to edit together and present"
-                        disabled={cannotAddArtifact !== null}
-                        onClick={() => void addSlides()}
-                      >
-                        <PresentationIcon />
-                      </BoardTool>
-                    </WhyNot>
+                    <Menu>
+                      <WhyNot reason={cannotAddArtifact}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            delay={200}
+                            render={
+                              <MenuTrigger
+                                disabled={cannotAddArtifact !== null}
+                                render={
+                                  <Button size="icon" variant="ghost-strong" aria-label="Slides" />
+                                }
+                              />
+                            }
+                          >
+                            <PresentationIcon />
+                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
+                          </TooltipTrigger>
+                          <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
+                            Slides: a deck of slides in a section, to edit together and present
+                          </TooltipPopup>
+                        </Tooltip>
+                      </WhyNot>
+                      <MenuPopup align="start">
+                        {SLIDE_STARTER_DECKS.map((starter) => (
+                          <MenuItem
+                            key={starter.id}
+                            data-slide-starter={starter.id}
+                            onClick={() => void addSlides(undefined, starter)}
+                          >
+                            <span className="flex flex-col">
+                              {starter.name}
+                              <span className="text-xs text-muted-foreground">
+                                {starter.description}
+                              </span>
+                            </span>
+                          </MenuItem>
+                        ))}
+                      </MenuPopup>
+                    </Menu>
                   ) : null}
                   {machineToolsShown ? (
                     <span className="contents @max-xl/board:hidden">

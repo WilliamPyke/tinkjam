@@ -1,4 +1,5 @@
-import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "../room/boardSlide.logic";
+import { BOARD_SLIDE_CARD_SIZE } from "../room/boardSlide.logic";
+import { slideLayoutPage } from "../room/slides/slideLayouts";
 import {
   ROOM_BOARD_THREAD_CARD,
   roomBoardCardRef,
@@ -38,9 +39,9 @@ type BoardTemplateItem =
     }
   | {
       readonly key: string;
-      /** A title slide with this title, written as the board is laid out. */
+      /** A slide from this layout (`SLIDE_LAYOUTS`), written as the board is laid out. */
       readonly kind: "slide";
-      readonly title: string;
+      readonly layout: string;
       readonly x: number;
       readonly y: number;
     };
@@ -534,7 +535,7 @@ export const BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
   {
     id: "slides",
     name: "Slides",
-    description: "A deck to write and present together: a title slide and three to fill in.",
+    description: "A deck to write and present together: four slides to fill in.",
     thread: { x: 2200, y: 40 },
     items: [
       {
@@ -547,10 +548,10 @@ export const BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
         h: 440,
         color: "blue",
       },
-      { key: "title", kind: "slide", title: "Title", x: 72, y: 112 },
-      { key: "problem", kind: "slide", title: "The problem", x: 576, y: 112 },
-      { key: "idea", kind: "slide", title: "Our idea", x: 1080, y: 112 },
-      { key: "next", kind: "slide", title: "Next steps", x: 1584, y: 112 },
+      { key: "title", kind: "slide", layout: "title", x: 72, y: 112 },
+      { key: "why", kind: "slide", layout: "title-body", x: 576, y: 112 },
+      { key: "numbers", kind: "slide", layout: "three-numbers", x: 1080, y: 112 },
+      { key: "next", kind: "slide", layout: "next-steps", x: 1584, y: 112 },
     ],
     lines: [],
   },
@@ -594,7 +595,7 @@ export function boardTemplateChanges(
             kind: "artifact",
             size: BOARD_SLIDE_CARD_SIZE,
           },
-          { type: "artifact.write", noteId, body: newBoardSlide(item.title) },
+          { type: "artifact.write", noteId, body: slideLayoutPage(item.layout) },
         ];
       }
       const base = { type: "note.put", noteId, text: item.text, x: item.x, y: item.y } as const;

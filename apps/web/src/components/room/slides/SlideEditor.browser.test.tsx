@@ -7,6 +7,8 @@ import "../../../index.css";
 import { newBoardSlide } from "../boardSlide.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
+import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
+import { slideThemeOf } from "./slideTheme.logic";
 
 // One title over most of the slide (one over all of it would be the slide's background), so a
 // click in the middle selects it. No web fonts: a stylesheet still loading would hold back the
@@ -236,8 +238,8 @@ describe("SlideEditor", () => {
     const onOpen = vi.fn();
     await using _viewport = await desktop();
     await using screen = await render(editor({ onAdd, onOpen }));
-    await userEvent.click(page.getByRole("button", { name: "New slide" }));
-    expect(onAdd).toHaveBeenCalledWith("one", newBoardSlide());
+    await userEvent.click(page.getByRole("button", { name: "New slide", exact: true }));
+    expect(onAdd).toHaveBeenCalledWith("one", slideDefaultPage(2, undefined));
     await screen.rerender(
       editor({
         onAdd,
@@ -246,6 +248,50 @@ describe("SlideEditor", () => {
       }),
     );
     expect(onOpen).toHaveBeenCalledWith("three");
+  });
+
+  it("adds a slide from a layout in the deck's theme", async () => {
+    const onAdd = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "night"), removable: true },
+      ...deck.slice(1),
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onAdd, slides: themed }));
+    await userEvent.click(page.getByRole("button", { name: "New slide from a layout" }));
+    await userEvent.click(page.getByRole("button", { name: "Two columns" }));
+    expect(onAdd).toHaveBeenCalledWith("one", slideLayoutPage("two-columns", "night"));
+    await expect.element(page.getByRole("dialog", { name: "New slide" })).not.toBeInTheDocument();
+  });
+
+  it("changes the theme of every themed slide as one step that Undo takes back", async () => {
+    const onWrite = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "clean"), removable: true },
+      { id: "two", body: slideLayoutPage("quote", "paper"), removable: true },
+      { id: "own", body: newBoardSlide(), removable: true },
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, slides: themed }));
+    await userEvent.click(page.getByRole("button", { name: "Theme: Clean" }));
+    await expect
+      .element(page.getByText("Changes the look of 2 slides. 1 slide keeps its own look."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Night" }));
+    const writes = () =>
+      new Map(onWrite.mock.calls.map(([id, body]) => [id, slideThemeOf(String(body))]));
+    expect(writes()).toEqual(new Map([["two", "night"]]));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(writes()).toEqual(new Map([["two", "paper"]]));
+    await done();
+    expect(writes()).toEqual(
+      new Map([
+        ["two", "paper"],
+        ["one", "clean"],
+      ]),
+    );
+    expect(onWrite.mock.calls.some(([id]) => id === "own")).toBe(false);
   });
 
   it("puts someone else's change to another part of the slide together with unsaved edits", async () => {

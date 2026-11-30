@@ -287,6 +287,42 @@ const themeElement = (doc: Document): Element | null => doc.querySelector("style
 export const slideThemeOf = (body: string): string | undefined =>
   knownTheme(themeElement(parse(body))?.getAttribute("data-tj-theme") ?? undefined)?.id;
 
+/** A deck's theme: the theme of its first slide that carries one. */
+export const slideDeckTheme = (bodies: Iterable<string>): string | undefined => {
+  for (const body of bodies) {
+    if (!body.includes("data-tj-theme")) continue;
+    const themeId = slideThemeOf(body);
+    if (themeId !== undefined) return themeId;
+  }
+  return undefined;
+};
+
+const THEME_COLORS = [
+  ["Text", "--tj-ink"],
+  ["Muted text", "--tj-muted"],
+  ["Accent", "--tj-accent"],
+  ["Background", "--tj-paper"],
+  ["Surface", "--tj-surface"],
+  ["Line", "--tj-line"],
+  ["Note 1", "--tj-note-1"],
+  ["Note 2", "--tj-note-2"],
+  ["Note 3", "--tj-note-3"],
+  ["Note 4", "--tj-note-4"],
+] as const satisfies ReadonlyArray<readonly [string, ThemeVariable]>;
+
+/** A theme's colours for a colour picker: the name, the value to write, and how it looks now. */
+export const slideThemeColors = (
+  themeId: string,
+): ReadonlyArray<{ readonly name: string; readonly value: string; readonly hex: string }> => {
+  const theme = knownTheme(themeId);
+  if (!theme) return [];
+  return THEME_COLORS.map(([name, variable]) => ({
+    name,
+    value: `var(${variable})`,
+    hex: theme.variables[variable].toLowerCase(),
+  }));
+};
+
 const USES_THEME = "var(--tj-";
 
 /** Whether swapping the theme changes how this slide looks; a hand-made slide keeps its own. */

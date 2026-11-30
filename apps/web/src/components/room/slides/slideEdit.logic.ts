@@ -610,9 +610,6 @@ function pageWithEditedSection(
   return serialize(doc);
 }
 
-export const slideSkipped = (body: string) =>
-  sectionOf(parse(body))?.hasAttribute("data-tj-skip") ?? false;
-
 /** Marks the slide to be left out when presenting, or not. */
 export const slideSkipSet = (body: string, skip: boolean) =>
   pageWithEditedSection(body, (section) => {
