@@ -15,7 +15,7 @@ const GROUPS: ReadonlyArray<{
   {
     title: "Select",
     keys: [
-      ["Select the next or previous thing", ["Tab", "Shift+Tab"]],
+      ["From one selected thing to the next", ["Tab", "Shift+Tab"]],
       ["Select everything", ["Ctrl+A"]],
       ["Add to the selection", ["Shift+click"]],
       ["Edit text, or go into a group", ["Enter", "Double-click"]],

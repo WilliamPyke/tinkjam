@@ -1269,8 +1269,11 @@ export function slideEditPage(
       if (selected.length === 0) return false;
       select([]);
     } else if (name === "Delete" || name === "Backspace") remove();
-    else if (name === "Tab") walk(shift);
-    else if (name === "ArrowLeft") nudge(shift ? -10 : -1, 0);
+    else if (name === "Tab") {
+      // With nothing selected, Tab leaves the slide for the rest of the editor.
+      if (selected.length === 0) return false;
+      walk(shift);
+    } else if (name === "ArrowLeft") nudge(shift ? -10 : -1, 0);
     else if (name === "ArrowRight") nudge(shift ? 10 : 1, 0);
     else if (name === "ArrowUp") nudge(0, shift ? -10 : -1);
     else if (name === "ArrowDown") nudge(0, shift ? 10 : 1);
