@@ -137,21 +137,24 @@ export function SlidePresenterView({
       <div className="flex min-h-0 flex-1 gap-5 p-5">
         <section aria-label="Current slide" className="flex min-w-0 flex-[1.7] flex-col gap-2">
           <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Now</h2>
-          <SlideStage
-            slides={slides}
-            deck={deck}
-            at={at}
-            label={`Slide ${place.number}`}
-            timeScale={timeScale}
-            laser={laser}
-            onPointer={onPointer}
-            onSettled={primary ? onSettled : undefined}
-            onFrame={(message) => {
-              if (message.type === "key") onFrameKey(message.key);
-              else if (message.type === "click" && primary) onNext();
-            }}
-            className="min-h-0 flex-1 rounded-md ring-1 ring-white/10"
-          />
+          <div className="relative min-h-0 flex-1" style={{ containerType: "size" }}>
+            <SlideStage
+              slides={slides}
+              deck={deck}
+              at={at}
+              label={`Slide ${place.number}`}
+              timeScale={timeScale}
+              laser={laser}
+              onPointer={onPointer}
+              onSettled={primary ? onSettled : undefined}
+              onFrame={(message) => {
+                if (message.type === "key") onFrameKey(message.key);
+                else if (message.type === "click" && primary) onNext();
+              }}
+              className="absolute inset-0 m-auto max-h-full rounded-md ring-1 ring-white/10"
+              style={{ width: "min(100cqw, calc(100cqh * 16 / 9))", aspectRatio: "16 / 9" }}
+            />
+          </div>
           {place.steps > 0 ? (
             <ol className="flex h-2 items-center gap-1.5" aria-label="Steps on this slide">
               {Array.from({ length: place.steps }, (_, index) => (

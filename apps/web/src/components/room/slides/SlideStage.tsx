@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
@@ -44,6 +44,7 @@ export function SlideStage({
   onFrame,
   onPointer,
   className,
+  style,
 }: {
   readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
   readonly deck: ReadonlyArray<PresentSlide>;
@@ -62,6 +63,7 @@ export function SlideStage({
   /** With this, the stage takes the pointer itself (for the laser) and says where it is. */
   readonly onPointer?: ((point: SlidePoint | null, click: boolean) => void) | undefined;
   readonly className?: string;
+  readonly style?: CSSProperties;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -117,7 +119,7 @@ export function SlideStage({
       tabIndex={-1}
       aria-label={label}
       className={cn("relative overflow-hidden bg-black outline-none", className)}
-      style={{ containerType: "size" }}
+      style={{ ...style, containerType: "size" }}
       data-slide-stage
     >
       {slides.map((slide) =>
