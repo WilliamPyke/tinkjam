@@ -103,6 +103,7 @@ import {
   EMPTY_LIVE,
   FAR_EXPIRY,
   ROOM_MAX_CHUNKS,
+  storageBatches,
   boardAlarmAt,
   canChange,
   changeBoard,
@@ -737,7 +738,10 @@ export class BoardRoom extends DurableObject<Env> {
         return;
       }
       const keys = Array.from({ length: count }, (_, index) => chunkKey(index));
-      const chunks = await ctx.storage.get<string>(keys);
+      const read = await Promise.all(
+        storageBatches(keys).map((batch) => ctx.storage.get<string>([...batch])),
+      );
+      const chunks = new Map(read.flatMap((batch) => [...batch]));
       this.room = roomOfChunks(keys.map((key) => chunks.get(key) ?? ""));
     });
   }
@@ -1697,16 +1701,24 @@ export class BoardRoom extends DurableObject<Env> {
     const before = (await this.ctx.storage.get<number>(CHUNK_COUNT_KEY)) ?? 0;
     const boardChanged = room.board !== this.room?.board;
     const previous = this.room;
-    await this.ctx.storage.put({
-      [CHUNK_COUNT_KEY]: chunks.length,
-      ...Object.fromEntries(chunks.map((chunk, index) => [chunkKey(index), chunk])),
-    });
+    const entries: ReadonlyArray<readonly [string, string | number]> = [
+      [CHUNK_COUNT_KEY, chunks.length],
+      ...chunks.map((chunk, index) => [chunkKey(index), chunk] as const),
+    ];
+    // Writes with no await between them are kept as one, so a reader never sees half a room.
+    await Promise.all(
+      storageBatches(entries).map((batch) => this.ctx.storage.put(Object.fromEntries(batch))),
+    );
     this.room = room;
     if (boardChanged) this.previewLater();
     const stale = Array.from({ length: Math.max(0, before - chunks.length) }, (_, index) =>
       chunkKey(chunks.length + index),
     );
-    await this.ctx.storage.delete(before === 0 ? [...stale, ROOM_KEY] : stale);
+    await Promise.all(
+      storageBatches(before === 0 ? [...stale, ROOM_KEY] : stale).map((batch) =>
+        this.ctx.storage.delete([...batch]),
+      ),
+    );
     let forViewers: string | null = null;
     for (const stream of this.streams) {
       if (stream.viewHash !== null) {

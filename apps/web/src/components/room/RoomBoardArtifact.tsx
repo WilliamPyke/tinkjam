@@ -6,7 +6,14 @@ import {
   type RoomBoardMark,
   type RoomBoxProgress,
 } from "@t3tools/contracts";
-import { CodeXmlIcon, PenLineIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react";
+import {
+  CodeXmlIcon,
+  PencilIcon,
+  PenLineIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
@@ -42,6 +49,7 @@ import {
   isBoardHtmlArtifact,
 } from "./roomBoard.logic";
 import { useArtifactProgress, useBoardNow } from "./roomBoardLive";
+import { boardSlidePage } from "./boardSlide.logic";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 const nothing = () => {};
@@ -217,7 +225,10 @@ function ArtifactPage({
   links,
   onRelease,
   title,
+  slide = false,
 }: {
+  /** A slide, fitted whole to its frame. */
+  readonly slide?: boolean;
   readonly body: string;
   readonly active: boolean;
   readonly marking: (ArtifactMarking & { readonly onStop: () => void }) | undefined;
@@ -269,6 +280,14 @@ function ArtifactPage({
     });
   });
   const leave = useStableCallback(() => (marking === undefined ? onRelease() : marking.onStop()));
+  const named = title?.trim() ?? "";
+  const frameName = slide
+    ? named === ""
+      ? "Slide"
+      : `Slide: ${named}`
+    : named === ""
+      ? "Artifact page"
+      : `${named} artifact page`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears this card's own frame, another document: that its script is ready, or Escape pressed inside it
   useEffect(() => {
     const heard = (event: MessageEvent) => {
@@ -302,10 +321,10 @@ function ArtifactPage({
     <>
       <iframe
         ref={frameRef}
-        aria-label={title?.trim() ? `${title.trim()} artifact page` : "Artifact page"}
-        title={title?.trim() ? `${title.trim()} artifact page` : "Artifact page"}
+        aria-label={frameName}
+        title={frameName}
         sandbox="allow-scripts"
-        srcDoc={boardPageWithMarks(body)}
+        srcDoc={boardPageWithMarks(slide ? boardSlidePage(body) : body)}
         className={cn(
           "min-h-0 w-full flex-1 rounded-b-board border-0 [[data-board-busy]_&]:pointer-events-none",
           !active && !on && "pointer-events-none",
@@ -654,6 +673,102 @@ export function RoomArtifactLive({
 }
 
 /**
+ * A slide card's content: the whole slide fitted to a 16:9 frame that never scrolls, with Edit and
+ * Present above it. Its page's scripts run, but it takes the pointer only while marked up.
+ */
+export function RoomSlideLive({
+  noteId,
+  body,
+  title,
+  artifact,
+  writingFallback,
+  boxName,
+  onEdit,
+  onPresent,
+  onRestore,
+  marks,
+  links,
+}: {
+  readonly noteId: string;
+  readonly body: string;
+  readonly title: string;
+  readonly artifact: RoomArtifactContent | undefined;
+  readonly writingFallback: string | null;
+  readonly boxName: (boxId: string) => string;
+  /** Opens the slide editor. Absent where the viewer may not change it. */
+  readonly onEdit: (() => void) | undefined;
+  readonly onPresent: () => void;
+  readonly onRestore: (() => Promise<boolean>) | undefined;
+  readonly marks?: ArtifactMarking | undefined;
+  readonly links?: ArtifactLinks | undefined;
+}) {
+  const progress = useArtifactProgress(noteId);
+  const [markingUp, setMarkingUp] = useState(false);
+  const marking =
+    markingUp && marks !== undefined ? { ...marks, onStop: () => setMarkingUp(false) } : undefined;
+  // Not while an agent writes a new version: saving would race it.
+  const edit = progress !== undefined || writingFallback !== null ? undefined : onEdit;
+  return (
+    <>
+      <RoomArtifactToolbar
+        slide
+        artifact={artifact}
+        onRestore={onRestore}
+        onEdit={edit}
+        onPresent={onPresent}
+        onRefresh={undefined}
+        markUp={
+          marks === undefined
+            ? undefined
+            : { on: markingUp, toggle: () => setMarkingUp((current) => !current) }
+        }
+      />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-board">
+        <ArtifactPage
+          slide
+          body={body}
+          active={false}
+          marking={marking}
+          links={links}
+          onRelease={nothing}
+          title={title}
+        />
+        {progress !== undefined ? (
+          <p role="status" className="pointer-events-none absolute start-2 bottom-2 flex">
+            <BoardChip tone="primary">
+              {boxName(progress.boxId)} · <BoardProgressLine progress={progress} />
+            </BoardChip>
+          </p>
+        ) : writingFallback === null ? null : (
+          <p role="status" className="pointer-events-none absolute start-2 bottom-2 flex">
+            <BoardChip tone="primary">{writingFallback}</BoardChip>
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Who changed a slide last and when, for its card's title bar. */
+export function RoomSlideMeta({
+  author,
+  updatedAt,
+}: {
+  readonly author: string | undefined;
+  readonly updatedAt: string | undefined;
+}) {
+  const relative = useRelativeTimeState(updatedAt ?? null);
+  const updated =
+    relative.status !== "relative"
+      ? undefined
+      : relative.suffix === null
+        ? relative.value
+        : `${relative.value} ${relative.suffix}`;
+  const line = [author, updated].filter((part) => part !== undefined && part !== "").join(" · ");
+  return line === "" ? null : <>{line}</>;
+}
+
+/**
  * A person writing an artifact's text by hand: its Markdown or page source, saved when they
  * leave the field or press Ctrl+Enter; Escape drops the change. Empty or unchanged saves nothing.
  */
@@ -750,7 +865,13 @@ function RoomArtifactToolbar({
   onEdit,
   onRefresh,
   markUp,
+  onPresent,
+  slide = false,
 }: {
+  /** Shows the slide's deck full window. */
+  readonly onPresent?: (() => void) | undefined;
+  /** A slide's: Edit opens the slide editor, so it leads. */
+  readonly slide?: boolean;
   /** Turns pointing at parts of a page on and off. Absent for text, and where no one may mark. */
   readonly markUp: { readonly on: boolean; readonly toggle: () => void } | undefined;
   /** Loads a page's frame afresh. Absent for text, which has nothing to reload. */
@@ -769,7 +890,13 @@ function RoomArtifactToolbar({
     setRestoring(false);
   };
   const restorable = onRestore !== undefined && artifact !== undefined;
-  if (onRefresh === undefined && markUp === undefined && onEdit === undefined && !restorable) {
+  if (
+    onRefresh === undefined &&
+    markUp === undefined &&
+    onEdit === undefined &&
+    onPresent === undefined &&
+    !restorable
+  ) {
     return null;
   }
   return (
@@ -793,6 +920,18 @@ function RoomArtifactToolbar({
           BOARD_CARD_TOUCH_CLASS,
         )}
       >
+        {slide && onEdit !== undefined ? (
+          <Button size="xs" onClick={onEdit} data-slide-edit>
+            <PencilIcon />
+            Edit
+          </Button>
+        ) : null}
+        {onPresent === undefined ? null : (
+          <Button size="xs" variant="ghost" onClick={onPresent} data-slide-present>
+            <PlayIcon />
+            Present
+          </Button>
+        )}
         {onRefresh === undefined ? null : (
           <Button
             size="xs"
@@ -828,7 +967,7 @@ function RoomArtifactToolbar({
             </TooltipPopup>
           </Tooltip>
         )}
-        {onEdit === undefined ? null : (
+        {slide || onEdit === undefined ? null : (
           <Button size="xs" variant="ghost" onClick={onEdit} data-artifact-edit>
             <CodeXmlIcon />
             Edit

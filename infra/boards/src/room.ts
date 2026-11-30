@@ -952,8 +952,16 @@ export function cursorsEventFor(live: RoomLive, reader: GuestId, now: number): R
  * the characters are encoded.
  */
 export const ROOM_CHUNK_CHARS = 32_000;
-/** As many keys as one storage write takes, the count among them. */
-export const ROOM_MAX_CHUNKS = 127;
+/** As many keys as one storage call takes. */
+export const ROOM_STORAGE_BATCH = 128;
+/** Pieces a room may take: three calls' worth, the count among them, written as one. */
+export const ROOM_MAX_CHUNKS = 3 * ROOM_STORAGE_BATCH - 1;
+
+/** `items` in runs one storage call takes. */
+export const storageBatches = <T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> =>
+  Array.from({ length: Math.ceil(items.length / ROOM_STORAGE_BATCH) }, (_, index) =>
+    items.slice(index * ROOM_STORAGE_BATCH, (index + 1) * ROOM_STORAGE_BATCH),
+  );
 
 export function roomChunks(room: CloudRoom): ReadonlyArray<string> {
   const json = JSON.stringify(room);

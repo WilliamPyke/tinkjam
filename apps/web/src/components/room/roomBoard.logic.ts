@@ -1,6 +1,7 @@
 import {
   GuestId,
   ROOM_BOARD_DRAG_MAX_ITEMS,
+  ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_LEGACY_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
@@ -876,6 +877,17 @@ export const boardChangeOutgrowsOlderHosts = (change: RoomBoardChange): boolean 
   return size !== undefined && Math.max(size.w, size.h) > ROOM_BOARD_LEGACY_MAX_CARD_SIZE;
 };
 
+/** Whether a change adds a page past what hosts from before the larger cap hold, so one refuses it. */
+export const boardChangeOutgrowsOlderPageCap = (
+  board: RoomBoard | null,
+  change: RoomBoardChange,
+): boolean =>
+  board !== null &&
+  change.type === "note.put" &&
+  change.kind === "artifact" &&
+  !board.notes.some((note) => note.id === change.noteId) &&
+  board.notes.filter((note) => note.kind === "artifact").length >= ROOM_BOARD_LEGACY_MAX_ARTIFACTS;
+
 /** Which edge a resize moves on each axis: one axis for a side, both for a corner. */
 export interface BoardResizeEdges {
   readonly x?: "start" | "end";
@@ -1706,6 +1718,7 @@ const BOARD_FLUSHABLE: ReadonlySet<RoomBoardChange["type"]> = new Set<RoomBoardC
   "edge.resend",
   "artifact.copy",
   "artifact.view",
+  "artifact.write",
   "comment.reply",
   "comment.reply.remove",
   "comment.resolve",
@@ -4468,6 +4481,7 @@ export type BoardMenuEntry =
   | "add-section"
   | "add-thread"
   | "add-artifact"
+  | "add-slides"
   | "add-link"
   | "edit"
   | "connect"
@@ -4532,6 +4546,7 @@ export function boardMenuEntries(
     add("add-link", rights.canAdd);
     add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-artifact", rights.canAddArtifact && rights.roomBoard);
+    add("add-slides", rights.canAddArtifact && rights.roomBoard);
     add("paste", rights.canEdit && rights.canPaste);
     add("select-all", rights.canEdit);
     add("fit", true);

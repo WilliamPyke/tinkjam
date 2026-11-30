@@ -1,6 +1,7 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   type GuestId,
+  ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
@@ -65,6 +66,7 @@ import {
   MousePointer2Icon,
   PlayIcon,
   PlusIcon,
+  PresentationIcon,
   ScanIcon,
   SplineIcon,
   SquareDashedIcon,
@@ -200,6 +202,7 @@ import {
   boardCardBox,
   boardChangeOf,
   boardChangeOutgrowsOlderHosts,
+  boardChangeOutgrowsOlderPageCap,
   boardChangeQueue,
   boardChangeQueueKey,
   boardLineRedrawRefusal,
@@ -511,6 +514,23 @@ import {
   useRoomHasProgress,
   useRoomRunning,
 } from "./roomBoardLive";
+import {
+  BOARD_SLIDE_CARD_SIZE,
+  type BoardDeck,
+  boardDeckDropIndex,
+  boardDeckMoves,
+  boardDeckOf,
+  boardDeckSpot,
+  boardDecks,
+  boardSlideBody,
+  boardSlideCardSize,
+  boardSlideCardWidthFor,
+  boardSlideTitle,
+  newBoardSlide,
+} from "./boardSlide.logic";
+import { SlideEditorHost } from "./slides/SlideEditorHost";
+import { SlidePresent } from "./slides/SlidePresent";
+import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 
 const guestCardId = (guest: ThreadGuest) => roomBoardGuestCard(guest.id);
 const agentCardId = (guest: ThreadGuest) => roomBoardAgentCard(guest.id);
@@ -518,6 +538,26 @@ const cardRef = (id: string) => boardEditKey({ kind: "card", id });
 const NEXT_GUEST_CARD = "next-guest";
 const NEXT_AGENT_CARD = "next-agent";
 const noteRef = (id: string) => boardEditKey({ kind: "note", id });
+
+/** What a slide card shows and does beside a page card's own. */
+interface BoardSlideCard {
+  readonly body: string;
+  /** Its place in its deck, from 1. */
+  readonly number: number;
+  readonly title: string;
+  /** Opens the slide editor on it. Absent for whoever may not change the board. */
+  readonly onEdit: (() => void) | undefined;
+  readonly onPresent: () => void;
+  /** Adds a slide after it. Absent where none can be added. */
+  readonly onAddAfter: (() => void) | undefined;
+  /** Whether it ends its deck, where a hover offers the next slide. */
+  readonly last: boolean;
+}
+
+interface SlideOpen {
+  readonly slideId: string;
+  readonly sectionId: string | undefined;
+}
 const GRID = 22;
 // How far past the cards and notes the arrows' drawing area reaches.
 const EDGE_MARGIN = 400;
@@ -2050,10 +2090,10 @@ export function RoomBoard({
   const writeOf = (note: RoomBoardNote) =>
     onChange === undefined || !canEdit || note.kind !== "artifact"
       ? undefined
-      : (body: string) =>
-          queueChange(noteRef(note.id), () =>
-            onChange({ type: "artifact.write", noteId: note.id, body }),
-          );
+      : (body: string) => {
+          const change: RoomBoardChange = { type: "artifact.write", noteId: note.id, body };
+          return queueChange(noteRef(note.id), (retry) => onChange(change, retry), change);
+        };
   // A view that takes what it shows as its own and stops following, so two versions sit side by
   // side. One of an artifact still empty only stops following.
   const keepOf = (view: RoomBoardNote, source: RoomBoardNote | undefined) =>
@@ -2250,6 +2290,12 @@ export function RoomBoard({
           title: "That card cannot be made bigger",
           description:
             "The computer keeping this board has an older version of Tinkjam. Update it there, then try again.",
+        });
+      } else if (boardChangeOutgrowsOlderPageCap(shown, change)) {
+        toastManager.add({
+          type: "info",
+          title: `This board can hold ${ROOM_BOARD_LEGACY_MAX_ARTIFACTS} pages for now`,
+          description: "It can hold more once its owner updates Tinkjam Sync.",
         });
       }
     });
@@ -2738,13 +2784,24 @@ export function RoomBoard({
     const now = noteNow(note);
     const ref = noteRef(note.id);
     const next = resized(ref, ref, edges, from, dx, dy, boardMaxSide(note));
+    // A slide's page stays 16:9: the side dragged sets the other, from the corner held still.
+    const slide = slideBodyOf(note) !== undefined;
+    const size = slide
+      ? boardSlideCardSize(
+          edges.x === undefined ? boardSlideCardWidthFor(next.size.h) : next.size.w,
+        )
+      : next.size;
     hold(
       { kind: "note", id: note.id },
       {
         ...now,
-        ...(edges.x === "start" ? { x: next.x } : {}),
-        ...(edges.y === "start" ? { y: next.y } : {}),
-        size: next.size,
+        ...(edges.x === "start"
+          ? { x: slide ? Math.round(from.x + from.width - size.w) : next.x }
+          : {}),
+        ...(edges.y === "start"
+          ? { y: slide ? Math.round(from.y + from.height - size.h) : next.y }
+          : {}),
+        size,
       },
       true,
     );
@@ -2868,7 +2925,12 @@ export function RoomBoard({
     const hand =
       dropTarget === null || inGroup(target) ? undefined : handOf(note, dropTarget.on)?.run;
     setDropTarget(null);
-    if (hand === undefined) return dropItem(target);
+    if (hand === undefined) {
+      const reorder = inGroup(target) ? undefined : slideDropOrder(note);
+      dropItem(target);
+      reorder?.();
+      return;
+    }
     endSnap();
     const value = held.current.get(boardEditKey(target));
     held.current.delete(boardEditKey(target));
@@ -3006,7 +3068,7 @@ export function RoomBoard({
   const cannotAddArtifact =
     cannotAdd ??
     (artifactsFull
-      ? `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} artifacts at most. Delete one to add another.`
+      ? `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} pages at most. Delete one to add another.`
       : null);
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;
@@ -3283,6 +3345,220 @@ export function RoomBoard({
     lastCard.current = noteRef(id);
     reveal({ x: value.x, y: value.y, width: size.w, height: size.h }, true);
     return id;
+  };
+  // A slide written here shows at once, until the board brings any newer version of it.
+  const [slideDrafts, setSlideDrafts] = useState<
+    ReadonlyMap<string, { readonly body: string; readonly base: string | undefined }>
+  >(() => new Map());
+  const roomSlideBodyOf = (id: string) => {
+    const note = shown.notes.find((candidate) => candidate.id === id);
+    return note === undefined ? undefined : roomArtifactSource(shown, note.id)?.artifact?.body;
+  };
+  const staleDrafts = [...slideDrafts].filter(([id, { base }]) => roomSlideBodyOf(id) !== base);
+  if (staleDrafts.length > 0) {
+    const kept = new Map(slideDrafts);
+    for (const [id] of staleDrafts) kept.delete(id);
+    setSlideDrafts(kept);
+  }
+  const slideBodyOf = (note: RoomBoardNote) =>
+    slideDrafts.get(note.id)?.body ?? boardSlideBody(shown, note);
+  const slideBoard: typeof shown =
+    slideDrafts.size === 0
+      ? shown
+      : {
+          ...shown,
+          notes: shown.notes.map((note) => {
+            const draft = slideDrafts.get(note.id)?.body;
+            if (draft === undefined) return note;
+            const { viewOf: _viewOf, ...own } = note;
+            return {
+              ...own,
+              artifact: { ...note.artifact, body: draft, turnId: "draft", updatedAt: "" },
+            };
+          }),
+        };
+  const slideDecks = boardDecks(slideBoard);
+  const slidePlaces = new Map(
+    slideDecks.flatMap((deck) =>
+      deck.slides.map((slide, index) => [slide.id, { deck, number: index + 1 }] as const),
+    ),
+  );
+  // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
+  // when that slide goes.
+  const [slideEditor, setSlideEditor] = useState<SlideOpen | null>(null);
+  const [presenting, setPresenting] = useState<SlideOpen | null>(null);
+  const slideOpen = (slideId: string): SlideOpen => ({
+    slideId,
+    sectionId: slidePlaces.get(slideId)?.deck.sectionId,
+  });
+  const openSlideEditor = (noteId: string) => setSlideEditor(slideOpen(noteId));
+  const presentSlides = (noteId: string) => {
+    setSlideEditor(null);
+    setPresenting(slideOpen(noteId));
+  };
+  const deckOfOpen = (open: SlideOpen): BoardDeck =>
+    slidePlaces.get(open.slideId)?.deck ??
+    slideDecks.find((deck) => deck.sectionId === open.sectionId) ?? {
+      sectionId: open.sectionId,
+      title: "Slides",
+      slides: [],
+    };
+  const writeSlide = (slideId: string, body: string) => {
+    const note = shown.notes.find((candidate) => candidate.id === slideId);
+    const source = note === undefined ? undefined : (roomArtifactSource(shown, note.id) ?? note);
+    const write = source === undefined ? undefined : writeOf(source);
+    if (source === undefined || write === undefined) return;
+    const base = roomSlideBodyOf(source.id);
+    setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base }));
+    void write(body).then((taken) => {
+      if (taken) return;
+      setSlideDrafts((drafts) => {
+        if (drafts.get(source.id)?.body !== body) return drafts;
+        const kept = new Map(drafts);
+        kept.delete(source.id);
+        return kept;
+      });
+      toastManager.add({ type: "error", title: "Could not save the slide. Try again." });
+    });
+  };
+  // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
+  const addSlideAfter = (afterId: string, body: string = newBoardSlide()) => {
+    if (!canEdit || onChange === undefined) return null;
+    if (full || artifactsFull) {
+      toastManager.add({
+        type: "info",
+        title: "This board is full",
+        description: "Remove a card first, then add the slide again.",
+      });
+      return null;
+    }
+    const deck = boardDeckOf(slideBoard, afterId);
+    const spot = boardDeckSpot(slideBoard, deck, afterId);
+    const section =
+      spot.grow === undefined
+        ? undefined
+        : shown.notes.find((note) => note.id === spot.grow?.sectionId);
+    if (section !== undefined && spot.grow !== undefined) {
+      const size = spot.grow.size;
+      changeNote(section, (current) => ({ ...current, size }));
+    }
+    const id = randomUUID();
+    send(
+      { kind: "note", id },
+      settleBoardValue({
+        id,
+        text: "",
+        x: spot.x,
+        y: spot.y,
+        kind: "artifact",
+        size: spot.size,
+        ...(viewer === null ? {} : { guestId: viewer }),
+      }),
+    );
+    lastCard.current = noteRef(id);
+    setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+    const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
+    void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
+    reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
+    return id;
+  };
+  // A section titled "Slides" with a title slide in it, room for three more beside it.
+  const addSlides = (wanted?: BoardPoint) => {
+    if (!canEdit || onChange === undefined || full || artifactsFull) return null;
+    const pad = 32;
+    const title = 40;
+    const gap = 24;
+    const size = {
+      w: pad * 2 + BOARD_SLIDE_CARD_SIZE.w * 4 + gap * 3,
+      h: title + pad * 2 + BOARD_SLIDE_CARD_SIZE.h,
+    };
+    const at = wanted ?? freeSpot(undefined, size, false);
+    const sectionId = randomUUID();
+    send(
+      { kind: "note", id: sectionId },
+      settleBoardValue({
+        id: sectionId,
+        text: "Slides",
+        x: at.x,
+        y: at.y,
+        size,
+        section: true,
+        ...(viewer === null ? {} : { guestId: viewer }),
+      }),
+    );
+    const id = randomUUID();
+    const body = newBoardSlide();
+    send(
+      { kind: "note", id },
+      settleBoardValue({
+        id,
+        text: "",
+        x: at.x + pad,
+        y: at.y + title + pad,
+        kind: "artifact",
+        size: BOARD_SLIDE_CARD_SIZE,
+        ...(viewer === null ? {} : { guestId: viewer }),
+      }),
+    );
+    setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+    const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
+    void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
+    lastCard.current = noteRef(id);
+    reveal({ x: at.x, y: at.y, width: size.w, height: size.h }, true);
+    openSlideEditor(id);
+    return id;
+  };
+  // A slide dropped on another in its deck takes that one's place, the rest moving along.
+  const slideDropOrder = (note: RoomBoardNote) => {
+    const key = noteRef(note.id);
+    const before = gestureFrom.current.get(key);
+    const after = held.current.get(key);
+    if (
+      slideBodyOf(note) === undefined ||
+      before === undefined ||
+      before === null ||
+      !("text" in before) ||
+      after === undefined ||
+      !("text" in after)
+    ) {
+      return undefined;
+    }
+    const deck = boardDeckOf(
+      {
+        ...slideBoard,
+        notes: slideBoard.notes.map((each) =>
+          each.id === note.id ? { ...each, x: before.x, y: before.y } : each,
+        ),
+      },
+      note.id,
+    );
+    const to = boardDeckDropIndex(deck, note.id, after);
+    return to === null ? undefined : () => moveSlide(deck, note.id, to);
+  };
+  const moveSlide = (deck: BoardDeck, slideId: string, toIndex: number) => {
+    for (const move of boardDeckMoves(deck, slideId, toIndex)) {
+      const note = shown.notes.find((candidate) => candidate.id === move.noteId);
+      if (note !== undefined) changeNote(note, (current) => ({ ...current, x: move.x, y: move.y }));
+    }
+  };
+  const slideEditorDeck = slideEditor === null ? undefined : deckOfOpen(slideEditor);
+  const presentedDeck = presenting === null ? undefined : deckOfOpen(presenting);
+  const deckSlides = (deck: BoardDeck) =>
+    deck.slides.map((slide) => ({ id: slide.id, body: slideBodyOf(slide) ?? "" }));
+  const slideCardOf = (note: RoomBoardNote): BoardSlideCard | undefined => {
+    const body = slideBodyOf(note);
+    if (body === undefined) return undefined;
+    const place = slidePlaces.get(note.id);
+    const writes = canEdit && onChange !== undefined;
+    return {
+      body,
+      number: place?.number ?? 1,
+      title: boardSlideTitle(body),
+      onEdit: writes ? () => openSlideEditor(note.id) : undefined,
+      onPresent: () => presentSlides(note.id),
+      onAddAfter: writes && !full && !artifactsFull ? () => void addSlideAfter(note.id) : undefined,
+      last: place?.deck.slides.at(-1)?.id === note.id,
+    };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
   const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null) => {
@@ -5021,6 +5297,20 @@ export function RoomBoard({
     send({ kind: "edge", id }, null);
   };
   // A card's "…" menu, which its right-click menu starts with too.
+  // A slide's own actions, and Present on a section that holds slides.
+  const slideMenuActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
+    if (note.section === true) {
+      const first = slideDecks.find((deck) => deck.sectionId === note.id)?.slides[0];
+      return first === undefined ? [] : [{ label: "Present", run: () => presentSlides(first.id) }];
+    }
+    const slide = slideCardOf(note);
+    if (slide === undefined) return [];
+    return [
+      ...(slide.onEdit === undefined ? [] : [{ label: "Edit slide", run: slide.onEdit }]),
+      { label: "Present", run: slide.onPresent },
+      ...(slide.onAddAfter === undefined ? [] : [{ label: "Add slide", run: slide.onAddAfter }]),
+    ];
+  };
   const noteMenu = (note: RoomBoardNote): CardMenu => {
     const section = note.section === true;
     const plain = note.kind === undefined && note.pinnedTo === undefined;
@@ -5092,6 +5382,7 @@ export function RoomBoard({
               },
             ]
           : []),
+        ...slideMenuActions(note),
         ...(note.kind === "artifact" ? removeDoneAction(artifactNotes(note)) : []),
         ...(canDelete
           ? [
@@ -5274,6 +5565,10 @@ export function RoomBoard({
         label: "Add artifact",
         run: () => typeAfterMenu(addCard({ kind: "artifact" }, near("artifact"))),
       },
+      "add-slides": {
+        label: "Add slides",
+        run: () => void addSlides(at),
+      },
       paste: {
         label: "Paste",
         run: () =>
@@ -5363,7 +5658,15 @@ export function RoomBoard({
           : { ...card, actions: card.actions.filter((action) => action.destructive !== true) },
       groups: [
         pick("edit", "connect"),
-        pick("add-note", "add-task", "add-section", "add-link", "add-thread", "add-artifact"),
+        pick(
+          "add-note",
+          "add-task",
+          "add-section",
+          "add-link",
+          "add-thread",
+          "add-artifact",
+          "add-slides",
+        ),
         // The ask and the run open once the menu has closed, so it does not take their focus back.
         [
           ...(ref !== null && canAsk
@@ -6345,6 +6648,18 @@ export function RoomBoard({
                         onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
                       >
                         <AppWindowIcon />
+                      </BoardTool>
+                    </WhyNot>
+                  ) : null}
+                  {cards === undefined ? (
+                    <WhyNot reason={cannotAddArtifact}>
+                      <BoardTool
+                        label="Slides"
+                        hint="Slides: a deck of slides in a section, to edit together and present"
+                        disabled={cannotAddArtifact !== null}
+                        onClick={() => void addSlides()}
+                      >
+                        <PresentationIcon />
                       </BoardTool>
                     </WhyNot>
                   ) : null}
@@ -7398,6 +7713,7 @@ export function RoomBoard({
                     <BoardNote
                       key={note.id}
                       note={note}
+                      slide={slideCardOf(note)}
                       people={people}
                       guests={guests}
                       canEdit={canEdit}
@@ -7800,6 +8116,39 @@ export function RoomBoard({
                 <NoteColorPicker color={sharedColor} onPick={colorSelection} />
               ) : null}
             </SelectionBar>
+          )}
+          {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
+            <SlideEditorHost
+              slides={deckSlides(slideEditorDeck)}
+              slideId={slideEditor.slideId}
+              title={slideEditorDeck.title}
+              onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
+              onWrite={writeSlide}
+              onAdd={(afterSlideId, body) => {
+                const id = addSlideAfter(afterSlideId, body);
+                if (id !== null)
+                  setSlideEditor({ slideId: id, sectionId: slideEditorDeck.sectionId });
+              }}
+              onRemove={(slideId) => {
+                const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
+                const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
+                deleteNotes([slideId]);
+                if (next === undefined) setSlideEditor(null);
+                else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
+              }}
+              onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
+              onPresent={presentSlides}
+              onClose={() => setSlideEditor(null)}
+            />
+          )}
+          {presenting === null || presentedDeck === undefined ? null : (
+            <SlidePresent
+              slides={deckSlides(presentedDeck)}
+              slideId={presenting.slideId}
+              title={presentedDeck.title}
+              onShow={(slideId) => setPresenting({ slideId, sectionId: presentedDeck.sectionId })}
+              onClose={() => setPresenting(null)}
+            />
           )}
           {pickingBox === null ? null : (
             <BoardBoxPicker
@@ -8446,7 +8795,10 @@ function BoardNote({
   markNumber,
   artifactMarks,
   artifactLinks,
+  slide,
 }: {
+  /** A slide's tile in place of the page card: its place in its deck, and its actions. */
+  readonly slide?: BoardSlideCard | undefined;
   /** What the links in an artifact's page open, and what a card one of them opened shows first. */
   readonly artifactLinks?: ArtifactLinks | undefined;
   /** A link card's Bring in, or a snapshot artifact's mark with Refresh. */
@@ -8570,6 +8922,7 @@ function BoardNote({
       : boardCommentAgentAuthor({ guestId: note.guestId, agent: note.agent }, people);
   const plain = note.kind === undefined && note.pinnedTo === undefined;
   const artifact = note.kind === "artifact";
+  const slideCard = artifact ? slide : undefined;
   const thread = note.kind === "thread";
   const code = note.kind === "code";
   const pullRequest = note.kind === "pull-request";
@@ -8614,17 +8967,19 @@ function BoardNote({
       ? "Task"
       : note.kind === "link"
         ? `Link by ${author}`
-        : artifact
-          ? "Artifact"
-          : code
-            ? "Code window"
-            : pullRequest
-              ? "Pull request"
-              : thread
-                ? `Agent box for ${author}`
-                : note.pinnedTo !== undefined
-                  ? `Comment by ${author}`
-                  : `Note by ${author}`;
+        : slideCard !== undefined
+          ? `Slide ${slideCard.number}`
+          : artifact
+            ? "Artifact"
+            : code
+              ? "Code window"
+              : pullRequest
+                ? "Pull request"
+                : thread
+                  ? `Agent box for ${author}`
+                  : note.pinnedTo !== undefined
+                    ? `Comment by ${author}`
+                    : `Note by ${author}`;
   const cardName = cardExcerpt === "" ? cardKind : `${cardKind}: ${cardExcerpt}`;
   // A task's actions sit in its menu, as on its Plan card: a card full of buttons is easy to
   // press by mistake. Any card drawn small folds its buttons into the menu too.
@@ -8703,6 +9058,7 @@ function BoardNote({
         typesAt(field, event.clientX, event.clientY);
         if (!opensOnDoubleClick(under, event.currentTarget)) return;
         box?.onOpen?.();
+        slideCard?.onEdit?.();
       }}
     >
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
@@ -8710,141 +9066,183 @@ function BoardNote({
         <AgentWorkMark key={agentWork.stamp} name={agentWork.name} color={agentWork.color} />
       )}
       {box === undefined ? null : <BoxStateEdge boxId={note.id} />}
-      <div
-        className={cn(
-          "flex cursor-grab items-center gap-1 active:cursor-grabbing",
-          titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
-        )}
-      >
-        {note.kind === "task" ? (
-          <span
-            // A finger gets more of the corner than the box itself.
-            className="flex items-center pointer-coarse:[&_[data-slot=checkbox]]:after:absolute pointer-coarse:[&_[data-slot=checkbox]]:after:-inset-2.5"
-            onPointerDown={stopPointer}
-          >
-            <Checkbox
-              aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
-              checked={note.done === true}
-              disabled={!canEdit}
-              onCheckedChange={(done) => onTick(note, done)}
-            />
-            {roomTaskStatus(note) === "doing" ? (
-              <BoardChip tone="progress" className="ms-1.5">
-                In progress
-              </BoardChip>
+      {slideCard !== undefined ? (
+        <div className="flex h-[33px] shrink-0 cursor-grab items-center gap-1.5 border-b border-board-hairline ps-3 pe-1.5 text-ui-sm active:cursor-grabbing">
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="flex min-w-0 flex-1 items-baseline gap-1.5" />}
+              data-slide-label
+            >
+              <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
+                {slideCard.number}
+              </span>
+              <span aria-hidden className="shrink-0 text-muted-foreground">
+                ·
+              </span>
+              <span className="min-w-0 truncate font-medium">
+                {slideCard.title === "" ? "Untitled" : slideCard.title}
+              </span>
+            </TooltipTrigger>
+            <TooltipPopup side="top">
+              <RoomSlideMeta
+                author={artifactAuthor}
+                updatedAt={(artifactSource ?? note).artifact?.updatedAt}
+              />
+            </TooltipPopup>
+          </Tooltip>
+          {note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
+          <div className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}>
+            <CardActionsMenu {...menuOf(note)} cardName={cardName} />
+            {canDelete ? (
+              <button
+                type="button"
+                aria-label={`Delete ${cardName}`}
+                className={BOARD_ICON_BUTTON_CLASS}
+                onPointerDown={stopPointer}
+                onClick={() => onDelete(target)}
+              >
+                <XIcon className="size-3.5" />
+              </button>
             ) : null}
-          </span>
-        ) : linked !== null ? (
-          <BoardEmbedIcon source={linked.source} />
-        ) : note.kind === "link" ? (
-          <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-        ) : artifact ? (
-          <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : thread ? (
-          <PersonDot color={boardCursorColor(people.guests, note.guestId)} className="size-2" />
-        ) : code ? (
-          <CodeXmlIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : pullRequest ? (
-          <PullRequestStateIcon note={note} />
-        ) : note.pinnedTo !== undefined ? (
-          <MessageSquareTextIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-        ) : null}
-        {markNumber === undefined ? null : (
-          <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
-            {markNumber}
-          </BoardChip>
-        )}
-        {/* A window's bar says what it is; its own title is below, and who added it beside. */}
-        <span
+          </div>
+        </div>
+      ) : (
+        <div
           className={cn(
-            "min-w-0 flex-1 truncate",
-            box !== undefined
-              ? "font-semibold"
-              : titled
-                ? "font-medium text-muted-foreground"
-                : "text-2xs opacity-60",
+            "flex cursor-grab items-center gap-1 active:cursor-grabbing",
+            titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
           )}
         >
-          {box !== undefined
-            ? box.label
-            : thread
-              ? "Agent box"
-              : artifact
-                ? "Artifact"
-                : code
-                  ? "Code window"
-                  : pullRequest
-                    ? "Pull request"
-                    : linked !== null
-                      ? linked.kind
-                      : note.pinnedTo === undefined
-                        ? paper
-                          ? null
-                          : author
-                        : `${author} on a reply`}
-        </span>
-        {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
-        {box === undefined && titled && linked === null && !thread ? (
-          <AddedBy name={author} color={boardCursorColor(people.guests, note.guestId)} />
-        ) : null}
-        <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
-          {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
-          {folded || onUse === undefined ? null : (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Use as message"
-                    className={BOARD_ICON_BUTTON_CLASS}
-                    onPointerDown={stopPointer}
-                    onClick={use}
-                  />
-                }
-              >
-                <MessageSquareShareIcon className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipPopup side="top">Use as message</TooltipPopup>
-            </Tooltip>
-          )}
-          {folded || onGive === undefined ? null : (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Give to my agent"
-                    className={BOARD_ICON_BUTTON_CLASS}
-                    onPointerDown={stopPointer}
-                    onClick={give}
-                  />
-                }
-              >
-                <BotIcon className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipPopup side="top">Give to my agent, as a draft</TooltipPopup>
-            </Tooltip>
-          )}
-          {folded || onReact === undefined || !paper ? null : (
-            <VoteButton note={note} viewer={people.viewer} onVote={vote} />
-          )}
-          {folded || onReact === undefined ? null : <AddReaction onReact={react} />}
-          {!folded && plain && onPickColor !== undefined ? (
-            <NoteColorPicker color={note.color} onPick={pickColor} />
-          ) : null}
-          {!folded && canDelete ? (
-            <button
-              type="button"
-              aria-label={`Delete ${cardName}`}
-              className={BOARD_ICON_BUTTON_CLASS}
+          {note.kind === "task" ? (
+            <span
+              // A finger gets more of the corner than the box itself.
+              className="flex items-center pointer-coarse:[&_[data-slot=checkbox]]:after:absolute pointer-coarse:[&_[data-slot=checkbox]]:after:-inset-2.5"
               onPointerDown={stopPointer}
-              onClick={() => onDelete(target)}
             >
-              <XIcon className="size-3.5" />
-            </button>
+              <Checkbox
+                aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
+                checked={note.done === true}
+                disabled={!canEdit}
+                onCheckedChange={(done) => onTick(note, done)}
+              />
+              {roomTaskStatus(note) === "doing" ? (
+                <BoardChip tone="progress" className="ms-1.5">
+                  In progress
+                </BoardChip>
+              ) : null}
+            </span>
+          ) : linked !== null ? (
+            <BoardEmbedIcon source={linked.source} />
+          ) : note.kind === "link" ? (
+            <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+          ) : artifact ? (
+            <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : thread ? (
+            <PersonDot color={boardCursorColor(people.guests, note.guestId)} className="size-2" />
+          ) : code ? (
+            <CodeXmlIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : pullRequest ? (
+            <PullRequestStateIcon note={note} />
+          ) : note.pinnedTo !== undefined ? (
+            <MessageSquareTextIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : null}
+          {markNumber === undefined ? null : (
+            <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
+              {markNumber}
+            </BoardChip>
+          )}
+          {/* A window's bar says what it is; its own title is below, and who added it beside. */}
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate",
+              box !== undefined
+                ? "font-semibold"
+                : titled
+                  ? "font-medium text-muted-foreground"
+                  : "text-2xs opacity-60",
+            )}
+          >
+            {box !== undefined
+              ? box.label
+              : thread
+                ? "Agent box"
+                : artifact
+                  ? "Artifact"
+                  : code
+                    ? "Code window"
+                    : pullRequest
+                      ? "Pull request"
+                      : linked !== null
+                        ? linked.kind
+                        : note.pinnedTo === undefined
+                          ? paper
+                            ? null
+                            : author
+                          : `${author} on a reply`}
+          </span>
+          {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
+          {box === undefined && titled && linked === null && !thread ? (
+            <AddedBy name={author} color={boardCursorColor(people.guests, note.guestId)} />
+          ) : null}
+          <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+            {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
+            {folded || onUse === undefined ? null : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Use as message"
+                      className={BOARD_ICON_BUTTON_CLASS}
+                      onPointerDown={stopPointer}
+                      onClick={use}
+                    />
+                  }
+                >
+                  <MessageSquareShareIcon className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="top">Use as message</TooltipPopup>
+              </Tooltip>
+            )}
+            {folded || onGive === undefined ? null : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Give to my agent"
+                      className={BOARD_ICON_BUTTON_CLASS}
+                      onPointerDown={stopPointer}
+                      onClick={give}
+                    />
+                  }
+                >
+                  <BotIcon className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="top">Give to my agent, as a draft</TooltipPopup>
+              </Tooltip>
+            )}
+            {folded || onReact === undefined || !paper ? null : (
+              <VoteButton note={note} viewer={people.viewer} onVote={vote} />
+            )}
+            {folded || onReact === undefined ? null : <AddReaction onReact={react} />}
+            {!folded && plain && onPickColor !== undefined ? (
+              <NoteColorPicker color={note.color} onPick={pickColor} />
+            ) : null}
+            {!folded && canDelete ? (
+              <button
+                type="button"
+                aria-label={`Delete ${cardName}`}
+                className={BOARD_ICON_BUTTON_CLASS}
+                onPointerDown={stopPointer}
+                onClick={() => onDelete(target)}
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
       <div className={cn("flex flex-col", size !== undefined && "min-h-0 flex-1 overflow-hidden")}>
         {quote === undefined ? null : (
           <div className="mx-3 mb-1.5 flex shrink-0 flex-col items-start gap-0.5">
@@ -8871,7 +9269,7 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {pullRequest && note.text === "" ? null : (
+        {slideCard !== undefined || (pullRequest && note.text === "") ? null : (
           <textarea
             aria-label={
               note.kind === "task"
@@ -9015,7 +9413,9 @@ function BoardNote({
             {agentStatus}
           </div>
         ) : null}
-        {artifact && (onAttachAgent !== undefined || onAsk !== undefined) ? (
+        {artifact &&
+        slideCard === undefined &&
+        (onAttachAgent !== undefined || onAsk !== undefined) ? (
           <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
             {onAsk === undefined ? null : (
               <WhatItDoes hint="Ask one of your agent boxes to change this artifact. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
@@ -9044,8 +9444,22 @@ function BoardNote({
             )}
           </div>
         ) : null}
-        {artifact ? bringIn : null}
-        {artifact ? (
+        {artifact && slideCard === undefined ? bringIn : null}
+        {slideCard !== undefined ? (
+          <RoomSlideLive
+            noteId={(artifactSource ?? note).id}
+            body={slideCard.body}
+            title={slideCard.title}
+            artifact={(artifactSource ?? note).artifact}
+            writingFallback={artifactWriting}
+            boxName={boxName}
+            onEdit={slideCard.onEdit}
+            onPresent={slideCard.onPresent}
+            onRestore={onRestore}
+            marks={artifactMarks}
+            links={artifactLinks}
+          />
+        ) : artifact ? (
           <RoomArtifactLive
             noteId={(artifactSource ?? note).id}
             title={text}
@@ -9106,9 +9520,42 @@ function BoardNote({
         people={people}
         onReact={onReact === undefined ? undefined : (emoji) => onReact(note, emoji)}
         // A window's body (a page, a diff, a prompt box) runs to its edges, so its chips get a
-        // band of their own with the card's inset; paper has its text's inset already above.
-        className={titled ? "border-t border-board-hairline px-3 py-2" : "px-4 pb-3"}
+        // band of their own with the card's inset; paper has its text's inset already above. A
+        // slide's page keeps its 16:9, so they hang over its bottom edge.
+        className={
+          slideCard !== undefined
+            ? "pointer-events-auto absolute start-3 -bottom-2.5 z-10"
+            : titled
+              ? "border-t border-board-hairline px-3 py-2"
+              : "px-4 pb-3"
+        }
       />
+      {slideCard?.last === true && slideCard.onAddAfter !== undefined ? (
+        <span
+          className={cn(
+            "absolute top-1/2 left-full z-10 -translate-y-1/2 ps-3 pointer-coarse:hidden",
+            !selected && BOARD_HOVER_CHROME_CLASS,
+          )}
+          onPointerDown={stopPointer}
+          data-slide-add-after
+        >
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Add slide"
+                  onClick={slideCard.onAddAfter}
+                />
+              }
+            >
+              <PlusIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="top">Add slide</TooltipPopup>
+          </Tooltip>
+        </span>
+      ) : null}
       <ItemHandles
         from={noteRef(note.id)}
         link={link}

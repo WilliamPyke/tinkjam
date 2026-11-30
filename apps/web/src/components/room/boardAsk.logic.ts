@@ -7,6 +7,7 @@ import {
   canPromptBoardBox,
   isBoardHtmlArtifact,
 } from "./roomBoard.logic";
+import { isBoardSlide } from "./boardSlide.logic";
 
 /** The target that adds a thread box beside the selection. Box ids are UUIDs or "thread". */
 export const BOARD_ASK_NEW_BOX = "new";
@@ -72,9 +73,13 @@ export function boardAskSuggestions(
     return [
       suggestion("Rewrite this", "Rewrite this artifact so it reads clearly."),
       suggestion("Make it shorter", "Make this artifact shorter, keeping what matters."),
-      isBoardHtmlArtifact(body)
-        ? suggestion("Make it a document", "Rewrite this page as a plain markdown document.")
-        : suggestion("Make it a web page", "Write this artifact as a complete web page."),
+      ...(isBoardSlide(body)
+        ? []
+        : [
+            isBoardHtmlArtifact(body)
+              ? suggestion("Make it a document", "Rewrite this page as a plain markdown document.")
+              : suggestion("Make it a web page", "Write this artifact as a complete web page."),
+          ]),
       ...(withCards
         ? [suggestion("Work in the cards", "Rewrite this artifact to take in the cards I sent.")]
         : []),

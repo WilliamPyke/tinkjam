@@ -111,6 +111,12 @@ describe("boardAskSuggestions", () => {
       content("<!doctype html><html></html>"),
       ["Rewrite this", "Make it shorter", "Make it a document", "Work in the cards"],
     ],
+    [
+      "a slide",
+      [],
+      content('<!doctype html><html><head><meta name="tinkjam" content="slide"></head></html>'),
+      ["Rewrite this", "Make it shorter"],
+    ],
   ] as const)("edits the artifact asked about: %s", (_, kinds, artifact, labels) => {
     expect(boardAskSuggestions(kinds, artifact).map((one) => one.label)).toEqual(labels);
   });
