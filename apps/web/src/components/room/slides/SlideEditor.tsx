@@ -1,10 +1,16 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
+  ArrowUpRightIcon,
   CircleAlertIcon,
   CircleIcon,
   ImageIcon,
+  KeyboardIcon,
+  MinusIcon,
+  PanelRightIcon,
   PlayIcon,
+  PlusIcon,
   Redo2Icon,
+  SlashIcon,
   SquareIcon,
   StickyNoteIcon,
   TypeIcon,
@@ -27,9 +33,19 @@ import {
 } from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { newBoardSlide } from "../boardSlide.logic";
 import {
+  type SlideCueKind,
+  slideCueMoved,
+  slideCueWhenSet,
+  slideStepBadges,
+  slideStepReordered,
+} from "./slideAnimate.logic";
+import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
+import {
+  SLIDE_EDIT_MARGIN,
   SLIDE_EDIT_SOURCE,
   SLIDE_FULL,
   SLIDE_HEIGHT,
@@ -45,11 +61,29 @@ import {
   slideImageAddress,
   slideImageHtml,
   slideInsertHtml,
+  slideLayersOf,
+  slideMerged,
+  slideNameOf,
+  slideNameSet,
   slidePageWithSection,
+  slideSkipped,
+  slideSkipSet,
 } from "./slideEdit.logic";
-import { newBoardSlide } from "../boardSlide.logic";
+import { Tip } from "./SlideFields";
+import { SlideMotionPreview, type SlidePreviewPlan } from "./SlideMotionPreview";
+import {
+  type SlideChildIndex,
+  type SlideMotionEdit,
+  slideAdvanceSet,
+  slideElementMotionSet,
+  slideMotionOf,
+  slideNotesSet,
+  slideTransitionSet,
+} from "./slideMotion.logic";
+import { SlideNotes } from "./SlideNotes";
+import { SlidePanel, type SlidePanelTab } from "./SlidePanel";
 import { SlideRail } from "./SlideRail";
-import { SlideProperties, type SlideStyleChange } from "./SlideToolbar";
+import { SlideShortcuts } from "./SlideShortcuts";
 
 export interface SlideEditorSlide {
   readonly id: string;
@@ -81,8 +115,14 @@ export interface SlideEditorProps {
 const SAVE_DELAY = 1_200;
 const NOTICE_MS = 5_000;
 const HISTORY_MAX = 200;
+/** How long a run of steps from one field stays one undo step. */
+const COALESCE_MS = 1_500;
 /** Room around the slide on the canvas, in screen pixels. */
 const CANVAS_MARGIN = 48;
+const ZOOM_LEAST = 0.05;
+const ZOOM_MOST = 4;
+const SENT_KEPT = 8;
+const PANEL_KEY = "tinkjam:slide-panel-open";
 
 interface History {
   readonly past: ReadonlyArray<string>;
@@ -95,15 +135,30 @@ interface Owed {
   readonly body: string;
 }
 
-/** Measures the canvas the slide is fitted to, for as long as it is drawn. */
+const MOTION_REFUSALS: Readonly<Record<string, string>> = {
+  "too-long": SLIDE_FULL,
+  "out-of-order": "That would make it leave or move before it appears.",
+  "no-element": "That part of the slide is gone. Try again.",
+  "no-slide": "This page has no slide to animate.",
+};
+
+/** Measures the canvas the slide is fitted to, for as long as it is drawn, and hears its wheel. */
 const canvasMeasurer =
-  (onSize: (size: { width: number; height: number }) => void) =>
+  (
+    onSize: (size: { width: number; height: number }) => void,
+    onWheel: (event: WheelEvent) => void,
+  ) =>
   (canvas: HTMLDivElement | null) => {
     if (canvas === null) return;
-    return observeResize(canvas, (entries) => {
+    const stopObserving = observeResize(canvas, (entries) => {
       const rect = entries[0]?.contentRect;
       if (rect !== undefined) onSize({ width: rect.width, height: rect.height });
     });
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      stopObserving();
+      canvas.removeEventListener("wheel", onWheel);
+    };
   };
 
 const newNonce = () =>
@@ -116,13 +171,22 @@ const say = (frame: HTMLIFrameElement | null, message: Record<string, unknown>) 
   frame?.contentWindow?.postMessage({ source: SLIDE_EDIT_SOURCE, ...message }, "*");
 
 const TYPING = "input, textarea, select, [contenteditable='true'], [contenteditable='']";
-const CONTROL = "button, a, [role='button'], [role='radio'], [role='menuitem'], [role='option']";
+const CONTROL =
+  "button, a, [role='button'], [role='radio'], [role='menuitem'], [role='option'], [role='tab']";
+
+const readPanelOpen = () => {
+  try {
+    return window.localStorage.getItem(PANEL_KEY) !== "0";
+  } catch {
+    return true;
+  }
+};
 
 /**
- * The slide editor: the deck's slides down the side, the open slide on a canvas, and the tools
- * to change it. The slide is edited inside its own sandboxed frame (`slideEditFrame.ts`); this
- * shell keeps the truth, rebuilds the stored page from what the frame sends, keeps undo per
- * slide, and saves to the board a moment after the last change.
+ * The slide editor: the deck's slides down the side, the open slide on a canvas, and Design,
+ * Animate and Layers beside it. The slide is edited inside its own sandboxed frame
+ * (`slideEditFrame.ts`); this shell keeps the truth, rebuilds the stored page from what the
+ * frame sends, keeps undo per slide, and saves to the board a moment after the last change.
  */
 export function SlideEditor({
   slides,
@@ -144,6 +208,10 @@ export function SlideEditor({
   const [history, setHistory] = useState<ReadonlyMap<string, History>>(new Map());
   const historyRef = useRef<ReadonlyMap<string, History>>(history);
   const owedRef = useRef<Owed | null>(null);
+  // The stored version this person's working copy started from, to merge someone else's into.
+  const baseRef = useRef<Owed | null>(null);
+  const sentRef = useRef<ReadonlyArray<string>>([]);
+  const lastTagRef = useRef<{ tag: string; at: number; slideId: string } | null>(null);
   const timerRef = useRef(0);
   const clipboardRef = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -153,7 +221,17 @@ export function SlideEditor({
   // The slides there were when this person asked for a new one, until the board adds it.
   const addingRef = useRef<ReadonlyArray<string> | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
-  const [measureCanvas] = useState(() => canvasMeasurer(setArea));
+  const [tab, setTab] = useState<SlidePanelTab>("design");
+  const [panelOpen, setPanelOpen] = useState(readPanelOpen);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [menu, setMenu] = useState<{ x: number; y: number; on: boolean } | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [preview, setPreview] = useState<{
+    id: number;
+    body: string;
+    plan: SlidePreviewPlan;
+  } | null>(null);
 
   const stored = slides.find((slide) => slide.id === slideId)?.body;
   const body = working?.slideId === slideId ? working.body : (stored ?? "");
@@ -162,7 +240,10 @@ export function SlideEditor({
   if (stage.slideId !== slideId && stored !== undefined) {
     setStage({ id: stage.id + 1, slideId, body });
     setSelection(null);
+    setPreview(null);
   }
+  const motion = slideMotionOf(body);
+  const layers = slideLayersOf(body);
   // The page the frame's section came from and the section it shows: for handlers only.
   const frameStateRef = useRef<{ stageId: number; base: string; shown: string } | null>(null);
   const shown = () => {
@@ -173,10 +254,9 @@ export function SlideEditor({
     return fresh;
   };
   const post = (message: Record<string, unknown>) => say(frameRef.current, message);
+  const storedNow = () => slides.find((slide) => slide.id === stage.slideId)?.body ?? "";
   const bodyNow = () =>
-    workingRef.current?.slideId === stage.slideId
-      ? workingRef.current.body
-      : (slides.find((slide) => slide.id === stage.slideId)?.body ?? "");
+    workingRef.current?.slideId === stage.slideId ? workingRef.current.body : storedNow();
   const setWorkingBody = (next: Owed | null) => {
     workingRef.current = next;
     setWorking(next);
@@ -187,6 +267,11 @@ export function SlideEditor({
     historyRef.current = all;
     setHistory(all);
   };
+  const notify = (text: string) => {
+    window.clearTimeout(noticeTimerRef.current);
+    setNotice(text);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
+  };
 
   const flush = useStableCallback(() => {
     window.clearTimeout(timerRef.current);
@@ -194,19 +279,35 @@ export function SlideEditor({
     if (owed === null) return;
     owedRef.current = null;
     setSaving(false);
+    sentRef.current = [...sentRef.current, owed.body].slice(-SENT_KEPT);
     onWrite(owed.slideId, owed.body);
   });
-  const change = (next: string, remember: boolean) => {
-    const id = stage.slideId;
-    if (remember) {
-      const kept = historyRef.current.get(id) ?? NO_HISTORY;
-      setHistoryOf(id, { past: [...kept.past, bodyNow()].slice(-HISTORY_MAX), future: [] });
-    }
-    setWorkingBody({ slideId: id, body: next });
+  const owe = (id: string, next: string) => {
     owedRef.current = { slideId: id, body: next };
     setSaving(true);
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(flush, SAVE_DELAY);
+  };
+  const change = (next: string, remember: boolean, tag: string | null = null) => {
+    const id = stage.slideId;
+    if (baseRef.current?.slideId !== id) baseRef.current = { slideId: id, body: storedNow() };
+    if (remember) {
+      const now = Date.now();
+      const last = lastTagRef.current;
+      const joined =
+        tag !== null &&
+        last !== null &&
+        last.tag === tag &&
+        last.slideId === id &&
+        now - last.at < COALESCE_MS;
+      lastTagRef.current = tag === null ? null : { tag, at: now, slideId: id };
+      if (!joined) {
+        const kept = historyRef.current.get(id) ?? NO_HISTORY;
+        setHistoryOf(id, { past: [...kept.past, bodyNow()].slice(-HISTORY_MAX), future: [] });
+      }
+    }
+    setWorkingBody({ slideId: id, body: next });
+    owe(id, next);
   };
   /** Shows another version of the open slide: in place when only its section differs. */
   const show = (next: string) => {
@@ -214,7 +315,7 @@ export function SlideEditor({
     if (slideFrame(next) === slideFrame(current.base)) {
       const html = slideEditSection(next);
       frameStateRef.current = { stageId: current.stageId, base: next, shown: html };
-      post({ type: "section", html });
+      if (html !== current.shown) post({ type: "section", html });
       return;
     }
     setStage({ id: stage.id + 1, slideId: stage.slideId, body: next });
@@ -222,11 +323,9 @@ export function SlideEditor({
   };
   const refuse = () => {
     post({ type: "section", html: shown().shown });
-    window.clearTimeout(noticeTimerRef.current);
-    setNotice(SLIDE_FULL);
-    noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    notify(SLIDE_FULL);
   };
-  const accept = (html: string) => {
+  const accept = (html: string, tag: string | null) => {
     const current = shown();
     if (html === current.shown) return;
     const next = slidePageWithSection(current.base, html);
@@ -239,13 +338,31 @@ export function SlideEditor({
       return;
     }
     frameStateRef.current = { ...current, shown: html };
-    change(next, true);
+    change(next, true, tag);
+  };
+  /** Puts a page made here, not in the frame, on the slide: shown, saved, and one undo step. */
+  const applyPage = (next: string | null, tag: string | null = null) => {
+    if (next === null || next === bodyNow()) return;
+    if (!slideFits(next)) {
+      notify(SLIDE_FULL);
+      return;
+    }
+    show(next);
+    change(next, true, tag);
+  };
+  const applyMotion = (edit: SlideMotionEdit, tag: string | null = null) => {
+    if (!edit.ok) {
+      notify(MOTION_REFUSALS[edit.reason] ?? SLIDE_FULL);
+      return;
+    }
+    applyPage(edit.body, tag);
   };
   const undo = () => {
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const previous = kept?.past.at(-1);
     if (kept === undefined || previous === undefined) return;
+    lastTagRef.current = null;
     setHistoryOf(id, { past: kept.past.slice(0, -1), future: [...kept.future, bodyNow()] });
     show(previous);
     change(previous, false);
@@ -255,6 +372,7 @@ export function SlideEditor({
     const kept = historyRef.current.get(id);
     const next = kept?.future.at(-1);
     if (kept === undefined || next === undefined) return;
+    lastTagRef.current = null;
     setHistoryOf(id, { past: [...kept.past, bodyNow()], future: kept.future.slice(0, -1) });
     show(next);
     change(next, false);
@@ -264,16 +382,74 @@ export function SlideEditor({
       post({ type: "insert", html: clipboardRef.current, place: "offset" });
     }
   };
-  const scale =
+
+  const fit =
     area.width === 0
       ? 0.1
       : Math.max(
-          0.05,
+          ZOOM_LEAST,
           Math.min(
             (area.width - CANVAS_MARGIN * 2) / SLIDE_WIDTH,
             (area.height - CANVAS_MARGIN * 2) / SLIDE_HEIGHT,
           ),
         );
+  const scale = zoom ?? fit;
+  const offset = zoom === null ? { x: 0, y: 0 } : pan;
+  const slideLeft = area.width / 2 - (SLIDE_WIDTH * scale) / 2 + offset.x;
+  const slideTop = area.height / 2 - (SLIDE_HEIGHT * scale) / 2 + offset.y;
+  /** Zooms to `next`, keeping the canvas point `about` (its middle by default) still. */
+  const zoomTo = (next: number | null, about?: { x: number; y: number }) => {
+    if (next === null) {
+      setZoom(null);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const target = Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, next));
+    const at = about ?? { x: area.width / 2, y: area.height / 2 };
+    const sx = (at.x - slideLeft) / scale;
+    const sy = (at.y - slideTop) / scale;
+    setZoom(target);
+    setPan({
+      x: at.x - sx * target - (area.width / 2 - (SLIDE_WIDTH * target) / 2),
+      y: at.y - sy * target - (area.height / 2 - (SLIDE_HEIGHT * target) / 2),
+    });
+  };
+  const panBy = (dx: number, dy: number) => {
+    if (zoom === null) setZoom(fit);
+    setPan((was) => ({ x: (zoom === null ? 0 : was.x) + dx, y: (zoom === null ? 0 : was.y) + dy }));
+  };
+  const wheel = (dx: number, dy: number, zooming: boolean, at: { x: number; y: number }) => {
+    if (zooming) zoomTo(scale * Math.exp(-dy * 0.0025), at);
+    else if (zoom !== null) panBy(-dx, -dy);
+  };
+  const canvasWheel = useStableCallback((event: WheelEvent) => {
+    if (!(event.ctrlKey || event.metaKey) && zoom === null) return;
+    event.preventDefault();
+    const canvas = event.currentTarget;
+    if (!(canvas instanceof HTMLElement)) return;
+    const rect = canvas.getBoundingClientRect();
+    wheel(event.deltaX, event.deltaY, event.ctrlKey || event.metaKey, {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    });
+  });
+  const [measureCanvas] = useState(() => canvasMeasurer(setArea, (event) => canvasWheel(event)));
+  const frameLeft = slideLeft - SLIDE_EDIT_MARGIN * scale;
+  const frameTop = slideTop - SLIDE_EDIT_MARGIN * scale;
+
+  /** Keys the editor itself answers, wherever the focus is. True when it was one of them. */
+  const shellKey = (key: string, shift: boolean, mod: boolean): boolean => {
+    if (mod && (key === "=" || key === "+")) zoomTo(scale * 1.25);
+    else if (mod && (key === "-" || key === "_")) zoomTo(scale / 1.25);
+    else if (mod && key === "0") zoomTo(1);
+    else if (!mod && shift && (key === "!" || key === "1")) zoomTo(null);
+    else if (!mod && shift && (key === ")" || key === "0")) zoomTo(1);
+    else if (!mod && key === "?") setShortcutsOpen(true);
+    else return false;
+    return true;
+  };
+
+  const badges = tab === "animate" ? slideStepBadges(motion) : [];
   const tellView = useStableCallback((drawn: number) => {
     const frame = frameRef.current;
     if (frame === null) return;
@@ -285,15 +461,36 @@ export function SlideEditor({
       ink: style.getPropertyValue("--primary-foreground").trim(),
     });
   });
+  const tellBadges = useStableCallback((items: ReadonlyArray<{ index: number; text: string }>) =>
+    post({ type: "badges", items }),
+  );
   const hear = useStableCallback((message: SlideFrameMessage) => {
-    if (message.type === "ready") tellView(scale);
-    else if (message.type === "selection") setSelection(message.selection);
-    else if (message.type === "section") accept(message.html);
+    if (message.type === "ready") {
+      tellView(scale);
+      tellBadges(badges);
+    } else if (message.type === "selection") setSelection(message.selection);
+    else if (message.type === "section") accept(message.html, message.tag);
     else if (message.type === "full") refuse();
     else if (message.type === "undo") undo();
     else if (message.type === "redo") redo();
     else if (message.type === "copy") clipboardRef.current = message.html;
     else if (message.type === "paste") paste();
+    else if (message.type === "menu") {
+      const rect = frameRef.current?.getBoundingClientRect();
+      if (rect !== undefined) {
+        setMenu({
+          x: rect.left + message.x * scale,
+          y: rect.top + message.y * scale,
+          on: message.on,
+        });
+      }
+    } else if (message.type === "wheel") {
+      wheel(message.dx, message.dy, message.zoom, {
+        x: frameLeft + message.x * scale,
+        y: frameTop + message.y * scale,
+      });
+    } else if (message.type === "pan") panBy(message.dx, message.dy);
+    else if (message.type === "unheard") shellKey(message.key, message.shift, message.mod);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears the slide's own frame, another document
   useEffect(() => {
@@ -309,15 +506,37 @@ export function SlideEditor({
   useEffect(() => {
     tellView(scale);
   }, [tellView, scale]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- draws the animation order's numbers in the frame, another document
+  useEffect(() => {
+    tellBadges(badges);
+  }, [tellBadges, badges]);
   const adopt = useStableCallback((remote: string | undefined) => {
-    if (remote === undefined || owedRef.current?.slideId === stage.slideId) return;
-    const mine = workingRef.current;
-    const known = mine?.slideId === stage.slideId ? mine.body : shown().base;
-    if (remote === known) return;
+    if (remote === undefined) return;
+    const id = stage.slideId;
+    const mine = workingRef.current?.slideId === id ? workingRef.current.body : null;
+    const known = mine ?? shown().base;
+    const base = baseRef.current?.slideId === id ? baseRef.current.body : null;
+    baseRef.current = { slideId: id, body: remote };
+    if (remote === known || sentRef.current.includes(remote)) return;
+    if (mine === null) {
+      show(remote);
+      return;
+    }
+    // Someone else saved this slide while this person has changes of their own.
+    const merged = base === null ? null : slideMerged(base, mine, remote);
+    if (merged !== null && slideFits(merged)) {
+      setWorkingBody(merged === remote ? null : { slideId: id, body: merged });
+      show(merged);
+      if (merged !== remote) owe(id, merged);
+      else if (owedRef.current?.slideId === id) owedRef.current = null;
+      return;
+    }
+    // Both changed the same part: unsaved edits here win, saved ones give way.
+    if (owedRef.current?.slideId === id) return;
     setWorkingBody(null);
     show(remote);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows in the frame, another document, a version of this slide someone else saved; unsaved edits here win
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows in the frame, another document, a version of this slide someone else saved, merged with unsaved edits here
   useEffect(() => {
     adopt(stored);
   }, [adopt, stored]);
@@ -381,18 +600,95 @@ export function SlideEditor({
     }
     onRemove(id);
   };
+  const focusFrame = () => frameRef.current?.focus();
   const insert = (kind: SlideInsertKind) => {
     post({ type: "insert", html: slideInsertHtml(kind), place: "centre" });
-    frameRef.current?.focus();
+    focusFrame();
   };
   const insertImage = (html: string) => {
     post({ type: "insert", html, place: "centre" });
-    frameRef.current?.focus();
+    focusFrame();
   };
+  const key = (name: string, mod: boolean, shift = false) =>
+    post({ type: "key", key: name, mod, shift });
+  const style = (change: SlideStyleChange, tag: string | null = null) =>
+    post({ type: "style", change, tag });
+  const arrange = (how: SlideArrangeHow, against: "slide" | "selection") =>
+    post({ type: "arrange", how, against });
+  const selectOnly = (indexes: ReadonlyArray<number>) => post({ type: "select", indexes });
+
+  const playOne = (index: SlideChildIndex, cue: SlideCueKind) => {
+    const element = motion.elements[index];
+    const step = element?.[cue]?.step;
+    if (element === undefined || step === undefined) return;
+    const position = motion.steps.findIndex((one) => one.number === step);
+    setPreview({
+      id: Date.now(),
+      body: bodyNow(),
+      plan: {
+        kind: "one",
+        position: Math.max(0, position),
+        index,
+        cue,
+        ms: element.delay + element.ms,
+      },
+    });
+  };
+  const playAll = () => {
+    const steps = motion.steps.map((step) =>
+      Math.max(
+        0,
+        ...[...step.builds, ...step.exits, ...step.emphases].map((index) => {
+          const element = motion.elements[index];
+          return element === undefined ? 0 : element.delay + element.ms;
+        }),
+      ),
+    );
+    if (steps.length === 0) return;
+    setPreview({ id: Date.now(), body: bodyNow(), plan: { kind: "all", steps } });
+  };
+  const stopPreview = useStableCallback(() => setPreview(null));
+  const addAnimation = () => {
+    setTab("animate");
+    setPanelOpen(true);
+    const index = selection?.indexes.length === 1 ? selection.indexes[0] : undefined;
+    if (index === undefined) return;
+    const element = motion.elements[index];
+    if (element !== undefined && element.build === null) {
+      applyMotion(slideElementMotionSet(bodyNow(), index, { build: "fade" }));
+    }
+  };
+  const applyTransitionToAll = () => {
+    const transition = motion.transition;
+    let changed = 0;
+    for (const slide of slides) {
+      if (slide.id === slideId) continue;
+      const edit = slideTransitionSet(slide.body, transition);
+      if (edit.ok && edit.body !== slide.body) {
+        onWrite(slide.id, edit.body);
+        changed += 1;
+      }
+    }
+    notify(
+      changed === 0
+        ? "Every slide already arrives this way."
+        : `${changed} other ${changed === 1 ? "slide" : "slides"} now arrive this way.`,
+    );
+  };
+
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(TYPING) != null) return;
     const mod = event.ctrlKey || event.metaKey;
+    if (preview !== null && event.key === "Escape") {
+      event.preventDefault();
+      setPreview(null);
+      return;
+    }
+    if (shellKey(event.key, event.shiftKey, mod)) {
+      event.preventDefault();
+      return;
+    }
     const letter = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (mod && (letter === "z" || letter === "y")) {
       event.preventDefault();
@@ -406,15 +702,29 @@ export function SlideEditor({
       return;
     }
     const always = mod
-      ? ["d", "c", "x", "a", "[", "]"].includes(letter)
+      ? ["d", "c", "x", "a", "g", "[", "]", "{", "}"].includes(letter) ||
+        (event.shiftKey && (letter === "l" || letter === "h"))
       : ["Escape", "Delete", "Backspace"].includes(event.key);
     const free = !mod && (event.key.startsWith("Arrow") || event.key === "Enter");
     if (always || (free && target?.closest(CONTROL) == null)) {
       event.preventDefault();
-      post({ type: "key", key: event.key, shift: event.shiftKey, mod });
+      post({ type: "key", key: event.key, shift: event.shiftKey, mod, alt: event.altKey });
     }
   };
   const kept = history.get(slideId) ?? NO_HISTORY;
+  const menuAnchor = {
+    getBoundingClientRect: () =>
+      DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),
+  };
+  const togglePanel = () => {
+    const next = !panelOpen;
+    setPanelOpen(next);
+    try {
+      window.localStorage.setItem(PANEL_KEY, next ? "1" : "0");
+    } catch {
+      // Remembering is a convenience.
+    }
+  };
   return (
     <DialogPrimitive.Root open onOpenChange={() => {}}>
       <DialogPrimitive.Portal>
@@ -505,9 +815,51 @@ export function SlideEditor({
                   <CircleIcon />
                 </Button>
               </Tip>
+              <Tip label="Line">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Line"
+                  onClick={() => insert("line")}
+                  data-slide-insert="line"
+                >
+                  <SlashIcon />
+                </Button>
+              </Tip>
+              <Tip label="Arrow">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Arrow"
+                  onClick={() => insert("arrow")}
+                >
+                  <ArrowUpRightIcon />
+                </Button>
+              </Tip>
               <SlideImageTool onInsert={insertImage} />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5">
+              <Tip label="Keyboard shortcuts  ?">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Keyboard shortcuts"
+                  onClick={() => setShortcutsOpen(true)}
+                >
+                  <KeyboardIcon />
+                </Button>
+              </Tip>
+              <Tip label={panelOpen ? "Hide the side panel" : "Show the side panel"}>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Side panel"
+                  aria-pressed={panelOpen}
+                  onClick={togglePanel}
+                >
+                  <PanelRightIcon />
+                </Button>
+              </Tip>
               <Button
                 size="sm"
                 variant="outline"
@@ -530,14 +882,6 @@ export function SlideEditor({
               </Button>
             </div>
           </header>
-          <div className="flex h-11 shrink-0 items-center overflow-x-auto border-b border-border px-3">
-            <SlideProperties
-              selection={selection}
-              onStyle={(change: SlideStyleChange) => post({ type: "style", change })}
-              onOrder={(to) => post({ type: "order", to })}
-              onKey={(key, mod) => post({ type: "key", key, mod, shift: false })}
-            />
-          </div>
           <div className="flex min-h-0 flex-1">
             <SlideRail
               slides={slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide))}
@@ -548,46 +892,249 @@ export function SlideEditor({
               onMove={onMove}
               onAdd={() => add(slideId, newBoardSlide())}
             />
-            <div
-              ref={measureCanvas}
-              className="relative min-w-0 flex-1 overflow-hidden bg-board-canvas"
-              onPointerDown={(event) => {
-                if (event.target === event.currentTarget) post({ type: "select", indexes: [] });
-              }}
-            >
+            <div className="flex min-w-0 flex-1 flex-col">
               <div
-                className="absolute overflow-hidden rounded-sm shadow-board ring-1 ring-board-hairline"
-                style={{
-                  width: SLIDE_WIDTH * scale,
-                  height: SLIDE_HEIGHT * scale,
-                  left: `calc(50% - ${(SLIDE_WIDTH * scale) / 2}px)`,
-                  top: `calc(50% - ${(SLIDE_HEIGHT * scale) / 2}px)`,
+                ref={measureCanvas}
+                className="relative min-h-0 flex-1 overflow-hidden bg-board-canvas"
+                onPointerDown={(event) => {
+                  if (event.target === event.currentTarget) selectOnly([]);
                 }}
+                data-slide-canvas
               >
-                <SlideFrame key={stage.id} body={stage.body} scale={scale} frameRef={frameRef} />
-              </div>
-              {notice === null ? null : (
                 <div
-                  role="alert"
-                  className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
-                  data-slide-notice
+                  aria-hidden
+                  className="pointer-events-none absolute rounded-sm bg-white shadow-board ring-1 ring-board-hairline"
+                  style={{
+                    left: slideLeft,
+                    top: slideTop,
+                    width: SLIDE_WIDTH * scale,
+                    height: SLIDE_HEIGHT * scale,
+                  }}
+                />
+                <div
+                  className="absolute"
+                  style={{
+                    left: frameLeft,
+                    top: frameTop,
+                    width: (SLIDE_WIDTH + SLIDE_EDIT_MARGIN * 2) * scale,
+                    height: (SLIDE_HEIGHT + SLIDE_EDIT_MARGIN * 2) * scale,
+                  }}
                 >
-                  <CircleAlertIcon className="size-4 shrink-0 text-destructive-foreground" />
-                  {notice}
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="Dismiss"
-                    onClick={() => setNotice(null)}
-                  >
-                    <XIcon />
-                  </Button>
+                  <SlideFrame key={stage.id} body={stage.body} scale={scale} frameRef={frameRef} />
                 </div>
-              )}
+                {preview === null ? null : (
+                  <div
+                    className="absolute overflow-hidden rounded-sm"
+                    style={{
+                      left: slideLeft,
+                      top: slideTop,
+                      width: SLIDE_WIDTH * scale,
+                      height: SLIDE_HEIGHT * scale,
+                    }}
+                  >
+                    <SlideMotionPreview
+                      key={preview.id}
+                      body={preview.body}
+                      scale={scale}
+                      plan={preview.plan}
+                      onDone={stopPreview}
+                    />
+                  </div>
+                )}
+                {notice === null ? null : (
+                  <div
+                    role="alert"
+                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+                    data-slide-notice
+                  >
+                    <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />
+                    {notice}
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="Dismiss"
+                      onClick={() => setNotice(null)}
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                )}
+                <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 shadow-sm ring-1 ring-border">
+                  <Tip label="Zoom out  Ctrl+-" side="top">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="Zoom out"
+                      onClick={() => zoomTo(scale / 1.25)}
+                    >
+                      <MinusIcon />
+                    </Button>
+                  </Tip>
+                  <Tip label="Zoom to fit  Shift+1" side="top">
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      aria-label="Zoom to fit"
+                      onClick={() => zoomTo(null)}
+                      data-slide-zoom
+                    >
+                      <span className="w-9 text-center tabular-nums">
+                        {Math.round(scale * 100)}%
+                      </span>
+                    </Button>
+                  </Tip>
+                  <Tip label="Zoom in  Ctrl+=" side="top">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="Zoom in"
+                      onClick={() => zoomTo(scale * 1.25)}
+                    >
+                      <PlusIcon />
+                    </Button>
+                  </Tip>
+                </div>
+              </div>
+              <SlideNotes
+                key={slideId}
+                notes={motion.notes}
+                onCommit={(notes) => applyMotion(slideNotesSet(bodyNow(), notes), "notes")}
+              />
             </div>
+            {panelOpen ? (
+              <SlidePanel
+                tab={tab}
+                onTab={setTab}
+                selection={selection}
+                slide={{ name: slideNameOf(body), skipped: slideSkipped(body) }}
+                motion={motion}
+                layers={layers}
+                onStyle={style}
+                onArrange={arrange}
+                onOrder={(to) => post({ type: "order", to })}
+                onDuplicate={() => key("d", true)}
+                onDelete={() => key("Delete", false)}
+                onFlag={(flag) => post({ type: "flag", flag })}
+                onName={(name) => applyPage(slideNameSet(bodyNow(), name))}
+                onSkip={(skip) => applyPage(slideSkipSet(bodyNow(), skip))}
+                onElement={(index, patch, tag) =>
+                  applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
+                }
+                onWhen={(index, kind, when) =>
+                  applyMotion(slideCueWhenSet(bodyNow(), index, kind, when))
+                }
+                onCueMoved={(index, kind, step) =>
+                  applyMotion(slideCueMoved(bodyNow(), index, kind, step))
+                }
+                onStepReordered={(from, to) => applyMotion(slideStepReordered(bodyNow(), from, to))}
+                onTransition={(transition, tag) =>
+                  applyMotion(slideTransitionSet(bodyNow(), transition), tag ?? null)
+                }
+                onApplyToAll={applyTransitionToAll}
+                onAdvance={(ms, tag) => applyMotion(slideAdvanceSet(bodyNow(), ms), tag ?? null)}
+                onPlay={playOne}
+                onPlayAll={playAll}
+                onSelect={(index) => selectOnly([index])}
+                onLayerSelect={(index, more) =>
+                  selectOnly(more ? [...new Set([...(selection?.indexes ?? []), index])] : [index])
+                }
+                onRename={(index, name) => post({ type: "name", index, name })}
+                onRestack={(from, to) => post({ type: "restack", from, to })}
+                onLayerFlag={(flag, index, on) =>
+                  post({ type: "flag", flag, indexes: [index], on })
+                }
+              />
+            ) : null}
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
+      <Menu
+        open={menu !== null}
+        onOpenChange={(next) => {
+          if (!next) setMenu(null);
+        }}
+      >
+        <MenuPopup anchor={menuAnchor} align="start" side="bottom" sideOffset={2}>
+          {menu?.on === true ? (
+            <>
+              <EditorMenuItem
+                label="Copy"
+                shortcut="Ctrl+C"
+                onPick={() => key("c", true)}
+                after={focusFrame}
+              />
+              <EditorMenuItem label="Paste" shortcut="Ctrl+V" onPick={paste} after={focusFrame} />
+              <EditorMenuItem
+                label="Duplicate"
+                shortcut="Ctrl+D"
+                onPick={() => key("d", true)}
+                after={focusFrame}
+              />
+              <EditorMenuItem
+                label="Delete"
+                shortcut="Del"
+                onPick={() => key("Delete", false)}
+                after={focusFrame}
+              />
+              <MenuSeparator />
+              <EditorMenuItem
+                label="Bring to front"
+                shortcut="Ctrl+Shift+]"
+                onPick={() => post({ type: "order", to: "front" })}
+                after={focusFrame}
+              />
+              <EditorMenuItem
+                label="Send to back"
+                shortcut="Ctrl+Shift+["
+                onPick={() => post({ type: "order", to: "back" })}
+                after={focusFrame}
+              />
+              {selection?.kind === "group" ? (
+                <EditorMenuItem
+                  label="Ungroup"
+                  shortcut="Ctrl+Shift+G"
+                  onPick={() => arrange("ungroup", "selection")}
+                  after={focusFrame}
+                />
+              ) : (selection?.count ?? 0) > 1 ? (
+                <EditorMenuItem
+                  label="Group"
+                  shortcut="Ctrl+G"
+                  onPick={() => arrange("group", "selection")}
+                  after={focusFrame}
+                />
+              ) : null}
+              <EditorMenuItem
+                label={selection?.locked === true ? "Unlock" : "Lock"}
+                shortcut="Ctrl+Shift+L"
+                onPick={() => post({ type: "flag", flag: "lock" })}
+                after={focusFrame}
+              />
+              <MenuSeparator />
+              <EditorMenuItem label="Add animation" onPick={addAnimation} after={focusFrame} />
+            </>
+          ) : (
+            <>
+              <EditorMenuItem label="Paste" shortcut="Ctrl+V" onPick={paste} after={focusFrame} />
+              <EditorMenuItem
+                label="Select all"
+                shortcut="Ctrl+A"
+                onPick={() => key("a", true)}
+                after={focusFrame}
+              />
+              <EditorMenuItem
+                label="Slide background"
+                onPick={() => {
+                  setTab("design");
+                  setPanelOpen(true);
+                }}
+                after={focusFrame}
+              />
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      <SlideShortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <AlertDialog
         open={deleting !== null && deletingNumber > 0}
         onOpenChange={(next) => {
@@ -621,22 +1168,31 @@ export function SlideEditor({
   );
 }
 
-function Tip({
+function EditorMenuItem({
   label,
-  children,
+  shortcut,
+  onPick,
+  after,
 }: {
   readonly label: string;
-  readonly children: React.ReactElement;
+  readonly shortcut?: string;
+  readonly onPick: () => void;
+  readonly after: () => void;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipPopup side="bottom">{label}</TooltipPopup>
-    </Tooltip>
+    <MenuItem
+      onClick={() => {
+        onPick();
+        after();
+      }}
+    >
+      {label}
+      {shortcut === undefined ? null : <MenuShortcut>{shortcut}</MenuShortcut>}
+    </MenuItem>
   );
 }
 
-/** The open slide's editing frame, loaded once with the page it was given. */
+/** The open slide's editing frame, loaded once with the page it was given, with room around it. */
 function SlideFrame({
   body,
   scale,
@@ -653,8 +1209,12 @@ function SlideFrame({
       title="Slide"
       sandbox="allow-scripts"
       srcDoc={page}
-      className="absolute top-0 left-0 origin-top-left border-0 bg-white"
-      style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT, transform: `scale(${scale})` }}
+      className="absolute top-0 left-0 origin-top-left border-0 bg-transparent [color-scheme:light]"
+      style={{
+        width: SLIDE_WIDTH + SLIDE_EDIT_MARGIN * 2,
+        height: SLIDE_HEIGHT + SLIDE_EDIT_MARGIN * 2,
+        transform: `scale(${scale})`,
+      }}
       data-slide-frame
     />
   );

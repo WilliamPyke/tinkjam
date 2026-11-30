@@ -10,7 +10,14 @@ import {
   slideFrameMessage,
   slideImageAddress,
   slideImageHtml,
+  slideLayersOf,
+  slideMerged,
+  slideNameOf,
+  slideNameSet,
   slidePageWithSection,
+  slidePreviewDocument,
+  slideSkipped,
+  slideSkipSet,
   slideStillDocument,
 } from "./slideEdit.logic";
 import { newBoardSlide } from "../boardSlide.logic";
@@ -182,10 +189,32 @@ describe("slideFrameMessage", () => {
         count: 1,
         kind: "text",
         editing: false,
+        inGroup: false,
+        indexes: [],
         box: { x: 10, y: 20, width: 300, height: 40 },
-        text: { size: 32, weight: 600, italic: false, color: "#17141c", align: "center" },
+        text: {
+          size: 32,
+          weight: 600,
+          italic: false,
+          underline: false,
+          color: "#17141c",
+          align: "center",
+          lineHeight: 1.2,
+          letterSpacing: 0,
+          list: null,
+          sizing: "fixed",
+        },
         fill: null,
+        border: null,
+        shadow: null,
         radius: null,
+        rotation: null,
+        opacity: null,
+        flip: { x: false, y: false },
+        image: null,
+        line: null,
+        locked: false,
+        hidden: false,
         background: "#ffffff",
       },
     });
@@ -195,6 +224,8 @@ describe("slideFrameMessage", () => {
       text: { size: 1e6, weight: 500, color: "red", align: "justify" },
       fill: "url(javascript:x)",
       background: 12,
+      indexes: [2, -1, 1.5, "3", 4],
+      image: { fit: "stretch", src: "javascript:alert(1)" },
     });
     expect(odd?.type === "selection" && odd.selection).toMatchObject({
       kind: null,
@@ -202,6 +233,8 @@ describe("slideFrameMessage", () => {
       text: { size: 2_000, color: "", align: "left" },
       fill: "",
       background: "",
+      indexes: [2, 4],
+      image: { fit: "cover", src: "" },
     });
   });
 
@@ -223,6 +256,131 @@ describe("slideFrameMessage", () => {
         type: "section",
         html: "<section></section>",
       }),
-    ).toEqual({ type: "section", html: "<section></section>" });
+    ).toEqual({ type: "section", html: "<section></section>", tag: null });
+  });
+});
+
+describe("slideMerged", () => {
+  const slide = (children: string, section = "") =>
+    normal(
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>Plan</title></head><body><section${section}>\n${children}\n</section></body></html>`,
+    );
+  const A = '<h1 style="left:10px">Title</h1>';
+  const B = '<p style="left:10px">Body</p>';
+  const C = '<div style="left:10px;background:#ffe58a">Note</div>';
+  const base = slide([A, B, C].join("\n"));
+  const elements = (page: string | null) =>
+    Array.from(parsed(page ?? "").querySelectorAll("section > *"), (el) => el.outerHTML);
+
+  it("keeps both people's changes when they touched different elements", () => {
+    const mine = slide([A.replace("Title", "New title"), B, C].join("\n"));
+    const theirs = slide(
+      [A, B, C.replace("Note", "Their note"), '<p style="left:90px">Added</p>'].join("\n"),
+    );
+    expect(elements(slideMerged(base, mine, theirs))).toEqual([
+      A.replace("Title", "New title"),
+      B,
+      C.replace("Note", "Their note"),
+      '<p style="left:90px">Added</p>',
+    ]);
+    const removed = slide([A, C].join("\n"));
+    expect(elements(slideMerged(base, mine, removed))).toEqual([
+      A.replace("Title", "New title"),
+      C,
+    ]);
+  });
+
+  it("takes the slide's own settings and name from whoever changed them", () => {
+    const mine = slide([A, B.replace("Body", "Mine"), C].join("\n"));
+    const theirs = slide([A, B, C].join("\n"), ' data-tj-skip=""').replace(
+      "<title>Plan</title>",
+      "<title>Renamed</title>",
+    );
+    const merged = parsed(slideMerged(base, mine, theirs) ?? "");
+    expect(merged.querySelector("section")?.hasAttribute("data-tj-skip")).toBe(true);
+    expect(merged.title).toBe("Renamed");
+    expect(merged.querySelector("section > p")?.textContent).toBe("Mine");
+  });
+
+  it("gives up when both changed the same element, or the same setting, differently", () => {
+    const mine = slide([A.replace("Title", "Mine"), B, C].join("\n"));
+    const theirs = slide([A.replace("Title", "Theirs"), B, C].join("\n"));
+    expect(slideMerged(base, mine, theirs)).toBeNull();
+    // Their move of another element still merges; their move of this one does not.
+    expect(elements(slideMerged(base, mine, slide([B, A, C].join("\n"))))).toEqual([
+      B,
+      A.replace("Title", "Mine"),
+      C,
+    ]);
+    expect(slideMerged(base, mine, slide([B, C, A].join("\n")))).toBeNull();
+    expect(
+      slideMerged(
+        base,
+        slide([A, B, C].join("\n"), ' data-tj-skip=""'),
+        slide([A, B, C].join("\n"), ' data-tj-skip="1"'),
+      ),
+    ).toBeNull();
+    expect(slideMerged(base, mine, slide("Loose words"))).toBeNull();
+  });
+
+  it("takes the one side that changed, and a change made twice once", () => {
+    const mine = slide([A.replace("Title", "Same"), B, C].join("\n"));
+    expect(slideMerged(base, base, mine)).toBe(mine);
+    expect(slideMerged(base, mine, base)).toBe(mine);
+    const both = slide([A.replace("Title", "Same"), B, C.replace("Note", "Theirs")].join("\n"));
+    expect(elements(slideMerged(base, mine, both))).toEqual(elements(both));
+  });
+});
+
+describe("slideLayersOf and the slide's own settings", () => {
+  it("names each element from its name, its words or its kind, top-most last", () => {
+    const page = newBoardSlide().replace(
+      "</section>",
+      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><script>1</script></section>',
+    );
+    expect(
+      slideLayersOf(page).map(({ index, label, kind, locked, hidden }) => [
+        index,
+        label,
+        kind,
+        locked,
+        hidden,
+      ]),
+    ).toEqual([
+      [0, "Title", "text", false, false],
+      [1, "Subtitle", "text", false, false],
+      [2, "Logo", "image", true, false],
+      [3, "Arrow", "line", false, false],
+      [4, "Group", "group", false, true],
+      [5, "Shape", "shape", false, false],
+    ]);
+  });
+
+  it("names the slide, marks it skipped, and keeps both through an edit in the frame", () => {
+    const page = slideNameSet(slideSkipSet(newBoardSlide(), true) ?? "", "  The  ask ") ?? "";
+    expect(slideNameOf(page)).toBe("The ask");
+    expect(slideSkipped(page)).toBe(true);
+    const edited =
+      slidePageWithSection(page, slideEditSection(page).replace("Subtitle", "Why now")) ?? "";
+    expect(slideSkipped(edited)).toBe(true);
+    expect(slideSkipped(slideSkipSet(edited, false) ?? "")).toBe(false);
+    // Only the frame's own markers are dropped: a page's names, locks and motion stay.
+    const marked = newBoardSlide().replace(
+      "<h1 ",
+      '<h1 data-tj-name="Headline" data-tj-lock="" data-tj-build="fade" data-tj-step="1" ',
+    );
+    const kept = slidePageWithSection(marked, slideEditSection(marked)) ?? "";
+    expect(kept).toContain('data-tj-name="Headline"');
+    expect(kept).toContain('data-tj-lock=""');
+    expect(kept).toContain('data-tj-step="1"');
+  });
+
+  it("previews motion with only its own script allowed to run", () => {
+    const doc = parsed(slidePreviewDocument(PAGE, "n0nce"));
+    expect(
+      doc.head.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"),
+    ).toContain("script-src 'nonce-n0nce'");
+    expect(Array.from(doc.scripts, (script) => script.getAttribute("nonce"))).toEqual(["n0nce"]);
+    expect(doc.querySelector("[onclick]")).toBeNull();
   });
 });

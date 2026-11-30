@@ -1,13 +1,16 @@
-import { EllipsisIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { EllipsisIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 import { SlideThumb } from "./SlideThumb";
+import { useListDrag } from "./useListDrag";
 
 const THUMB_WIDTH = 168;
+
+/** Whether a slide's page marks it to be left out when presenting. */
+const SKIPPED = /<section(?:\s[^>]*)?\sdata-tj-skip(?=[\s=>/])/i;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
 
@@ -33,51 +36,24 @@ export function SlideRail({
   readonly onMove: (slideId: string, toIndex: number) => void;
   readonly onAdd: () => void;
 }) {
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [dropAt, setDropAt] = useState<number | null>(null);
-  const drop = () => {
-    const from = slides.findIndex((slide) => slide.id === dragging);
-    if (dragging !== null && dropAt !== null && from >= 0) {
-      const to = dropAt > from ? dropAt - 1 : dropAt;
-      if (to !== from) onMove(dragging, to);
-    }
-    setDragging(null);
-    setDropAt(null);
-  };
+  const { drag, begin } = useListDrag("slide", "between", (from, at) => {
+    const to = at > from ? at - 1 : at;
+    const slide = slides[from];
+    if (slide !== undefined && to !== from) onMove(slide.id, to);
+  });
+  const dropAt = drag?.at ?? null;
+  const dragging = drag === null ? null : (slides[drag.from]?.id ?? null);
   return (
     <nav
       aria-label="Slides"
       className="flex w-56 shrink-0 flex-col overflow-y-auto border-e border-border bg-background"
     >
-      <ol className="flex flex-col gap-1 p-3">
+      <ol className="flex flex-col gap-1 p-3" data-drag-list>
         {slides.map((slide, index) => {
           const open = slide.id === openId;
+          const skipped = SKIPPED.test(slide.body);
           return (
-            <li
-              key={slide.id}
-              className="group/slide relative flex gap-2"
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", String(index + 1));
-                setDragging(slide.id);
-              }}
-              onDragOver={(event) => {
-                if (dragging === null) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-                const rect = event.currentTarget.getBoundingClientRect();
-                setDropAt(event.clientY < rect.top + rect.height / 2 ? index : index + 1);
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                drop();
-              }}
-              onDragEnd={() => {
-                setDragging(null);
-                setDropAt(null);
-              }}
-            >
+            <li key={slide.id} className="group/slide relative flex gap-2" data-drag-row="slide">
               {dropAt === index && dragging !== null ? (
                 <span
                   aria-hidden
@@ -104,14 +80,24 @@ export function SlideRail({
                 aria-current={open ? "true" : undefined}
                 ref={open ? showInRail : undefined}
                 data-slide-thumb={slide.id}
+                data-slide-skipped={skipped ? "" : undefined}
+                onPointerDown={(event) => begin(event, index)}
                 onClick={() => onOpen(slide.id)}
                 className={cn(
-                  "relative scroll-my-4 cursor-pointer overflow-hidden rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                  "relative scroll-my-4 cursor-pointer touch-none overflow-hidden rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                   open ? "ring-2 ring-primary" : "ring-border hover:ring-foreground/25",
                   dragging === slide.id && "opacity-50",
                 )}
               >
-                <SlideThumb body={slide.body} width={THUMB_WIDTH} />
+                <span className={cn("block", skipped && "opacity-40")}>
+                  <SlideThumb body={slide.body} width={THUMB_WIDTH} />
+                </span>
+                {skipped ? (
+                  <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-sm bg-background/90 px-1 py-0.5 text-3xs font-medium text-muted-foreground ring-1 ring-border">
+                    <EyeOffIcon aria-hidden className="size-3" />
+                    Skipped
+                  </span>
+                ) : null}
               </button>
               <div className="absolute top-1 right-1 opacity-0 group-hover/slide:opacity-100 group-focus-within/slide:opacity-100 has-[[data-popup-open]]:opacity-100">
                 <Menu>

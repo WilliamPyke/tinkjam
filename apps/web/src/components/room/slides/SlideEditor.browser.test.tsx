@@ -5,6 +5,7 @@ import { render } from "../../../../test/render";
 import "../../../index.css";
 
 import { newBoardSlide } from "../boardSlide.logic";
+import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
 
 // One title over most of the slide (one over all of it would be the slide's background), so a
@@ -45,25 +46,42 @@ const editor = (props: Partial<SlideEditorProps>) => (
   />
 );
 
+const slideFrame = () => page.getByTitle("Slide", { exact: true }).last();
+
+/** Clicks the middle of the slide until its frame has loaded and the title is selected. */
+const selectTitle = async () =>
+  vi.waitFor(async () => {
+    await userEvent.click(slideFrame());
+    await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+  });
+
+/** Where a point on the slide is on the frame, which has room around the slide. */
+const onFrame = (x: number, y: number) => {
+  const width = slideFrame().element().getBoundingClientRect().width;
+  const scale = width / (SLIDE_WIDTH + SLIDE_EDIT_MARGIN * 2);
+  return { x: (SLIDE_EDIT_MARGIN + x) * scale, y: (SLIDE_EDIT_MARGIN + y) * scale };
+};
+
+/** The last page saved, read back. */
+const lastSaved = (onWrite: ReturnType<typeof vi.fn>) =>
+  new DOMParser().parseFromString(String(onWrite.mock.calls.at(-1)?.[1]), "text/html");
+
+const done = () => userEvent.click(page.getByRole("button", { name: "Done" }));
+
 describe("SlideEditor", () => {
-  it("saves the slide with a toolbar change made to what was clicked", async () => {
+  it("saves the slide with a Design change made to what was clicked", async () => {
     const onWrite = vi.fn();
     const onClose = vi.fn();
     await using _viewport = await desktop();
     await using _screen = await render(editor({ onWrite, onClose }));
-    const frame = page.getByTitle("Slide", { exact: true }).last();
     await expect.element(page.getByRole("heading", { name: "Launch deck" })).toBeVisible();
-    // The frame's script hears the click once it has loaded.
-    await vi.waitFor(async () => {
-      await userEvent.click(frame);
-      await expect.element(page.getByRole("button", { name: "Text weight" })).toBeVisible();
-    });
-    await userEvent.click(page.getByRole("button", { name: "Text weight" }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: "Bold", exact: true }));
-    await vi.waitFor(() =>
-      expect(page.getByRole("button", { name: "Text weight" }).element().textContent).toBe("Bold"),
-    );
-    await userEvent.click(page.getByRole("button", { name: "Done" }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await expect
+      .element(page.getByRole("combobox", { name: "Text weight" }))
+      .toHaveTextContent("Bold");
+    await done();
     expect(onClose).toHaveBeenCalledOnce();
     expect(onWrite).toHaveBeenCalledOnce();
     const [slideId, body] = onWrite.mock.calls[0] ?? [];
@@ -91,24 +109,126 @@ describe("SlideEditor", () => {
     await using _screen = await render(
       editor({ onWrite, slides: [{ id: "one", body: layered, removable: true }] }),
     );
-    const frame = page.getByTitle("Slide", { exact: true }).last();
-    await vi.waitFor(async () => {
-      await userEvent.click(frame);
-      await expect.element(page.getByRole("button", { name: "Text weight" })).toBeVisible();
-    });
-    await userEvent.click(frame, { position: { x: 40, y: 40 } });
-    await expect.element(page.getByText("Background", { exact: true })).toBeVisible();
-    await userEvent.click(frame);
-    const size = page.getByRole("spinbutton", { name: "Text size" });
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(40, 40) });
+    await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
+    await userEvent.click(slideFrame());
+    const size = page.getByRole("textbox", { name: "Text size" });
     await userEvent.fill(size, "60");
     await userEvent.keyboard("{Enter}");
-    await userEvent.click(page.getByRole("button", { name: "Done" }));
-    const saved = new DOMParser().parseFromString(
-      String(onWrite.mock.calls.at(-1)?.[1]),
-      "text/html",
-    );
-    const lines = [...saved.querySelectorAll<HTMLElement>("section > div > p")];
+    await done();
+    const lines = [...lastSaved(onWrite).querySelectorAll<HTMLElement>("section > div > p")];
     expect(lines.map((line) => line.style.fontSize)).toEqual(["60px", "30px"]);
+  });
+
+  it("moves what is selected to a typed position, and grabs an element from the slide's edge", async () => {
+    const edged = FILLED.replace("left:160px;top:90px", "left:-40px;top:90px");
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: edged, removable: true }] }),
+    );
+    // Its part off the slide's left edge is still there to click.
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(-20, 500) });
+      await expect.element(page.getByRole("textbox", { name: "X" })).toHaveValue("-40");
+    });
+    await userEvent.fill(page.getByRole("textbox", { name: "X" }), "300");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("textbox", { name: "X" })).toHaveValue("300");
+    await done();
+    expect(lastSaved(onWrite).querySelector<HTMLElement>("section > h1")?.style.left).toBe("300px");
+  });
+
+  it("gives what is selected an animation from the Animate tab, and the slide a transition", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("tab", { name: "Animate" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Appear" }));
+    await userEvent.click(page.getByRole("option", { name: "Rise" }));
+    await expect.element(page.getByRole("list", { name: "Animation order" })).toBeVisible();
+    await expect.element(page.getByText("Click 1")).toBeVisible();
+    await userEvent.click(slideFrame(), { position: onFrame(40, 1060) });
+    await userEvent.click(page.getByRole("combobox", { name: "Transition" }));
+    await userEvent.click(page.getByRole("option", { name: "Push left" }));
+    await done();
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector("section > h1");
+    expect(title?.getAttribute("data-tj-build")).toBe("rise");
+    expect(title?.getAttribute("data-tj-step")).toBe("1");
+    expect(saved.querySelector("section")?.getAttribute("data-tj-transition")).toBe("push-left");
+  });
+
+  it("locks and hides from Layers, skips the slide, and keeps speaker notes", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    const layers = page.getByRole("region", { name: "Layers" });
+    await expect.element(layers.getByText("Big title")).toBeVisible();
+    await userEvent.click(layers.getByRole("button", { name: "Lock Big title" }));
+    await userEvent.click(layers.getByRole("button", { name: "Hide Subtitle" }));
+    await expect.element(layers.getByRole("button", { name: "Show Subtitle" })).toBeVisible();
+    await userEvent.click(page.getByRole("switch", { name: "Skip this slide when presenting" }));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Speaker notes" }),
+      "Open with the ask.",
+    );
+    await userEvent.click(layers.getByText("Big title"));
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector("section > h1")?.hasAttribute("data-tj-lock")).toBe(true);
+    const subtitle = saved.querySelector<HTMLElement>("section > p");
+    expect(subtitle?.hasAttribute("data-tj-hide")).toBe(true);
+    expect(subtitle?.style.visibility).toBe("hidden");
+    expect(saved.querySelector("section")?.hasAttribute("data-tj-skip")).toBe(true);
+    expect(saved.querySelector('meta[name="tinkjam-notes"]')?.getAttribute("content")).toBe(
+      "Open with the ask.",
+    );
+  });
+
+  it("groups what is selected into one element, and never picks a locked one on the slide", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(300, 290), modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.keyboard("{Control>}g{/Control}");
+    await expect.element(page.getByRole("button", { name: "Ungroup" })).toBeVisible();
+    // Double-click goes into the group to pick one thing in it; Escape comes back out.
+    await userEvent.dblClick(slideFrame(), { position: onFrame(300, 290) });
+    await expect
+      .element(page.getByRole("heading", { name: "Text", exact: true }).first())
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("heading", { name: "Group", exact: true })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Lock", exact: true }));
+    await userEvent.click(slideFrame(), { position: onFrame(40, 1060) });
+    await userEvent.click(slideFrame());
+    await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
+    await done();
+    const group = lastSaved(onWrite).querySelector<HTMLElement>("section > div[data-tj-group]");
+    expect(group?.hasAttribute("data-tj-lock")).toBe(true);
+    expect(group?.style.left).toBe("128px");
+    const title = group?.querySelector<HTMLElement>(":scope > h1");
+    const subtitle = group?.querySelector<HTMLElement>(":scope > p");
+    // Each keeps its place on the slide, now measured from the group's corner.
+    expect([title?.style.left, title?.style.top]).toEqual(["32px", "0px"]);
+    expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
+  });
+
+  it("reorders the deck by dragging a slide in the rail", async () => {
+    const onMove = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onMove }));
+    await userEvent.dragAndDrop(
+      page.getByRole("button", { name: "Slide 1", exact: true }),
+      page.getByRole("button", { name: "Slide 2", exact: true }),
+      { targetPosition: { x: 40, y: 80 } },
+    );
+    expect(onMove).toHaveBeenCalledWith("one", 1);
   });
 
   it("adds a new slide after the open one and opens it when the board has it", async () => {
@@ -126,5 +246,23 @@ describe("SlideEditor", () => {
       }),
     );
     expect(onOpen).toHaveBeenCalledWith("three");
+  });
+
+  it("puts someone else's change to another part of the slide together with unsaved edits", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    const theirs = FILLED.replace(">Subtitle<", ">Their subtitle<");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: theirs, removable: true }] }),
+    );
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
+    expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
 });
