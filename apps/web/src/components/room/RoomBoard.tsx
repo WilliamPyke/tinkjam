@@ -1,6 +1,7 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   type GuestId,
+  ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
@@ -200,6 +201,7 @@ import {
   boardCardBox,
   boardChangeOf,
   boardChangeOutgrowsOlderHosts,
+  boardChangeOutgrowsOlderPageCap,
   boardChangeQueue,
   boardChangeQueueKey,
   boardLineRedrawRefusal,
@@ -2050,10 +2052,10 @@ export function RoomBoard({
   const writeOf = (note: RoomBoardNote) =>
     onChange === undefined || !canEdit || note.kind !== "artifact"
       ? undefined
-      : (body: string) =>
-          queueChange(noteRef(note.id), () =>
-            onChange({ type: "artifact.write", noteId: note.id, body }),
-          );
+      : (body: string) => {
+          const change: RoomBoardChange = { type: "artifact.write", noteId: note.id, body };
+          return queueChange(noteRef(note.id), (retry) => onChange(change, retry), change);
+        };
   // A view that takes what it shows as its own and stops following, so two versions sit side by
   // side. One of an artifact still empty only stops following.
   const keepOf = (view: RoomBoardNote, source: RoomBoardNote | undefined) =>
@@ -2250,6 +2252,12 @@ export function RoomBoard({
           title: "That card cannot be made bigger",
           description:
             "The computer keeping this board has an older version of Tinkjam. Update it there, then try again.",
+        });
+      } else if (boardChangeOutgrowsOlderPageCap(shown, change)) {
+        toastManager.add({
+          type: "info",
+          title: `This board can hold ${ROOM_BOARD_LEGACY_MAX_ARTIFACTS} pages for now`,
+          description: "It can hold more once its owner updates Tinkjam Sync.",
         });
       }
     });
@@ -3006,7 +3014,7 @@ export function RoomBoard({
   const cannotAddArtifact =
     cannotAdd ??
     (artifactsFull
-      ? `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} artifacts at most. Delete one to add another.`
+      ? `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} pages at most. Delete one to add another.`
       : null);
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;

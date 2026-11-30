@@ -748,7 +748,7 @@ export function applyRoomBoardChange(
         change.kind === "artifact" &&
         board.notes.filter((note) => note.kind === "artifact").length >= ROOM_BOARD_MAX_ARTIFACTS
       ) {
-        return Result.fail("This board has as many artifacts as it holds. Remove one first.");
+        return Result.fail("This board has as many pages as it holds. Remove one first.");
       }
       if (
         existing === undefined &&

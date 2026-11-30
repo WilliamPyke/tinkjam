@@ -1,4 +1,5 @@
 import {
+  ROOM_ARTIFACT_MAX_LENGTH,
   GuestId,
   GuestMessageId,
   ROOM_BOARD_MAX_CARD_SIZE,
@@ -73,6 +74,7 @@ import {
   boardCardBox,
   boardChangeOf,
   boardChangeOutgrowsOlderHosts,
+  boardChangeOutgrowsOlderPageCap,
   boardChangeQueue,
   boardChangeQueueKey,
   boardCommentLineTo,
@@ -995,6 +997,31 @@ describe("resolveBoard", () => {
     expect(boardChangeOutgrowsOlderHosts(boardChangeOf(size, { w: 1_601, h: 300 }))).toBe(true);
   });
 
+  it("knows a new page past six is one an older host refuses", () => {
+    const pages = Array.from({ length: 6 }, (_, index) => ({
+      id: `page-${index}`,
+      text: "",
+      x: 0,
+      y: 0,
+      kind: "artifact" as const,
+    }));
+    const board: RoomBoard = { positions: {}, notes: pages };
+    const put = (noteId: string, kind: "artifact" | "comment" = "artifact"): RoomBoardChange => ({
+      type: "note.put",
+      noteId,
+      text: "",
+      x: 0,
+      y: 0,
+      kind,
+    });
+    expect(boardChangeOutgrowsOlderPageCap(board, put("page-new"))).toBe(true);
+    expect(boardChangeOutgrowsOlderPageCap(board, put("page-0"))).toBe(false);
+    expect(boardChangeOutgrowsOlderPageCap(board, put("note", "comment"))).toBe(false);
+    expect(
+      boardChangeOutgrowsOlderPageCap({ ...board, notes: pages.slice(1) }, put("page-new")),
+    ).toBe(false);
+  });
+
   it("keeps what the owner's server wrote into a note while this person edits it", () => {
     const target = { kind: "note", id: "a" } as const;
     const empty = { id: "a", text: "Plan", x: 0, y: 0, kind: "artifact" as const };
@@ -1215,6 +1242,32 @@ describe("boardChangeQueue", () => {
       afterReact,
       line,
     ]);
+  });
+
+  it("sends a page's waiting writing as the page closes, the longest a page can be", async () => {
+    const queue = boardChangeQueue();
+    let roomTakesFirst: (taken: boolean) => void = () => {};
+    let firstSent: () => void = () => {};
+    const sending = new Promise<void>((resolve) => (firstSent = resolve));
+    const first = queue("note:p", () => {
+      firstSent();
+      return new Promise<boolean>((resolve) => (roomTakesFirst = resolve));
+    });
+    await sending;
+    const write: RoomBoardChange = {
+      type: "artifact.write",
+      noteId: "p",
+      body: "€".repeat(ROOM_ARTIFACT_MAX_LENGTH),
+    };
+    const sent: Array<RoomBoardChange> = [];
+    const writing = queue("note:p", () => Promise.resolve(true), write);
+    queue.flush((changes) => {
+      sent.push(...changes);
+      return Promise.resolve(changes.map(() => true));
+    });
+    expect(sent).toEqual([write]);
+    roomTakesFirst(true);
+    expect(await Promise.all([first, writing])).toEqual([true, true]);
   });
 
   it("sends a change in several queues only once each of them has gone", async () => {

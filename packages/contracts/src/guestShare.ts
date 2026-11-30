@@ -339,7 +339,9 @@ export const RoomBoardMark = Schema.Struct({
 });
 export type RoomBoardMark = typeof RoomBoardMark.Type;
 export const ROOM_ARTIFACT_MAX_LENGTH = 16_000;
-export const ROOM_BOARD_MAX_ARTIFACTS = 6;
+export const ROOM_BOARD_MAX_ARTIFACTS = 24;
+/** What hosts from before the larger cap hold: they refuse another page. */
+export const ROOM_BOARD_LEGACY_MAX_ARTIFACTS = 6;
 /** Thread boxes one board holds, the room thread's own card not counted. */
 export const ROOM_BOARD_MAX_THREADS = 12;
 

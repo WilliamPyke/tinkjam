@@ -10,6 +10,7 @@ import {
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_NOTE_MAX_LENGTH,
+  ROOM_BOARD_REMOVED_MAX,
   SharedThreadExport,
   ThreadId,
   type GuestTurnRequest,
@@ -36,6 +37,7 @@ import {
 import {
   ROOM_CHUNK_CHARS,
   ROOM_MAX_CHUNKS,
+  storageBatches,
   changeBoard,
   createRoom,
   guestBySession,
@@ -347,28 +349,44 @@ describe("a person's own machine on a cloud board", () => {
 });
 
 describe("a cloud board's storage", () => {
-  it("keeps the largest board the limits allow in values under 128 KiB", () => {
-    // Characters that take three bytes each, the most a UTF-16 unit takes in UTF-8.
-    const wide = (length: number) => "€".repeat(length);
+  // Characters that take three bytes each, the most a UTF-16 unit takes in UTF-8, and ones JSON
+  // writes as six (``), the most a character grows to in the kept room.
+  it.each([
+    ["the most bytes", "€"],
+    ["the most characters", ""],
+  ])("keeps the largest board the limits allow, with %s, in values under 128 KiB", (_, unit) => {
+    const wide = (length: number) => unit.repeat(length);
+    const comment = (id: string): RoomBoardNote => ({
+      id,
+      text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+      x: 0,
+      y: 0,
+      kind: "comment",
+      replies: Array.from({ length: ROOM_BOARD_MAX_REPLIES }, (_, reply) => ({
+        id: `reply-${reply}`,
+        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        at: NOW,
+      })),
+    });
     const notes: Array<RoomBoardNote> = Array.from({ length: ROOM_BOARD_MAX_NOTES }, (_, index) => {
-      const base = { id: `note-${index}`, text: wide(ROOM_BOARD_NOTE_MAX_LENGTH), x: 0, y: 0 };
-      if (index < ROOM_BOARD_MAX_ARTIFACTS) {
-        const version = { body: wide(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
-        return { ...base, kind: "artifact", artifact: { ...version, previous: version } };
-      }
+      if (index >= ROOM_BOARD_MAX_ARTIFACTS) return comment(`note-${index}`);
+      const version = { body: wide(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
       return {
-        ...base,
-        kind: "comment",
-        replies: Array.from({ length: ROOM_BOARD_MAX_REPLIES }, (_, reply) => ({
-          id: `reply-${reply}`,
-          text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
-          at: NOW,
-        })),
+        id: `note-${index}`,
+        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        x: 0,
+        y: 0,
+        kind: "artifact",
+        artifact: { ...version, previous: version },
       };
     });
+    const removed = Array.from({ length: ROOM_BOARD_REMOVED_MAX }, (_, index) => ({
+      note: comment(`gone-${index}`),
+      at: NOW,
+    }));
     const room: CloudRoom = {
       ...twoPeople(),
-      board: { positions: {}, notes },
+      board: { positions: {}, notes, removed },
       turns: Array.from({ length: GUEST_TURN_LIMIT }, (_, index) => ({
         id: `turn-${index}`,
         guestId: ada,
@@ -378,11 +396,19 @@ describe("a cloud board's storage", () => {
       })),
     };
     const chunks = roomChunks(room);
-    expect(chunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS);
+    // A quarter left over for what grows that this board does not fill: marks, reactions, names.
+    expect(chunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.75);
     for (const chunk of chunks) {
       expect(chunk.length).toBeLessThanOrEqual(ROOM_CHUNK_CHARS);
       expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
     }
     expect(roomOfChunks(chunks)).toEqual(room);
+  });
+
+  it("reads and writes the pieces in runs one storage call takes", () => {
+    const keys = Array.from({ length: ROOM_MAX_CHUNKS + 1 }, (_, index) => index);
+    const batches = storageBatches(keys);
+    expect(batches.map((batch) => batch.length)).toEqual([128, 128, 128]);
+    expect(batches.flat()).toEqual(keys);
   });
 });
