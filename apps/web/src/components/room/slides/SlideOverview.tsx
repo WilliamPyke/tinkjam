@@ -27,7 +27,7 @@ export function SlideOverview({
     <div
       role="dialog"
       aria-label="All slides"
-      className="absolute inset-0 z-20 flex flex-col bg-black/92 text-white"
+      className="absolute inset-0 z-20 flex flex-col bg-black text-white"
       data-slide-overview
     >
       <div className="flex shrink-0 items-center gap-3 px-6 pt-5 pb-3">

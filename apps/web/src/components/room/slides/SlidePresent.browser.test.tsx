@@ -191,7 +191,7 @@ describe("SlidePresent", () => {
 
     // Keys pressed in the audience window move both.
     audience.document.dispatchEvent(
-      new audience.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
     );
     await expect.element(view.getByText(/^Slide 1 of 2/)).toBeInTheDocument();
     await vi.waitFor(() => expect(showing(audience.document)).toEqual(["a"]));

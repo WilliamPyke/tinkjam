@@ -124,7 +124,10 @@ export function SlidePresenterView({
             <RotateCcwIcon />
           </Button>
         </div>
-        <p className="w-14 text-right text-sm tabular-nums text-white/60" aria-label="Clock">
+        <p
+          className="text-right text-sm whitespace-nowrap tabular-nums text-white/60"
+          aria-label="Clock"
+        >
           {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
         </p>
         <Button size="icon-sm" variant="overlay" aria-label="Stop presenting" onClick={onClose}>

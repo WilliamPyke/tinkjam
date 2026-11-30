@@ -128,8 +128,10 @@ function takeGuestEntry(): GuestEntry {
     const kept = new URLSearchParams();
     if (requestedHost !== null) kept.set(GUEST_HOST_PARAM, requestedHost);
     if (shareId !== null) kept.set(GUEST_SHARE_PARAM, shareId);
-    const view = query.get("view");
-    if (view !== null) kept.set("view", view);
+    for (const name of ["view", "present"]) {
+      const value = query.get(name);
+      if (value !== null) kept.set(name, value);
+    }
     window.history.replaceState(
       window.history.state,
       "",

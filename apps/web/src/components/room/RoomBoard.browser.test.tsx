@@ -2085,6 +2085,36 @@ describe("RoomBoard slides", () => {
   });
 });
 
+describe("RoomBoard presenting slides", () => {
+  const slide = (id: string, title: string, x: number): RoomBoardNote => ({
+    id,
+    text: "",
+    x,
+    y: 100,
+    kind: "artifact",
+    size: BOARD_SLIDE_CARD_SIZE,
+    artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
+  });
+
+  it("opens Present at the slide a link names, and leaving shows the board with the link gone", async () => {
+    using _address = visit("/?present=b");
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_100, h: 420 } },
+      slide("a", "Launch", 32),
+      slide("b", "Who it is for", 540),
+    ]);
+    await using _screen = await board.screen;
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await expect.element(view.getByText(/^2 \/ 2/)).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(view.getByText(/^1 \/ 2/)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(view).not.toBeInTheDocument();
+    expect(window.location.search).toBe("");
+  });
+});
+
 describe("RoomBoard notes and agents", () => {
   it("says which notes an agent is done with, and arms one to go again only when asked", async () => {
     const at = "2026-11-13T10:00:00.000Z";
