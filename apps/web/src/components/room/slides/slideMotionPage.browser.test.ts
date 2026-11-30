@@ -182,6 +182,7 @@ describe("slidePageWithMotion", () => {
         width: 200,
         height: 200,
         opacity: 1,
+        rotate: 0,
         radius: "0px",
         background: "rgb(255, 0, 0)",
         color: "rgb(0, 0, 0)",
@@ -208,6 +209,65 @@ describe("slidePageWithMotion", () => {
     expect((await outgoing.boxes())[0]?.x).toBe(100);
     outgoing.send({ type: "enter", smart: { ms: 3000, ease: "linear" } });
     expect((await outgoing.boxes())[0]?.x).toBeCloseTo(1000, 0);
+  });
+
+  it("types text on in reading order, one line after another", async () => {
+    await using typed = await openSlide(
+      slide(
+        "",
+        '<p data-tj-name="Typed" data-tj-build="type" data-tj-step="1" data-tj-ms="9000" style="left:100px;top:100px;width:330px;font:40px/50px Arial">one two three four five six</p>',
+        `<script>
+window.addEventListener("message", (event) => {
+  if (event.data !== "probe") return;
+  const animation = document.querySelector("p").getAnimations()[0];
+  parent.postMessage({ own: "frames", frames: animation.effect.getKeyframes().map((frame) => [frame.offset, frame.clipPath]) }, "*");
+});
+</script>`,
+      ),
+      1,
+    );
+    await typed.reply({ type: "step" }, "stepped");
+    typed.post("probe");
+    const said = await vi.waitFor(() => {
+      const found = typed.own.find(
+        (data): data is { own: "frames"; frames: Array<[number, string]> } =>
+          typeof data === "object" && data !== null && "frames" in data,
+      );
+      if (found === undefined) throw new Error("no frames yet");
+      return found;
+    });
+    // Two lines: each runs from its left edge to its end before the next starts.
+    expect(said.frames.map(([offset]) => offset)).toHaveLength(4);
+    const ys = said.frames.map(([, clip]) => Number(/150% (-?[\d.]+)px/.exec(clip)?.[1]));
+    expect(ys[0]).toBe(ys[1]);
+    expect(ys[2]).toBe(ys[3]);
+    expect(ys[2]).toBeGreaterThan(ys[0]!);
+    expect(said.frames[1]![0]).toBe(said.frames[2]![0]);
+  });
+
+  it("turns a tilted element in Smart move from its own box, not the larger one it turns in", async () => {
+    await using tilted = await openSlide(
+      slide(
+        "",
+        '<div data-tj-name="Card" style="left:100px;top:100px;width:200px;height:100px;transform:rotate(30deg)"></div>',
+      ),
+      1,
+    );
+    const [from] = await tilted.boxes();
+    expect(from).toMatchObject({ x: 100, y: 100, width: 200, height: 100, rotate: 30 });
+    await using level = await openSlide(
+      slide(
+        ' data-tj-transition="smart" data-tj-transition-ms="3000"',
+        '<div data-tj-name="Card" style="left:600px;top:100px;width:200px;height:100px"></div>',
+      ),
+      1,
+    );
+    level.send({ type: "from-boxes", boxes: [from!] });
+    level.send({ type: "enter" });
+    const moving = (await level.boxes())[0];
+    expect(moving?.rotate).toBeCloseTo(30, 0);
+    expect(moving?.width).toBeCloseTo(200, 0);
+    expect(moving?.x).toBeCloseTo(100, 0);
   });
 });
 
