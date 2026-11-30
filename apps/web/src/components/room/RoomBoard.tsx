@@ -51,6 +51,7 @@ import {
   CopyIcon,
   EllipsisIcon,
   ExternalLinkIcon,
+  EyeOffIcon,
   FrameIcon,
   GitBranchIcon,
   LayoutGridIcon,
@@ -536,6 +537,7 @@ import {
   slideDefaultPage,
   slideStarterPages,
 } from "./slides/slideLayouts";
+import { slideSkipped } from "./slides/slidePresent.logic";
 import { slideDeckTheme } from "./slides/slideTheme.logic";
 import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
 import { SlidePresent } from "./slides/SlidePresent";
@@ -561,6 +563,8 @@ interface BoardSlideCard {
   readonly onAddAfter: (() => void) | undefined;
   /** Whether it ends its deck, where a hover offers the next slide. */
   readonly last: boolean;
+  /** Left out when presenting. */
+  readonly skipped: boolean;
 }
 
 interface SlideOpen {
@@ -3596,6 +3600,7 @@ export function RoomBoard({
       onPresent: () => presentSlides(note.id),
       onAddAfter: writes && !full && !artifactsFull ? () => void addSlideAfter(note.id) : undefined,
       last: place?.deck.slides.at(-1)?.id === note.id,
+      skipped: slideSkipped(body),
     };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
@@ -6712,7 +6717,8 @@ export function RoomBoard({
                           </TooltipPopup>
                         </Tooltip>
                       </WhyNot>
-                      <MenuPopup align="start">
+                      {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
+                      <MenuPopup align="start" finalFocus={false}>
                         {SLIDE_STARTER_DECKS.map((starter) => (
                           <MenuItem
                             key={starter.id}
@@ -9167,6 +9173,15 @@ function BoardNote({
               <span className="min-w-0 truncate font-medium">
                 {slideCard.title === "" ? "Untitled" : slideCard.title}
               </span>
+              {slideCard.skipped ? (
+                <span
+                  className="flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground"
+                  data-slide-skipped
+                >
+                  <EyeOffIcon aria-hidden className="size-3" />
+                  Skipped
+                </span>
+              ) : null}
             </TooltipTrigger>
             <TooltipPopup side="top">
               <RoomSlideMeta

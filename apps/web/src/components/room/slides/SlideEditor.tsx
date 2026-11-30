@@ -62,6 +62,7 @@ import {
   slideInsertHtml,
   slideLayersOf,
   slideMerged,
+  slideNameFollowed,
   slideNameOf,
   slideNameSet,
   slidePageWithSection,
@@ -362,16 +363,17 @@ export function SlideEditor({
   const accept = (html: string, tag: string | null) => {
     const current = shown();
     if (html === current.shown) return;
-    const next = slidePageWithSection(current.base, html);
-    if (next === null) {
+    const edited = slidePageWithSection(current.base, html);
+    if (edited === null) {
       post({ type: "section", html: current.shown });
       return;
     }
+    const next = slideNameFollowed(current.base, edited);
     if (!slideFits(next)) {
       refuse();
       return;
     }
-    frameStateRef.current = { ...current, shown: html };
+    frameStateRef.current = { ...current, base: next, shown: html };
     change(next, true, tag);
   };
   /** Puts a page made here, not in the frame, on the slide: shown, saved, and one undo step. */

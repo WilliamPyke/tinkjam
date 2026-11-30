@@ -12,6 +12,7 @@ import {
   slideImageHtml,
   slideLayersOf,
   slideMerged,
+  slideNameFollowed,
   slideNameOf,
   slideNameSet,
   slidePageWithSection,
@@ -364,6 +365,16 @@ describe("slideLayersOf and the slide's own settings", () => {
       slidePageWithSection(page, slideEditSection(page).replace("Subtitle", "Why now")) ?? "";
     expect(slideSkipped(edited)).toBe(true);
     expect(slideSkipped(slideSkipSet(edited, false) ?? "")).toBe(false);
+    // A name of its own stays; one that was the heading follows the retyped heading.
+    expect(slideNameOf(slideNameFollowed(page, edited.replace(">Title<", ">Launch<")))).toBe(
+      "The ask",
+    );
+    const plain = newBoardSlide("Title");
+    const retyped = slidePageWithSection(
+      plain,
+      slideEditSection(plain).replace(">Title<", ">Launch day<"),
+    )!;
+    expect(slideNameOf(slideNameFollowed(plain, retyped))).toBe("Launch day");
     // Only the frame's own markers are dropped: a page's names, locks and motion stay.
     const marked = newBoardSlide().replace(
       "<h1 ",
