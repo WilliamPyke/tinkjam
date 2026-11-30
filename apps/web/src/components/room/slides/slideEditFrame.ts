@@ -60,7 +60,7 @@ export function slideEditPage(config: {
     html: string;
   } | null = null;
   let gesture: Gesture | null = null;
-  let guides: Array<{ x?: number; y?: number }> = [];
+  let guides: Array<{ x?: number; y?: number; from: number; to: number }> = [];
   let scale = 1;
   let color = "#2f5bea";
   let ink = "#ffffff";
@@ -426,13 +426,13 @@ export function slideEditPage(config: {
       line.style.background = color;
       if (guide.x !== undefined) {
         line.style.left = o.x + guide.x - px / 2 + "px";
-        line.style.top = o.y + "px";
+        line.style.top = o.y + guide.from + "px";
         line.style.width = px + "px";
-        line.style.height = H + "px";
+        line.style.height = guide.to - guide.from + "px";
       } else if (guide.y !== undefined) {
-        line.style.left = o.x + "px";
+        line.style.left = o.x + guide.from + "px";
         line.style.top = o.y + guide.y - px / 2 + "px";
-        line.style.width = W + "px";
+        line.style.width = guide.to - guide.from + "px";
         line.style.height = px + "px";
       }
     }
@@ -473,34 +473,52 @@ export function slideEditPage(config: {
     }
   };
 
+  /** Snaps a moving box to the slide's middle and edges and to the other elements' lines. */
   const snap = (box: Box, dx: number, dy: number) => {
     const reach = Math.max(6, 4 / scale);
-    const xs = [0, W / 2, W];
-    const ys = [0, H / 2, H];
+    type Line = { at: number; lo: number; hi: number };
+    const xs: Array<Line> = [0, W / 2, W].map((at) => ({ at, lo: 0, hi: H }));
+    const ys: Array<Line> = [0, H / 2, H].map((at) => ({ at, lo: 0, hi: W }));
     for (const el of items()) {
       if (selected.includes(el)) continue;
       const other = boxOf(el);
-      xs.push(other.l, (other.l + other.r) / 2, other.r);
-      ys.push(other.t, (other.t + other.b) / 2, other.b);
+      for (const at of [other.l, (other.l + other.r) / 2, other.r])
+        xs.push({ at, lo: other.t, hi: other.b });
+      for (const at of [other.t, (other.t + other.b) / 2, other.b])
+        ys.push({ at, lo: other.l, hi: other.r });
     }
-    const nearest = (lo: number, hi: number, targets: ReadonlyArray<number>) => {
-      let best: { diff: number; at: number } | null = null;
+    const nearest = (lo: number, hi: number, lines: ReadonlyArray<Line>) => {
+      let best: { diff: number; line: Line } | null = null;
       for (const value of [lo, (lo + hi) / 2, hi]) {
-        for (const target of targets) {
-          const diff = target - value;
+        for (const line of lines) {
+          const diff = line.at - value;
           if (Math.abs(diff) <= reach && (best === null || Math.abs(diff) < Math.abs(best.diff))) {
-            best = { diff, at: target };
+            best = { diff, line };
           }
         }
       }
       return best;
     };
-    guides = [];
     const x = nearest(box.l + dx, box.r + dx, xs);
     const y = nearest(box.t + dy, box.b + dy, ys);
-    if (x !== null) guides.push({ x: x.at });
-    if (y !== null) guides.push({ y: y.at });
-    return { dx: dx + (x?.diff ?? 0), dy: dy + (y?.diff ?? 0) };
+    const sx = dx + (x?.diff ?? 0);
+    const sy = dy + (y?.diff ?? 0);
+    guides = [];
+    if (x !== null) {
+      guides.push({
+        x: x.line.at,
+        from: Math.min(x.line.lo, box.t + sy),
+        to: Math.max(x.line.hi, box.b + sy),
+      });
+    }
+    if (y !== null) {
+      guides.push({
+        y: y.line.at,
+        from: Math.min(y.line.lo, box.l + sx),
+        to: Math.max(y.line.hi, box.r + sx),
+      });
+    }
+    return { dx: sx, dy: sy };
   };
 
   const startEditing = (el: Element, block: HTMLElement, at?: { x: number; y: number }) => {

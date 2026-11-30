@@ -9,6 +9,8 @@ import { SlideThumb } from "./SlideThumb";
 
 const THUMB_WIDTH = 168;
 
+const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
+
 /** The deck's slides down the editor's left side: open one, reorder, duplicate, delete, add. */
 export function SlideRail({
   slides,
@@ -95,6 +97,7 @@ export function SlideRail({
                 type="button"
                 aria-label={`Slide ${index + 1}`}
                 aria-current={open ? "true" : undefined}
+                ref={open ? showInRail : undefined}
                 data-slide-thumb={slide.id}
                 onClick={() => onOpen(slide.id)}
                 className={cn(
