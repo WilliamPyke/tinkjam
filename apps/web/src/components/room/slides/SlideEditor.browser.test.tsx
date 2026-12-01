@@ -1665,6 +1665,35 @@ describe("SlideEditor", () => {
     expect(table?.querySelector("style")?.textContent).toContain("var(--tj-line)");
     expect(String(onWrite.mock.calls.at(-1)?.[1])).not.toContain("contenteditable");
   });
+  it("adds a set of interactive pieces together, clear of what is on the slide", async () => {
+    const titled = newBoardSlide()
+      .replace(/<link rel="stylesheet"[^>]*>/, "")
+      .replace(
+        /<section([^>]*)>[\s\S]*<\/section>/,
+        '<section$1><h1 style="position:absolute;left:100px;top:60px;width:1720px;height:400px;margin:0;font:400 120px Arial,sans-serif">Our pitch</h1></section>',
+      );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: titled, removable: true }] }),
+    );
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(200, 120) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Interactive", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Connect", exact: true }));
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await done();
+    const tiles = Array.from(
+      lastSaved(onWrite).querySelectorAll<HTMLElement>('section > [data-tj-play="connect"]'),
+    ).map((tile) => ({ left: parseFloat(tile.style.left), top: parseFloat(tile.style.top) }));
+    expect(tiles).toHaveLength(2);
+    // Below the title, and still side by side as they were made.
+    expect(tiles[0]!.top).toBeGreaterThanOrEqual(460);
+    expect(tiles[1]!.top).toBe(tiles[0]!.top);
+    expect(tiles[1]!.left - tiles[0]!.left).toBe(720);
+  });
   it("adds a chart and redraws it from the panel's data", async () => {
     const small = newBoardSlide()
       .replace(/<link rel="stylesheet"[^>]*>/, "")

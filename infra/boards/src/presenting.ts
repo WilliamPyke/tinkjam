@@ -14,8 +14,10 @@ import {
   type AudienceChange,
   audienceRequest,
   type DeckAudience,
+  EMPTY_AUDIENCE,
   type Sent,
   take,
+  withPlay,
 } from "./audience.ts";
 import { roomFailure, type RoomFailure } from "./room.ts";
 
@@ -183,18 +185,25 @@ export function presentRequest(
           ),
         );
       }
+      // Each slide's pieces stay as the presenter left them while the presentation lasts, also
+      // for whoever takes over; a page says only what the shown slide's show now.
+      const deck = live.audience.get(request.deckId);
+      const played =
+        request.play === undefined || request.play.slideId !== request.at.slideId
+          ? deck
+          : withPlay(deck ?? EMPTY_AUDIENCE, request.at.slideId, request.play.state);
+      const audience =
+        played === deck || played === undefined
+          ? live.audience
+          : new Map(live.audience).set(request.deckId, played);
+      const kept = played?.plays.get(request.at.slideId);
       const show: Show = {
         guestId: from.guestId,
         stream: from.stream,
         slideId: request.at.slideId,
         step: request.at.step,
         ...(request.laser == null ? {} : { laser: request.laser }),
-        // Only the shown slide's pieces, and only once they moved from rest.
-        ...(request.play === undefined ||
-        request.play.slideId !== request.at.slideId ||
-        request.play.state.length === 0
-          ? {}
-          : { play: request.play }),
+        ...(kept === undefined ? {} : { play: { slideId: request.at.slideId, state: kept } }),
         awayMs:
           current === undefined || (!mine && !back)
             ? 0
@@ -205,7 +214,7 @@ export function presentRequest(
       const elsewhere = [...live.shows]
         .filter(([deckId, other]) => other.stream === from.stream && deckId !== request.deckId)
         .map(([deckId]) => deckId);
-      const rest = withoutShows(live, elsewhere, sent);
+      const rest = withoutShows({ ...live, audience }, elsewhere, sent);
       const shows = new Map(rest.shows).set(request.deckId, show);
       const follows = new Map(rest.follows);
       follows.delete(from.stream);

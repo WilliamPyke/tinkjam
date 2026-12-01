@@ -35,15 +35,15 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
   readonly kind: RoomSlidePlayKind;
   readonly title: string;
   readonly does: string;
-  /** Kept where they are drawn, as a set, rather than placed in the clearest spot. */
-  readonly keep: boolean;
+  /** Several elements placed together, as one set, in the clearest spot. */
+  readonly together: boolean;
   readonly html: () => string;
 }> = [
   {
     kind: "connect",
     title: "Connect",
     does: "Drag a line from one tile's dot to another's.",
-    keep: true,
+    together: true,
     html: () =>
       piece(
         "connect",
@@ -72,7 +72,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "reveal",
     title: "Reveal on click",
     does: "Click a card to turn it over or uncover it.",
-    keep: false,
+    together: false,
     html: () =>
       piece(
         "reveal",
@@ -85,7 +85,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "compare",
     title: "Before and after",
     does: "Drag a handle across two pictures.",
-    keep: false,
+    together: false,
     html: () =>
       piece(
         "compare",
@@ -98,7 +98,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "count",
     title: "Count up",
     does: "A number counts up when it appears or is clicked.",
-    keep: false,
+    together: false,
     html: () =>
       piece(
         "count",
@@ -111,7 +111,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "tabs",
     title: "Tabs",
     does: "Click a label to show its panel.",
-    keep: false,
+    together: false,
     html: () =>
       piece(
         "tabs",
@@ -129,7 +129,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "hotspots",
     title: "Hotspots",
     does: "Click a numbered dot to read its note.",
-    keep: false,
+    together: false,
     html: () =>
       piece(
         "hotspots",
@@ -147,7 +147,7 @@ const SLIDE_PLAY_PIECES: ReadonlyArray<{
     kind: "drag",
     title: "Drag and sort",
     does: "Move pieces into boxes while presenting.",
-    keep: true,
+    together: true,
     html: () =>
       [
         ["Idea A", 1, 320],
@@ -278,8 +278,8 @@ function Preview({ kind }: { readonly kind: RoomSlidePlayKind }) {
 export function SlidePlayGallery({
   onInsert,
 }: {
-  /** `keep` keeps a set where it is drawn, rather than placing it in the clearest spot. */
-  readonly onInsert: (html: string, keep: boolean) => void;
+  /** `together` places a set as one, rather than each element on its own. */
+  readonly onInsert: (html: string, together: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -317,7 +317,7 @@ export function SlidePlayGallery({
                   data-slide-play-piece={one.kind}
                   onClick={() => {
                     setOpen(false);
-                    onInsert(one.html(), one.keep);
+                    onInsert(one.html(), one.together);
                   }}
                 >
                   <Preview kind={one.kind} />

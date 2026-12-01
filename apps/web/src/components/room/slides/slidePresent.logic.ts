@@ -95,6 +95,10 @@ export type SlidePresentFrameMessage =
   | { readonly type: "link"; readonly href: string }
   /** A click action on the slide moves on a step. */
   | { readonly type: "next" }
+  /** Someone following clicked something interactive, which only the presenter can use. */
+  | { readonly type: "held" }
+  /** A click action starts or stops the video of the slide's element with this `data-tj-id`. */
+  | { readonly type: "video"; readonly id: string; readonly play: boolean }
   /** A click action on the slide goes to the deck's slide with this number, from 1. */
   | { readonly type: "slide"; readonly number: number };
 
@@ -114,6 +118,12 @@ export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | n
   if (said.type === "swipe") return { type: "swipe", forward: said.forward === true };
   if (said.type === "controls") return { type: "controls" };
   if (said.type === "next") return { type: "next" };
+  if (said.type === "held") return { type: "held" };
+  if (said.type === "video") {
+    return typeof said.id === "string" && /^[a-z0-9]{4,12}$/.test(said.id)
+      ? { type: "video", id: said.id, play: said.play === true }
+      : null;
+  }
   if (said.type === "slide") {
     const number = said.number;
     return typeof number === "number" && Number.isInteger(number) && number >= 1 && number <= 999
@@ -180,7 +190,7 @@ function slidePresentFrame(config: {
   );
   let down: { x: number; y: number; touch: boolean } | null = null;
   // Touch has no pointer to hover: a swipe moves through the deck and two fingers ask for controls.
-  const fingers = new Map<number, { x: number; y: number }>();
+  const fingers = new Map<number, { x: number; y: number; down: PointerEvent }>();
   let gesture = { most: 0, moved: false, swipe: 0 };
   const gestures = document.createElement("style");
   gestures.textContent = "html{touch-action:pinch-zoom}";
@@ -195,7 +205,7 @@ function slidePresentFrame(config: {
         event.target instanceof Element &&
         event.target.closest("[data-tj-live] [data-tj-grab]") !== null;
       if (!touch || grabbed) return;
-      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY, down: event });
       gesture.most = Math.max(gesture.most, fingers.size);
     },
     true,
@@ -204,7 +214,9 @@ function slidePresentFrame(config: {
     const start = fingers.get(event.pointerId);
     if (event.pointerType !== "touch" || start === undefined) return;
     fingers.delete(event.pointerId);
-    if (event.type === "pointerup") {
+    // A piece of the slide took the finger (a dot pulled, a handle dragged): never a swipe.
+    if (start.down.defaultPrevented) gesture.moved = true;
+    else if (event.type === "pointerup") {
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
       if (Math.hypot(dx, dy) > 24) gesture.moved = true;

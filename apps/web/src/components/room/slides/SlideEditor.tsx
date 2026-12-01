@@ -1789,8 +1789,8 @@ export function SlideEditor({
                   key: "interactive",
                   render: (done: () => void) => (
                     <SlidePlayGallery
-                      onInsert={(html, keep) => {
-                        post({ type: "insert", html, place: keep ? "keep" : "centre" });
+                      onInsert={(html, together) => {
+                        post({ type: "insert", html, place: together ? "group" : "centre" });
                         focusFrame();
                         done();
                       }}
@@ -2273,6 +2273,14 @@ export function SlideEditor({
                   onChart={(chart) => post({ type: "block", chart })}
                   onPoll={(poll) => post({ type: "block", poll: slidePollChange(poll) })}
                   onPlayPiece={(settings) => post({ type: "play", ...slidePlayChange(settings) })}
+                  onPlayPicture={
+                    uploadPicture === undefined
+                      ? undefined
+                      : async (file) => {
+                          const ready = await prepareSlidePicture(file);
+                          return "problem" in ready ? ready : uploadPicture(ready.image);
+                        }
+                  }
                   play={play}
                   ids={slideIdsOf(body)}
                   onTrigger={(index, patch) => applyPlay(slideTriggerSet(bodyNow(), index, patch))}

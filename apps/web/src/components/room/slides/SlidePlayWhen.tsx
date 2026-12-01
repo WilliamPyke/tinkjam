@@ -46,6 +46,8 @@ const VERBS: ReadonlyArray<{ readonly value: Verb; readonly label: string }> = [
   { value: "move", label: "Move" },
   { value: "fill", label: "Change fill" },
   { value: "text", label: "Change words" },
+  { value: "play", label: "Play video" },
+  { value: "pause", label: "Pause video" },
   { value: "next", label: "Next click" },
   { value: "slide", label: "Go to slide" },
   { value: "link", label: "Open link" },
@@ -108,9 +110,20 @@ export function SlidePlayWhen({
   const rows = rowsOf(mine?.groups ?? []);
   const others = layers.filter((layer) => layer.index !== index);
   const targetOf = (layer: SlideLayer) => ids[layer.index] ?? `@${layer.index}`;
-  const targets = others.map((layer) => ({ value: targetOf(layer), label: layer.label }));
+  const itself = ids[index] ?? `@${index}`;
+  const targets = [
+    { value: itself, label: "This" },
+    ...others.map((layer) => ({ value: targetOf(layer), label: layer.label })),
+  ];
+  const videos = layers
+    .filter((layer) => layer.kind === "video")
+    .map((layer) => ({ value: targetOf(layer), label: layer.label }));
+  const verbs =
+    videos.length === 0
+      ? VERBS.filter((verb) => verb.value !== "play" && verb.value !== "pause")
+      : VERBS;
   const labelOf = (id: string) =>
-    targets.find((target) => target.value === id)?.label ?? "Something removed";
+    [...targets, ...videos].find((target) => target.value === id)?.label ?? "Something removed";
   const save = (next: ReadonlyArray<Row>) => onTrigger(index, { groups: groupsOf(next) });
   const change = (at: number, row: Row) =>
     save(rows.map((one, place) => (place === at ? row : one)));
@@ -128,13 +141,18 @@ export function SlidePlayWhen({
         return { do: "fill", id, colour: "accent" };
       case "text":
         return { do: "text", id };
+      case "play":
+      case "pause": {
+        const video = videos.some((one) => one.value === id) ? id : (videos[0]?.value ?? id);
+        return { do: verb, id: video };
+      }
       case "slide":
         return { do: "slide", number: 1 };
       default:
         return { do: verb };
     }
   };
-  const firstTarget = targets[0]?.value ?? "";
+  const firstTarget = others[0] === undefined ? itself : targetOf(others[0]);
   const afterChoices = play.filter(
     (one) => one.index !== index && one.groups.length > 0 && one.id !== null,
   );
@@ -221,7 +239,7 @@ export function SlidePlayWhen({
                     <ChoiceField
                       label={`Action ${at + 1}`}
                       value={row.action.do}
-                      choices={VERBS}
+                      choices={verbs}
                       onPick={(verb) =>
                         change(at, {
                           ...row,
@@ -242,7 +260,7 @@ export function SlidePlayWhen({
                 <ActionFields
                   row={row}
                   position={at}
-                  targets={targets}
+                  targets={row.action.do === "play" || row.action.do === "pause" ? videos : targets}
                   labelOf={labelOf}
                   onChange={(action) => change(at, { ...row, action })}
                   onGhost={
@@ -264,6 +282,9 @@ export function SlidePlayWhen({
               </li>
             ))}
           </ol>
+          <p className="text-xs text-muted-foreground">
+            A second click does them again: what is already shown, moved or changed stays as it is.
+          </p>
           {hasText ? (
             <LabelledField label="New words">
               <TextInput
@@ -293,7 +314,7 @@ export function SlidePlayWhen({
           save([
             ...rows,
             {
-              action: fresh(firstTarget === "" ? "next" : "show", firstTarget),
+              action: fresh(others.length === 0 ? "emph" : "show", firstTarget),
               waits: rows.length > 0,
             },
           ])
@@ -470,6 +491,19 @@ function ActionFields({
     );
   }
   if (action.do === "text") return target;
+  if (action.do === "play" || action.do === "pause") {
+    return (
+      <>
+        {target}
+        {action.do === "play" ? (
+          <p className="text-xs text-muted-foreground">
+            A YouTube or Vimeo video starts without sound, as browsers allow. A Loom video cannot be
+            started this way.
+          </p>
+        ) : null}
+      </>
+    );
+  }
   if (action.do === "slide") {
     return (
       <LabelledField label="Slide">

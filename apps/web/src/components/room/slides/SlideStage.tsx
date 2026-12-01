@@ -70,10 +70,9 @@ export function SlideStage({
   readonly onFrame?: (message: SlidePresentFrameMessage) => void;
   /** With this, the stage takes the pointer itself (for the laser) and says where it is. */
   readonly onPointer?: ((point: SlidePoint | null, click: boolean) => void) | undefined;
-  /** What the shown slide's interactive pieces show, and whether pressing them does anything. */
+  /** What each slide's interactive pieces show, and whether pressing them does anything. */
   readonly play?: {
-    readonly slideId: string;
-    readonly state: SlidePlayState;
+    readonly states: ReadonlyMap<string, SlidePlayState>;
     readonly interactive: boolean;
   } | null;
   /** The shown slide's interactive pieces changed, pressed on this stage. */
@@ -87,7 +86,20 @@ export function SlideStage({
   const boxRef = useRef<HTMLDivElement>(null);
   const [shownId, setShownId] = useState<string | null>(null);
   const settled = useStableCallback((reached: PresentAt) => onSettled?.(reached));
-  const framed = useStableCallback((message: SlidePresentFrameMessage) => onFrame?.(message));
+  // What the shown slide's click actions asked of its videos, by the element's `data-tj-id`.
+  const [videoPlay, setVideoPlay] = useState<{
+    readonly slideId: string;
+    readonly playing: ReadonlyMap<string, boolean>;
+  } | null>(null);
+  const framed = useStableCallback((message: SlidePresentFrameMessage) => {
+    if (message.type !== "video") return onFrame?.(message);
+    const slideId = at?.slideId;
+    if (slideId === undefined) return;
+    setVideoPlay((now) => ({
+      slideId,
+      playing: new Map(now?.slideId === slideId ? now.playing : []).set(message.id, message.play),
+    }));
+  });
   const played = useStableCallback((slideId: string, state: SlidePlayState) =>
     onPlay?.(slideId, state),
   );
@@ -112,7 +124,7 @@ export function SlideStage({
   useLayoutEffect(() => {
     driver.sync(deck, at);
     driver.hideCursor(cursorHidden);
-    if (play !== null) driver.play(play.slideId, play.state, play.interactive);
+    if (play !== null) driver.play(play.states, play.interactive);
   });
 
   const wantedIndex = at === null ? -1 : deck.findIndex((slide) => slide.id === at.slideId);
@@ -167,6 +179,7 @@ export function SlideStage({
           body={slides.find((slide) => slide.id === at.slideId)?.body ?? ""}
           step={at.step}
           style={SLIDE_BOX}
+          playing={videoPlay?.slideId === at.slideId ? videoPlay.playing : undefined}
         />
       ) : null}
       <div

@@ -2,6 +2,7 @@ import type {
   RoomAudienceEvent,
   RoomDrawEvent,
   RoomPoll,
+  RoomPresentPlay,
   RoomQuestion,
   RoomStroke,
 } from "@t3tools/contracts";
@@ -42,9 +43,16 @@ export interface PresentAudience {
   readonly polls: ReadonlyArray<RoomPoll>;
   readonly questions: ReadonlyArray<RoomQuestion>;
   readonly onScreen: string | null;
+  /** Each slide's interactive pieces as the presenter left them, when this page last heard all. */
+  readonly plays: ReadonlyMap<string, RoomPresentPlay["state"]>;
 }
 
-export const NO_AUDIENCE: PresentAudience = { polls: [], questions: [], onScreen: null };
+export const NO_AUDIENCE: PresentAudience = {
+  polls: [],
+  questions: [],
+  onScreen: null,
+  plays: new Map(),
+};
 
 /** The polls and questions once `event` came; a part it leaves out stays as it was. */
 export const withAudienceEvent = (
@@ -54,4 +62,8 @@ export const withAudienceEvent = (
   polls: event.polls ?? audience.polls,
   questions: event.questions ?? audience.questions,
   onScreen: event.onScreen === undefined ? audience.onScreen : event.onScreen,
+  plays:
+    event.plays === undefined
+      ? audience.plays
+      : new Map(event.plays.map((play) => [play.slideId, play.state])),
 });

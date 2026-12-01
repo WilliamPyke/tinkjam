@@ -3,10 +3,12 @@ import {
   type GuestPresentRequest,
   ROOM_POLL_LIMITS,
   ROOM_PRESENT_DRAW_LIMITS,
+  ROOM_PRESENT_PLAY_LIMITS,
   ROOM_QUESTION_LIMITS,
   type RoomAudienceEvent,
   type RoomDrawEvent,
   type RoomPoll,
+  type RoomPresentPlay,
   type RoomQuestion,
   type RoomStroke,
 } from "@t3tools/contracts";
@@ -58,23 +60,52 @@ export interface DeckAudience {
   /** How many were ever asked, dismissed ones too. */
   readonly asked: number;
   readonly onScreen: string | null;
+  /** What each slide's interactive pieces show, as the presenter left them, by slide. */
+  readonly plays: ReadonlyMap<string, RoomPresentPlay["state"]>;
 }
 
-/** A deck whose polls or questions changed, and which. */
+/** A deck whose polls or questions changed, and which; `plays` asks for every slide's pieces. */
 export interface AudienceChange {
   readonly deckId: string;
   readonly polls: boolean;
   readonly questions: boolean;
+  readonly plays?: boolean;
 }
 
-const EMPTY_AUDIENCE: DeckAudience = {
+export const EMPTY_AUDIENCE: DeckAudience = {
   drawings: new Map(),
   points: 0,
   polls: new Map(),
   questions: [],
   asked: 0,
   onScreen: null,
+  plays: new Map(),
 };
+
+/**
+ * The deck with one slide's pieces as the presenter left them (none once back at rest). Past
+ * `deckEntries` in all, the slides changed longest ago are forgotten.
+ */
+export function withPlay(
+  deck: DeckAudience,
+  slideId: string,
+  state: RoomPresentPlay["state"],
+): DeckAudience {
+  const before = deck.plays.get(slideId);
+  if (JSON.stringify(before ?? []) === JSON.stringify(state)) return deck;
+  const plays = new Map(deck.plays);
+  plays.delete(slideId);
+  if (state.length > 0) plays.set(slideId, state);
+  let total = 0;
+  for (const one of plays.values()) total += one.length;
+  for (const [other, one] of plays) {
+    if (total <= ROOM_PRESENT_PLAY_LIMITS.deckEntries) break;
+    if (other === slideId) continue;
+    plays.delete(other);
+    total -= one.length;
+  }
+  return { ...deck, plays };
+}
 
 export type Sent = Map<string, ReadonlyArray<number>>;
 
@@ -367,7 +398,7 @@ export function audienceEventFor(
   live: RoomShows,
   deckId: string,
   stream: string,
-  parts: { readonly polls: boolean; readonly questions: boolean },
+  parts: { readonly polls: boolean; readonly questions: boolean; readonly plays?: boolean },
 ): RoomAudienceEvent {
   const deck = live.audience.get(deckId) ?? EMPTY_AUDIENCE;
   const presenter = live.shows.get(deckId)?.stream === stream;
@@ -409,5 +440,8 @@ export function audienceEventFor(
     deckId,
     ...(parts.polls ? { polls: polls() } : {}),
     ...(parts.questions ? { questions: questions(), onScreen: deck.onScreen } : {}),
+    ...(parts.plays === true
+      ? { plays: [...deck.plays].map(([slideId, state]) => ({ slideId, state })) }
+      : {}),
   };
 }

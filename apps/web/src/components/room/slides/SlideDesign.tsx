@@ -69,7 +69,7 @@ import { type SlideTableChange, slideCharts } from "./slideBlocks.logic";
 import { SlideChartDesign } from "./SlideChartDesign";
 import type { SlidePoll } from "./slidePoll.logic";
 import { SlidePollDesign } from "./SlidePollDesign";
-import { SlidePlayDesign } from "./SlidePlayDesign";
+import { SlidePlayDesign, type SlidePlayPictureUpload } from "./SlidePlayDesign";
 import type { RoomSlidePlaySettings } from "@t3tools/shared/roomSlidePlay";
 import {
   SLIDE_FONT_GROUPS,
@@ -197,6 +197,8 @@ export interface SlideDesignProps {
   readonly onChart?: ((chart: RoomChart) => void) | undefined;
   readonly onPoll?: ((poll: SlidePoll) => void) | undefined;
   readonly onPlayPiece?: ((settings: RoomSlidePlaySettings) => void) | undefined;
+  /** Keeps a picture file for an interactive piece; absent where pictures go by address only. */
+  readonly onPlayPicture?: SlidePlayPictureUpload | undefined;
   /** Puts an image file behind the slide; absent where images go by address only. */
   readonly onBackgroundPicture?: ((file: File) => void) | undefined;
   /** Gives every slide in the deck the open slide's background, as one step. */
@@ -326,6 +328,7 @@ function SelectionSettings({
   onChart,
   onPoll,
   onPlayPiece,
+  onPlayPicture,
 }: SlideDesignProps & { readonly selection: SlideSelection }) {
   const [ratioLocked, setRatioLocked] = useState(false);
   const [toSlide, setToSlide] = useState(false);
@@ -652,7 +655,11 @@ function SelectionSettings({
         <SlidePollDesign poll={selection.poll} onPoll={onPoll} />
       ) : null}
       {one && selection.play != null && onPlayPiece !== undefined ? (
-        <SlidePlayDesign settings={selection.play} onChange={onPlayPiece} />
+        <SlidePlayDesign
+          settings={selection.play}
+          onChange={onPlayPiece}
+          onUpload={onPlayPicture}
+        />
       ) : null}
       {one && selection.chart !== null && onChart !== undefined ? (
         <DescribeField

@@ -608,8 +608,10 @@ up to 200 slides, apart from its other cards, and its pages and slides together 
 1,000,000 characters.
 
 **Interactive slides.** Pieces from **Interactive** in the editor's top bar work while you
-present; in the editor, on the board and in downloads they keep still. Set each one up in
-**Design**.
+present; in the editor, on the board and in downloads they keep still. A new piece goes in the
+clearest part of the slide, a set such as Connect's two tiles together. Set each one up in
+**Design**. A picture is an `https://` address, or **Choose an image file** to keep one with the
+board.
 
 - **Connect**: tiles with a dot. Drag from one tile's dot to another tile to draw a line between
   them; each tile can change its words and its tag once connected. Drag the line off the dot to
@@ -618,23 +620,32 @@ present; in the editor, on the board and in downloads they keep still. Set each 
   that sharpens. Click again to put it back.
 - **Before and after**: two pictures; drag across them to compare.
 - **Count up**: a number that counts from one value to another when it appears, or when clicked.
+  It counts once a presentation, unless **Count again each time the slide is shown** is on.
 - **Tabs**: click a label to show its panel.
 - **Hotspots**: numbered dots on a picture; click one to read its note.
-- **Drag and sort**: pieces you drag around, and boxes they snap into. They go back when you
-  leave the slide.
+- **Drag and sort**: pieces you drag around, and boxes they snap into.
+
+Within one presentation every piece stays as it was left: go back to a slide and its tiles are
+still connected and its tab still open. A new presentation starts with every piece at rest.
 
 Anything on a slide can also do something when clicked: select it, open **Animate**, and under
 **When this is clicked** add actions. Show, hide, emphasise or move other things, change a fill
-or words, go to the next click or another slide, or open a link. Actions run together or one
-after another, and can start when the thing is pointed at, when the slide appears, or after
-another thing's actions. For a move, **Move it here** lets you drag an outline to where it ends.
-Something an action shows stays hidden until then. Things that do something while presenting
-have a small mark on them in the editor, and Animate lists them.
+or words, play or pause a video, go to the next click or another slide, or open a link. **This**
+is the clicked thing itself. Actions run together or one after another, and can start when the
+thing is pointed at, when the slide appears, or after another thing's actions. A second click
+does them again: what is already shown, moved or changed stays as it is. For a move, **Move it
+here** lets you drag an outline to where it ends. Something an action shows stays hidden until
+then. A YouTube or Vimeo video an action plays starts without sound; a Loom video cannot be
+started this way. Things that do something while presenting have a small mark on them in the
+editor, and Animate lists them.
 
-While presenting, a click on an interactive piece uses it and does not move on; a click anywhere
-else, and the arrow keys, move on as before. Downloads show the most telling state: cards turned
-over, pictures sharp, and two Connect tiles connected. People following see what the presenter
-does; once they look around on their own, they can try the pieces themselves.
+While presenting, a click on an interactive piece uses it and never moves on; a click anywhere
+else, and the arrow keys, move on as before. On a phone a finger near a small dot or handle takes
+it. A download shows each piece's one answer (a card turned over, a picture sharp, two Connect
+tiles connected); pieces with no single answer, such as three or more tiles or Drag and sort, show
+as they start. People following see what the presenter does, on every slide, even if they join
+late. A click on a piece while following does nothing but say the presenter has it; choose **Step
+away** to try the pieces yourself.
 
 On a board in the cloud, presenting is live. Everyone else on the board sees "Ada is presenting
 Pitch deck" with **Follow**, and a link to present opens already following. Following, your

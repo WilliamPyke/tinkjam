@@ -264,7 +264,7 @@ function LinkedSlidePresent({
             deckId,
             at,
             ...(laser === null ? {} : { laser }),
-            ...(play === undefined || play === null || play.state.length === 0
+            ...(play === undefined || play === null
               ? {}
               : {
                   play: {

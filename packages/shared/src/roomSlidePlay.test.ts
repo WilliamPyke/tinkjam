@@ -79,7 +79,7 @@ describe("roomSlidePlay", () => {
 
   it("reads actions in groups, leaving out any it does not understand, and writes them back", () => {
     const groups = KIT.actionsOf(
-      "show ab12cd fade, hide ef34gh zoom; move ij56kl 120 -40 1.25 15, emph ab12cd shake; next, slide 3, link; eval(alert), show AB12CD, show ab12cd spin, slide 0, fill ab12cd url(x), fill ab12cd note-2, text ab12cd",
+      "show ab12cd fade, hide ef34gh zoom; move ij56kl 120 -40 1.25 15, emph ab12cd shake; next, slide 3, link; eval(alert), show AB12CD, show ab12cd spin, slide 0, fill ab12cd url(x), fill ab12cd note-2, text ab12cd; play vid001, pause vid001, play, pause <x>",
     );
     expect(groups).toEqual([
       [
@@ -94,6 +94,10 @@ describe("roomSlidePlay", () => {
       [
         { do: "fill", id: "ab12cd", colour: "note-2" },
         { do: "text", id: "ab12cd" },
+      ],
+      [
+        { do: "play", id: "vid001" },
+        { do: "pause", id: "vid001" },
       ],
     ]);
     expect(KIT.actionsOf(KIT.actionsText(groups))).toEqual(groups);
@@ -145,6 +149,32 @@ describe("roomSlidePlay", () => {
     expect(filled).toContain('<div data-tj-play="drag">Keep</div>');
     expect(filled).toContain("<b>own</b>");
     expect(roomSlidePlayFilled(filled)).toBe(filled);
+  });
+
+  it("never writes or draws a picture at an address a slide may not load", () => {
+    const refused = [
+      "javascript:alert(1)",
+      "http://evil.example/x.png",
+      "data:text/html,<script>alert(1)</script>",
+      "data:image/png;base64,AAAA",
+    ];
+    for (const address of refused) {
+      const settings = roomSlidePlaySettingsOf(reading({ "data-tj-play": "compare" }))!;
+      // As the Design panel hands over what was typed, before anything checked it.
+      const typed = { ...settings, picture: address, pictureAfter: address };
+      expect(roomSlidePlayAttributes(typed)["data-tj-src"]).toBeNull();
+      expect(roomSlidePlayAttributes(typed)["data-tj-src-after"]).toBeNull();
+      expect(KIT.inner(typed)).not.toContain("<img");
+      const escaped = address.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const page = `<section><div data-tj-play="hotspots" data-tj-src="${escaped}"></div><div data-tj-play="reveal" data-tj-reveal="blur" data-tj-src="${escaped}"><p>drawn</p></div></section>`;
+      const filled = roomSlidePlayFilled(page);
+      expect(filled).not.toContain("data-tj-src");
+      expect(filled).not.toContain("<img");
+    }
+    const kept = roomSlidePlayFilled(
+      '<section><div data-tj-play="hotspots" data-tj-src="https://a.example/x.png"></div></section>',
+    );
+    expect(kept).toContain('<img data-tj-part="picture" src="https://a.example/x.png"');
   });
 
   it("stores only the settings that differ from an empty piece's", () => {

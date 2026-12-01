@@ -1719,7 +1719,11 @@ const RoomPresentAt = Schema.Struct({
   step: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 })),
 });
 
-const ROOM_PRESENT_PLAY_LIMITS = { entries: 64 } as const;
+/**
+ * What a presentation keeps of its interactive pieces: one slide's entries, and every slide's
+ * together. Past that, the slides changed longest ago are forgotten first.
+ */
+export const ROOM_PRESENT_PLAY_LIMITS = { entries: 64, deckEntries: 256 } as const;
 
 /**
  * What the presented slide's interactive pieces show (tiles connected, a card turned, a tab open,
@@ -1881,7 +1885,10 @@ export const GuestPresentRequest = Schema.Union([
     deckId: RoomDeckId,
     at: RoomPresentAt,
     laser: Schema.optional(Schema.NullOr(RoomSlidePoint)),
-    /** What the slide's interactive pieces show now; left out while they are at rest. */
+    /**
+     * What the shown slide's interactive pieces show now, empty once they are back at rest; left
+     * out when this page has not changed them, so what the presentation kept stays.
+     */
     play: Schema.optional(RoomPresentPlay),
     takeOver: Schema.optional(Schema.Literal(true)),
     resume: Schema.optional(Schema.Literal(true)),
@@ -2003,6 +2010,10 @@ export const RoomAudienceEvent = Schema.Struct({
   ),
   /** The question shown over the slide, or null. */
   onScreen: Schema.optional(Schema.NullOr(RoomQuestionId)),
+  /** What each slide's interactive pieces show, as the presenter left them; slides at rest left out. */
+  plays: Schema.optional(
+    Schema.Array(RoomPresentPlay).check(Schema.isMaxLength(ROOM_PRESENT_PLAY_LIMITS.deckEntries)),
+  ),
 });
 export type RoomAudienceEvent = typeof RoomAudienceEvent.Type;
 

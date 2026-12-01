@@ -1,4 +1,4 @@
-import { type CSSProperties, type Ref, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
 
 import { Button } from "../../ui/button";
 
@@ -14,6 +14,8 @@ import {
 
 /** A video on a slide as Present plays it: where it is, and the steps it shows between. */
 export interface SlideVideoSpot {
+  /** The `data-tj-id` of its element on the slide, which click actions name. */
+  readonly id: string | null;
   readonly video: RoomSlideVideo;
   readonly autoplay: boolean;
   readonly label: string;
@@ -60,7 +62,9 @@ export function slideVideoSpots(body: string): Array<SlideVideoSpot> {
     const cues = slideCuesOf((name) => top.getAttribute(name));
     const place = (step: number | undefined) =>
       step === undefined ? null : steps.indexOf(step) + 1 || null;
+    const id = (top.getAttribute("data-tj-id") ?? "").trim();
     spots.push({
+      id: /^[a-z0-9]{4,12}$/.test(id) ? id : null,
       video,
       autoplay: el.hasAttribute(ROOM_SLIDE_VIDEO_AUTOPLAY_ATTR),
       label: (el.getAttribute("aria-label") ?? "").trim().slice(0, 200) || "Video",
@@ -122,10 +126,13 @@ export function SlideVideoLayer({
   body,
   step,
   style,
+  playing,
 }: {
   readonly body: string;
   readonly step: number;
   readonly style: CSSProperties;
+  /** Whether a click action started or stopped each video, by its element's `data-tj-id`. */
+  readonly playing?: ReadonlyMap<string, boolean> | undefined;
 }) {
   const spots = slideVideoSpots(body);
   if (spots.length === 0) return null;
@@ -140,6 +147,7 @@ export function SlideVideoLayer({
           <VideoSpot
             key={`${spot.box.x},${spot.box.y},${spot.box.w},${spot.box.h}:${spot.video.id}`}
             spot={spot}
+            playing={spot.id === null ? undefined : playing?.get(spot.id)}
           />
         ) : null,
       )}
@@ -148,7 +156,13 @@ export function SlideVideoLayer({
 }
 
 /** One player, and while its frame has the keyboard, a way back to Present's keys beside it. */
-function VideoSpot({ spot }: { readonly spot: SlideVideoSpot }) {
+function VideoSpot({
+  spot,
+  playing,
+}: {
+  readonly spot: SlideVideoSpot;
+  readonly playing: boolean | undefined;
+}) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const focused = usePlayerFocused(() => {
     const frame = frameRef.current;
@@ -168,7 +182,7 @@ function VideoSpot({ spot }: { readonly spot: SlideVideoSpot }) {
           borderRadius: spot.radius === "" ? undefined : spot.radius,
         }}
       >
-        <VideoPlayer spot={spot} frameRef={frameRef} />
+        <VideoPlayer spot={spot} frameRef={frameRef} playing={playing} />
       </div>
       {/* Right after the player, so Tab out of its frame comes here. */}
       {focused ? (
@@ -188,17 +202,48 @@ function VideoSpot({ spot }: { readonly spot: SlideVideoSpot }) {
   );
 }
 
+/** What a player on another site is asked to do, in each one's own words; others ignore it. */
+const PLAYER_SAYS = {
+  play: ['{"event":"command","func":"playVideo","args":[]}', '{"method":"play"}'],
+  pause: ['{"event":"command","func":"pauseVideo","args":[]}', '{"method":"pause"}'],
+} as const;
+
 function VideoPlayer({
   spot,
   frameRef,
+  playing,
 }: {
   readonly spot: SlideVideoSpot;
-  readonly frameRef: Ref<HTMLIFrameElement>;
+  readonly frameRef: RefObject<HTMLIFrameElement | null>;
+  /** Started or stopped by a click action; undefined until one did. */
+  readonly playing: boolean | undefined;
 }) {
-  const player = roomSlideVideoPlayer(spot.video, spot.autoplay);
+  const fileRef = useRef<HTMLVideoElement>(null);
+  // Started by an action, a player on another site loads again muted, as browsers let a page
+  // start it only without sound; after that it is told to pause and play.
+  const [started, setStarted] = useState(false);
+  if (playing === true && !started) setStarted(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the player, outside React, when a click action on the slide starts or stops it
+  useEffect(() => {
+    if (playing === undefined) return;
+    const file = fileRef.current;
+    if (file !== null) {
+      if (!playing) return file.pause();
+      // Someone following never pressed anything here: the browser plays it only muted.
+      void file.play().catch(() => {
+        file.muted = true;
+        void file.play().catch(() => {});
+      });
+      return;
+    }
+    const frame = frameRef.current?.contentWindow;
+    for (const said of PLAYER_SAYS[playing ? "play" : "pause"]) frame?.postMessage(said, "*");
+  }, [playing, frameRef]);
+  const player = roomSlideVideoPlayer(spot.video, spot.autoplay || started);
   if (player === null) {
     return (
       <video
+        ref={fileRef}
         src={spot.video.id}
         aria-label={spot.label}
         controls
@@ -214,7 +259,7 @@ function VideoPlayer({
     <iframe
       ref={frameRef}
       {...{ [PLAYER]: "" }}
-      src={player}
+      src={started && spot.video.provider === "youtube" ? `${player}&enablejsapi=1` : player}
       title={spot.label}
       // oxlint-disable-next-line react/iframe-missing-sandbox -- a player on its own origin needs both; the pair only lets a frame escape on our origin
       sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"

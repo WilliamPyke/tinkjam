@@ -34,6 +34,8 @@ interface StageFrame {
   stepped: boolean;
   /** Whether the page was last told it is on screen. */
   onScreen: boolean;
+  /** What the page's interactive pieces show, as it last said or was told. */
+  told: { readonly state: SlidePlayState; readonly interactive: boolean } | null;
 }
 
 interface Running {
@@ -56,6 +58,7 @@ interface SlideStageEvents {
 }
 
 const LOAD_WAIT_MS = 1_500;
+const AT_REST: SlidePlayState = [];
 const BOXES_WAIT_MS = 400;
 
 /**
@@ -74,8 +77,7 @@ export class SlideStageDriver {
   private loadWait: ReturnType<typeof setTimeout> | null = null;
   private cursorHidden = false;
   private played: {
-    readonly slideId: string;
-    readonly state: SlidePlayState;
+    readonly states: ReadonlyMap<string, SlidePlayState>;
     readonly interactive: boolean;
   } | null = null;
   private readonly heard = (event: MessageEvent) => this.hear(event);
@@ -117,6 +119,7 @@ export class SlideStageDriver {
       step: shown ? (this.shown?.step ?? 0) : this.parkedStep(slideId),
       stepped: false,
       onScreen: shown,
+      told: before?.told ?? null,
     };
     this.frames.set(slideId, frame);
     this.seen.set(element, frame);
@@ -139,6 +142,7 @@ export class SlideStageDriver {
     if (frame === undefined) return;
     frame.ready = false;
     frame.loaded = false;
+    frame.told = null;
   }
 
   /** The deck and the place wanted, after each render. */
@@ -150,18 +154,29 @@ export class SlideStageDriver {
     this.update();
   }
 
-  /** What the interactive pieces of `slideId` show, and whether pressing them does anything. */
-  play(slideId: string, state: SlidePlayState, interactive: boolean) {
-    const was = this.played;
-    this.played = { slideId, state, interactive };
+  /**
+   * What each slide's interactive pieces show, and whether pressing them does anything. Every
+   * page kept loaded is told its own, so a slide comes back as it was left.
+   */
+  play(states: ReadonlyMap<string, SlidePlayState>, interactive: boolean) {
+    this.played = { states, interactive };
+    for (const [slideId, frame] of this.frames) this.tellState(slideId, frame);
+  }
+
+  private tellState(slideId: string, frame: StageFrame) {
+    const played = this.played;
+    if (!frame.ready || played === null) return;
+    const state = played.states.get(slideId) ?? AT_REST;
+    const told = frame.told;
     if (
-      was?.slideId === slideId &&
-      was.interactive === interactive &&
-      slidePlaySame(was.state, state)
+      told !== null &&
+      told.interactive === played.interactive &&
+      slidePlaySame(told.state, state)
     ) {
       return;
     }
-    this.tellPlay(slideId, { type: "state", state, interactive });
+    frame.told = { state, interactive: played.interactive };
+    this.tellPlay(slideId, { type: "state", state, interactive: played.interactive });
   }
 
   private tellPlay(slideId: string, command: SlidePlayCommand) {
@@ -209,6 +224,8 @@ export class SlideStageDriver {
     const [slideId, frame] = entry;
     const played = slidePlayMessage(event.data);
     if (played !== null) {
+      // What the page said is what it shows: it need not be told it back.
+      frame.told = { state: played.state, interactive: this.played?.interactive ?? true };
       if (frame.onScreen) this.events.onPlay?.(slideId, played.state);
       return;
     }
@@ -233,14 +250,8 @@ export class SlideStageDriver {
         );
       }
       for (const command of waiting) this.send(slideId, command);
-      const played = this.played;
-      if (played?.slideId === slideId) {
-        this.tellPlay(slideId, {
-          type: "state",
-          state: played.state,
-          interactive: played.interactive,
-        });
-      }
+      frame.told = null;
+      this.tellState(slideId, frame);
       if (frame.onScreen) this.tellPlay(slideId, { type: "shown", on: true });
       this.update();
     } else if (message.type === "boxes") {

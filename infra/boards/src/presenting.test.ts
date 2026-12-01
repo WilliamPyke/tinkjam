@@ -3,6 +3,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { audienceEventFor } from "./audience.ts";
 import {
   AWAY_GRACE_MS,
   AWAY_TOTAL_MS,
@@ -318,5 +319,65 @@ describe("presenting", () => {
     // A follower who comes while the presenter's page is away still sees the pieces as they were.
     const away = withoutStream(shown, ada.stream, NOW + 400);
     expect(presentingEventFor(away.shows).presenting[0]?.play).toEqual(play);
+  });
+
+  it("keeps each slide's pieces for the whole presentation, for late followers and whoever takes over", () => {
+    const flipped = { slideId: "s2", state: [["card01", "1"]] as Array<[string, string]> };
+    const linked = { slideId: "s1", state: [["tile01", "tile02"]] as Array<[string, string]> };
+    let live = apply(EMPTY_SHOWS, ada, { ...presentAt(ada, "s1"), play: linked });
+    live = apply(live, ada, { ...presentAt(ada, "s2"), play: flipped }, NOW + 100);
+    // Leaving a slide says nothing of its pieces: they stay as the presenter left them.
+    live = apply(live, ada, presentAt(ada, "s3"), NOW + 200);
+    expect(presentingEventFor(live).presenting[0]?.play).toBeUndefined();
+    live = apply(live, viewer, followDeck(viewer), NOW + 300);
+    const plays = (stream: string, shows = live) =>
+      audienceEventFor(shows, "deck", stream, { polls: false, questions: false, plays: true })
+        .plays;
+    expect(plays(viewer.stream)).toEqual([linked, flipped]);
+    // Back on a slide, its pieces come with it for everyone following.
+    live = apply(live, ada, presentAt(ada, "s2"), NOW + 400);
+    expect(presentingEventFor(live).presenting[0]?.play).toEqual(flipped);
+    // Turned back to rest, the slide has nothing kept.
+    live = apply(
+      live,
+      ada,
+      { ...presentAt(ada, "s2"), play: { slideId: "s2", state: [] } },
+      NOW + 500,
+    );
+    expect(presentingEventFor(live).presenting[0]?.play).toBeUndefined();
+    expect(plays(viewer.stream)).toEqual([linked]);
+    // Taking over hands them on.
+    live = apply(live, bea, presentAt(bea, "s1", 0, true), NOW + 600);
+    expect(presentingEventFor(live).presenting[0]).toMatchObject({ guestId: "bea", play: linked });
+    expect(plays(bea.stream)).toEqual([linked]);
+    // A new presentation starts with nothing.
+    const ended = apply(live, bea, { type: "stop", stream: bea.stream, deckId: "deck" });
+    const again = apply(ended, ada, presentAt(ada, "s1"), NOW + 700);
+    expect(presentingEventFor(again).presenting[0]?.play).toBeUndefined();
+    expect(plays(ada.stream, again)).toEqual([]);
+  });
+
+  it("keeps at most a few hundred short entries a presentation, the slides used longest ago going first", () => {
+    let live = EMPTY_SHOWS;
+    for (let slide = 0; slide < 6; slide++) {
+      const state = Array.from(
+        { length: 64 },
+        (_, at) => [`p${String(at).padStart(4, "0")}`, "1"] as [string, string],
+      );
+      const slideId = `s${slide}`;
+      live = apply(
+        live,
+        ada,
+        { ...presentAt(ada, slideId), play: { slideId, state } },
+        NOW + slide * 100,
+      );
+    }
+    const kept = audienceEventFor(live, "deck", ada.stream, {
+      polls: false,
+      questions: false,
+      plays: true,
+    }).plays;
+    expect(kept?.map((one) => one.slideId)).toEqual(["s2", "s3", "s4", "s5"]);
+    expect(kept?.reduce((sum, one) => sum + one.state.length, 0)).toBeLessThanOrEqual(256);
   });
 });

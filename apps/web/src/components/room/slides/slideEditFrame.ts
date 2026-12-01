@@ -1652,7 +1652,7 @@ export function slideEditPage(
         // A big thing shrinks, to half its size at most, to land clear; with no clear room left it
         // goes at half its size where it covers least.
         const kind = kindOf(el);
-        const shrinks = ["poll", "chart", "table", "video", "image"].includes(kind);
+        const shrinks = ["poll", "chart", "table", "video", "image", "play"].includes(kind);
         const clear = freeSpot(
           corners.map((one) => ({ l: one.x, t: one.y, r: one.x + one.w, b: one.y + one.h })),
           { w: f.w, h: f.h },
@@ -1678,6 +1678,26 @@ export function slideEditPage(
         }
         shift(el, x - Math.round(f.x), y - Math.round(f.y));
         corners.push({ ...f, x, y });
+      }
+    }
+    // A set made to work together (tiles to connect, notes and their boxes) goes in as one, in the
+    // largest clear part; with none big enough, in the middle of the clearest.
+    if (place === "group") {
+      const frames = added.map((el) => frameOf(el));
+      const l = Math.min(...frames.map((f) => f.x));
+      const t = Math.min(...frames.map((f) => f.y));
+      const w = Math.max(...frames.map((f) => f.x + f.w)) - l;
+      const h = Math.max(...frames.map((f) => f.y + f.h)) - t;
+      const clear = freeSpot(
+        corners.map((one) => ({ l: one.x, t: one.y, r: one.x + one.w, b: one.y + one.h })),
+        { w, h },
+        { width: W, height: H },
+        0.5,
+      );
+      if (clear !== null) {
+        const x = Math.round(Math.max(0, Math.min(W - w, clear.x + (clear.w - w) / 2)));
+        const y = Math.round(Math.max(0, Math.min(H - h, clear.y + (clear.h - h) / 2)));
+        for (const el of added) shift(el, x - Math.round(l), y - Math.round(t));
       }
     }
     // Pasted again on the same slide: down and right, past any copy already there, together.
@@ -3055,7 +3075,12 @@ export function slideEditPage(
     } else if (said.type === "guides") {
       rulers.message(said);
     } else if (said.type === "insert" && html !== null) {
-      insert(html, said.place === "centre" || said.place === "keep" ? said.place : "offset");
+      insert(
+        html,
+        said.place === "centre" || said.place === "keep" || said.place === "group"
+          ? said.place
+          : "offset",
+      );
     } else if (said.type === "section" && html !== null) {
       replace(html);
     } else if (said.type === "order" && typeof said.to === "string") {

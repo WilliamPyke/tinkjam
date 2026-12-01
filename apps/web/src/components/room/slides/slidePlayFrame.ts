@@ -40,6 +40,7 @@ export function slidePlayFrame(host: SlidePlayHost, kit: RoomSlidePlayKit) {
     "data-tj-count-to",
     "data-tj-count-ms",
     "data-tj-count-on",
+    "data-tj-count-again",
     "data-tj-prefix",
     "data-tj-suffix",
     "data-tj-places",
@@ -123,12 +124,20 @@ export function slidePlayFrame(host: SlidePlayHost, kit: RoomSlidePlayKit) {
       if (one === null || !isPiece(one)) return;
       const attrs = said.attrs;
       if (typeof attrs !== "object" || attrs === null || typeof said.html !== "string") return;
-      for (const [name, value] of Object.entries(attrs as Record<string, unknown>)) {
+      for (const [name, given] of Object.entries(attrs as Record<string, unknown>)) {
         if (!PIECE_ATTRIBUTES.includes(name) || name === "data-tj-play") continue;
+        const picture = name === "data-tj-src" || name === "data-tj-src-after";
+        const value = picture && given !== null ? kit.picture(given) : given;
         if (value === null) one.removeAttribute(name);
         else if (typeof value === "string") one.setAttribute(name, value);
       }
-      one.innerHTML = said.html;
+      // Drawn apart first, so a picture at an address a slide may not load is never asked for.
+      const drawn = document.createElement("template");
+      drawn.innerHTML = said.html;
+      for (const img of Array.from(drawn.content.querySelectorAll("img"))) {
+        if (kit.picture(img.getAttribute("src")) === null) img.remove();
+      }
+      one.replaceChildren(drawn.content);
       host.commit();
       host.report();
     },

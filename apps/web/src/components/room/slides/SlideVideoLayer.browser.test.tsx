@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../../test/render";
@@ -32,6 +32,7 @@ describe("slideVideoSpots", () => {
     );
     expect(spots).toEqual([
       {
+        id: null,
         video: expect.objectContaining({ provider: "youtube", id: "dQw4w9WgXcQ" }),
         autoplay: true,
         label: "Launch film",
@@ -41,6 +42,7 @@ describe("slideVideoSpots", () => {
         until: null,
       },
       {
+        id: null,
         video: expect.objectContaining({ provider: "file" }),
         autoplay: false,
         label: "Video",
@@ -89,6 +91,42 @@ describe("SlideVideoLayer", () => {
       expect(clip?.getAttribute("src")).toBe("https://example.invalid/clip.mp4");
       expect(clip?.hasAttribute("autoplay")).toBe(false);
     }
+  });
+
+  it("starts and stops a video when a click action on the slide asks", async () => {
+    const body = slide(
+      `${FILM.replace("data-tj-autoplay ", 'data-tj-id="film01" ')}${CLIP.replace(/ data-tj-build="fade" data-tj-step="2"/, ' data-tj-id="clip01"').replace("left:0px", "left:1200px")}`,
+    );
+    const style = { width: 960, height: 540 };
+    using play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    using pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+    await using screen = await render(<SlideVideoLayer body={body} step={0} style={style} />, {
+      router: false, // A layer of Present, which has no routes.
+    });
+    const film = () => screen.container.querySelector("iframe")?.getAttribute("src");
+    expect(film()).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1");
+    await screen.rerender(
+      <SlideVideoLayer
+        body={body}
+        step={0}
+        style={style}
+        playing={
+          new Map([
+            ["film01", true],
+            ["clip01", true],
+          ])
+        }
+      />,
+    );
+    // Started by an action, a YouTube video loads again without sound, as browsers allow.
+    expect(film()).toBe(
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1&mute=1&enablejsapi=1",
+    );
+    expect(play).toHaveBeenCalledTimes(1);
+    await screen.rerender(
+      <SlideVideoLayer body={body} step={0} style={style} playing={new Map([["clip01", false]])} />,
+    );
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 
   it("offers a way back to Present's keys while the player has them", async () => {

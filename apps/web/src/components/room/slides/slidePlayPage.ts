@@ -9,6 +9,8 @@ interface SlidePlayPageConfig {
   readonly present: string;
   readonly mode: SlidePlayMode;
   readonly ms: number;
+  /** Multiplies every other duration; 0 plays everything at once. */
+  readonly scale: number;
   readonly easing: string;
   /** Present says when the slide is shown; elsewhere it is shown from the start. */
   readonly waitShown: boolean;
@@ -37,8 +39,8 @@ function slidePlayPage(
   const tell = (message: Record<string, unknown>) =>
     window.parent.postMessage(Object.assign({ source: config.present }, message), "*");
   const reduced = () =>
-    END || window.matchMedia("(prefers-reduced-motion: reduce)").matches || config.ms === 0;
-  const time = (ms: number) => (reduced() ? 0 : ms);
+    END || window.matchMedia("(prefers-reduced-motion: reduce)").matches || config.scale === 0;
+  const time = (ms: number) => (reduced() ? 0 : Math.round(ms * config.scale));
 
   const byId = new Map<string, Element>();
   for (const el of Array.from(section.querySelectorAll("[data-tj-id]"))) {
@@ -98,11 +100,18 @@ function slidePlayPage(
   const live = () => section.toggleAttribute("data-tj-live", interactive && shown);
   let round = 0;
   const running = new Set<Animation>();
-  const play = (el: Element, frames: Array<Keyframe>, ms: number, fill: FillMode = "none") => {
+  const play = (
+    el: Element,
+    frames: Array<Keyframe>,
+    ms: number,
+    fill: FillMode = "none",
+    composite: CompositeOperation = "replace",
+  ) => {
     const animation = el.animate(frames, {
       duration: time(ms),
       easing: config.easing,
       fill,
+      composite,
     });
     running.add(animation);
     const done = () => running.delete(animation);
@@ -431,16 +440,27 @@ function slidePlayPage(
     ],
   };
 
-  /** An element's action state, from its stored form: `v1-rise|m10,0,1,0|f#ffffff|tab12|e2-pulse`. */
+  /**
+   * An element's action state, from its stored form: `v1-rise|m10,0,1,0|f#ffffff|tab12|e2-pulse|p1`
+   * (`p` a video playing, or stopped).
+   */
   type Acted = {
     visible: { on: boolean; effect: string } | null;
     move: { x: number; y: number; scale: number; rotate: number } | null;
     fill: string | null;
     text: string | null;
     emph: { n: number; effect: string } | null;
+    video: boolean | null;
   };
   const actedOf = (value: string | undefined): Acted => {
-    const acted: Acted = { visible: null, move: null, fill: null, text: null, emph: null };
+    const acted: Acted = {
+      visible: null,
+      move: null,
+      fill: null,
+      text: null,
+      emph: null,
+      video: null,
+    };
     for (const field of (value ?? "").split("|")) {
       const rest = field.slice(1);
       if (field[0] === "v") {
@@ -456,6 +476,8 @@ function slidePlayPage(
             rotate: Math.max(-360, Math.min(360, rotate!)),
           };
         }
+      } else if (field[0] === "p") {
+        if (rest === "0" || rest === "1") acted.video = rest === "1";
       } else if (field[0] === "f") acted.fill = kit.colour(rest);
       else if (field[0] === "t") acted.text = kit.idOf(rest);
       else if (field[0] === "e") {
@@ -478,10 +500,49 @@ function slidePlayPage(
       acted.fill === null ? "" : "f" + acted.fill,
       acted.text === null ? "" : "t" + acted.text,
       acted.emph === null ? "" : "e" + acted.emph.n + "-" + acted.emph.effect,
+      acted.video === null ? "" : acted.video ? "p1" : "p0",
     ]
       .filter((field) => field !== "")
       .join("|");
 
+  // A build, exit or emphasis moves the element from where it is, moved or not: its moves are
+  // added to the element's own, and only its look (opacity, clip) replaces.
+  const effectOn = (el: Element, frames: Array<Keyframe>, fill: FillMode) => {
+    const moving = (name: string) => name === "translate" || name === "scale";
+    const pick = (keep: (name: string) => boolean) =>
+      frames.map((frame) =>
+        Object.fromEntries(
+          Object.entries(frame).filter(([name]) => name === "offset" || keep(name)),
+        ),
+      );
+    const looks = pick((name) => !moving(name));
+    const moves = pick(moving);
+    const any = (list: Array<Keyframe>) =>
+      list.some((frame) => Object.keys(frame).some((name) => name !== "offset"));
+    const out: Array<Animation> = [];
+    if (any(looks)) out.push(play(el, looks, config.ms, fill));
+    if (any(moves)) {
+      const still = { translate: "0px 0px", scale: "1" };
+      out.push(
+        play(
+          el,
+          moves.map((frame) => ({ ...still, ...frame })),
+          config.ms,
+          fill,
+          "accumulate",
+        ),
+      );
+    }
+    return out;
+  };
+  const leaving = new Map<Element, Array<Animation>>();
+  // A video plays in Present, outside the slide: Present is told to start or stop it, while
+  // the slide is shown, and again each time it is shown.
+  const tellVideo = (el: Element, play: boolean) => {
+    const id = kit.idOf(el.getAttribute("data-tj-id"));
+    const video = el.hasAttribute("data-tj-video") || el.querySelector("[data-tj-video]") !== null;
+    if (shown && id !== null && video) tell({ type: "video", id, play });
+  };
   const lastActed = new Map<string, Acted>();
   const renderActed = (id: string, animate: boolean): Array<Animation> => {
     const el = byId.get(id);
@@ -491,24 +552,27 @@ function slidePlayPage(
     lastActed.set(id, acted);
     const out: Array<Animation> = [];
     const visible = acted.visible?.on ?? !shownLater.has(id);
-    const wasVisible = !el.hasAttribute("data-tj-veil");
+    const going = leaving.get(el);
+    const wasVisible = !el.hasAttribute("data-tj-veil") && going === undefined;
     if (visible !== wasVisible) {
       const effect = acted.visible?.effect ?? "fade";
+      if (going !== undefined) {
+        leaving.delete(el);
+        for (const one of going) one.cancel();
+      }
       if (visible) {
         el.removeAttribute("data-tj-veil");
-        if (animate)
-          out.push(play(el, [{ opacity: 0, ...BUILD[effect] }, {}], config.ms, "backwards"));
+        if (animate) out.push(...effectOn(el, [{ opacity: 0, ...BUILD[effect] }, {}], "backwards"));
       } else if (animate) {
-        const leaving = play(el, [{}, { opacity: 0, ...AWAY[effect] }], config.ms, "forwards");
-        leaving.finished.then(
-          () => {
-            if (actedOf(state.get("~" + id)).visible?.on === false)
-              el.setAttribute("data-tj-veil", "");
-            leaving.cancel();
-          },
-          () => {},
-        );
-        out.push(leaving);
+        const away = effectOn(el, [{}, { opacity: 0, ...AWAY[effect] }], "forwards");
+        leaving.set(el, away);
+        void settled(away).then(() => {
+          if (leaving.get(el) !== away) return;
+          leaving.delete(el);
+          el.setAttribute("data-tj-veil", "");
+          for (const one of away) one.cancel();
+        });
+        out.push(...away);
       } else el.setAttribute("data-tj-veil", "");
     }
     const move = acted.move ?? { x: 0, y: 0, scale: 1, rotate: 0 };
@@ -555,8 +619,9 @@ function slidePlayPage(
       if (words === null) el.innerHTML = original.html;
       else el.textContent = words;
     }
+    if (acted.video !== null && acted.video !== before.video) tellVideo(el, acted.video);
     if (acted.emph !== null && acted.emph.n !== before.emph?.n && animate) {
-      out.push(play(el, EMPHASIS[acted.emph.effect] ?? [], config.ms));
+      out.push(...effectOn(el, EMPHASIS[acted.emph.effect] ?? [], "none"));
     }
     return out;
   };
@@ -574,8 +639,13 @@ function slidePlayPage(
     for (const id of actedIds()) out.push(...renderActed(id, animate));
     return out;
   };
+  // What this page said its pieces show lately: Present telling one back is not news.
+  const reported: Array<Map<string, string>> = [];
   const report = () => {
-    if (!END) say({ type: "state", state: Array.from(state) });
+    if (END) return;
+    reported.push(new Map(state));
+    if (reported.length > 16) reported.shift();
+    say({ type: "state", state: Array.from(state) });
   };
   const put = (key: string, value: string | null) => {
     if (value === null) state.delete(key);
@@ -605,6 +675,7 @@ function slidePlayPage(
       acted.move = { x: action.x, y: action.y, scale: action.scale, rotate: action.rotate };
     } else if (action.do === "fill") acted.fill = action.colour;
     else if (action.do === "text") acted.text = kit.idOf(from.getAttribute("data-tj-id"));
+    else if (action.do === "play" || action.do === "pause") acted.video = action.do === "play";
     else if (action.do === "emph") {
       acted.emph = { n: ((acted.emph?.n ?? 0) + 1) % 10, effect: action.effect };
     }
@@ -632,21 +703,23 @@ function slidePlayPage(
     }
   };
 
+  // A count runs once a presentation, the first time it is shown; one set to count again runs
+  // each time its slide appears (`again`).
+  const startCounts = (again: boolean) => {
+    for (const piece of pieces) {
+      if (piece.s.kind !== "count" || piece.s.onClick || piece.id === null) continue;
+      const had = state.get(piece.id);
+      if (had !== undefined && !(again && piece.s.again)) continue;
+      if (piece.el.closest("[data-tj-build]:not([data-tj-shown])") !== null) {
+        if (had !== undefined) put(piece.id, null);
+      } else put(piece.id, had === undefined ? "1" : String((Number(had) % 9) + 1));
+      renderPiece(piece, true);
+      report();
+    }
+  };
   const appear = () => {
     for (const entry of triggers) if (entry.t.on === "appear") void run(entry);
-    for (const piece of pieces) {
-      if (
-        piece.s.kind === "count" &&
-        !piece.s.onClick &&
-        piece.id !== null &&
-        !state.has(piece.id)
-      ) {
-        if (piece.el.closest("[data-tj-build]:not([data-tj-shown])") !== null) continue;
-        put(piece.id, "1");
-        renderPiece(piece, true);
-        report();
-      }
-    }
+    startCounts(true);
   };
   // A count that waits for its build to play starts once it is shown.
   const watched = pieces.filter(
@@ -654,12 +727,13 @@ function slidePlayPage(
   );
   if (watched.length > 0 && !END) {
     new MutationObserver(() => {
-      if (shown) appear();
+      if (shown) startCounts(false);
     }).observe(section, { attributes: true, subtree: true, attributeFilter: ["data-tj-shown"] });
   }
 
   const reset = () => {
     round += 1;
+    leaving.clear();
     for (const animation of Array.from(running)) animation.cancel();
     running.clear();
     counting.clear();
@@ -708,7 +782,49 @@ function slidePlayPage(
     | { kind: "drag"; piece: (typeof pieces)[number]; start: Point; at: Point };
   let gesture: Gesture | null = null;
   // The click that ends a drag on a piece is the piece's, not a click to move on.
-  let swallow: Element | null = null;
+  let swallow = false;
+  // A finger is wider than a dot drawn small: each handle answers anywhere in a box of `REACH`
+  // screen pixels around its middle, however small the slide is shown, and is drawn no bigger.
+  const REACH = 44;
+  const nearest = (handles: Array<Element | null>, x: number, y: number): Element | null => {
+    let best: Element | null = null;
+    let bestDistance = Infinity;
+    for (const handle of handles) {
+      if (handle === null) continue;
+      const box = handle.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      const dx = Math.abs(x - (box.left + box.width / 2));
+      const dy = Math.abs(y - (box.top + box.height / 2));
+      if (dx > Math.max(box.width, REACH) / 2 || dy > Math.max(box.height, REACH) / 2) continue;
+      if (Math.hypot(dx, dy) < bestDistance) {
+        best = handle;
+        bestDistance = Math.hypot(dx, dy);
+      }
+    }
+    return best;
+  };
+  const grabHandles = () =>
+    pieces.flatMap(({ el, s }) =>
+      s.kind === "connect"
+        ? [part(el, "port")]
+        : s.kind === "compare"
+          ? [part(el, "handle"), el]
+          : s.kind === "drag"
+            ? [el]
+            : [],
+    );
+  const pressHandles = () => [
+    ...pieces.flatMap(({ el, s }) =>
+      s.kind === "reveal" || (s.kind === "count" && s.onClick)
+        ? [el]
+        : s.kind === "tabs"
+          ? parts(el, "tab")
+          : s.kind === "hotspots"
+            ? parts(el, "dot")
+            : [],
+    ),
+    ...triggers.flatMap((entry) => (entry.t.on === "click" ? [entry.el] : [])),
+  ];
   const nearTile = (from: (typeof pieces)[number], at: Point) => {
     let best: (typeof pieces)[number] | null = null;
     let bestDistance = Infinity;
@@ -738,14 +854,14 @@ function slidePlayPage(
   section.addEventListener(
     "pointerdown",
     (event) => {
+      swallow = false;
       if (!interactive || !shown || event.button !== 0 || gesture !== null) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target === null) return;
-      const holder = target.closest("[data-tj-grab]");
+      const holder =
+        target.closest("[data-tj-grab]") ?? nearest(grabHandles(), event.clientX, event.clientY);
       if (holder === null) return;
-      const piece = pieces.find(
-        (one) => one.el === holder || (one.s.kind === "connect" && one.el.contains(holder)),
-      );
+      const piece = pieces.find((one) => one.el === holder || one.el.contains(holder));
       if (piece === undefined) return;
       if (piece.s.kind === "connect" && piece.id !== null) {
         if (state.has(piece.id)) {
@@ -801,7 +917,7 @@ function slidePlayPage(
     const now = gesture;
     if (now === null) return;
     gesture = null;
-    swallow = now.kind === "wire" ? now.from.el : now.piece.el;
+    swallow = true;
     if (now.kind === "wire") {
       now.path.remove();
       for (const el of Array.from(section.querySelectorAll("[data-tj-near]")))
@@ -847,18 +963,30 @@ function slidePlayPage(
   window.addEventListener("pointerup", ended);
   window.addEventListener("pointercancel", ended);
 
-  // A click on something interactive does it, and is not taken as a click to move on.
+  // A click on something interactive does it, and is never taken as a click to move on, for
+  // anyone: someone following is only told the presenter has it.
   document.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
     const dragged = swallow;
-    swallow = null;
-    if (dragged !== null && target !== null && dragged.contains(target)) {
+    swallow = false;
+    if (dragged) {
       event.preventDefault();
       return;
     }
-    if (!interactive || !shown) return;
-    if (target === null || !section.contains(target)) return;
+    const clicked = event.target instanceof Element ? event.target : null;
+    if (clicked === null || !section.contains(clicked)) return;
+    const target =
+      clicked.closest('[data-tj-press],[data-tj-part="tab"],[data-tj-part="dot"]') === null
+        ? (nearest(pressHandles(), event.clientX, event.clientY) ?? clicked)
+        : clicked;
     const piece = pieces.find((one) => one.el.contains(target));
+    const entry = triggers.find((one) => one.t.on === "click" && one.el.contains(target));
+    if (piece === undefined && entry === undefined) return;
+    event.preventDefault();
+    if (!shown) return;
+    if (!interactive) {
+      tell({ type: "held" });
+      return;
+    }
     let handled = false;
     if (piece !== undefined && piece.id !== null) {
       const id = piece.id;
@@ -894,12 +1022,7 @@ function slidePlayPage(
         report();
       }
     }
-    const entry = triggers.find((one) => one.t.on === "click" && one.el.contains(target));
-    if (entry !== undefined) {
-      void run(entry);
-      handled = true;
-    }
-    if (handled) event.preventDefault();
+    if (entry !== undefined) void run(entry);
   });
 
   window.addEventListener("message", (event) => {
@@ -913,17 +1036,24 @@ function slidePlayPage(
       if (on === shown) return;
       shown = on;
       live();
-      if (!on) reset();
-      else appear();
+      // Within a presentation a slide left keeps its pieces as they were, to come back to.
+      if (!on) return;
+      for (const [id, acted] of lastActed) {
+        const el = byId.get(id);
+        if (el !== undefined && acted.video !== null) tellVideo(el, acted.video);
+      }
+      appear();
     } else if (said.type === "state") {
       if (typeof said.interactive === "boolean") interactive = said.interactive;
       live();
       const pairs = said.state === null ? [] : kit.stateOf(said.state);
       if (pairs === null) return;
       const next = new Map(pairs);
-      const same =
-        next.size === state.size && pairs.every(([key, value]) => state.get(key) === value);
-      if (same) return;
+      const sameAs = (one: Map<string, string>) =>
+        next.size === one.size && pairs.every(([key, value]) => one.get(key) === value);
+      if (sameAs(state)) return;
+      // Pieces used here show what was done here; what Present tells back of it is older.
+      if (interactive && reported.some(sameAs)) return;
       if (next.size === 0) {
         reset();
         return;
@@ -950,7 +1080,8 @@ export function slidePlayScript(mode: SlidePlayMode, timeScale: number): string 
     source: SLIDE_PLAY_MESSAGE,
     present: SLIDE_PRESENT_SOURCE,
     mode,
-    ms: Math.round(SLIDE_MOTION_DEFAULTS.ms * Math.max(0, Math.min(10, timeScale))),
+    ms: SLIDE_MOTION_DEFAULTS.ms,
+    scale: Math.max(0, Math.min(10, timeScale)),
     easing: SLIDE_EASINGS[SLIDE_MOTION_DEFAULTS.ease],
     waitShown: mode === "present",
   };

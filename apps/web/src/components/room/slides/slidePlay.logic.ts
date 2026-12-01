@@ -36,6 +36,57 @@ export function slidePlaySame(a: SlidePlayState | null, b: SlidePlayState | null
   return right.every(([key, value]) => map.get(key) === value);
 }
 
+/**
+ * What a page in Present heard of the presenter's pieces: every slide's when it came in (`kept`),
+ * then each slide as the presenter shows it (`slides`), newer.
+ */
+export interface SlidePlaysHeard {
+  readonly kept: ReadonlyMap<string, SlidePlayState>;
+  readonly slides: ReadonlyMap<string, SlidePlayState>;
+}
+
+const AT_REST: SlidePlayState = [];
+
+/**
+ * What was heard once every slide's came (`kept`) and the presenter shows `shown`: the same object
+ * when nothing changed. A shown slide without pieces moved is back at rest.
+ */
+export function slidePlaysHeard(
+  heard: SlidePlaysHeard,
+  kept: ReadonlyMap<string, SlidePlayState>,
+  shown: {
+    readonly slideId: string;
+    readonly play?: { readonly slideId: string; readonly state: SlidePlayState } | undefined;
+  } | null,
+): SlidePlaysHeard {
+  const base = heard.kept === kept ? heard : { kept, slides: new Map<string, SlidePlayState>() };
+  if (shown === null) return base;
+  const now = shown.play?.slideId === shown.slideId ? shown.play.state : AT_REST;
+  const before = base.slides.get(shown.slideId) ?? kept.get(shown.slideId) ?? AT_REST;
+  return slidePlaySame(before, now)
+    ? base
+    : { kept, slides: new Map(base.slides).set(shown.slideId, now) };
+}
+
+/**
+ * What a slide's pieces show in Present: the presenter's for someone following them; for the
+ * presenter or someone who stepped away, their own once they used them, else the presenter's;
+ * with nobody presenting, only their own.
+ */
+export function slidePlayFor(
+  slideId: string,
+  from: {
+    readonly heard: SlidePlaysHeard;
+    readonly mine: ReadonlyMap<string, SlidePlayState>;
+    readonly tracking: boolean;
+    readonly alone: boolean;
+  },
+): SlidePlayState {
+  const presenter = from.heard.slides.get(slideId) ?? from.heard.kept.get(slideId);
+  if (from.tracking) return presenter ?? AT_REST;
+  return from.mine.get(slideId) ?? (from.alone ? undefined : presenter) ?? AT_REST;
+}
+
 /** What a slide's page said of its pieces, read as untrusted. */
 export function slidePlayMessage(data: unknown): { readonly state: SlidePlayState } | null {
   if (typeof data !== "object" || data === null) return null;

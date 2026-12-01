@@ -29,6 +29,9 @@ export type RoomSlidePlayAction =
     }
   | { readonly do: "fill"; readonly id: string; readonly colour: string }
   | { readonly do: "text"; readonly id: string }
+  /** Starts or stops a video on the slide; Present plays it, outside the slide. */
+  | { readonly do: "play"; readonly id: string }
+  | { readonly do: "pause"; readonly id: string }
   | { readonly do: "next" }
   | { readonly do: "slide"; readonly number: number }
   | { readonly do: "link" };
@@ -77,6 +80,8 @@ export interface RoomSlidePlaySettings {
   readonly suffix: string;
   readonly places: number;
   readonly onClick: boolean;
+  /** A count runs again each time its slide appears, rather than once a presentation. */
+  readonly again: boolean;
   readonly tabs: ReadonlyArray<RoomSlidePlayTab>;
   readonly open: number;
   readonly spots: ReadonlyArray<RoomSlidePlaySpot>;
@@ -258,6 +263,7 @@ export function roomSlidePlayKit() {
       suffix: text(get("data-tj-suffix"), 8),
       places: Math.round(number(get("data-tj-places"), 0, 3, 0)),
       onClick: (get("data-tj-count-on") ?? "").trim().toLowerCase() === "click",
+      again: get("data-tj-count-again") !== null,
       tabs: kind === "tabs" ? tabsOf(get("data-tj-tabs")) : [],
       open: Math.round(number(get("data-tj-open"), 0, LIMITS.tabsMax - 1, 0)),
       spots: kind === "hotspots" ? spotsOf(get("data-tj-spots")) : [],
@@ -300,8 +306,9 @@ export function roomSlidePlayKit() {
         } else if (verb === "fill" && id !== null) {
           const stored = colour(rest[1]);
           if (stored !== null) action = { do: "fill", id, colour: stored };
-        } else if (verb === "text" && id !== null) action = { do: "text", id };
-        else if (verb === "next" && rest.length === 0) action = { do: "next" };
+        } else if ((verb === "text" || verb === "play" || verb === "pause") && id !== null) {
+          action = { do: verb, id };
+        } else if (verb === "next" && rest.length === 0) action = { do: "next" };
         else if (verb === "slide" && /^\d{1,6}$/.test(rest[0] ?? "")) {
           const at = Number(rest[0]);
           if (at >= 1) action = { do: "slide", number: Math.min(999, at) };
@@ -327,7 +334,9 @@ export function roomSlidePlayKit() {
             if (action.do === "fill") return ["fill", action.id, action.colour].join(" ");
             if (action.do === "slide") return "slide " + String(action.number);
             if (action.do === "next" || action.do === "link") return action.do;
-            if (action.do === "text") return "text " + action.id;
+            if (action.do === "text" || action.do === "play" || action.do === "pause") {
+              return action.do + " " + action.id;
+            }
             return [action.do, action.id, action.effect].join(" ");
           })
           .join(", "),
@@ -387,11 +396,13 @@ export function roomSlidePlayKit() {
   const FILL = "position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box";
   const PANEL = "border-radius:var(--tj-radius);";
   const LABEL = "margin:0;font:600 26px/1.3 var(--tj-body);";
-  /** A picture filling its box, or a quiet panel saying what goes there. */
-  const pictureOr = (src: string | null, part: string, words: string, extra = "") =>
-    src === null
+  /** A picture filling its box, or a quiet panel saying what goes there; checked again here. */
+  const pictureOr = (given: string | null, part: string, words: string, extra = "") => {
+    const src = picture(given);
+    return src === null
       ? `<div data-tj-part="${part}" style="${FILL};display:grid;place-items:center;${PANEL}background:var(--tj-surface);color:var(--tj-muted);font-size:32px${extra}">${escape(words)}</div>`
       : `<img data-tj-part="${part}" src="${escape(src)}" alt="" style="${FILL};object-fit:cover;${PANEL}${extra.replace(/^;/, "")}">`;
+  };
   const PORT_AT: Readonly<Record<string, string>> = {
     right: "right:-24px;top:50%;margin-top:-24px",
     left: "left:-24px;top:50%;margin-top:-24px",
@@ -406,10 +417,11 @@ export function roomSlidePlayKit() {
   const inner = (settings: RoomSlidePlaySettingsLike, state: number | null = null): string => {
     switch (settings.kind) {
       case "connect": {
+        const src = picture(settings.picture);
         const mark =
-          settings.picture === null
+          src === null
             ? `<span style="display:grid;place-items:center;width:136px;height:136px;border-radius:32px;background:var(--tj-ink);color:var(--tj-paper);font:700 80px/1 var(--tj-heading)">${escape((settings.label.trim()[0] ?? "?").toUpperCase())}</span>`
-            : `<img src="${escape(settings.picture)}" alt="" style="width:136px;height:136px;object-fit:contain;border-radius:32px">`;
+            : `<img src="${escape(src)}" alt="" style="width:136px;height:136px;object-fit:contain;border-radius:32px">`;
         const chip =
           settings.chip === ""
             ? ""
@@ -437,7 +449,7 @@ export function roomSlidePlayKit() {
         }
         if (settings.reveal === "cover") {
           return (
-            (settings.picture === null
+            (picture(settings.picture) === null
               ? face("back", settings.back, false, false)
               : pictureOr(settings.picture, "back", "")) +
             face("front", settings.front, true, false)
@@ -597,13 +609,16 @@ export function roomSlidePlayAttributes(
   for (const [field, name] of Object.entries(ATTRIBUTES) as Array<
     [keyof typeof ATTRIBUTES, string]
   >) {
-    const value = settings[field];
+    const given = settings[field];
+    // A picture is kept only at an address a slide may load.
+    const value = field === "picture" || field === "pictureAfter" ? KIT.picture(given) : given;
     const same = empty !== null && empty[field] === value;
     out[name] =
       !KEPT[settings.kind].includes(field) || same || value === null ? null : String(value);
   }
   out["data-tj-next"] = settings.kind === "connect" && settings.next ? "" : null;
   out["data-tj-count-on"] = settings.kind === "count" && settings.onClick ? "click" : null;
+  out["data-tj-count-again"] = settings.kind === "count" && settings.again ? "" : null;
   out["data-tj-tabs"] =
     settings.kind === "tabs"
       ? JSON.stringify(settings.tabs.map((tab) => ({ label: tab.label, text: tab.text })))
@@ -653,13 +668,24 @@ const PIECE_EMPTY =
   /<(div|p)\b((?:[^>"']|"[^"]*"|'[^']*')*?\sdata-tj-play\s*=\s*(?:"[^"]*"|'[^']*')(?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/\1\s*>/gi;
 const ATTRIBUTE = /\s([a-z][a-z0-9-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
+const PIECE_OPEN =
+  /<(div|p)\b((?:[^>"']|"[^"]*"|'[^']*')*?\sdata-tj-play\s*=\s*(?:"[^"]*"|'[^']*')(?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const PICTURE_ATTRIBUTE = /\s(?:data-tj-src|data-tj-src-after)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+
 /**
  * A page as an agent wrote it, with each empty piece's inside drawn from its attributes, as the
- * editor would draw it. A piece already drawn, or one that draws nothing (drag), is left alone.
+ * editor would draw it. A piece already drawn, or one that draws nothing (drag), is left alone. A
+ * picture address a slide may not load is dropped from every piece.
  */
 export function roomSlidePlayFilled(page: string): string {
   if (!page.includes("data-tj-play")) return page;
-  return page.replace(PIECE_EMPTY, (whole, tag: string, attrs: string) => {
+  const checked = page.replace(PIECE_OPEN, (whole, tag: string, attrs: string) => {
+    const kept = attrs.replace(PICTURE_ATTRIBUTE, (one, double?: string, single?: string) =>
+      KIT.picture(decoded(double ?? single ?? "")) === null ? "" : one,
+    );
+    return kept === attrs ? whole : `<${tag}${kept}>`;
+  });
+  return checked.replace(PIECE_EMPTY, (whole, tag: string, attrs: string) => {
     const found = new Map<string, string>();
     for (const match of attrs.matchAll(ATTRIBUTE)) {
       const name = (match[1] ?? "").toLowerCase();

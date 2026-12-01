@@ -51,7 +51,14 @@ import {
   slidePresentKey,
 } from "./slidePresent.logic";
 import { NOTES_SIZES, SlidePresenterView } from "./SlidePresenterView";
-import { type SlidePlayAt, slidePlaySame, type SlidePlayState } from "./slidePlay.logic";
+import {
+  type SlidePlayAt,
+  slidePlayFor,
+  slidePlaySame,
+  type SlidePlaysHeard,
+  slidePlaysHeard,
+  type SlidePlayState,
+} from "./slidePlay.logic";
 import {
   type PresentDrawLink,
   PresentInk,
@@ -87,7 +94,7 @@ const NEAR_BOTTOM = 0.8;
 const PROGRESS_KEY = "tinkjam:present-progress";
 const NO_STROKES: ReadonlyArray<RoomStroke> = [];
 const NOTES_SIZE_KEY = "tinkjam:present-notes-size";
-const NO_PLAY: SlidePlayState = [];
+const NO_PLAYS: ReadonlyMap<string, SlidePlayState> = new Map();
 
 const stored = (key: string): string | null => {
   try {
@@ -298,26 +305,41 @@ export function SlidePresent({
     if (show?.away !== true) setAway(false);
   }
   const tracking = mode === "following" && show !== null && !away;
-  // What the shown slide's interactive pieces show: the presenter's, while following them.
-  const [played, setPlayed] = useState<SlidePlayAt | null>(null);
-  const playHere: SlidePlayState =
-    at === null
-      ? NO_PLAY
-      : tracking
-        ? show.play?.slideId === at.slideId
-          ? show.play.state
-          : NO_PLAY
-        : played?.slideId === at.slideId
-          ? played.state
-          : NO_PLAY;
+  // What each slide's interactive pieces show for the length of the presentation: as this page
+  // left them, and as the presenter did (every slide's when this page came in, then each slide as
+  // they show it). Someone following sees the presenter's; on their own, their own first.
+  const [mine, setMine] = useState(NO_PLAYS);
+  const kept = live?.audience?.plays ?? NO_PLAYS;
+  const [theirs, setTheirs] = useState<SlidePlaysHeard>({ kept, slides: NO_PLAYS });
+  const heard = slidePlaysHeard(theirs, kept, show);
+  if (heard !== theirs) setTheirs(heard);
   const stagePlay =
-    at === null ? null : { slideId: at.slideId, state: playHere, interactive: !tracking };
+    at === null
+      ? null
+      : {
+          states: new Map(
+            deck.map(
+              (slide) =>
+                [
+                  slide.id,
+                  slidePlayFor(slide.id, { heard, mine, tracking, alone: mode === "alone" }),
+                ] as const,
+            ),
+          ),
+          interactive: !tracking,
+        };
   const onPlay = useStableCallback((slideId: string, state: SlidePlayState) => {
     if (tracking) return;
-    setPlayed((now) =>
-      now?.slideId === slideId && slidePlaySame(now.state, state) ? now : { slideId, state },
-    );
+    setMine((now) => {
+      const before = now.get(slideId);
+      return before !== undefined && slidePlaySame(before, state)
+        ? now
+        : new Map(now).set(slideId, state);
+    });
   });
+  // Someone following who clicks a piece is told, once a slide, that the presenter has it.
+  const [heldOn, setHeldOn] = useState<string | null>(null);
+  const hinted = useRef(new Set<string>());
   const established =
     live !== undefined && mode === "presenting" && live.stream !== null && accepted === live.stream;
   // The presenter draws for everyone following; alone, the pen draws for this page only.
@@ -607,13 +629,18 @@ export function SlidePresent({
       else goBack();
     } else if (message.type === "controls") {
       showControls();
+    } else if (message.type === "held") {
+      const slideId = atRef.current?.slideId;
+      if (!tracking || slideId === undefined || hinted.current.has(slideId)) return;
+      hinted.current.add(slideId);
+      setHeldOn(slideId);
     } else if (message.type === "next") {
       if (!tracking) goNext();
     } else if (message.type === "slide") {
       if (!tracking) goNumber(message.number);
     } else if (message.type === "link") {
       (doc.defaultView ?? window).open(message.href, "_blank", "noopener,noreferrer");
-    } else {
+    } else if (message.type === "move") {
       moved(message.y);
     }
   });
@@ -708,16 +735,15 @@ export function SlidePresent({
   const stream = live?.stream ?? null;
   const announcing = live !== undefined && mode === "presenting";
   const [atSlide, atStep, laserX, laserY] = [at?.slideId, at?.step, laserShown?.x, laserShown?.y];
-  // What the presenter's pieces show, sent with their place once they moved from rest.
-  const playSent =
-    !tracking && played !== null && played.slideId === atSlide && played.state.length > 0
-      ? played
-      : null;
+  // What the presenter's pieces on the shown slide show, sent with their place once this page
+  // changed them; left out, the presentation keeps what it had.
+  const playSent = tracking || atSlide === undefined ? undefined : mine.get(atSlide);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host where this presentation is, for everyone following it
   useEffect(() => {
     if (!announcing || stream === null || atSlide === undefined || atStep === undefined) return;
     const laserAt = laserX === undefined || laserY === undefined ? null : { x: laserX, y: laserY };
-    announce({ slideId: atSlide, step: atStep }, laserAt, playSent);
+    const playing = playSent === undefined ? null : { slideId: atSlide, state: playSent };
+    announce({ slideId: atSlide, step: atStep }, laserAt, playing);
   }, [announce, announcing, stream, atSlide, atStep, laserX, laserY, playSent]);
   const stopLive = useStableCallback(() => live?.stop());
   const presentingLive = live !== undefined && mode === "presenting";
@@ -748,6 +774,12 @@ export function SlidePresent({
     const timeout = setTimeout(() => setLiveNotice(null), NOTICE_MS);
     return () => clearTimeout(timeout);
   }, [liveNotice]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hint that the presenter has the pieces goes after a few seconds
+  useEffect(() => {
+    if (heldOn === null) return;
+    const timeout = setTimeout(() => setHeldOn(null), NOTICE_MS);
+    return () => clearTimeout(timeout);
+  }, [heldOn]);
   const takeOver = useStableCallback(() => {
     const from = here();
     if (live === undefined || from === null) return;
@@ -757,6 +789,8 @@ export function SlidePresent({
       setAccepted(sentOn);
       presentedOn.current = sentOn;
       setEndedAway(false);
+      // Taking over goes on from the pieces as the presenter left them.
+      setMine(NO_PLAYS);
       setMode("presenting");
       setAway(false);
       setFollowed(null);
@@ -805,6 +839,19 @@ export function SlidePresent({
       return {
         text: number === undefined ? `${name} is presenting` : `${name} is on slide ${number}`,
         action: { label: "Back to presenter", onClick: () => setAway(false) },
+        fades: false,
+      };
+    }
+    if (mode === "following" && heldOn !== null && heldOn === at?.slideId) {
+      return {
+        text: `${name} is presenting. Step away to try it yourself.`,
+        action: {
+          label: "Step away",
+          onClick: () => {
+            setHeldOn(null);
+            setAway(true);
+          },
+        },
         fades: false,
       };
     }

@@ -1522,7 +1522,8 @@ export class BoardRoom extends DurableObject<Env> {
 
   /**
    * What a page coming into a presentation, or a presentation coming to a slide, needs of its
-   * audience's: the slide's drawing for everyone in it, and the polls and questions for a newcomer.
+   * audience's: the slide's drawing for everyone in it, and the polls, questions and each slide's
+   * interactive pieces for a newcomer, or for everyone when someone else presents now.
    */
   private audienceCatchUp(before: RoomShows, from: OpenStream, deckId: string | null) {
     if (deckId === null) return;
@@ -1535,7 +1536,7 @@ export class BoardRoom extends DurableObject<Env> {
       for (const stream of this.streams) if (watching.has(stream.id)) this.send(stream, frame);
     }
     if (was?.stream !== show.stream) {
-      this.audienceLater({ deckId, polls: true, questions: true });
+      this.audienceLater({ deckId, polls: true, questions: true, plays: true });
       return;
     }
     const followed = before.follows.get(from.id)?.deckId === deckId;
@@ -1543,7 +1544,13 @@ export class BoardRoom extends DurableObject<Env> {
       this.send(from, sseFrame(drawEventFor(this.shows, deckId, show.slideId)));
       this.send(
         from,
-        sseFrame(audienceEventFor(this.shows, deckId, from.id, { polls: true, questions: true })),
+        sseFrame(
+          audienceEventFor(this.shows, deckId, from.id, {
+            polls: true,
+            questions: true,
+            plays: true,
+          }),
+        ),
       );
     }
   }
@@ -1573,6 +1580,7 @@ export class BoardRoom extends DurableObject<Env> {
       deckId: change.deckId,
       polls: change.polls || due?.polls === true,
       questions: change.questions || due?.questions === true,
+      plays: change.plays === true || due?.plays === true,
     });
     this.audienceTimer ??= setTimeout(() => {
       this.audienceTimer = null;

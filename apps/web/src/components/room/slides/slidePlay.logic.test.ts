@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { slidePlayMessage, slidePlayOf, slideTriggerSet } from "./slidePlay.logic";
+import {
+  slidePlayFor,
+  slidePlayMessage,
+  slidePlayOf,
+  type SlidePlaysHeard,
+  slidePlaysHeard,
+  type SlidePlayState,
+  slideTriggerSet,
+} from "./slidePlay.logic";
 
 const page = (children: string) =>
   `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section>\n${children}\n</section></body></html>`;
@@ -43,6 +51,17 @@ describe("slideTriggerSet", () => {
     const cleared = slideTriggerSet(after.body, 0, { groups: [] });
     if (!cleared.ok) throw new Error(cleared.reason);
     expect(slidePlayOf(cleared.body).map((one) => one.index)).toEqual([2]);
+
+    // "This": an element that acts on itself gets one id, its own.
+    const itself = slideTriggerSet(body, 0, {
+      groups: [[{ do: "move", id: "@0", x: 0, y: -80, scale: 1, rotate: 0 }]],
+    });
+    if (!itself.ok) throw new Error(itself.reason);
+    const self = slidePlayOf(itself.body)[0];
+    expect(self?.id).toMatch(/^[a-z0-9]{8}$/);
+    expect(self?.groups).toEqual([
+      [{ do: "move", id: self?.id, x: 0, y: -80, scale: 1, rotate: 0 }],
+    ]);
   });
 
   it("makes an element draggable or a drop zone, and back", () => {
@@ -76,5 +95,46 @@ describe("slidePlayMessage", () => {
     expect(slidePlayMessage({ source, type: "state", state: [["ab12cd", "<b>"]] })).toBeNull();
     expect(slidePlayMessage({ source: "other", type: "state", state: [] })).toBeNull();
     expect(slidePlayMessage({ source, type: "run", id: "ab12cd" })).toBeNull();
+  });
+});
+
+describe("slidePlayFor", () => {
+  const linked: SlidePlayState = [["tile01", "tile02"]];
+  const flipped: SlidePlayState = [["card01", "1"]];
+  const tab: SlidePlayState = [["tabs01", "1"]];
+  const none = new Map<string, SlidePlayState>();
+
+  it("shows a late follower every slide as the presenter left it, and keeps up as they go", () => {
+    // Ben comes in while Ada is on s7: every slide's pieces come at once, then s7 as she shows it.
+    const kept = new Map([
+      ["s1", linked],
+      ["s2", flipped],
+    ]);
+    let heard: SlidePlaysHeard = slidePlaysHeard({ kept: none, slides: none }, kept, {
+      slideId: "s7",
+      play: { slideId: "s7", state: tab },
+    });
+    const ben = (slideId: string, tracking = true, mine = none) =>
+      slidePlayFor(slideId, { heard, mine, tracking, alone: false });
+    expect([ben("s1"), ben("s2"), ben("s7"), ben("s3")]).toEqual([linked, flipped, tab, []]);
+    // Stepping back to s2 on his own, Ben still sees Ada's card turned, until he uses it himself.
+    expect(ben("s2", false)).toEqual(flipped);
+    expect(ben("s2", false, new Map([["s2", []]]))).toEqual([]);
+    // Ada goes back to s2 and turns the card back: it is at rest for Ben too.
+    heard = slidePlaysHeard(heard, kept, { slideId: "s2" });
+    expect(ben("s2")).toEqual([]);
+    expect(slidePlaysHeard(heard, kept, { slideId: "s2" })).toBe(heard);
+    // A new presentation's pieces replace all that was heard.
+    heard = slidePlaysHeard(heard, none, null);
+    expect([ben("s1"), ben("s2"), ben("s7")]).toEqual([[], [], []]);
+  });
+
+  it("shows only someone's own pieces while nobody presents", () => {
+    const heard = { kept: new Map([["s1", linked]]), slides: none };
+    const mine = new Map([["s2", flipped]]);
+    expect(slidePlayFor("s1", { heard, mine, tracking: false, alone: true })).toEqual([]);
+    expect(slidePlayFor("s2", { heard, mine, tracking: false, alone: true })).toEqual(flipped);
+    // Presenting, a slide not used yet shows the pieces as the presentation kept them.
+    expect(slidePlayFor("s1", { heard, mine, tracking: false, alone: false })).toEqual(linked);
   });
 });

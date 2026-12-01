@@ -5,12 +5,14 @@ import {
   type RoomSlidePlaySettings,
 } from "@t3tools/shared/roomSlidePlay";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
 import { ChoiceField, FieldRow, LabelledField, NumberField, PanelSection } from "./SlideFields";
+import { SLIDE_PLAY_KIT } from "./slidePlay.logic";
+import type { SlidePictureUpload } from "./slidePicture";
 
 /** What the slide editor's frame needs to change a piece: its attributes and what it draws. */
 export const slidePlayChange = (settings: RoomSlidePlaySettings) => ({
@@ -38,23 +40,25 @@ const COLOURS = [
   { value: "note-4", label: "Pink note" },
 ] as const;
 
-/** Words typed in a small field, applied on Enter or on leaving it. */
+/** Words typed in a small field, applied on Enter or on leaving it; kept when `onCommit` refuses. */
 function WordsField({
   label,
   value,
   most,
   placeholder,
+  invalid,
   onCommit,
 }: {
   readonly label: string;
   readonly value: string;
   readonly most: number;
   readonly placeholder?: string;
-  readonly onCommit: (value: string) => void;
+  readonly invalid?: boolean;
+  readonly onCommit: (value: string) => boolean | void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
-    if (draft !== null && draft.trim() !== value) onCommit(draft.trim());
+    if (draft !== null && draft.trim() !== value && onCommit(draft.trim()) === false) return;
     setDraft(null);
   };
   return (
@@ -62,6 +66,7 @@ function WordsField({
       nativeInput
       size="compact"
       aria-label={label}
+      aria-invalid={invalid === true ? true : undefined}
       maxLength={most}
       placeholder={placeholder}
       value={draft ?? value}
@@ -89,26 +94,85 @@ function Words(props: {
   );
 }
 
-/** A picture's address; empty for none. */
+/** Keeps an image file with the board, ready for a piece: its address, or what went wrong. */
+export type SlidePlayPictureUpload = (file: File) => ReturnType<SlidePictureUpload>;
+
+const PICTURE_REFUSED = "Use an image address that starts with https://";
+
+/**
+ * A picture's address, empty for none, or a file kept with the board. Only an address a slide may
+ * load is ever written; another stays in the field with the reason.
+ */
 function Picture({
   label,
   value,
   onCommit,
+  onUpload,
 }: {
   readonly label: string;
   readonly value: string | null;
   readonly onCommit: (value: string | null) => void;
+  readonly onUpload: SlidePlayPictureUpload | undefined;
 }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const upload = async (file: File) => {
+    if (onUpload === undefined) return;
+    setAdding(true);
+    setProblem(null);
+    const kept = await onUpload(file);
+    setAdding(false);
+    const src = "src" in kept ? SLIDE_PLAY_KIT.picture(kept.src) : null;
+    if (src === null) setProblem("problem" in kept ? kept.problem : PICTURE_REFUSED);
+    else onCommit(src);
+  };
   return (
-    <LabelledField label={label}>
-      <WordsField
-        label={`${label} address`}
-        value={value ?? ""}
-        most={2048}
-        placeholder="https://"
-        onCommit={(typed) => onCommit(typed === "" ? null : typed)}
-      />
-    </LabelledField>
+    <>
+      <LabelledField label={label}>
+        <WordsField
+          label={`${label} address`}
+          value={value ?? ""}
+          most={2048}
+          placeholder="https://"
+          invalid={problem !== null}
+          onCommit={(typed) => {
+            const src = typed === "" ? null : SLIDE_PLAY_KIT.picture(typed);
+            if (typed !== "" && src === null) {
+              setProblem(PICTURE_REFUSED);
+              return false;
+            }
+            setProblem(null);
+            onCommit(src);
+          }}
+        />
+      </LabelledField>
+      {onUpload === undefined ? null : (
+        <>
+          <Button
+            size="compact"
+            variant="outline"
+            disabled={adding}
+            onClick={() => fileRef.current?.click()}
+          >
+            {adding ? "Adding the image…" : "Choose an image file"}
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            aria-label={`${label} file`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file !== undefined) void upload(file);
+            }}
+          />
+        </>
+      )}
+      {problem === null ? null : <p className="text-xs text-destructive-foreground">{problem}</p>}
+    </>
   );
 }
 
@@ -116,26 +180,35 @@ function Picture({
 export function SlidePlayDesign({
   settings,
   onChange,
+  onUpload,
 }: {
   readonly settings: RoomSlidePlaySettings;
   readonly onChange: (settings: RoomSlidePlaySettings) => void;
+  /** Keeps a picture file with the board; absent where pictures go by address only. */
+  readonly onUpload?: SlidePlayPictureUpload | undefined;
 }) {
   const set = (patch: Partial<RoomSlidePlaySettings>) => onChange({ ...settings, ...patch });
   return (
     <PanelSection title={SLIDE_PLAY_TITLES[settings.kind]}>
-      {settings.kind === "connect" ? <ConnectFields settings={settings} set={set} /> : null}
-      {settings.kind === "reveal" ? <RevealFields settings={settings} set={set} /> : null}
+      {settings.kind === "connect" ? (
+        <ConnectFields settings={settings} set={set} onUpload={onUpload} />
+      ) : null}
+      {settings.kind === "reveal" ? (
+        <RevealFields settings={settings} set={set} onUpload={onUpload} />
+      ) : null}
       {settings.kind === "compare" ? (
         <>
           <Picture
             label="Before"
             value={settings.picture}
             onCommit={(picture) => set({ picture })}
+            onUpload={onUpload}
           />
           <Picture
             label="After"
             value={settings.pictureAfter}
             onCommit={(pictureAfter) => set({ pictureAfter })}
+            onUpload={onUpload}
           />
           <Words
             label="Left label"
@@ -163,8 +236,12 @@ export function SlidePlayDesign({
       ) : null}
       {settings.kind === "count" ? <CountFields settings={settings} set={set} /> : null}
       {settings.kind === "tabs" ? <TabsFields settings={settings} set={set} /> : null}
-      {settings.kind === "hotspots" ? <HotspotFields settings={settings} set={set} /> : null}
-      <p className="text-xs text-muted-foreground">Works while presenting.</p>
+      {settings.kind === "hotspots" ? (
+        <HotspotFields settings={settings} set={set} onUpload={onUpload} />
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        Works while presenting, and stays as it was left when you come back to this slide.
+      </p>
     </PanelSection>
   );
 }
@@ -172,9 +249,10 @@ export function SlidePlayDesign({
 interface FieldsProps {
   readonly settings: RoomSlidePlaySettings;
   readonly set: (patch: Partial<RoomSlidePlaySettings>) => void;
+  readonly onUpload?: SlidePlayPictureUpload | undefined;
 }
 
-function ConnectFields({ settings, set }: FieldsProps) {
+function ConnectFields({ settings, set, onUpload }: FieldsProps) {
   return (
     <>
       <Words
@@ -183,7 +261,12 @@ function ConnectFields({ settings, set }: FieldsProps) {
         most={ROOM_SLIDE_PLAY_LIMITS.label}
         onCommit={(label) => set({ label })}
       />
-      <Picture label="Picture" value={settings.picture} onCommit={(picture) => set({ picture })} />
+      <Picture
+        label="Picture"
+        value={settings.picture}
+        onCommit={(picture) => set({ picture })}
+        onUpload={onUpload}
+      />
       <Words label="Before" value={settings.before} onCommit={(before) => set({ before })} />
       <Words label="After" value={settings.after} onCommit={(after) => set({ after })} />
       <Words
@@ -242,7 +325,7 @@ function ConnectFields({ settings, set }: FieldsProps) {
   );
 }
 
-function RevealFields({ settings, set }: FieldsProps) {
+function RevealFields({ settings, set, onUpload }: FieldsProps) {
   return (
     <>
       <LabelledField label="Style">
@@ -276,6 +359,7 @@ function RevealFields({ settings, set }: FieldsProps) {
           label="Picture"
           value={settings.picture}
           onCommit={(picture) => set({ picture })}
+          onUpload={onUpload}
         />
       )}
     </>
@@ -353,6 +437,12 @@ function CountFields({ settings, set }: FieldsProps) {
           onPick={(on) => set({ onClick: on === "click" })}
         />
       </LabelledField>
+      {settings.onClick ? null : (
+        <label className="flex items-center justify-between gap-2 text-xs">
+          Count again each time the slide is shown
+          <Switch size="sm" checked={settings.again} onCheckedChange={(again) => set({ again })} />
+        </label>
+      )}
     </>
   );
 }
@@ -419,13 +509,18 @@ function TabsFields({ settings, set }: FieldsProps) {
   );
 }
 
-function HotspotFields({ settings, set }: FieldsProps) {
+function HotspotFields({ settings, set, onUpload }: FieldsProps) {
   const spots = settings.spots;
   const change = (at: number, patch: Partial<RoomSlidePlaySettings["spots"][number]>) =>
     set({ spots: spots.map((spot, index) => (index === at ? { ...spot, ...patch } : spot)) });
   return (
     <>
-      <Picture label="Picture" value={settings.picture} onCommit={(picture) => set({ picture })} />
+      <Picture
+        label="Picture"
+        value={settings.picture}
+        onCommit={(picture) => set({ picture })}
+        onUpload={onUpload}
+      />
       {spots.map((spot, at) => (
         // oxlint-disable-next-line react/no-array-index-key -- dots are numbered by their place
         <div key={at} className="flex flex-col gap-1 rounded-md border border-border p-1.5">
