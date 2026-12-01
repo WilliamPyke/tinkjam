@@ -6,6 +6,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import "../../../index.css";
 
+import { createAgentActivityStore } from "../AgentCursors";
 import { newBoardSlide } from "../boardSlide.logic";
 import type { LiveEditLink } from "./liveEditing";
 import { SLIDE_CLIP_MIME, slideClipWrite } from "./slideClipboard.logic";
@@ -1973,5 +1974,38 @@ describe("SlideEditor rail", () => {
     );
     expect(uploadPicture).toHaveBeenCalledTimes(1);
     expect(video?.querySelector("img")?.getAttribute("src")).toBe(kept);
+  });
+});
+
+describe("SlideEditor agents at work", () => {
+  it("shows an agent's reply landing on the open slide without touching the slide", async () => {
+    const agents = createAgentActivityStore();
+    agents.setWho((boxId) => ({
+      boxId,
+      key: `agent-box:${boxId}`,
+      name: "Maya's Claude",
+      color: "var(--person-1)",
+      icon: null,
+    }));
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ agents, onWrite }));
+    await expect.element(page.getByRole("heading", { name: "Launch deck" })).toBeVisible();
+    const after = FILLED.replace(
+      "</h1>",
+      '</h1>\n<p style="position:absolute;left:200px;top:900px;width:600px;margin:0">Added</p>',
+    );
+    agents.push([
+      { boxId: "box", kind: "filled", ref: "note:one", pages: { before: FILLED, after } },
+    ]);
+    await expect.element(page.getByRole("button", { name: "Follow Maya's Claude" })).toBeVisible();
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-slide-agent-cursor]")?.textContent).toBe(
+        "Maya's Claude",
+      );
+      expect(document.querySelector("[data-slide-agent-highlight]")).not.toBeNull();
+    });
+    expect(document.querySelector('[data-slide-thumb-agent="box"]')).not.toBeNull();
+    expect(onWrite).not.toHaveBeenCalled();
   });
 });

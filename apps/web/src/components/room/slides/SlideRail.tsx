@@ -10,6 +10,7 @@ import { boardSlideTitle } from "../boardSlide.logic";
 import { useNearRows } from "../LiveFrames";
 import { slideSkipped } from "./slidePresent.logic";
 import { RailPeople, type SlideEditLive } from "./liveEditing";
+import { RailAgent, type SlideAgentsLink } from "./SlideAgents";
 import { SlideCommentCount } from "./SlideComments";
 import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
@@ -53,6 +54,7 @@ export function SlideRail({
   onPickLayout,
   picking,
   live,
+  agents,
   commentCounts,
   set,
 }: {
@@ -72,6 +74,8 @@ export function SlideRail({
   readonly picking: boolean;
   /** Who else has the deck open, drawn on the tiles of the slides they are on. */
   readonly live?: SlideEditLive | undefined;
+  /** Agents' replies, marked on the tiles of the slides they just rewrote. */
+  readonly agents?: SlideAgentsLink | undefined;
   /** How many open comments each slide has. */
   readonly commentCounts?: ReadonlyMap<string, number> | undefined;
   readonly set?: SlideRailSet | undefined;
@@ -172,6 +176,7 @@ export function SlideRail({
                     </span>
                   ) : null}
                   <RailPeople live={live} slideId={slide.id} />
+                  <RailAgent agents={agents} slideId={slide.id} />
                   <SlideCommentCount
                     count={commentCounts?.get(slide.id)}
                     className="absolute right-1 bottom-1"

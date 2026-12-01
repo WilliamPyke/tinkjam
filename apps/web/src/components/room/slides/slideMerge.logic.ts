@@ -318,6 +318,18 @@ export function slideElementsMerged(
   };
 }
 
+/** The elements of `after` that are new or changed since `before`, followed as a merge does. */
+export function slideElementsChanged(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): ReadonlyArray<number> {
+  const match = matchesOf(before, after);
+  return after.flatMap((html, index) => {
+    const was = match[index] ?? -1;
+    return was === -1 || before[was] !== html ? [index] : [];
+  });
+}
+
 /** Whether the content of the slide's element at `index` differs between two versions. */
 export function slideElementContentChanged(before: string, after: string, index: number) {
   const contentOf = (body: string) =>

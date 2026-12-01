@@ -361,6 +361,13 @@ import { WhatItDoes, WhyNot } from "./RoomBoardWhy";
 import { BoardHistoryButtons } from "./RoomBoardHistory";
 import { AddReaction, ReactionChips } from "./RoomBoardReactions";
 import { CatchUpMark, CatchUpPill, useBoardCatchUp } from "./BoardCatchUp";
+import {
+  AgentCursorsLayer,
+  AgentsAtWorkButton,
+  useAgentActivity,
+  useAgentsAtWork,
+} from "./AgentCursors";
+import { boardAgentKeyBox } from "./agentActivity.logic";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
   AgentWorkMark,
@@ -2069,6 +2076,15 @@ export function RoomBoard({
     cards === undefined && holds.agents ? boardThreadBoxes(shown, MAIN_BOX_TITLE, holds.room) : [];
   // Where an agent is working: the cards its turn just added or changed, in its box's colour.
   const agentWork = useBoardAgentWork(room === null ? null : (shown.agentTurns ?? NO_AGENT_TURNS));
+  // With agents at work shown, their cursors and the cards' own animations say who changed what.
+  const [agentsAtWork, toggleAgentsAtWork] = useAgentsAtWork();
+  const agentActivity = useAgentActivity({
+    board: room === null || cards !== undefined ? null : shown,
+    boxes: threadBoxes,
+    people,
+    guests,
+    enabled: agentsAtWork,
+  });
   const agentWorkOf = (noteId: string) => {
     const work = agentWork.get(noteId);
     if (work === undefined) return undefined;
@@ -3524,7 +3540,10 @@ export function RoomBoard({
     });
     send({ kind: "note", id }, value);
     lastCard.current = noteRef(id);
-    if (fields.kind === undefined && value.text === "") justAdded.current = id;
+    if (fields.kind === undefined && value.text === "") {
+      justAdded.current = id;
+      agentActivity.store.setDown(id);
+    }
     const size = boardNewNoteSize(fields.kind, fields.url);
     const rect = { x: value.x, y: value.y, width: size.w, height: size.h };
     // A card put where a finger pointed stays under it: the keyboard, once it opens, moves the board.
@@ -4149,7 +4168,10 @@ export function RoomBoard({
     });
     send({ kind: "note", id }, value);
     lastCard.current = noteRef(id);
-    if (note.kind === undefined) justAdded.current = id;
+    if (note.kind === undefined) {
+      justAdded.current = id;
+      agentActivity.store.setDown(id);
+    }
     setSelection(new Set([noteRef(id)]));
     reveal({ x: value.x, y: value.y, width: size.w, height: size.h }, true);
     return id;
@@ -6382,6 +6404,7 @@ export function RoomBoard({
   };
 
   const personName = (person: string) =>
+    agentActivity.nameOf(person) ??
     boardPersonName(people, person === boardPersonKey(undefined) ? undefined : person);
   const followView = useStableCallback((viewport: RoomBoardViewport) => {
     const area = boardAreaOf(surfaceRef.current);
@@ -7677,6 +7700,12 @@ export function RoomBoard({
                   {minimapShown ? "Hide minimap" : "Show minimap"}
                 </TooltipPopup>
               </Tooltip>
+              {cards === undefined && room !== null && holds.agents ? (
+                <AgentsAtWorkButton
+                  shown={agentsAtWork}
+                  onToggle={() => thenBoard(toggleAgentsAtWork)}
+                />
+              ) : null}
               {cards === undefined && room !== null ? <LineLegend /> : null}
             </BoardFloat>
           </div>
@@ -8582,7 +8611,7 @@ export function RoomBoard({
                       onFramePage={framePage}
                       onReact={reactTo}
                       changedLabel={catchUpLabels.get(note.id)}
-                      agentWork={agentWorkOf(note.id)}
+                      agentWork={agentsAtWork ? undefined : agentWorkOf(note.id)}
                       agentStatus={noteStatusChip(note)}
                       agentDone={noteStatusOf(note)?.state === "done"}
                       compact={view.zoom < COMPACT_CARD_ZOOM}
@@ -8753,6 +8782,14 @@ export function RoomBoard({
                   )}
                 </svg>
                 <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
+                <AgentCursorsLayer
+                  activity={agentActivity}
+                  following={follow.following}
+                  onFollow={follow.onFollow}
+                  onView={follow.onView}
+                  onGone={follow.onGone}
+                  zoom={view.zoom}
+                />
               </div>
             </BoardScaleContext>
           </BoardSelectionContext>
@@ -9122,6 +9159,7 @@ export function RoomBoard({
               slideExport.start(kind, slideEditorDeck.title, deckSlides(slideEditorDeck))
             }
             exportPanel={slideExport.panel}
+            agents={agentsAtWork ? agentActivity.store : undefined}
             onClose={() => setSlideEditor(null)}
           />
         )}
@@ -10835,7 +10873,7 @@ export function RoomCursors({
   const [x, y, zoom] = [followed?.x, followed?.y, followed?.zoom];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves this board to the followed person's view, which arrives on the room's live stream
   useEffect(() => {
-    if (following === null) return;
+    if (following === null || boardAgentKeyBox(following) !== null) return;
     if (x === undefined || y === undefined || zoom === undefined) onGone();
     else onView({ x, y, zoom });
   }, [following, x, y, zoom, onGone, onView]);

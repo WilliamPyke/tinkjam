@@ -11,7 +11,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import "../../index.css";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
@@ -20,6 +20,8 @@ import "../CommandPalette";
 import { CommandPalette } from "../CommandPaletteHost";
 import { toastManager } from "../ui/toast";
 
+import { AGENT_EFFECTS_MAX, AGENT_LINGER_MS, AGENT_STEP_MS } from "./AgentCursors";
+import { AGENT_STEPS_MAX } from "./agentActivity.logic";
 import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
 import { RoomBoard, RoomCursors } from "./RoomBoard";
 import { slideLayoutPage } from "./slides/slideLayouts";
@@ -3562,5 +3564,145 @@ describe("RoomBoard copy and paste", () => {
         .slice(2)
         .map(({ text }) => text),
     ).toEqual(["First", "Second"]);
+  });
+});
+
+describe("RoomBoard agents at work", () => {
+  const maya = GuestId.make("maya");
+  const box: RoomBoardNote = {
+    id: "box",
+    text: "Pricing",
+    x: 0,
+    y: 0,
+    kind: "thread",
+    guestId: maya,
+  };
+  const turnAt = "2026-12-01T10:00:00.000Z";
+  /** The board as Maya's agent left it, having added these cards in one go. */
+  const agentBoard = (added: ReadonlyArray<RoomBoardNote>) => (
+    <RoomBoard
+      title="Launch"
+      room={{
+        messages: [],
+        guests: [{ id: maya, name: "Maya", joinedAt: turnAt }],
+        board: {
+          positions: {},
+          notes: [box, ...added],
+          ...(added.length === 0
+            ? {}
+            : {
+                agentTurns: [
+                  {
+                    id: "run",
+                    boxId: "box",
+                    guestId: maya,
+                    model: "Claude Sonnet 4.5",
+                    at: turnAt,
+                    cards: added.map((note) => ({
+                      id: note.id,
+                      after: { text: note.text, x: note.x, y: note.y },
+                    })),
+                  },
+                ],
+              }),
+        },
+      }}
+      online={[]}
+      messages={[]}
+      viewer={null}
+      ownerName={undefined}
+      cursorLayer={null}
+      onOpenThread={() => {}}
+      onOpenReply={() => {}}
+      onChange={async () => true}
+      onCursor={undefined}
+      onUseNote={undefined}
+    />
+  );
+  const cardsAdded = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `idea-${index}`,
+      text: `Idea ${index}`,
+      x: 400 + (index % 10) * 220,
+      y: Math.floor(index / 10) * 160,
+    }));
+  const setup = () => {
+    localStorage.removeItem("t3code.roomBoardAgentsAtWork");
+    localStorage.setItem(
+      "t3code:board-guide:v2",
+      JSON.stringify({ owner: null, hidden: true, collapsed: false, done: [] }),
+    );
+  };
+  const cardOf = (id: string) => document.querySelector(`[data-board-item="note:${id}"]`)!;
+  const finishAnimations = () => {
+    for (const animation of document.getAnimations()) animation.finish();
+  };
+
+  it("shows the agent's cursor at a card it added, sets the card down once, then rests", async () => {
+    setup();
+    await using screen = await render(agentBoard([]), { container: sizedContainer() });
+    const [idea] = cardsAdded(1);
+    await screen.rerender(agentBoard([idea!]));
+    await expect
+      .element(screen.getByRole("button", { name: "Follow Maya's Claude" }))
+      .toBeInTheDocument();
+    const card = cardOf("idea-0");
+    expect(card.getAnimations()).toHaveLength(1);
+    // An animation that never ends cannot be finished: this throws for one.
+    finishAnimations();
+    expect(card.getAnimations()).toHaveLength(0);
+    expect(document.getAnimations()).toHaveLength(0);
+    expect(screen.container.querySelector('[data-agent-cursor="box"]')).not.toBeNull();
+  });
+
+  it("plays a burst of fifty changes as a few, and leaves nothing animating once it settles", async () => {
+    setup();
+    await using screen = await render(agentBoard([]), { container: sizedContainer() });
+    using _clock = fakeTimers();
+    await screen.rerender(agentBoard(cardsAdded(50)));
+    await expect
+      .element(screen.getByRole("button", { name: "Follow Maya's Claude" }))
+      .toBeInTheDocument();
+    // The cursor's own glide may run beside the cards' animations.
+    expect(document.getAnimations().length).toBeGreaterThan(0);
+    expect(document.getAnimations().length).toBeLessThanOrEqual(AGENT_EFFECTS_MAX + 1);
+    for (let step = 0; step < AGENT_STEPS_MAX + 1; step += 1) {
+      vi.advanceTimersByTime(AGENT_STEP_MS);
+      expect(document.getAnimations().length).toBeLessThanOrEqual(AGENT_EFFECTS_MAX + 1);
+      finishAnimations();
+    }
+    vi.advanceTimersByTime(AGENT_LINGER_MS);
+    finishAnimations();
+    vi.advanceTimersByTime(AGENT_LINGER_MS);
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("[data-agent-cursor]")).toBeNull(),
+    );
+    expect(document.getAnimations()).toHaveLength(0);
+  });
+
+  it("only outlines what an agent added when motion is reduced", async () => {
+    setup();
+    using _still = stillMotion();
+    await using screen = await render(agentBoard([]), { container: sizedContainer() });
+    await screen.rerender(agentBoard(cardsAdded(1)));
+    await expect
+      .element(screen.getByRole("button", { name: "Follow Maya's Claude" }))
+      .toBeInTheDocument();
+    expect(cardOf("idea-0").getAnimations()).toHaveLength(0);
+    expect(screen.container.querySelector('[data-agent-effect="highlight"]')).not.toBeNull();
+  });
+
+  it("shows agents' changes as before when this person turns agents at work off", async () => {
+    setup();
+    await using screen = await render(agentBoard([]), { container: sizedContainer() });
+    const toggle = screen.getByRole("button", { name: "Show agents at work" });
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(toggle);
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await screen.rerender(agentBoard(cardsAdded(1)));
+    await expect.element(screen.getByText("Maya's agent worked here")).toBeInTheDocument();
+    expect(screen.container.querySelector("[data-agent-cursor]")).toBeNull();
+    expect(cardOf("idea-0").getAnimations()).toHaveLength(0);
+    expect(localStorage.getItem("t3code.roomBoardAgentsAtWork")).toBe("false");
   });
 });

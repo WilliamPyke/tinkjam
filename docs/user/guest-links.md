@@ -244,8 +244,18 @@ on, a new box's too. The cards go with that one prompt along lines into the box,
 drawn them, so everyone sees what the agent was given. Escape or clicking away closes it with
 nothing changed. It closes as soon as you send; if the prompt cannot be sent, the lines (and a box
 added for it) come off again and it opens again with what you typed. A guest's ask follows the same
-rules as their box: it may wait for the owner. While an agent adds or changes cards, each one
-briefly shows an outline in its box's colour with the box's name.
+rules as their box: it may wait for the owner.
+
+While an agent works on the board, everyone watching sees it: a cursor in its box's colour, named
+for whose agent it is ("Maya's Claude", or "Sam's agent" when the board cannot tell which), rests on
+its box while it works and goes to each thing it adds or changes, in order. A card it adds is set
+down in place, one it moves glides there, one it changes is outlined in its colour, a line it draws
+fades in as a dot runs along it, and a page or slide its reply fills is wiped clear to show the
+new one. A long run of changes shows its first few and its last. The cursor fades a few seconds
+after the agent stops. Click its name to follow what that agent changes, as you follow a person.
+To turn this off, press the robot button beside the zoom controls (**Show agents at work**); the
+board remembers it for you, and changes then appear with a brief outline and the box's name. With
+reduced motion set on your device, nothing moves: changed cards are only outlined.
 
 The box, or the board's thread card, then says what its last turn did, such as "Added 4 tasks and
 1 section", with **Show on board** to select those cards. The owner and whoever asked for the turn
@@ -522,6 +532,11 @@ On a board in the cloud you see who else has the deck open in the editor. Their 
 the top bar, where pressing one opens the slide they are on, and on that slide in the list down
 the side. On your open slide, what they selected is outlined in their colour with their name, it
 says "is typing" while they type in it, and their pointer moves as on the board.
+
+When an agent's reply rewrites slides of the deck you have open, its mark shows in the top bar and
+on those slides in the list down the side. On your open slide its cursor visits each thing the
+reply changed, outlining it a moment. None of this touches what you are editing. Press the agent's
+mark in the top bar to follow it: the editor then opens each slide that agent rewrites.
 
 To comment on part of a slide, choose **Comment** in the editor's top bar (or press C), click a
 spot or something on the slide, write, and press Enter. A numbered pin in your colour marks it: a

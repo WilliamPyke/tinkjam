@@ -123,6 +123,7 @@ import {
   othersOnSlide,
   useEditPresence,
 } from "./liveEditing";
+import { EditorAgents, SlideAgentLayer, type SlideAgentsLink } from "./SlideAgents";
 import { slideClashNotice, slideElementContentChanged } from "./slideMerge.logic";
 import { slideClipboardOf, slideLookKept } from "./slideClipboard";
 import { SlideRail, type SlideRailSet } from "./SlideRail";
@@ -242,6 +243,8 @@ export interface SlideEditorProps {
   readonly polls?: boolean;
   /** The board, naming the unsaved pages this browser keeps for its slides. Absent: none kept. */
   readonly draftsFor?: string | undefined;
+  /** Agents' replies as they land on the deck's slides, where the board shows agents at work. */
+  readonly agents?: SlideAgentsLink | undefined;
 }
 
 const DRAFT_OFFER = "You had changes on this slide that were not saved. Restore them?";
@@ -379,6 +382,7 @@ export function SlideEditor({
   comments,
   polls = false,
   draftsFor,
+  agents,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -1764,6 +1768,7 @@ export function SlideEditor({
               ]}
             />
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
+              <EditorAgents agents={agents} slides={slides} onOpen={open} />
               <EditorPeople live={live} slides={slides} onOpen={open} />
               <SlideThemeMenu
                 themeId={deckTheme}
@@ -1913,6 +1918,7 @@ export function SlideEditor({
               onPickLayout={() => setPicking((was) => !was)}
               picking={picking}
               live={live}
+              agents={agents}
               commentCounts={commentCounts}
               set={railSet}
             />
@@ -1975,6 +1981,13 @@ export function SlideEditor({
                 </div>
                 <SlidePresenceLayer
                   live={live}
+                  slideId={slideId}
+                  left={slideLeft}
+                  top={slideTop}
+                  scale={scale}
+                />
+                <SlideAgentLayer
+                  agents={agents}
                   slideId={slideId}
                   left={slideLeft}
                   top={slideTop}
