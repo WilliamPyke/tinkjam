@@ -3,6 +3,7 @@ import {
   type GuestPresentRequest,
   ROOM_PRESENT_REACT_LIMIT,
   type RoomPresenting,
+  type RoomPresentPlay,
   type RoomPresentingEvent,
   type RoomDrawEvent,
   type RoomReactionEvent,
@@ -41,6 +42,8 @@ interface Show {
   readonly slideId: string;
   readonly step: number;
   readonly laser?: { readonly x: number; readonly y: number };
+  /** What the shown slide's interactive pieces show, when any moved from rest. */
+  readonly play?: RoomPresentPlay;
   /** How long the presenter's page was away before, in ms, toward `AWAY_TOTAL_MS`. */
   readonly awayMs: number;
   /** While the presenter's page is away: when it went, and when the presentation ends. */
@@ -121,7 +124,8 @@ const sameShow = (left: Show | undefined, right: Show) =>
   left.slideId === right.slideId &&
   left.step === right.step &&
   left.laser?.x === right.laser?.x &&
-  left.laser?.y === right.laser?.y;
+  left.laser?.y === right.laser?.y &&
+  JSON.stringify(left.play ?? null) === JSON.stringify(right.play ?? null);
 
 /** The shows without those of decks in `ended`, and nobody following those decks. */
 function withoutShows(live: RoomShows, ended: ReadonlyArray<string>, sent: Sent): RoomShows {
@@ -185,6 +189,12 @@ export function presentRequest(
         slideId: request.at.slideId,
         step: request.at.step,
         ...(request.laser == null ? {} : { laser: request.laser }),
+        // Only the shown slide's pieces, and only once they moved from rest.
+        ...(request.play === undefined ||
+        request.play.slideId !== request.at.slideId ||
+        request.play.state.length === 0
+          ? {}
+          : { play: request.play }),
         awayMs:
           current === undefined || (!mine && !back)
             ? 0
@@ -292,6 +302,7 @@ export function withoutStream(
         stream: show.stream,
         slideId: show.slideId,
         step: show.step,
+        ...(show.play === undefined ? {} : { play: show.play }),
         awayMs: show.awayMs,
         away: { since: now, until: now + Math.min(AWAY_GRACE_MS, left) },
       });
@@ -344,6 +355,7 @@ export function presentingEventFor(live: RoomShows, stream?: string): RoomPresen
         slideId: show.slideId,
         step: show.step,
         ...(show.laser === undefined ? {} : { laser: show.laser }),
+        ...(show.play === undefined ? {} : { play: show.play }),
         followers: followers.size,
         ...(show.away === undefined ? {} : { away: true as const }),
       };

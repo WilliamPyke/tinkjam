@@ -9,6 +9,7 @@ import {
   type SlidePresentFrameMessage,
   slidePresentPage,
 } from "./slidePresent.logic";
+import type { SlidePlayState } from "./slidePlay.logic";
 import { SlideStageDriver } from "./slideStageDriver";
 import { SlideVideoLayer } from "./SlideVideoLayer";
 
@@ -45,6 +46,8 @@ export function SlideStage({
   onSettled,
   onFrame,
   onPointer,
+  play = null,
+  onPlay,
   overlay,
   className,
   style,
@@ -67,6 +70,14 @@ export function SlideStage({
   readonly onFrame?: (message: SlidePresentFrameMessage) => void;
   /** With this, the stage takes the pointer itself (for the laser) and says where it is. */
   readonly onPointer?: ((point: SlidePoint | null, click: boolean) => void) | undefined;
+  /** What the shown slide's interactive pieces show, and whether pressing them does anything. */
+  readonly play?: {
+    readonly slideId: string;
+    readonly state: SlidePlayState;
+    readonly interactive: boolean;
+  } | null;
+  /** The shown slide's interactive pieces changed, pressed on this stage. */
+  readonly onPlay?: (slideId: string, state: SlidePlayState) => void;
   /** Drawn over the slide, under the black or white screen: what the pen drew. */
   readonly overlay?: ReactNode;
   readonly className?: string;
@@ -77,10 +88,18 @@ export function SlideStage({
   const [shownId, setShownId] = useState<string | null>(null);
   const settled = useStableCallback((reached: PresentAt) => onSettled?.(reached));
   const framed = useStableCallback((message: SlidePresentFrameMessage) => onFrame?.(message));
+  const played = useStableCallback((slideId: string, state: SlidePlayState) =>
+    onPlay?.(slideId, state),
+  );
   const [driver] = useState(
     () =>
       new SlideStageDriver(
-        { onShown: (slideId) => setShownId(slideId), onSettled: settled, onFrame: framed },
+        {
+          onShown: (slideId) => setShownId(slideId),
+          onSettled: settled,
+          onFrame: framed,
+          onPlay: played,
+        },
         timeScale,
       ),
   );
@@ -93,6 +112,7 @@ export function SlideStage({
   useLayoutEffect(() => {
     driver.sync(deck, at);
     driver.hideCursor(cursorHidden);
+    if (play !== null) driver.play(play.slideId, play.state, play.interactive);
   });
 
   const wantedIndex = at === null ? -1 : deck.findIndex((slide) => slide.id === at.slideId);

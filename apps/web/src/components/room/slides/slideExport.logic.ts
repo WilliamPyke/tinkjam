@@ -97,7 +97,7 @@ export const slideExportPage = (body: string, mode: SlideExportFrameConfig["mode
       "black",
       "first",
     ),
-    { timeScale: 0, atEnd: true },
+    { timeScale: 0, atEnd: true, play: "end" },
   );
 
 /** What an exported slide's frame posted: untrusted, so only these, checked. */

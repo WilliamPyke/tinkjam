@@ -2,12 +2,18 @@ import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 import type { RoomChart } from "@t3tools/shared/roomSlideChart";
 import { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
 import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
+import {
+  roomSlidePlayKit,
+  type RoomSlidePlaySettings,
+  roomSlidePlaySettingsOf,
+} from "@t3tools/shared/roomSlidePlay";
 
 import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
 import { type SlidePoll, slidePollFromText, slidePollKit } from "./slidePoll.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
+import { slidePlayFrame } from "./slidePlayFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideCropKit } from "./slideCrop.logic";
 import { slideEditPage } from "./slideEditFrame";
@@ -178,7 +184,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()},${slideGeometryKit.toString()},${slideTransformFrame.toString()},${slideShapeKit.toString()},${slideGradientKit.toString()},${slideConnectorKit.toString()},${slideConnectorFrame.toString()},${slideGuideFrame.toString()},${slidePollKit.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()},${slideGeometryKit.toString()},${slideTransformFrame.toString()},${slideShapeKit.toString()},${slideGradientKit.toString()},${slideConnectorKit.toString()},${slideConnectorFrame.toString()},${slideGuideFrame.toString()},${slidePollKit.toString()},${slidePlayFrame.toString()},${roomSlidePlayKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -252,7 +258,7 @@ export function slidePreviewDocument(body: string, nonce: string): string {
     `${FRAME_STYLE}
 html{color-scheme:light}`,
   );
-  const page = slidePageWithMotion(serialize(doc));
+  const page = slidePageWithMotion(serialize(doc), { play: "preview" });
   const at = page.lastIndexOf("<script>try{");
   return at < 0 ? page : `${page.slice(0, at)}<script nonce="${nonce}">${page.slice(at + 8)}`;
 }
@@ -373,6 +379,7 @@ export type SlideElementKind =
   | "table"
   | "chart"
   | "poll"
+  | "play"
   | "icon"
   | "video"
   | "other"
@@ -451,6 +458,8 @@ export interface SlideSelection {
   readonly table: SlideTableState | null;
   readonly chart: RoomChart | null;
   readonly poll?: SlidePoll | null;
+  /** A selected interactive piece's settings. */
+  readonly play?: RoomSlidePlaySettings | null;
   /** About a selected image, icon or video; null for anything else. */
   readonly media: SlideMediaState | null;
 }
@@ -507,6 +516,8 @@ export type SlideFrameMessage =
       readonly y: number;
     }
   | { readonly type: "pan"; readonly dx: number; readonly dy: number }
+  /** Where the ghost of an element was dragged for "move it here", from where it is now. */
+  | { readonly type: "ghost"; readonly x: number; readonly y: number; readonly kept: boolean }
   /** The element under a spot the editor asked about, as an index among the slide's; null for none. */
   | { readonly type: "hit"; readonly x: number; readonly y: number; readonly index: number | null }
   /** The pointer over the frame in slide pixels, null once it left; the selection's box mid-move. */
@@ -533,6 +544,7 @@ const KINDS: ReadonlyArray<SlideElementKind> = [
   "table",
   "chart",
   "poll",
+  "play",
   "icon",
   "video",
   "other",
@@ -586,6 +598,14 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
         )
     : [];
   const poll = slidePollFromText(typeof said.poll === "string" ? said.poll : null);
+  const pieceAttributes = recordOf(said.play);
+  const play =
+    pieceAttributes === null
+      ? null
+      : roomSlidePlaySettingsOf((name) => {
+          const value = pieceAttributes[name];
+          return typeof value === "string" ? value : null;
+        });
   return {
     count: Math.round(count),
     kind: count === 0 ? null : kind,
@@ -666,6 +686,7 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     table: slideTableStateOf(said.table),
     chart: slideChartOf(said.chart),
     ...(poll === null ? {} : { poll }),
+    ...(play === null ? {} : { play }),
     media: mediaOf(said.media),
   };
 }
@@ -749,6 +770,13 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     const dx = numberIn(said.dx, -FRAME_REACH, FRAME_REACH);
     const dy = numberIn(said.dy, -FRAME_REACH, FRAME_REACH);
     return dx === null || dy === null ? null : { type, dx, dy };
+  }
+  if (type === "ghost") {
+    const x = numberIn(said.x, -4_000, 4_000);
+    const y = numberIn(said.y, -4_000, 4_000);
+    return x === null || y === null
+      ? null
+      : { type, x: Math.round(x), y: Math.round(y), kept: said.kept === true };
   }
   if (type === "hit") {
     const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);

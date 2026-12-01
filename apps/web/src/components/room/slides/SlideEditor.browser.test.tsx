@@ -615,6 +615,7 @@ describe("SlideEditor", () => {
       "Image",
       "Table",
       "Chart",
+      "Interactive",
       "Icon",
       "Video",
     ];

@@ -10,6 +10,8 @@ import {
   type SlideCues,
   type SlideSectionCues,
 } from "./slideMotion.logic";
+import type { SlidePlayMode } from "./slidePlay.logic";
+import { slidePlayScript } from "./slidePlayPage";
 
 interface SlideMotionPageConfig {
   readonly source: string;
@@ -469,7 +471,12 @@ const headStart = (body: string): number => {
  */
 export function slidePageWithMotion(
   body: string,
-  options: { readonly timeScale?: number; readonly atEnd?: boolean } = {},
+  options: {
+    readonly timeScale?: number;
+    readonly atEnd?: boolean;
+    /** Runs the slide's interactive pieces and click actions too, for this place. */
+    readonly play?: SlidePlayMode;
+  } = {},
 ): string {
   const config: SlideMotionPageConfig = {
     source: SLIDE_MOTION_MESSAGE,
@@ -481,7 +488,9 @@ export function slidePageWithMotion(
   };
   const script = `<script>try{(${slideMotionPage.toString()})(${slideCuesOf.toString()},${slideSectionCuesOf.toString()},${slideBoxOf.toString()},${JSON.stringify(
     config,
-  )})}catch(error){for(const element of document.querySelectorAll("[data-tj-build]"))element.setAttribute("data-tj-shown","")}</script>`;
+  )})}catch(error){for(const element of document.querySelectorAll("[data-tj-build]"))element.setAttribute("data-tj-shown","")}${
+    options.play === undefined ? "" : slidePlayScript(options.play, config.timeScale)
+  }</script>`;
   const at = headStart(body);
   return `${body.slice(0, at)}${HIDING_STYLE}${body.slice(at)}\n${script}`;
 }

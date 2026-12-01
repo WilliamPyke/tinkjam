@@ -27,8 +27,9 @@ import {
   type SlideTransitionEffect,
 } from "./slideMotion.logic";
 import { useListDrag } from "./useListDrag";
+import { SlidePlayList, type SlidePlayPanelProps, SlidePlayWhen } from "./SlidePlayWhen";
 
-export interface SlideAnimateProps {
+export interface SlideAnimateProps extends SlidePlayPanelProps {
   readonly motion: SlideMotion;
   readonly selection: SlideSelection | null;
   readonly layers: ReadonlyArray<SlideLayer>;
@@ -104,9 +105,19 @@ export function SlideAnimate(props: SlideAnimateProps) {
           </p>
         </PanelSection>
       ) : (
-        <ElementAnimation {...props} element={element} />
+        <>
+          <ElementAnimation {...props} element={element} />
+          <SlidePlayWhen {...props} index={element.index} />
+        </>
       )}
       <AnimationOrder {...props} />
+      <SlidePlayList
+        play={props.play}
+        ids={props.ids}
+        layers={props.layers}
+        selected={selection?.indexes ?? []}
+        onSelect={props.onSelect}
+      />
     </>
   );
 }

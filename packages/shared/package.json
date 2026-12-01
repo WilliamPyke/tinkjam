@@ -263,6 +263,10 @@
       "types": "./src/roomSlidePoll.ts",
       "import": "./src/roomSlidePoll.ts"
     },
+    "./roomSlidePlay": {
+      "types": "./src/roomSlidePlay.ts",
+      "import": "./src/roomSlidePlay.ts"
+    },
     "./roomSlideFurniture": {
       "types": "./src/roomSlideFurniture.ts",
       "import": "./src/roomSlideFurniture.ts"

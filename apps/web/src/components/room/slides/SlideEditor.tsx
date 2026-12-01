@@ -94,6 +94,9 @@ import { SlideThemeColors, Tip } from "./SlideFields";
 import { SlideLayoutPicker } from "./SlideLayoutPicker";
 import { slideDefaultPage } from "./slideLayouts";
 import { SlideMotionPreview, type SlidePreviewPlan } from "./SlideMotionPreview";
+import { SlidePlayGallery } from "./SlidePlayGallery";
+import { slidePlayChange } from "./SlidePlayDesign";
+import { type SlidePlayEdit, slideIdsOf, slidePlayOf, slideTriggerSet } from "./slidePlay.logic";
 import {
   type SlideChildIndex,
   type SlideMotionEdit,
@@ -385,6 +388,8 @@ export function SlideEditor({
   agents,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  // Hears where the ghost for "move it here" was dragged, once.
+  const ghostDone = useRef<((x: number, y: number) => void) | null>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
   // a render.
   const [working, setWorking] = useState<Owed | null>(null);
@@ -1211,7 +1216,10 @@ export function SlideEditor({
       });
     } else if (message.type === "pan") panBy(message.dx, message.dy);
     else if (message.type === "hit") commenting.heard(message, body);
-    else if (message.type === "unheard") {
+    else if (message.type === "ghost") {
+      if (message.kept) ghostDone.current?.(message.x, message.y);
+      ghostDone.current = null;
+    } else if (message.type === "unheard") {
       if (!(message.mod && message.alt && clipboard().lookKey(message.key))) {
         shellKey(message.key, message.shift, message.mod);
       }
@@ -1450,6 +1458,32 @@ export function SlideEditor({
     setPreview({ id: Date.now(), body: bodyNow(), plan: { kind: "all", steps } });
   };
   const stopPreview = useStableCallback(() => setPreview(null));
+  const play = slidePlayOf(body);
+  const applyPlay = (edit: SlidePlayEdit) => {
+    if (!edit.ok) {
+      notify(edit.reason === "too-long" ? SLIDE_FULL : "That element is gone from the slide.");
+      return;
+    }
+    applyPage(edit.body);
+  };
+  const playTrigger = (index: SlideChildIndex) => {
+    const element = slidePlayOf(bodyNow()).find((one) => one.index === index);
+    if (element?.id == null || element.groups.length === 0) return;
+    setPreview({
+      id: Date.now(),
+      body: bodyNow(),
+      plan: { kind: "actions", id: element.id, ms: element.groups.length * 700 },
+    });
+  };
+  const startGhost = (
+    index: number,
+    from: { x: number; y: number },
+    done: (x: number, y: number) => void,
+  ) => {
+    ghostDone.current = done;
+    post({ type: "play-ghost", index, x: from.x, y: from.y });
+    focusFrame();
+  };
   const addAnimation = () => {
     setTab("animate");
     setPanelOpen(true);
@@ -1734,6 +1768,18 @@ export function SlideEditor({
                       },
                     ]
                   : []),
+                {
+                  key: "interactive",
+                  render: (done: () => void) => (
+                    <SlidePlayGallery
+                      onInsert={(html, keep) => {
+                        post({ type: "insert", html, place: keep ? "keep" : "centre" });
+                        focusFrame();
+                        done();
+                      }}
+                    />
+                  ),
+                },
                 {
                   key: "icon",
                   render: (done: () => void) => (
@@ -2178,6 +2224,12 @@ export function SlideEditor({
                   onTable={(change) => post({ type: "block", table: change })}
                   onChart={(chart) => post({ type: "block", chart })}
                   onPoll={(poll) => post({ type: "block", poll: slidePollChange(poll) })}
+                  onPlayPiece={(settings) => post({ type: "play", ...slidePlayChange(settings) })}
+                  play={play}
+                  ids={slideIdsOf(body)}
+                  onTrigger={(index, patch) => applyPlay(slideTriggerSet(bodyNow(), index, patch))}
+                  onPlayTrigger={playTrigger}
+                  onGhost={startGhost}
                   onElement={(index, patch, tag) =>
                     applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
                   }

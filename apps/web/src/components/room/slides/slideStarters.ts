@@ -1,5 +1,6 @@
 import type { RoomChart } from "@t3tools/shared/roomSlideChart";
 import type { RoomTable } from "@t3tools/shared/roomSlideTable";
+import { roomSlidePlayElement, roomSlidePlaySettingsOf } from "@t3tools/shared/roomSlidePlay";
 
 import { slideCharts, slideTables } from "./slideBlocks.logic";
 import {
@@ -126,6 +127,16 @@ function chartBlock(chart: RoomChart) {
   return `<div data-tj-name="Chart" data-tj-chart="${escapeAttr(slideCharts.attr(chart))}" style="position:absolute;left:128px;top:420px;width:${width}px;height:${height}px;margin:0">${slideCharts.svg(chart, width, height)}</div>`;
 }
 
+/** A Connect tile: drag from its dot to another tile's while presenting. */
+function connectTile(id: string, place: string, attrs: Readonly<Record<string, string>>) {
+  const settings = roomSlidePlaySettingsOf((name) =>
+    name === "data-tj-play" ? "connect" : (attrs[name] ?? null),
+  );
+  return settings === null
+    ? ""
+    : roomSlidePlayElement(settings, id, `position:absolute;${place}`, "Tile");
+}
+
 const PITCH: ReadonlyArray<StarterSlide> = [
   {
     layout: "title",
@@ -216,6 +227,26 @@ const PITCH: ReadonlyArray<StarterSlide> = [
       Note: "For four engineers and two people in sales.",
       Before: ["Raised so far", "$400K"],
     },
+  },
+  {
+    layout: "title-body",
+    text: { Label: "Join us", Title: "Plug in with us" },
+    drop: ["Body"],
+    add: [
+      connectTile("asktile1", "left:420px;top:440px;width:360px", {
+        "data-tj-label": "Your fund",
+        "data-tj-before": "Drag the dot to Fieldnote.",
+        "data-tj-after": "Plugged in.",
+      }),
+      connectTile("asktile2", "left:1140px;top:440px;width:360px", {
+        "data-tj-label": "Fieldnote",
+        "data-tj-port": "left",
+        "data-tj-chip": "Open seat",
+        "data-tj-chip-after": "Plugged in",
+        "data-tj-before": "Room for one more investor.",
+        "data-tj-after": "Welcome aboard.",
+      }),
+    ],
   },
   {
     layout: "thank-you",
@@ -712,7 +743,7 @@ export const SLIDE_STARTERS: ReadonlyArray<SlideStarter> = [
     cover: (themeId?: string) =>
       opened(deck, slideLayoutPage(deck.layouts[0] ?? "title", themeId, deck.copy)),
   })),
-  starter("pitch", "Pitch deck", "Nine slides: problem, product, market, traction, ask", PITCH),
+  starter("pitch", "Pitch deck", "Ten slides: problem, product, market, traction, ask", PITCH),
   starter("roadmap", "Quarterly plan", "Seven slides: goals, a roadmap table, risks", ROADMAP),
   starter("kickoff", "Project kickoff", "Eight slides: why, scope, team, timeline", KICKOFF),
   starter(

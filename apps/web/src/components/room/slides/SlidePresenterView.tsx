@@ -9,11 +9,12 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
+import type { SlidePlayState } from "./slidePlay.logic";
 import type { PresentAt, PresentPlace, PresentSlide } from "./slidePresent.logic";
 import { type SlidePoint, SlideStage } from "./SlideStage";
 
@@ -58,6 +59,9 @@ export function SlidePresenterView({
   onResetTimer,
   onBack,
   onNext,
+  play,
+  onPlay,
+  onSlide,
   onAudience,
   onClose,
   onSettled,
@@ -91,6 +95,10 @@ export function SlidePresenterView({
   readonly onResetTimer: () => void;
   readonly onBack: () => void;
   readonly onNext: () => void;
+  readonly play: NonNullable<ComponentProps<typeof SlideStage>["play"]> | null;
+  readonly onPlay: (slideId: string, state: SlidePlayState) => void;
+  /** A click action on the slide asks for the deck's slide with this number. */
+  readonly onSlide: (number: number) => void;
   readonly onAudience: () => void;
   readonly onClose: () => void;
   readonly onSettled: (at: PresentAt) => void;
@@ -156,10 +164,14 @@ export function SlidePresenterView({
               laser={laser}
               onPointer={onPointer}
               overlay={overlay}
+              play={play}
+              onPlay={onPlay}
               onSettled={primary ? onSettled : undefined}
               onFrame={(message) => {
                 if (message.type === "key") onFrameKey(message.key);
-                else if (message.type === "click" && primary) onNext();
+                else if ((message.type === "click" || message.type === "next") && primary) {
+                  onNext();
+                } else if (message.type === "slide") onSlide(message.number);
                 else if (message.type === "link") {
                   window.open(message.href, "_blank", "noopener,noreferrer");
                 }

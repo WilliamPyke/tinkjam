@@ -7,6 +7,7 @@ import { slideClipKit } from "./slideClipKit";
 import { slideCropKit } from "./slideCrop.logic";
 import { slideShapeKit } from "./slideShapes.logic";
 import { slideConnectorKit } from "./slideConnector.logic";
+import { SLIDE_PLAY_KIT } from "./slidePlay.logic";
 import type { SlideStyleChange } from "./SlideDesign";
 import type { SlideSelection } from "./slideEdit.logic";
 import { type SlideWeight, slideLinkAddress } from "./slideText.logic";
@@ -66,6 +67,55 @@ const SVG_DRAWING = new Set([
   "use",
 ]);
 const CROPS = slideCropKit();
+const PLAY = SLIDE_PLAY_KIT;
+/** Interactive attributes that hold words, and the most of each kept. */
+const PLAY_WORDS: Readonly<Record<string, number>> = {
+  "data-tj-label": 60,
+  "data-tj-before": 160,
+  "data-tj-after": 160,
+  "data-tj-chip": 30,
+  "data-tj-chip-after": 30,
+  "data-tj-front": 160,
+  "data-tj-back": 160,
+  "data-tj-prefix": 8,
+  "data-tj-suffix": 8,
+  "data-tj-text": 160,
+};
+
+/**
+ * A pasted element's interactive pieces and click actions, kept only as values our own script
+ * reads: anything it would not understand goes, and a piece's inside is drawn again from its
+ * settings rather than taken from the clipboard.
+ */
+function playChecked(node: Element) {
+  const get = (name: string) => node.getAttribute(name);
+  const keep = (name: string, value: string | null) => {
+    if (get(name) === null) return;
+    if (value === null) node.removeAttribute(name);
+    else node.setAttribute(name, value);
+  };
+  const kind = PLAY.kindOf(get("data-tj-play"));
+  keep("data-tj-play", kind);
+  for (const [name, most] of Object.entries(PLAY_WORDS)) {
+    const value = get(name);
+    if (value !== null) keep(name, PLAY.text(value, most));
+  }
+  keep("data-tj-src", PLAY.picture(get("data-tj-src")));
+  keep("data-tj-src-after", PLAY.picture(get("data-tj-src-after")));
+  keep("data-tj-href", PLAY.link(get("data-tj-href")));
+  keep("data-tj-wire", PLAY.colour(get("data-tj-wire")));
+  const groups = PLAY.actionsOf(get("data-tj-do"));
+  keep("data-tj-do", groups.length === 0 ? null : PLAY.actionsText(groups));
+  const on = PLAY.whenOf(get("data-tj-on"));
+  keep(
+    "data-tj-on",
+    on === null || on === "click" ? null : typeof on === "object" ? `after ${on.after}` : on,
+  );
+  const settings = kind === null ? null : PLAY.settingsOf(get);
+  keep("data-tj-tabs", settings?.kind === "tabs" ? JSON.stringify(settings.tabs) : null);
+  keep("data-tj-spots", settings?.kind === "hotspots" ? JSON.stringify(settings.spots) : null);
+  if (settings !== null && settings.kind !== "drag") node.replaceChildren();
+}
 const SHAPES = slideShapeKit();
 const CONNECTORS = slideConnectorKit();
 
@@ -114,6 +164,8 @@ function mediaChecked(el: Element) {
       }
     }
   }
+  // After the loop: a piece's inside is emptied, to be drawn again from its settings.
+  for (const node of [el, ...Array.from(el.querySelectorAll("*"))]) playChecked(node);
 }
 
 /**

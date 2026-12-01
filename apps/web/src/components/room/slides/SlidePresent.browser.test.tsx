@@ -7,6 +7,7 @@ import "../../../index.css";
 import { GuestId, type RoomPresenting } from "@t3tools/contracts";
 
 import { SlidePresent, type SlidePresentLive } from "./SlidePresent";
+import { slidePlayCommand } from "./slidePlay.logic";
 import { slidePresentMessage, slidePresentPage } from "./slidePresent.logic";
 
 /** A slide whose own script tells the test how many of its builds are showing. */
@@ -83,13 +84,18 @@ const controlsShown = () =>
  */
 const touch = (frame: HTMLIFrameElement, ...fingers: ReadonlyArray<ReadonlyArray<number>>) => {
   const view = frame.contentWindow!;
-  const body = frame.contentDocument!.body;
+  const doc = frame.contentDocument!;
   const at = (x: number, y: number) => ({
     clientX: x * view.innerWidth,
     clientY: y * view.innerHeight,
   });
+  const under = (x: number, y: number) => {
+    const { clientX, clientY } = at(x, y);
+    return doc.elementFromPoint(clientX, clientY) ?? doc.body;
+  };
+  const downAt = fingers.map(([x = 0, y = 0]) => under(x, y));
   const send = (type: string, id: number, x: number, y: number) =>
-    body.dispatchEvent(
+    (downAt[id] ?? doc.body).dispatchEvent(
       new PointerEvent(type, {
         pointerType: "touch",
         pointerId: id + 1,
@@ -102,8 +108,13 @@ const touch = (frame: HTMLIFrameElement, ...fingers: ReadonlyArray<ReadonlyArray
   fingers.forEach(([x = 0, y = 0, toX = x, toY = y], id) => send("pointerup", id, toX, toY));
   const [only] = fingers;
   if (fingers.length === 1 && only?.length === 2) {
-    body.dispatchEvent(
-      new MouseEvent("click", { button: 0, bubbles: true, ...at(only[0]!, only[1]!) }),
+    under(only[0]!, only[1]!).dispatchEvent(
+      new MouseEvent("click", {
+        button: 0,
+        bubbles: true,
+        cancelable: true,
+        ...at(only[0]!, only[1]!),
+      }),
     );
   }
 };
@@ -249,11 +260,19 @@ describe("SlidePresent", () => {
     const frame = document.createElement("iframe");
     frame.style.cssText = "position:fixed;left:0;top:0;width:640px;height:360px;border:0";
     using _frame = { [Symbol.dispose]: () => frame.remove() };
+    // A card in the top left, a picture to compare in the top right: theirs to press and drag.
+    const pieces =
+      '<div data-tj-play="reveal" data-tj-id="card01" style="left:0;top:0;width:400px;height:300px"></div><div data-tj-play="compare" data-tj-id="pics01" style="left:1500px;top:0;width:420px;height:300px"></div>';
     await new Promise<void>((loaded) => {
       frame.addEventListener("load", () => loaded(), { once: true });
-      frame.srcdoc = slidePresentPage(slide("A"), 0);
+      frame.srcdoc = slidePresentPage(slide("A", "", pieces), 0);
       document.body.append(frame);
     });
+    frame.contentWindow!.postMessage(slidePlayCommand({ type: "shown", on: true }), "*");
+    const section = frame.contentDocument!.querySelector("section")!;
+    await vi.waitFor(() => expect(section.hasAttribute("data-tj-live")).toBe(true));
+    touch(frame, [0.1, 0.1]);
+    touch(frame, [0.95, 0.1, 0.8, 0.12]);
     const said = () =>
       heard
         .map((data) => slidePresentMessage(data))
@@ -270,6 +289,9 @@ describe("SlidePresent", () => {
         { type: "controls" },
       ]),
     );
+    expect(
+      frame.contentDocument!.querySelector("[data-tj-id=card01]")!.hasAttribute("data-tj-on"),
+    ).toBe(true);
   });
 
   it("moves through the deck by touch, and shows the controls for a tap at the bottom or two fingers", async () => {

@@ -14,6 +14,13 @@ import {
   slidePresentCursor,
   slidePresentMessage,
 } from "./slidePresent.logic";
+import {
+  slidePlayCommand,
+  type SlidePlayCommand,
+  slidePlayMessage,
+  slidePlaySame,
+  type SlidePlayState,
+} from "./slidePlay.logic";
 
 interface StageFrame {
   readonly element: HTMLIFrameElement;
@@ -25,6 +32,8 @@ interface StageFrame {
   step: number;
   /** Whether the last thing the page was told was to play its last step. */
   stepped: boolean;
+  /** Whether the page was last told it is on screen. */
+  onScreen: boolean;
 }
 
 interface Running {
@@ -42,6 +51,8 @@ interface SlideStageEvents {
   readonly onSettled: (at: PresentAt) => void;
   /** A frame said something: a key from any frame, a move or a click from the one shown. */
   readonly onFrame: (message: SlidePresentFrameMessage) => void;
+  /** The page of `slideId` changed what its interactive pieces show. */
+  readonly onPlay?: (slideId: string, state: SlidePlayState) => void;
 }
 
 const LOAD_WAIT_MS = 1_500;
@@ -62,6 +73,11 @@ export class SlideStageDriver {
   private running: Running | null = null;
   private loadWait: ReturnType<typeof setTimeout> | null = null;
   private cursorHidden = false;
+  private played: {
+    readonly slideId: string;
+    readonly state: SlidePlayState;
+    readonly interactive: boolean;
+  } | null = null;
   private readonly heard = (event: MessageEvent) => this.hear(event);
 
   private root: HTMLElement | null = null;
@@ -100,6 +116,7 @@ export class SlideStageDriver {
       waiting: [],
       step: shown ? (this.shown?.step ?? 0) : this.parkedStep(slideId),
       stepped: false,
+      onScreen: shown,
     };
     this.frames.set(slideId, frame);
     this.seen.set(element, frame);
@@ -131,6 +148,27 @@ export class SlideStageDriver {
     this.wanted = wanted;
     if (changed && this.running !== null) this.finishRunning();
     this.update();
+  }
+
+  /** What the interactive pieces of `slideId` show, and whether pressing them does anything. */
+  play(slideId: string, state: SlidePlayState, interactive: boolean) {
+    const was = this.played;
+    this.played = { slideId, state, interactive };
+    if (
+      was?.slideId === slideId &&
+      was.interactive === interactive &&
+      slidePlaySame(was.state, state)
+    ) {
+      return;
+    }
+    this.tellPlay(slideId, { type: "state", state, interactive });
+  }
+
+  private tellPlay(slideId: string, command: SlidePlayCommand) {
+    const frame = this.frames.get(slideId);
+    if (frame?.ready === true) {
+      frame.element.contentWindow?.postMessage(slidePlayCommand(command), "*");
+    }
   }
 
   hideCursor(hidden: boolean) {
@@ -169,6 +207,11 @@ export class SlideStageDriver {
     );
     if (entry === undefined) return;
     const [slideId, frame] = entry;
+    const played = slidePlayMessage(event.data);
+    if (played !== null) {
+      if (frame.onScreen) this.events.onPlay?.(slideId, played.state);
+      return;
+    }
     const present = slidePresentMessage(event.data);
     if (present !== null) {
       if (present.type === "key" || slideId === this.shown?.slideId) this.events.onFrame(present);
@@ -190,6 +233,15 @@ export class SlideStageDriver {
         );
       }
       for (const command of waiting) this.send(slideId, command);
+      const played = this.played;
+      if (played?.slideId === slideId) {
+        this.tellPlay(slideId, {
+          type: "state",
+          state: played.state,
+          interactive: played.interactive,
+        });
+      }
+      if (frame.onScreen) this.tellPlay(slideId, { type: "shown", on: true });
       this.update();
     } else if (message.type === "boxes") {
       const running = this.running;
@@ -234,6 +286,10 @@ export class SlideStageDriver {
     const frame = this.frames.get(slideId);
     if (frame === undefined) return;
     frame.element.style.visibility = on ? "visible" : "hidden";
+    if (frame.onScreen !== on) {
+      frame.onScreen = on;
+      this.tellPlay(slideId, { type: "shown", on });
+    }
     frame.element.style.zIndex = on && layer > 0 ? String(layer) : "";
     frame.element.inert = !on;
     frame.element.tabIndex = on ? 0 : -1;

@@ -1682,6 +1682,24 @@ const RoomPresentAt = Schema.Struct({
   step: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 })),
 });
 
+const ROOM_PRESENT_PLAY_LIMITS = { entries: 64 } as const;
+
+/**
+ * What the presented slide's interactive pieces show (tiles connected, a card turned, a tab open,
+ * a piece dragged), for everyone following: pairs of a piece's `data-tj-id` (or `~` and the id an
+ * action changed) and a short value the slide's own script reads.
+ */
+export const RoomPresentPlay = Schema.Struct({
+  slideId: RoomBoardNoteId,
+  state: Schema.Array(
+    Schema.Tuple([
+      Schema.String.check(Schema.isPattern(/^~?[a-z0-9]{4,12}$/)),
+      Schema.String.check(Schema.isPattern(/^[A-Za-z0-9#.,|~-]{1,64}$/)),
+    ]),
+  ).check(Schema.isMaxLength(ROOM_PRESENT_PLAY_LIMITS.entries)),
+});
+export type RoomPresentPlay = typeof RoomPresentPlay.Type;
+
 /** A point on a slide, each from 0 to 1. */
 const RoomSlidePoint = Schema.Struct({
   x: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
@@ -1826,6 +1844,8 @@ export const GuestPresentRequest = Schema.Union([
     deckId: RoomDeckId,
     at: RoomPresentAt,
     laser: Schema.optional(Schema.NullOr(RoomSlidePoint)),
+    /** What the slide's interactive pieces show now; left out while they are at rest. */
+    play: Schema.optional(RoomPresentPlay),
     takeOver: Schema.optional(Schema.Literal(true)),
     resume: Schema.optional(Schema.Literal(true)),
   }),
@@ -1859,6 +1879,7 @@ export const RoomPresenting = Schema.Struct({
   guestId: GuestId,
   ...RoomPresentAt.fields,
   laser: Schema.optional(RoomSlidePoint),
+  play: Schema.optional(RoomPresentPlay),
   /** How many follow it, the presenter not among them. */
   followers: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The presenter's page lost its connection; the presentation waits a while for it. */

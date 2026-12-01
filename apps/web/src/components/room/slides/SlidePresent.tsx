@@ -51,6 +51,7 @@ import {
   slidePresentKey,
 } from "./slidePresent.logic";
 import { NOTES_SIZES, SlidePresenterView } from "./SlidePresenterView";
+import { type SlidePlayAt, slidePlaySame, type SlidePlayState } from "./slidePlay.logic";
 import {
   type PresentDrawLink,
   PresentInk,
@@ -86,6 +87,7 @@ const NEAR_BOTTOM = 0.8;
 const PROGRESS_KEY = "tinkjam:present-progress";
 const NO_STROKES: ReadonlyArray<RoomStroke> = [];
 const NOTES_SIZE_KEY = "tinkjam:present-notes-size";
+const NO_PLAY: SlidePlayState = [];
 
 const stored = (key: string): string | null => {
   try {
@@ -152,6 +154,8 @@ export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, Pres
     laser: SlidePoint | null,
     takeOver: boolean,
     resume?: true,
+    /** What the shown slide's interactive pieces show, for everyone following. */
+    play?: SlidePlayAt | null,
   ) => Promise<PresentAnswer>;
   readonly stop: () => void;
   readonly following: (on: boolean) => void;
@@ -294,6 +298,26 @@ export function SlidePresent({
     if (show?.away !== true) setAway(false);
   }
   const tracking = mode === "following" && show !== null && !away;
+  // What the shown slide's interactive pieces show: the presenter's, while following them.
+  const [played, setPlayed] = useState<SlidePlayAt | null>(null);
+  const playHere: SlidePlayState =
+    at === null
+      ? NO_PLAY
+      : tracking
+        ? show.play?.slideId === at.slideId
+          ? show.play.state
+          : NO_PLAY
+        : played?.slideId === at.slideId
+          ? played.state
+          : NO_PLAY;
+  const stagePlay =
+    at === null ? null : { slideId: at.slideId, state: playHere, interactive: !tracking };
+  const onPlay = useStableCallback((slideId: string, state: SlidePlayState) => {
+    if (tracking) return;
+    setPlayed((now) =>
+      now?.slideId === slideId && slidePlaySame(now.state, state) ? now : { slideId, state },
+    );
+  });
   const established =
     live !== undefined && mode === "presenting" && live.stream !== null && accepted === live.stream;
   // The presenter draws for everyone following; alone, the pen draws for this page only.
@@ -583,6 +607,10 @@ export function SlidePresent({
       else goBack();
     } else if (message.type === "controls") {
       showControls();
+    } else if (message.type === "next") {
+      if (!tracking) goNext();
+    } else if (message.type === "slide") {
+      if (!tracking) goNumber(message.number);
     } else if (message.type === "link") {
       (doc.defaultView ?? window).open(message.href, "_blank", "noopener,noreferrer");
     } else {
@@ -641,30 +669,37 @@ export function SlidePresent({
   useEffect(() => () => audience?.close(), [audience]);
 
   const laserShown = laserOn ? laser : null;
-  const announce = useStableCallback((to: PresentAt, laserAt: SlidePoint | null) => {
-    if (live === undefined) return;
-    const sentOn = live.stream;
-    const resume = presentedOn.current !== null && presentedOn.current !== sentOn;
-    const sent = resume ? live.present(to, laserAt, false, true) : live.present(to, laserAt, false);
-    void sent.then((answer) => {
-      if (answer === "ok") {
-        setAccepted(sentOn);
-        if (resume && presentedOn.current !== sentOn) setLiveNotice("Your connection is back");
-        presentedOn.current = sentOn;
-      }
-      if (answer === "ended") {
-        presentedOn.current = null;
-        setMode("alone");
+  const announce = useStableCallback(
+    (to: PresentAt, laserAt: SlidePoint | null, playing: SlidePlayAt | null = null) => {
+      if (live === undefined) return;
+      const sentOn = live.stream;
+      const resume = presentedOn.current !== null && presentedOn.current !== sentOn;
+      const sent =
+        playing !== null
+          ? live.present(to, laserAt, false, resume ? true : undefined, playing)
+          : resume
+            ? live.present(to, laserAt, false, true)
+            : live.present(to, laserAt, false);
+      void sent.then((answer) => {
+        if (answer === "ok") {
+          setAccepted(sentOn);
+          if (resume && presentedOn.current !== sentOn) setLiveNotice("Your connection is back");
+          presentedOn.current = sentOn;
+        }
+        if (answer === "ended") {
+          presentedOn.current = null;
+          setMode("alone");
+          setClaimed(false);
+          setEndedAway(true);
+          return;
+        }
+        if (answer !== "taken") return;
+        setMode("following");
         setClaimed(false);
-        setEndedAway(true);
-        return;
-      }
-      if (answer !== "taken") return;
-      setMode("following");
-      setClaimed(false);
-      setLiveNotice("Someone else is presenting these slides");
-    });
-  });
+        setLiveNotice("Someone else is presenting these slides");
+      });
+    },
+  );
   usePresentPollsOpen(live, established, at?.slideId ?? null, slidePolls, () => {
     setAccepted(null);
     const from = here();
@@ -673,12 +708,17 @@ export function SlidePresent({
   const stream = live?.stream ?? null;
   const announcing = live !== undefined && mode === "presenting";
   const [atSlide, atStep, laserX, laserY] = [at?.slideId, at?.step, laserShown?.x, laserShown?.y];
+  // What the presenter's pieces show, sent with their place once they moved from rest.
+  const playSent =
+    !tracking && played !== null && played.slideId === atSlide && played.state.length > 0
+      ? played
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host where this presentation is, for everyone following it
   useEffect(() => {
     if (!announcing || stream === null || atSlide === undefined || atStep === undefined) return;
     const laserAt = laserX === undefined || laserY === undefined ? null : { x: laserX, y: laserY };
-    announce({ slideId: atSlide, step: atStep }, laserAt);
-  }, [announce, announcing, stream, atSlide, atStep, laserX, laserY]);
+    announce({ slideId: atSlide, step: atStep }, laserAt, playSent);
+  }, [announce, announcing, stream, atSlide, atStep, laserX, laserY, playSent]);
   const stopLive = useStableCallback(() => live?.stop());
   const presentingLive = live !== undefined && mode === "presenting";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the presentation on the board host when this page stops presenting
@@ -891,6 +931,8 @@ export function SlidePresent({
       cover={cover}
       progress={progressOn && place !== null ? place.progress : null}
       videos
+      play={stagePlay}
+      onPlay={onPlay}
       onSettled={primary ? settled : undefined}
       onFrame={(message) => {
         if (primary || message.type === "key") framed(message, doc());
@@ -986,6 +1028,9 @@ export function SlidePresent({
               }
               onBack={goBack}
               onNext={goNext}
+              play={stagePlay}
+              onPlay={onPlay}
+              onSlide={goNumber}
               onAudience={openAudience}
               onClose={leave}
               onSettled={settled}

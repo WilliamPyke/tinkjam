@@ -1,10 +1,11 @@
 import { boardSlidePage } from "../boardSlide.logic";
 import { type SlideSectionCues, slideMotionOf } from "./slideMotion.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
+import { SLIDE_PRESENT_SOURCE } from "./slidePlay.logic";
 import { slideLinkAddress } from "./slideText.logic";
 
 /** What tells the messages between Present and a slide's frame from the slide's own. */
-const SLIDE_PRESENT_MESSAGE = "tinkjam-present";
+const SLIDE_PRESENT_MESSAGE = SLIDE_PRESENT_SOURCE;
 
 /** What a key does while presenting. */
 export type SlidePresentKey =
@@ -91,7 +92,11 @@ export type SlidePresentFrameMessage =
   /** Two fingers tapped the slide: the controls are wanted. */
   | { readonly type: "controls" }
   /** A click on a link: an `http:`, `https:` or `mailto:` address to open in a new tab. */
-  | { readonly type: "link"; readonly href: string };
+  | { readonly type: "link"; readonly href: string }
+  /** A click action on the slide moves on a step. */
+  | { readonly type: "next" }
+  /** A click action on the slide goes to the deck's slide with this number, from 1. */
+  | { readonly type: "slide"; readonly number: number };
 
 /** What a presented slide's frame posted: untrusted, so only a known key, a move or a click. */
 export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | null {
@@ -108,6 +113,13 @@ export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | n
   }
   if (said.type === "swipe") return { type: "swipe", forward: said.forward === true };
   if (said.type === "controls") return { type: "controls" };
+  if (said.type === "next") return { type: "next" };
+  if (said.type === "slide") {
+    const number = said.number;
+    return typeof number === "number" && Number.isInteger(number) && number >= 1 && number <= 999
+      ? { type: "slide", number }
+      : null;
+  }
   if (said.type === "link") {
     const href = typeof said.href === "string" ? slideLinkAddress(said.href) : null;
     return href === null ? null : { type: "link", href };
@@ -178,7 +190,11 @@ function slidePresentFrame(config: {
     (event) => {
       const touch = event.pointerType === "touch";
       down = event.button === 0 ? { x: event.clientX, y: event.clientY, touch } : null;
-      if (!touch) return;
+      // A drag on something the slide lets you drag is never a swipe.
+      const grabbed =
+        event.target instanceof Element &&
+        event.target.closest("[data-tj-live] [data-tj-grab]") !== null;
+      if (!touch || grabbed) return;
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       gesture.most = Math.max(gesture.most, fingers.size);
     },
@@ -249,7 +265,10 @@ const PRESENT_PARTS =
  * page hears its keys first. `timeScale` multiplies every motion's duration; 0 plays at once.
  */
 export const slidePresentPage = (body: string, timeScale = 1): string =>
-  slidePageWithMotion(boardSlidePage(`${body}\n${PRESENT_PARTS}`, "black"), { timeScale });
+  slidePageWithMotion(boardSlidePage(`${body}\n${PRESENT_PARTS}`, "black"), {
+    timeScale,
+    play: "present",
+  });
 
 /** A deck's slide as Present needs it, read from its page. */
 export interface PresentSlide {

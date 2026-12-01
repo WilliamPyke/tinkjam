@@ -700,14 +700,14 @@ function scanSource(source: string): SourceScan {
   return { doctypeEnd, head, metas, section, children };
 }
 
-interface PageNode {
+export interface PageNode {
   readonly tag: string;
   readonly get: (name: string) => string | null;
 }
 
 type AttributeChanges = Readonly<Record<string, string | null>>;
 
-interface PageView {
+export interface PageView {
   readonly section: PageNode | null;
   readonly children: ReadonlyArray<PageNode>;
   readonly notes: string | null;
@@ -853,7 +853,7 @@ function documentView(source: string, doc: Document): PageView {
  * Reads a page by scanning its markup, checked against the browser's own parser when there is
  * one: where they disagree on the slide's elements, the browser's reading wins.
  */
-function pageViewOf(source: string): PageView {
+export function pageViewOf(source: string): PageView {
   const scan = scanSource(source);
   if (typeof DOMParser === "undefined") return sourceView(source, scan);
   const doc = new DOMParser().parseFromString(source, "text/html");

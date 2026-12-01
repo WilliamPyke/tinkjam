@@ -1,4 +1,4 @@
-import { GuestId, GuestStreamEvent, type GuestPresentRequest } from "@t3tools/contracts";
+import { GuestId, GuestPresentRequest, GuestStreamEvent } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -274,9 +274,49 @@ describe("presenting", () => {
     const live = apply(EMPTY_SHOWS, ada, {
       ...presentAt(ada, "s1"),
       laser: { x: 0.25, y: 0.5 },
+      play: {
+        slideId: "s1",
+        state: [
+          ["ab12cd", "ef34gh"],
+          ["~ij56kl", "v1-fade|m120,-40,1.2,15"],
+        ],
+      },
     } as GuestPresentRequest);
     const event = presentingEventFor(live, "page-id");
     expect(decodeEvent(event)).toEqual(event);
     expect(event.presenting[0]?.laser).toEqual({ x: 0.25, y: 0.5 });
+    expect(event.presenting[0]?.play?.state).toHaveLength(2);
+    const decodeRequest = Schema.decodeUnknownResult(GuestPresentRequest);
+    for (const state of [
+      [["<b>", "1"]],
+      [["ab12cd", "javascript:alert(1)"]],
+      [["ab12cd", "x".repeat(65)]],
+      Array.from({ length: 65 }, (_, at) => [`p${String(at).padStart(4, "0")}`, "1"]),
+    ]) {
+      const request = { ...presentAt(ada, "s1"), play: { slideId: "s1", state } };
+      expect(Result.isFailure(decodeRequest(request))).toBe(true);
+    }
+  });
+
+  it("passes on what the shown slide's pieces show, and nothing for another slide", () => {
+    const play = { slideId: "s1", state: [["ab12cd", "1"]] as Array<[string, string]> };
+    const shown = apply(EMPTY_SHOWS, ada, { ...presentAt(ada, "s1"), play });
+    expect(presentingEventFor(shown).presenting[0]?.play).toEqual(play);
+    const same = presentRequest(shown, ada, { ...presentAt(ada, "s1"), play }, NOW + 100);
+    expect(Result.getOrThrow(same).changed).toBe(false);
+    const moved = Result.getOrThrow(
+      presentRequest(
+        shown,
+        ada,
+        { ...presentAt(ada, "s1"), play: { ...play, state: [["ab12cd", "2"]] } },
+        NOW + 200,
+      ),
+    );
+    expect(moved.changed).toBe(true);
+    const stale = apply(shown, ada, { ...presentAt(ada, "s2"), play }, NOW + 300);
+    expect(presentingEventFor(stale).presenting[0]?.play).toBeUndefined();
+    // A follower who comes while the presenter's page is away still sees the pieces as they were.
+    const away = withoutStream(shown, ada.stream, NOW + 400);
+    expect(presentingEventFor(away.shows).presenting[0]?.play).toEqual(play);
   });
 });

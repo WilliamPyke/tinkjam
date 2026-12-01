@@ -55,6 +55,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Tinkjam now names Claude, Codex, Grok and Gemini as the agents you can bring.",
       "A slide no longer stays blank on the board or black while presenting when its frame was not ready in time.",
       "When an agent works on the board you see its cursor, named like Maya's Claude, move to what it changes. Cards it adds are set down in place, and a slide it rewrites shows what changed. Click its cursor to follow it. The robot button by the zoom controls turns this off.",
+      "The slide editor has Interactive: pieces that do something when you present. Drag a dot from one tile to another to connect them, flip a card, compare two pictures, count up to a number, switch tabs, open notes on a picture, or drag pieces into boxes.",
+      "In the Animate tab, pick anything on a slide and choose what happens when it is clicked: show or hide something, move it to a place you set, change its colour or words, go to a slide, or open a link.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

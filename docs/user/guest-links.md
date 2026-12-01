@@ -503,6 +503,7 @@ and not offered once the slide has changed since or its deck was restored:
 - **Poll**, on a board in the cloud, adds a question with two to six options. In **Design**, type
   the question and options. People following your presentation vote on it (see below); anywhere
   else the slide shows the question and options, and any results you kept.
+- **Interactive** adds a piece you use while presenting (see **Interactive slides** below).
 - **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
   before, and how the slide arrives. **Smart move** carries things with the same name (see
   **Layers**) from the slide before to their new place.
@@ -591,6 +592,35 @@ opens only for people already on the board. A slide holds up to 100,000
 characters, and a page's own scripts run only while presenting, never in the editor. A board holds
 up to 200 slides, apart from its other cards, and its pages and slides together hold up to
 1,000,000 characters.
+
+**Interactive slides.** Pieces from **Interactive** in the editor's top bar work while you
+present; in the editor, on the board and in downloads they keep still. Set each one up in
+**Design**.
+
+- **Connect**: tiles with a dot. Drag from one tile's dot to another tile to draw a line between
+  them; each tile can change its words and its tag once connected. Drag the line off the dot to
+  undo it. **Connecting moves to the next click** goes on once they are connected.
+- **Reveal on click**: a card that turns over, a cover that slides away, or a blurred picture
+  that sharpens. Click again to put it back.
+- **Before and after**: two pictures; drag across them to compare.
+- **Count up**: a number that counts from one value to another when it appears, or when clicked.
+- **Tabs**: click a label to show its panel.
+- **Hotspots**: numbered dots on a picture; click one to read its note.
+- **Drag and sort**: pieces you drag around, and boxes they snap into. They go back when you
+  leave the slide.
+
+Anything on a slide can also do something when clicked: select it, open **Animate**, and under
+**When this is clicked** add actions. Show, hide, emphasise or move other things, change a fill
+or words, go to the next click or another slide, or open a link. Actions run together or one
+after another, and can start when the thing is pointed at, when the slide appears, or after
+another thing's actions. For a move, **Move it here** lets you drag an outline to where it ends.
+Something an action shows stays hidden until then. Things that do something while presenting
+have a small mark on them in the editor, and Animate lists them.
+
+While presenting, a click on an interactive piece uses it and does not move on; a click anywhere
+else, and the arrow keys, move on as before. Downloads show the most telling state: cards turned
+over, pictures sharp, and two Connect tiles connected. People following see what the presenter
+does; once they look around on their own, they can try the pieces themselves.
 
 On a board in the cloud, presenting is live. Everyone else on the board sees "Ada is presenting
 Pitch deck" with **Follow**, and a link to present opens already following. Following, your

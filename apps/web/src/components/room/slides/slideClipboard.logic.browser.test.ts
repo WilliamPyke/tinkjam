@@ -110,6 +110,9 @@ describe("the slide clipboard", () => {
         '<div data-tj-shape="toString"><div data-tj-fill="" style="clip-path:url(https://evil.example/c.svg#a);background:red"></div><svg data-tj-outline="" viewBox="0 0 100 100"><polygon points="0,0 1,1"/><image href="https://evil.example/x.png"/></svg></div>',
         '<svg data-tj-line="" data-tj-route="elbow" data-tj-from="x:left" data-tj-to="abcd1234:left"><path d="M0 0"/><text data-tj-label="">Hi</text></svg>',
         '<div data-tj-id="&quot;]evil" data-tj-from="abcd1234:left"></div>',
+        '<div data-tj-play="reveal" data-tj-id="ab12cd34" data-tj-reveal="blur" data-tj-src="javascript:alert(1)" data-tj-wire="url(https://evil.example)"><img src="x" onerror="alert(1)"></div>',
+        '<button data-tj-do="show ab12cd34 fade, link; eval(alert(1)), move ab12cd34 9e9 0" data-tj-on="after &lt;b&gt;" data-tj-href="javascript:alert(1)" data-tj-text="Hi">Go</button>',
+        '<div data-tj-play="evil" data-tj-tabs="[1" data-tj-do="eval">x</div>',
       ],
     });
     expect(slideClipRead({ custom: hostile, html: "" })).toEqual({
@@ -127,6 +130,9 @@ describe("the slide clipboard", () => {
         '<div><div data-tj-fill="" style="background: red;"></div><svg data-tj-outline="" viewBox="0 0 100 100"><polygon points="0,0 1,1"></polygon></svg></div>',
         '<svg data-tj-line="" data-tj-route="elbow" data-tj-to="abcd1234:left"><path d="M0 0"></path><text data-tj-label="">Hi</text></svg>',
         '<div data-tj-from="abcd1234:left"></div>',
+        '<div data-tj-play="reveal" data-tj-id="ab12cd34" data-tj-reveal="blur"><div data-tj-part="back" style="position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;display:grid;place-items:center;border-radius:var(--tj-radius);background:var(--tj-surface);color:var(--tj-muted);font-size:32px;filter:blur(24px)">Picture</div></div>',
+        '<button data-tj-do="show ab12cd34 fade, link; move ab12cd34 0 0 1 0" data-tj-text="Hi">Go</button>',
+        "<div>x</div>",
       ],
     });
     const notSlides = JSON.stringify({ tinkjam: 1, kind: "slides", items: ["<p>Hi</p>"] });

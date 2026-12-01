@@ -6,6 +6,7 @@ import {
   slideMotionMessage,
   type SlideMotionCommand,
 } from "./slideMotion.logic";
+import { slidePlayCommand } from "./slidePlay.logic";
 
 /** What to play: one cue from where its step starts, or every step from the top. */
 export type SlidePreviewPlan =
@@ -16,7 +17,9 @@ export type SlidePreviewPlan =
       readonly cue: "build" | "exit" | "emphasis";
       readonly ms: number;
     }
-  | { readonly kind: "all"; readonly steps: ReadonlyArray<number> };
+  | { readonly kind: "all"; readonly steps: ReadonlyArray<number> }
+  /** One element's click actions, from the slide at rest. */
+  | { readonly kind: "actions"; readonly id: string; readonly ms: number };
 
 const PAUSE = 450;
 
@@ -55,6 +58,14 @@ export function SlideMotionPreview({
       const message = slideMotionMessage(event.data);
       if (message?.type !== "ready" || started) return;
       started = true;
+      if (plan.kind === "actions") {
+        frameRef.current?.contentWindow?.postMessage(
+          slidePlayCommand({ type: "run", id: plan.id }),
+          "*",
+        );
+        later(plan.ms + PAUSE, onDone);
+        return;
+      }
       if (plan.kind === "one") {
         tell({ type: "goto", step: plan.position });
         tell({ type: "preview", index: plan.index, cue: plan.cue });

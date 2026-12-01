@@ -16,6 +16,8 @@ import type { slideConnectorKit } from "./slideConnector.logic";
 import type { slideConnectorFrame } from "./slideConnectorFrame";
 import type { slideGuideFrame } from "./slideGuideFrame";
 import type { slidePollKit } from "./slidePoll.logic";
+import type { roomSlidePlayKit } from "@t3tools/shared/roomSlidePlay";
+import type { slidePlayFrame } from "./slidePlayFrame";
 
 /**
  * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
@@ -50,6 +52,8 @@ export function slideEditPage(
   connectorFrame: typeof slideConnectorFrame,
   guideFrame: typeof slideGuideFrame,
   pollKit: typeof slidePollKit,
+  playFrame: typeof slidePlayFrame,
+  playKit: typeof roomSlidePlayKit,
 ): void {
   const tools = textKit();
   const polls = pollKit();
@@ -247,6 +251,20 @@ export function slideEditPage(
     },
     connectorKit(),
   );
+  const plays = playFrame(
+    {
+      section: () => section,
+      selected: () => selected,
+      items: () => items(),
+      commit: () => commit(),
+      report: () => report(),
+      draw: () => draw(),
+      color: () => color,
+      ink: () => ink,
+      say: (message) => say(message),
+    },
+    playKit(),
+  );
 
   const isLocked = (el: Element) => el.hasAttribute(LOCK);
   const isHidden = (el: Element) =>
@@ -442,6 +460,8 @@ export function slideEditPage(
   const kindOf = (el: Element): string => {
     const block = blocks.kind(el);
     if (block !== null) return block;
+    const piece = plays.kind(el);
+    if (piece !== null) return piece;
     const tag = el.tagName.toLowerCase();
     if (el.hasAttribute(GROUP)) return "group";
     if (isLine(el)) return "line";
@@ -517,6 +537,7 @@ export function slideEditPage(
       kind === "chart" ||
       kind === "table" ||
       kind === "poll" ||
+      kind === "play" ||
       kind === "video" ||
       kind === "icon"
     )
@@ -895,6 +916,7 @@ export function slideEditPage(
       ...media.report(),
       ...(one === null ? {} : shapes.report(one, hex)),
       ...connectors.report(one),
+      ...plays.report(),
       gradient:
         one !== null && (kind === "note" || kind === "shape")
           ? (() => {
@@ -1104,6 +1126,7 @@ export function slideEditPage(
     blocks.draw(layer, px);
     transform.draw(layer, px);
     connectors.draw(layer, px);
+    plays.draw(layer, px);
   };
 
   const handleAt = (at: Point): string | null => {
@@ -2485,6 +2508,7 @@ export function slideEditPage(
       }
       if (event.button !== 0) return;
       stopEditing();
+      if (plays.down(event)) return;
       if (media.down(event)) return;
       if (blocks.down(event)) return;
       if (transform.down(event)) return;
@@ -2575,6 +2599,7 @@ export function slideEditPage(
   window.addEventListener(
     "pointermove",
     (event) => {
+      if (plays.move(event)) return;
       if (blocks.move(event)) return;
       if (media.move(event)) return;
       if (transform.move(event)) return;
@@ -2740,6 +2765,7 @@ export function slideEditPage(
     true,
   );
   const finish = () => {
+    if (plays.up()) return;
     if (blocks.up()) return;
     if (media.up()) return;
     if (transform.up()) return;
@@ -3024,6 +3050,8 @@ export function slideEditPage(
       pendingTag = null;
     } else if (said.type === "block") {
       blocks.message(said);
+    } else if (said.type === "play" || said.type === "play-ghost") {
+      plays.message(said);
     } else if (said.type === "guides") {
       rulers.message(said);
     } else if (said.type === "insert" && html !== null) {

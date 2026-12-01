@@ -22,6 +22,7 @@ import {
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../../ui/button";
 import { BoardFloat } from "../BoardChrome";
+import type { SlidePlayAt } from "./slidePlay.logic";
 import type { PresentAnswer, PresentAt } from "./slidePresent.logic";
 import { SlidePresent } from "./SlidePresent";
 import type { SlidePoint } from "./SlideStage";
@@ -251,12 +252,26 @@ function LinkedSlidePresent({
         nameOf: link.nameOf,
         stream,
         reaction: reaction?.deckId === deckId ? reaction : null,
-        present: (at: PresentAt, laser: SlidePoint | null, takeOver: boolean, resume?: true) =>
+        present: (
+          at: PresentAt,
+          laser: SlidePoint | null,
+          takeOver: boolean,
+          resume?: true,
+          play?: SlidePlayAt | null,
+        ) =>
           send({
             type: "present",
             deckId,
             at,
             ...(laser === null ? {} : { laser }),
+            ...(play === undefined || play === null || play.state.length === 0
+              ? {}
+              : {
+                  play: {
+                    slideId: play.slideId,
+                    state: play.state.map(([key, value]) => [key, value] as const),
+                  },
+                }),
             ...(takeOver ? { takeOver: true } : {}),
             ...(resume === true ? { resume } : {}),
           }),

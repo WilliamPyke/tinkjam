@@ -1,3 +1,4 @@
+import { roomSlidePlayFilled } from "./roomSlidePlay.ts";
 import { roomSlidePollKit, roomSlidePollOf } from "./roomSlidePoll.ts";
 import { roomSlideTableKit } from "./roomSlideTable.ts";
 import { roomSlideVideoOf, roomSlideVideoStill } from "./roomSlideVideo.ts";
@@ -464,8 +465,8 @@ const TABLE_OPEN =
 
 /**
  * A slide page as an agent wrote it, with what the editor would draw put in: each empty chart
- * and poll element drawn from its data, each `tj-tb` table given its style block, and each empty
- * video element its still.
+ * and poll element drawn from its data, each `tj-tb` table given its style block, each empty
+ * video element its still, and each empty interactive piece its inside.
  */
 export function roomSlideBlocksFilled(page: string): string {
   const charts = roomSlideChartKit();
@@ -473,7 +474,7 @@ export function roomSlideBlocksFilled(page: string): string {
   const polls = roomSlidePollKit();
   const decoded = (value: string) =>
     value.replace(/&(?:quot|#34|#39|apos|lt|gt|amp);/g, (one) => ENTITIES[one] ?? one);
-  return page
+  const filled = page
     .replace(CHART_EMPTY, (whole, tag: string, attrs: string, double?: string, single?: string) => {
       const raw = decoded(double ?? single ?? "");
       const chart = charts.fromText(raw);
@@ -499,4 +500,5 @@ export function roomSlideBlocksFilled(page: string): string {
       const video = roomSlideVideoOf(double ?? single ?? null);
       return video === null ? whole : `<div${attrs}>${roomSlideVideoStill(video)}</div>`;
     });
+  return roomSlidePlayFilled(filled);
 }
