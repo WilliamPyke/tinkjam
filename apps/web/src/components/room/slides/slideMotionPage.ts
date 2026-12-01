@@ -15,6 +15,8 @@ interface SlideMotionPageConfig {
   readonly source: string;
   /** Multiplies every duration and delay; 0 plays everything at once. */
   readonly timeScale: number;
+  /** Starts with every step played, as the slide looks after its last click. */
+  readonly atEnd: boolean;
   readonly easings: Readonly<Record<string, string>>;
   readonly defaults: typeof SLIDE_MOTION_DEFAULTS;
   readonly maxBoxes: number;
@@ -445,7 +447,7 @@ function slideMotionPage(
     event.preventDefault();
     say({ type: "key", key });
   });
-  show(0);
+  show(config.atEnd ? steps.length : 0);
   say({ type: "ready", steps: steps.length, advance });
   if (steps.length === 0) say({ type: "done", advance });
 }
@@ -467,11 +469,12 @@ const headStart = (body: string): number => {
  */
 export function slidePageWithMotion(
   body: string,
-  options: { readonly timeScale?: number } = {},
+  options: { readonly timeScale?: number; readonly atEnd?: boolean } = {},
 ): string {
   const config: SlideMotionPageConfig = {
     source: SLIDE_MOTION_MESSAGE,
     timeScale: Math.max(0, Math.min(10, options.timeScale ?? 1)),
+    atEnd: options.atEnd === true,
     easings: SLIDE_EASINGS,
     defaults: SLIDE_MOTION_DEFAULTS,
     maxBoxes: SLIDE_MAX_BOXES,

@@ -739,13 +739,37 @@ export function RoomSlideLive({
               {boxName(progress.boxId)} · <BoardProgressLine progress={progress} />
             </BoardChip>
           </p>
-        ) : writingFallback === null ? null : (
+        ) : writingFallback !== null ? (
           <p role="status" className="pointer-events-none absolute start-2 bottom-2 flex">
             <BoardChip tone="primary">{writingFallback}</BoardChip>
           </p>
+        ) : (
+          <SlideReplyNotice artifact={artifact} />
         )}
       </div>
     </>
+  );
+}
+
+/** What a slide's agent reply could not keep: the end of a slide too long, or slides with no room. */
+function SlideReplyNotice({ artifact }: { readonly artifact: RoomArtifactContent | undefined }) {
+  const leftOut = artifact?.slidesLeftOut ?? 0;
+  const parts = [
+    ...(artifact?.truncated === true
+      ? [`Cut short: a slide holds ${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString("en-US")} characters`]
+      : []),
+    ...(leftOut > 0
+      ? [`${leftOut} more ${leftOut === 1 ? "slide" : "slides"} did not fit on the board`]
+      : []),
+  ];
+  if (parts.length === 0) return null;
+  const text = parts.join(". ");
+  return (
+    <p className="pointer-events-none absolute start-2 bottom-2 flex max-w-[calc(100%-1rem)]">
+      <BoardChip tone="warning" title={text}>
+        {text}
+      </BoardChip>
+    </p>
   );
 }
 
@@ -905,7 +929,6 @@ function RoomArtifactToolbar({
       className={cn(
         // Its gap is its own padding, so the pointer crosses from the card to it without leaving.
         "pointer-events-none invisible absolute bottom-full left-1/2 z-20 flex -translate-x-1/2 pb-2.5",
-        "group-data-[board-selected]/item:-translate-y-8",
         "[@media(hover:hover)]:group-hover/item:pointer-events-auto [@media(hover:hover)]:group-hover/item:visible",
         "group-focus-within/item:pointer-events-auto group-focus-within/item:visible",
         "group-data-[board-selected]/item:pointer-events-auto group-data-[board-selected]/item:visible",

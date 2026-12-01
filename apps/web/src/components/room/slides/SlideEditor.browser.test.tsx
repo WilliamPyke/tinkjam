@@ -255,6 +255,40 @@ describe("SlideEditor", () => {
     expect(onMove).toHaveBeenCalledWith("one", 1);
   });
 
+  it("keeps a chosen image file with the board, puts it on the slide, and replaces it in place", async () => {
+    const onWrite = vi.fn();
+    const first = "https://boards.example.com/api/boards/pictures/share-one/first";
+    const second = "https://boards.example.com/api/boards/pictures/share-one/second";
+    const uploadPicture = vi
+      .fn()
+      .mockResolvedValueOnce({ src: first })
+      .mockResolvedValueOnce({ src: second });
+    const png = await new Promise<Blob>((resolve) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 300;
+      canvas.toBlob((blob) => resolve(blob!), "image/png");
+    });
+    const file = new File([png], "photo.png", { type: "image/png" });
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, uploadPicture }));
+    await selectTitle();
+    const chooser = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await userEvent.upload(page.elementLocator(chooser), file);
+    await expect.element(page.getByRole("button", { name: "Replace with a file" })).toBeVisible();
+    expect(uploadPicture).toHaveBeenCalledOnce();
+    const replacer = document.querySelector<HTMLInputElement>(
+      'aside[aria-label="Slide settings"] input[type="file"]',
+    )!;
+    await userEvent.upload(page.elementLocator(replacer), file);
+    await vi.waitFor(() => expect(uploadPicture).toHaveBeenCalledTimes(2));
+    await done();
+    const images = lastSaved(onWrite).querySelectorAll<HTMLImageElement>("section > img");
+    expect(images).toHaveLength(1);
+    expect(images[0]?.getAttribute("src")).toBe(second);
+    expect([images[0]?.style.width, images[0]?.style.height]).toEqual(["400px", "300px"]);
+  });
+
   it("adds a new slide after the open one and opens it when the board has it", async () => {
     const onAdd = vi.fn();
     const onOpen = vi.fn();

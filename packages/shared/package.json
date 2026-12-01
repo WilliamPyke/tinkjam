@@ -239,6 +239,14 @@
       "types": "./src/boardLayout.ts",
       "import": "./src/boardLayout.ts"
     },
+    "./roomSlides": {
+      "types": "./src/roomSlides.ts",
+      "import": "./src/roomSlides.ts"
+    },
+    "./roomSlideFormat": {
+      "types": "./src/roomSlideFormat.ts",
+      "import": "./src/roomSlideFormat.ts"
+    },
     "./boardOutline": {
       "types": "./src/boardOutline.ts",
       "import": "./src/boardOutline.ts"

@@ -10,6 +10,12 @@ import {
   PresentationIcon,
   XIcon,
 } from "lucide-react";
+import {
+  type GuestId,
+  ROOM_PRESENT_REACTIONS,
+  type RoomPresentReaction,
+  type RoomPresenting,
+} from "@t3tools/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -39,9 +45,11 @@ import {
   slidePresentKey,
 } from "./slidePresent.logic";
 import { NOTES_SIZES, SlidePresenterView } from "./SlidePresenterView";
+import { PresentReactions } from "./PresentReactions";
 import { type SlidePoint, SlideStage } from "./SlideStage";
 
 const STILL_MS = 2_000;
+const NOTICE_MS = 6_000;
 const NEAR_BOTTOM = 0.8;
 const PROGRESS_KEY = "tinkjam:present-progress";
 const NOTES_SIZE_KEY = "tinkjam:present-notes-size";
@@ -93,6 +101,28 @@ const pressingIn = (target: EventTarget | null) =>
   typeof target.closest === "function" &&
   target.closest("button,a[href],[role=button],[role=switch]") !== null;
 
+/** Presenting to the others on the board, or following whoever presents this deck. */
+export interface SlidePresentLive {
+  /** This deck's presentation now, by anyone; null while nobody presents it. */
+  readonly show: RoomPresenting | null;
+  readonly me: GuestId | null;
+  readonly canPresent: boolean;
+  /** Opened to follow: from a link to present, or the board's Follow. */
+  readonly follow: boolean;
+  readonly nameOf: (guestId: GuestId) => string;
+  /** Names this page to the board; null until it is known, and new after a reconnect. */
+  readonly stream: string | null;
+  readonly reaction: { readonly reaction: string; readonly count: number } | null;
+  readonly present: (
+    at: PresentAt,
+    laser: SlidePoint | null,
+    takeOver: boolean,
+  ) => Promise<"ok" | "taken" | "failed">;
+  readonly stop: () => void;
+  readonly following: (on: boolean) => void;
+  readonly react: (reaction: RoomPresentReaction) => void;
+}
+
 /**
  * A deck shown one slide at a time, full screen where the browser allows it, on black. Each slide
  * runs its own scripts in a sandboxed frame and plays its steps and transitions; the slides either
@@ -105,6 +135,7 @@ export function SlidePresent({
   title,
   timeScale = 1,
   linkTo,
+  live,
   onShow,
   onClose,
 }: {
@@ -116,6 +147,7 @@ export function SlidePresent({
   readonly timeScale?: number;
   /** A link that opens this presentation at a slide, for anyone who can open the board. */
   readonly linkTo?: ((slideId: string) => string | null) | undefined;
+  readonly live?: SlidePresentLive | undefined;
   readonly onShow: (slideId: string) => void;
   readonly onClose: () => void;
 }) {
@@ -167,6 +199,40 @@ export function SlidePresent({
     banked: 0,
   }));
   const [now, setNow] = useState(() => new Date());
+  const show = live?.show ?? null;
+  const [mode, setMode] = useState<"presenting" | "following" | "alone">(() =>
+    live === undefined
+      ? "alone"
+      : live.follow || (show !== null && show.guestId !== live.me)
+        ? "following"
+        : live.canPresent
+          ? "presenting"
+          : "alone",
+  );
+  const [away, setAway] = useState(false);
+  const [followed, setFollowed] = useState<GuestId | null>(null);
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  // Whether the board showed this page presenting yet: until then, another presenter is old news.
+  const [claimed, setClaimed] = useState(false);
+  const nameOf = (guestId: GuestId) => live?.nameOf(guestId) ?? "Someone";
+  if (mode === "presenting" && !claimed && show !== null && show.guestId === live?.me) {
+    setClaimed(true);
+  } else if (mode === "presenting" && claimed && show !== null && show.guestId !== live?.me) {
+    setMode("following");
+    setClaimed(false);
+    setAway(false);
+    setFollowed(show.guestId);
+    setLiveNotice(`${nameOf(show.guestId)} took over presenting`);
+  } else if (mode === "following" && show !== null && followed !== show.guestId) {
+    setFollowed(show.guestId);
+  } else if (mode === "following" && show === null && followed !== null) {
+    setMode("alone");
+    setAway(false);
+    setFollowed(null);
+    setLiveNotice(`${nameOf(followed)} stopped presenting`);
+  }
+  const tracking = mode === "following" && show !== null && !away;
+  const presenterAt = tracking ? { slideId: show.slideId, step: show.step } : null;
 
   const stopAdvance = () => {
     if (advance.current !== null) clearTimeout(advance.current);
@@ -174,6 +240,8 @@ export function SlidePresent({
   };
   const go = useStableCallback((to: PresentAt | null, way: "forward" | "back" | "jump") => {
     if (to === null) return;
+    // Moving anywhere the presenter is not steps away from them, until "Back to presenter".
+    if (tracking && (to.slideId !== show.slideId || to.step !== show.step)) setAway(true);
     stopAdvance();
     const from = atRef.current;
     if (from !== null && from.slideId === to.slideId && from.step === to.step) return;
@@ -200,6 +268,8 @@ export function SlidePresent({
     setTyped("");
   });
   const settled = useStableCallback((reached: PresentAt) => {
+    // A follower's slides move on with the presenter's, never by themselves.
+    if (tracking) return;
     const current = here();
     if (direction.current !== "forward" || current === null) return;
     if (current.slideId !== reached.slideId || current.step !== reached.step) return;
@@ -406,6 +476,110 @@ export function SlidePresent({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the audience window closes with Present, which React cannot do for a window
   useEffect(() => () => audience?.close(), [audience]);
 
+  const laserShown = laserOn ? laser : null;
+  const announce = useStableCallback((to: PresentAt, laserAt: SlidePoint | null) => {
+    void live?.present(to, laserAt, false).then((answer) => {
+      if (answer !== "taken") return;
+      setMode("following");
+      setClaimed(false);
+      setLiveNotice("Someone else is presenting these slides");
+    });
+  });
+  const stream = live?.stream ?? null;
+  const announcing = live !== undefined && mode === "presenting";
+  const [atSlide, atStep, laserX, laserY] = [at?.slideId, at?.step, laserShown?.x, laserShown?.y];
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host where this presentation is, for everyone following it
+  useEffect(() => {
+    if (!announcing || stream === null || atSlide === undefined || atStep === undefined) return;
+    const laserAt = laserX === undefined || laserY === undefined ? null : { x: laserX, y: laserY };
+    announce({ slideId: atSlide, step: atStep }, laserAt);
+  }, [announce, announcing, stream, atSlide, atStep, laserX, laserY]);
+  const stopLive = useStableCallback(() => live?.stop());
+  const presentingLive = live !== undefined && mode === "presenting";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the presentation on the board host when this page stops presenting
+  useEffect(() => {
+    if (!presentingLive) return;
+    return () => stopLive();
+  }, [presentingLive, stopLive]);
+  const followLive = useStableCallback((on: boolean) => live?.following(on));
+  // Followed again whoever presents now, and from a page that reconnected.
+  const followingGuest =
+    live !== undefined && mode === "following" ? (show?.guestId ?? null) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host this page follows, so the presenter sees how many do
+  useEffect(() => {
+    if (followingGuest === null || stream === null) return;
+    followLive(true);
+    return () => followLive(false);
+  }, [followingGuest, followLive, stream]);
+  const [presenterSlide, presenterStep] = [presenterAt?.slideId, presenterAt?.step];
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves with the presenter, whose place arrives from the board host
+  useEffect(() => {
+    if (presenterSlide === undefined || presenterStep === undefined) return;
+    go({ slideId: presenterSlide, step: presenterStep }, "jump");
+  }, [go, presenterSlide, presenterStep]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a notice about the presenter goes after a few seconds
+  useEffect(() => {
+    if (liveNotice === null) return;
+    const timeout = setTimeout(() => setLiveNotice(null), NOTICE_MS);
+    return () => clearTimeout(timeout);
+  }, [liveNotice]);
+  const takeOver = useStableCallback(() => {
+    const from = here();
+    if (live === undefined || from === null) return;
+    void live.present(from, null, true).then((answer) => {
+      if (answer !== "ok") return;
+      setMode("presenting");
+      setAway(false);
+      setFollowed(null);
+    });
+  });
+  const followedLaser =
+    tracking && show.laser !== undefined && show.slideId === at?.slideId ? show.laser : null;
+  const livePill = ((): {
+    readonly text: string;
+    readonly action?: { readonly label: string; readonly onClick: () => void };
+    readonly reactions?: boolean;
+    readonly fades: boolean;
+  } | null => {
+    if (liveNotice !== null) return { text: liveNotice, fades: false };
+    if (live === undefined) return null;
+    if (mode === "presenting" && claimed && show !== null) {
+      return {
+        text: show.followers === 0 ? "No one following yet" : `${show.followers} following`,
+        fades: true,
+      };
+    }
+    if (show === null) return null;
+    const name = nameOf(show.guestId);
+    if (mode === "following" && away) {
+      const number = presentPlace(deck, { slideId: show.slideId, step: show.step })?.number;
+      return {
+        text: number === undefined ? `${name} is presenting` : `${name} is on slide ${number}`,
+        action: { label: "Back to presenter", onClick: () => setAway(false) },
+        fades: false,
+      };
+    }
+    if (mode === "following") {
+      return {
+        text: `Following ${name}`,
+        ...(live.canPresent ? { action: { label: "Take over", onClick: takeOver } } : {}),
+        reactions: true,
+        fades: true,
+      };
+    }
+    return {
+      text: `${name} is presenting`,
+      action: {
+        label: "Follow",
+        onClick: () => {
+          setMode("following");
+          setAway(false);
+        },
+      },
+      fades: true,
+    };
+  })();
+
   const strip = stripShown && (!still || stripHeld);
   const holdStrip = (held: boolean) => {
     setStripHeld(held);
@@ -447,7 +621,7 @@ export function SlidePresent({
       label={label}
       timeScale={timeScale}
       cursorHidden={cursorHidden}
-      laser={laserOn ? laser : null}
+      laser={laserOn ? laser : followedLaser}
       cover={cover}
       progress={progressOn && place !== null ? place.progress : null}
       onSettled={primary ? settled : undefined}
@@ -505,7 +679,7 @@ export function SlidePresent({
                   </ToolButton>
                 </>
               }
-              laser={laserOn ? laser : null}
+              laser={laserOn ? laser : followedLaser}
               onPointer={laserOn ? pointed : undefined}
               onNotesSize={(by) => {
                 const index = NOTES_SIZES.findIndex((size) => size === notesSize);
@@ -592,6 +766,41 @@ export function SlidePresent({
               Go to slide {typed}
             </p>
           ) : null}
+          {livePill === null ? null : (
+            <div
+              className={cn(
+                "absolute top-5 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 py-1 ps-4 pe-1 text-xs text-white/80 ring-1 ring-white/15 transition-opacity duration-200",
+                livePill.fades && still ? "pointer-events-none opacity-0" : "opacity-100",
+                livePill.action === undefined && livePill.reactions !== true && "py-1.5 pe-4",
+              )}
+              data-slide-present-live
+            >
+              <span role="status" className="truncate">
+                {livePill.text}
+              </span>
+              {livePill.reactions === true ? (
+                <div className="flex items-center" role="group" aria-label="React">
+                  {ROOM_PRESENT_REACTIONS.map((reaction) => (
+                    <Button
+                      key={reaction}
+                      size="icon-xs"
+                      variant="overlay"
+                      aria-label={`React ${reaction}`}
+                      onClick={() => live?.react(reaction)}
+                    >
+                      {reaction}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+              {livePill.action === undefined ? null : (
+                <Button size="xs" variant="overlay" onClick={livePill.action.onClick}>
+                  {livePill.action.label}
+                </Button>
+              )}
+            </div>
+          )}
+          {live === undefined ? null : <PresentReactions reaction={live.reaction} />}
           {overview ? (
             <SlideOverview
               slides={shownBodies}

@@ -75,6 +75,7 @@ export function BoardAskPopover({
   count,
   left,
   artifactTitle,
+  deckSlides,
   suggestions,
   targets,
   initialTarget,
@@ -95,6 +96,8 @@ export function BoardAskPopover({
   readonly left: number;
   /** The title of the artifact the reply rewrites, "" for an untitled one; null for none. */
   readonly artifactTitle: string | null;
+  /** With `artifactTitle`, a deck's title: how many slides the reply rewrites. */
+  readonly deckSlides?: number | undefined;
   readonly suggestions: ReadonlyArray<BoardAskSuggestion>;
   readonly targets: ReadonlyArray<BoardAskTarget>;
   readonly initialTarget: string;
@@ -120,7 +123,14 @@ export function BoardAskPopover({
   const heading =
     artifactTitle === null
       ? `Ask about ${cardsPart}`
-      : [artifactTitle === "" ? "Edit this artifact" : `Edit "${artifactTitle}"`, cardsPart]
+      : [
+          deckSlides !== undefined
+            ? `Edit the deck "${artifactTitle}", ${deckSlides} ${deckSlides === 1 ? "slide" : "slides"}`
+            : artifactTitle === ""
+              ? "Edit this artifact"
+              : `Edit "${artifactTitle}"`,
+          cardsPart,
+        ]
           .filter((part) => part !== "")
           .join(" · with ");
   return (

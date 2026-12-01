@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
+  ArrowLeftIcon,
   ArrowUpRightIcon,
   CircleAlertIcon,
   CircleIcon,
@@ -17,7 +18,16 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
@@ -81,9 +91,19 @@ import {
   slideNotesSet,
   slideTransitionSet,
 } from "./slideMotion.logic";
+import { SlideExportMenu } from "./SlideExport";
+import type { SlideExportKind } from "./slideExport.logic";
 import { SlideNotes } from "./SlideNotes";
 import { slideSkipped } from "./slidePresent.logic";
 import { SlidePanel, type SlidePanelTab } from "./SlidePanel";
+import {
+  PICTURE_ADDRESS_ONLY,
+  PICTURE_UNREADABLE,
+  draggingFiles,
+  pictureFileOf,
+  prepareSlidePicture,
+  type SlidePictureUpload,
+} from "./slidePicture";
 import { SlideRail } from "./SlideRail";
 import { SlideShortcuts } from "./SlideShortcuts";
 import {
@@ -120,7 +140,16 @@ export interface SlideEditorProps {
   /** Moves a slide to this index in the deck. */
   readonly onMove: (slideId: string, toIndex: number) => void;
   readonly onPresent: (slideId: string) => void;
+  /** Downloads the deck as a file. */
+  readonly onExport?: ((kind: SlideExportKind) => void) | undefined;
+  /** A running download's progress, shown inside the editor while it is open. */
+  readonly exportPanel?: ReactNode;
   readonly onClose: () => void;
+  /**
+   * Keeps an image file with the board, for pasting, dropping and choosing image files. Absent
+   * where the board cannot keep files, and for someone who cannot change it: images go by address.
+   */
+  readonly uploadPicture?: SlidePictureUpload | undefined;
 }
 
 const SAVE_DELAY = 1_200;
@@ -219,7 +248,10 @@ export function SlideEditor({
   onRemove,
   onMove,
   onPresent,
+  onExport,
+  exportPanel,
   onClose,
+  uploadPicture,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -570,6 +602,27 @@ export function SlideEditor({
   };
 
   const badges = tab === "animate" ? slideStepBadges(motion) : [];
+  const pasteTimerRef = useRef(0);
+  /** Keeps an image file with the board, then adds it, or puts it in place of the selected image. */
+  const addPicture = async (file: Blob | null, replace = false) => {
+    if (uploadPicture === undefined) return notify(PICTURE_ADDRESS_ONLY);
+    if (file === null) return notify(PICTURE_UNREADABLE);
+    notify(replace ? "Replacing the image…" : "Adding the image…");
+    const ready = await prepareSlidePicture(file);
+    if ("problem" in ready) return notify(ready.problem);
+    const kept = await uploadPicture(ready.image);
+    if ("problem" in kept) return notify(kept.problem);
+    window.clearTimeout(noticeTimerRef.current);
+    setNotice(null);
+    if (replace) {
+      post({ type: "style", change: { src: kept.src }, tag: null });
+      return;
+    }
+    const html = slideImageHtml(kept.src, ready);
+    if (html === null) return;
+    post({ type: "insert", html, place: "centre" });
+    frameRef.current?.focus();
+  };
   const tellView = useStableCallback((drawn: number) => {
     const frame = frameRef.current;
     if (frame === null) return;
@@ -595,6 +648,7 @@ export function SlideEditor({
     else if (message.type === "redo") redo();
     else if (message.type === "copy") clipboardRef.current = message.html;
     else if (message.type === "paste") paste();
+    else if (message.type === "picture") void addPicture(message.file);
     else if (message.type === "menu") {
       const rect = frameRef.current?.getBoundingClientRect();
       if (rect !== undefined) {
@@ -744,6 +798,25 @@ export function SlideEditor({
     post({ type: "insert", html, place: "centre" });
     focusFrame();
   };
+  const pasted = (event: ClipboardEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(TYPING) != null) return;
+    window.clearTimeout(pasteTimerRef.current);
+    event.preventDefault();
+    const file = pictureFileOf(event.clipboardData);
+    if (file === null) paste();
+    else void addPicture(file);
+  };
+  const draggedOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!draggingFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+  const dropped = (event: DragEvent<HTMLDivElement>) => {
+    if (!draggingFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    void addPicture(pictureFileOf(event.dataTransfer));
+  };
   const key = (name: string, mod: boolean, shift = false) =>
     post({ type: "key", key: name, mod, shift });
   const style = (change: SlideStyleChange, tag: string | null = null) =>
@@ -833,8 +906,10 @@ export function SlideEditor({
       return;
     }
     if (mod && letter === "v") {
-      event.preventDefault();
-      paste();
+      // The paste event that follows may hold an image file; this answers for a browser that
+      // sends none.
+      window.clearTimeout(pasteTimerRef.current);
+      pasteTimerRef.current = window.setTimeout(paste, 0);
       return;
     }
     const always = mod
@@ -870,10 +945,24 @@ export function SlideEditor({
           className="fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none"
           initialFocus={frameRef}
           onKeyDown={keyDown}
+          onPaste={pasted}
+          onDragOver={draggedOver}
+          onDrop={dropped}
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
             <div className="flex min-w-24 flex-1 items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                onClick={() => {
+                  flush();
+                  onClose();
+                }}
+              >
+                <ArrowLeftIcon />
+                Back to board
+              </Button>
               <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
                 {title.trim() || "Slides"}
               </DialogPrimitive.Title>
@@ -974,7 +1063,10 @@ export function SlideEditor({
                   <ArrowUpRightIcon />
                 </Button>
               </Tip>
-              <SlideImageTool onInsert={insertImage} />
+              <SlideImageTool
+                onInsert={insertImage}
+                onUpload={uploadPicture === undefined ? undefined : (file) => void addPicture(file)}
+              />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5">
               <SlideThemeMenu themeId={deckTheme} bodies={deckBodies} onChoose={chooseTheme} />
@@ -999,6 +1091,14 @@ export function SlideEditor({
                   <PanelRightIcon />
                 </Button>
               </Tip>
+              {onExport === undefined ? null : (
+                <SlideExportMenu
+                  onExport={(kind) => {
+                    flush();
+                    onExport(kind);
+                  }}
+                />
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -1181,6 +1281,9 @@ export function SlideEditor({
                   onFlag={(flag) => post({ type: "flag", flag })}
                   onName={(name) => applyPage(slideNameSet(bodyNow(), name))}
                   onSkip={(skip) => applyPage(slideSkipSet(bodyNow(), skip))}
+                  onReplacePicture={
+                    uploadPicture === undefined ? undefined : (file) => void addPicture(file, true)
+                  }
                   onElement={(index, patch, tag) =>
                     applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
                   }
@@ -1215,6 +1318,7 @@ export function SlideEditor({
               </SlideThemeColors>
             ) : null}
           </div>
+          {exportPanel}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
       <Menu
@@ -1389,8 +1493,18 @@ function SlideFrame({
   );
 }
 
-/** Image: asks for an `https://` address, loads it to learn its shape, and adds it. */
-function SlideImageTool({ onInsert }: { readonly onInsert: (html: string) => void }) {
+/**
+ * Image: a file from this computer, where the board keeps files, or an `https://` address, which
+ * it loads to learn its shape before adding it.
+ */
+function SlideImageTool({
+  onInsert,
+  onUpload,
+}: {
+  readonly onInsert: (html: string) => void;
+  readonly onUpload: ((file: File) => void) | undefined;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -1420,51 +1534,84 @@ function SlideImageTool({ onInsert }: { readonly onInsert: (html: string) => voi
     image.src = url;
   };
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        setProblem(null);
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <Button size="compact" variant="ghost" aria-label="Image" data-slide-insert="image" />
-        }
+    <>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          setProblem(null);
+        }}
       >
-        <ImageIcon />
-        <span className="max-lg:hidden">Image</span>
-      </PopoverTrigger>
-      <PopoverPopup padding="compact" width="md">
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            add();
-          }}
+        <PopoverTrigger
+          render={
+            <Button size="compact" variant="ghost" aria-label="Image" data-slide-insert="image" />
+          }
         >
-          <label className="text-xs font-medium" htmlFor="slide-image-address">
-            Image address
-          </label>
-          <div className="flex gap-1.5">
-            <Input
-              nativeInput
-              size="compact"
-              id="slide-image-address"
-              placeholder="https://"
-              value={address}
-              aria-invalid={problem !== null}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-            <Button size="compact" type="submit" disabled={loading || address.trim() === ""}>
-              {loading ? "Adding…" : "Add"}
-            </Button>
-          </div>
-          {problem === null ? null : (
-            <p className="text-xs text-destructive-foreground">{problem}</p>
+          <ImageIcon />
+          <span className="max-lg:hidden">Image</span>
+        </PopoverTrigger>
+        <PopoverPopup padding="compact" width="md">
+          {onUpload === undefined ? null : (
+            <div className="mb-3 flex flex-col gap-1.5">
+              <Button
+                size="compact"
+                variant="outline"
+                onClick={() => {
+                  setOpen(false);
+                  fileRef.current?.click();
+                }}
+              >
+                Choose an image file
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Or drop an image on the slide, or paste one.
+              </p>
+            </div>
           )}
-        </form>
-      </PopoverPopup>
-    </Popover>
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              add();
+            }}
+          >
+            <label className="text-xs font-medium" htmlFor="slide-image-address">
+              Image address
+            </label>
+            <div className="flex gap-1.5">
+              <Input
+                nativeInput
+                size="compact"
+                id="slide-image-address"
+                placeholder="https://"
+                value={address}
+                aria-invalid={problem !== null}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+              <Button size="compact" type="submit" disabled={loading || address.trim() === ""}>
+                {loading ? "Adding…" : "Add"}
+              </Button>
+            </div>
+            {problem === null ? null : (
+              <p className="text-xs text-destructive-foreground">{problem}</p>
+            )}
+          </form>
+        </PopoverPopup>
+      </Popover>
+      {onUpload === undefined ? null : (
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          hidden
+          aria-label="Image file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file !== undefined) onUpload(file);
+          }}
+        />
+      )}
+    </>
   );
 }

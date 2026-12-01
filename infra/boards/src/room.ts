@@ -17,6 +17,8 @@ import {
   type RoomAgentsEvent,
   type RoomBoardDrag,
   type RoomCursorsEvent,
+  type RoomPresentingEvent,
+  type RoomReactionEvent,
   type ThreadGuest,
   type ThreadGuestTurn,
   type ThreadId,
@@ -836,6 +838,8 @@ export type CloudStreamEvent =
     }
   | RoomCursorsEvent
   | RoomAgentsEvent
+  | RoomPresentingEvent
+  | RoomReactionEvent
   | { readonly type: "ended"; readonly detail?: string };
 
 export const sseFrame = (event: CloudStreamEvent) => `data: ${JSON.stringify(event)}\n\n`;

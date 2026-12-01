@@ -8,6 +8,8 @@ import {
   CLOUD_BOARD_COPIES_ROUTE,
   CLOUD_BOARD_COPY_ROUTE,
   CLOUD_BOARD_FRAME_CHECK_ROUTE,
+  CLOUD_BOARD_PICTURES_ROUTE,
+  type CloudBoardPictureResult,
   CloudBoardCopiesRequest,
   CloudBoardCopyRequest,
   type RoomBoard,
@@ -41,6 +43,7 @@ import {
   GUEST_BOARD_CURSOR_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CLIENT_PARAM,
+  GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_BOARD_SEQ_PARAM,
   GUEST_EXPORT_ROUTE,
@@ -55,6 +58,7 @@ import {
   GuestAgentActivityRequest,
   GuestCursorRequest,
   GuestId,
+  GuestPresentRequest,
   GuestRedeemRequest,
   GuestShareId,
   GuestTurnRequest,
@@ -191,6 +195,29 @@ import {
   type InboxDelivery,
 } from "./inbox.ts";
 import { inboxRoute } from "./inboxRoutes.ts";
+import {
+  checkNewPicture,
+  isPictureId,
+  makePictureId,
+  PICTURE_RATE_LIMIT,
+  pictureChunks,
+  pictureOfPath,
+  picturePath,
+  pictureResponse,
+  picturesIn,
+  withPicturesMoved,
+  type PictureIndex,
+  type PictureType,
+  type StoredPicture,
+} from "./pictures.ts";
+import {
+  EMPTY_SHOWS,
+  presentRequest,
+  presentingEventFor,
+  streamsInPresent,
+  withoutStream,
+  type RoomShows,
+} from "./presenting.ts";
 import { hashSecret, isShareId, makeSecret, makeViewSecret, shareOfSecret } from "./secrets.ts";
 import {
   lockOutAccount,
@@ -267,6 +294,7 @@ function boardChangeFromOf(url: URL): BoardChangeFrom | null {
     : null;
 }
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(GuestCursorRequest));
+const decodePresent = Schema.decodeUnknownOption(Schema.fromJsonString(GuestPresentRequest));
 const decodeTurn = Schema.decodeUnknownOption(Schema.fromJsonString(GuestTurnRequest));
 const decodeActivity = Schema.decodeUnknownOption(Schema.fromJsonString(GuestAgentActivityRequest));
 const decodeAgentChange = Schema.decodeUnknownOption(
@@ -300,13 +328,47 @@ async function readBody(request: Request, maxBytes: number): Promise<string | Ro
 
 const boardOf = (env: Env, shareId: string) => env.BOARDS.get(env.BOARDS.idFromName(shareId));
 
+/** The body's bytes, or a failure once it is over `maxBytes`, declared or not. */
+async function readBytes(
+  request: Request,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer> | RoomFailure> {
+  if (Number(request.headers.get("content-length") ?? "0") > maxBytes) {
+    return roomFailure("too_large");
+  }
+  if (request.body === null) return new Uint8Array();
+  const reader = request.body.getReader();
+  const parts: Array<Uint8Array> = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return roomFailure("too_large");
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  return bytes;
+}
+
 /** Sends the request on to the board's object, with the body already read under its cap. */
 async function forward(env: Env, shareId: string, request: Request, url: URL, maxBytes: number) {
   if (request.method === "GET" || request.method === "DELETE") {
     return boardOf(env, shareId).fetch(request);
   }
-  const body = await readBody(request, maxBytes);
-  if (typeof body !== "string") return failureResponse(body);
+  const body =
+    url.pathname === CLOUD_BOARD_PICTURES_ROUTE
+      ? await readBytes(request, maxBytes)
+      : await readBody(request, maxBytes);
+  if (typeof body !== "string" && !(body instanceof Uint8Array)) return failureResponse(body);
   return boardOf(env, shareId).fetch(url.toString(), {
     method: "POST",
     headers: { authorization: request.headers.get("authorization") ?? "" },
@@ -488,6 +550,13 @@ async function frameCheckRoute(request: Request, env: Env, url: URL): Promise<Re
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+  if (path.startsWith(`${CLOUD_BOARD_PICTURES_ROUTE}/`) && request.method === "GET") {
+    const named = pictureOfPath(path);
+    const picture = named === null ? null : await boardOf(env, named.shareId).picture(named.id);
+    return picture === null
+      ? new Response(null, { status: 404, headers: NO_STORE })
+      : pictureResponse(picture.type, picture.bytes);
+  }
   if (path === CLOUD_BOARD_FRAME_CHECK_ROUTE && request.method === "GET") {
     return frameCheckRoute(request, env, url);
   }
@@ -545,9 +614,14 @@ async function route(request: Request, env: Env): Promise<Response> {
       name: copy.value.name,
       copier,
       title: source.title,
-      board: source.board,
+      board: withPicturesMoved(source.board, sourceId, shareId),
     });
     if ("failure" in made) return failureResponse(made.failure);
+    // One at a time, so no more than one image is held here at once.
+    for (const id of picturesIn(source.board, sourceId)) {
+      const picture = await boardOf(env, sourceId).picture(id);
+      if (picture !== null) await boardOf(env, shareId).keepPicture(id, picture);
+    }
     const created = Response.json(made.result, { headers: NO_STORE });
     return account === null
       ? created
@@ -662,6 +736,8 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 interface OpenStream {
+  /** Names this page to itself only, for its presenting requests. */
+  readonly id: string;
   /**
    * Someone looking on from the view link gets an id of their own that names nobody. It changes
    * only when the person's seat is folded into their account's (see `mergeSeat`).
@@ -688,6 +764,9 @@ const PREVIEW_KEY = "preview";
 const PREVIEW_STEP_MS = 30_000;
 const PREVIEW_SETTLE_MS = 5_000;
 const chunkKey = (index: number) => `room:${index}`;
+// The board's images: which there are, and each one's bytes in pieces.
+const PICTURES_KEY = "pictures";
+const pictureChunkKey = (id: string, index: number) => `picture:${id}:${index}`;
 // Per person, per minute, as a machine's room allows.
 const TURN_RATE_LIMIT = 6;
 const UPDATES_RATE_LIMIT = 20;
@@ -712,6 +791,7 @@ const outlined = (room: CloudRoom) =>
 export class BoardRoom extends DurableObject<Env> {
   private room: CloudRoom | null = null;
   private live: RoomLive = EMPTY_LIVE;
+  private shows: RoomShows = EMPTY_SHOWS;
   private agents: AgentsLive = EMPTY_AGENTS;
   private agentsShown = "";
   private readonly recent = new Map<string, ReadonlyArray<number>>();
@@ -777,6 +857,7 @@ export class BoardRoom extends DurableObject<Env> {
     this.previewTimer = null;
     for (const stream of this.streams) this.drop(stream, true, "ended");
     this.live = EMPTY_LIVE;
+    this.shows = EMPTY_SHOWS;
     this.agents = EMPTY_AGENTS;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -841,6 +922,9 @@ export class BoardRoom extends DurableObject<Env> {
         return this.openStream(room, null, request.signal, hash, false, address);
       }
       if (url.pathname === CLOUD_BOARD_OUTLINE_ROUTE) return outlined(room);
+      if (url.pathname === GUEST_BOARD_PRESENT_ROUTE) {
+        return this.present(await request.text(), (stream) => stream.viewHash === hash, false);
+      }
       return noContent();
     }
     // The board was deleted, or this person was taken off it. A page still holding a view link
@@ -951,6 +1035,8 @@ export class BoardRoom extends DurableObject<Env> {
       }
       case SESSION_ROUTE:
         return noContent();
+      case CLOUD_BOARD_PICTURES_ROUTE:
+        return this.addPicture(room, guest.id, new Uint8Array(await request.arrayBuffer()), url);
       case CLOUD_BOARD_OUTLINE_ROUTE:
         return outlined(room);
       case STREAM_ROUTE:
@@ -1041,6 +1127,12 @@ export class BoardRoom extends DurableObject<Env> {
         this.sendCursors(now, guest.id);
         return noContent();
       }
+      case GUEST_BOARD_PRESENT_ROUTE:
+        return this.present(
+          await request.text(),
+          (stream) => stream.viewHash === null && stream.guestId === guest.id,
+          canChange(guest),
+        );
     }
     return failureResponse(roomFailure("unavailable"));
   }
@@ -1250,6 +1342,38 @@ export class BoardRoom extends DurableObject<Env> {
     }
   }
 
+  /**
+   * One presenting request from an open page of the caller's (`owns` says which are theirs). Only
+   * that page's stream identifies it: a view link's pages all share one credential.
+   */
+  private present(
+    text: string,
+    owns: (stream: OpenStream) => boolean,
+    presents: boolean,
+  ): Response {
+    const body = decodePresent(text);
+    if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
+    let from: OpenStream | undefined;
+    for (const stream of this.streams) if (stream.id === body.value.stream) from = stream;
+    if (from === undefined || !owns(from)) return failureResponse(roomFailure("inactive"));
+    const next = presentRequest(
+      this.shows,
+      { stream: from.id, guestId: from.guestId, presents },
+      body.value,
+      Date.now(),
+    );
+    if (Result.isFailure(next)) return failureResponse(next.failure);
+    this.shows = next.success.shows;
+    if (next.success.changed) this.broadcast(presentingEventFor(this.shows));
+    const reaction = next.success.reaction;
+    if (reaction !== undefined) {
+      const frame = sseFrame(reaction);
+      const watching = streamsInPresent(this.shows, reaction.deckId);
+      for (const stream of this.streams) if (watching.has(stream.id)) this.send(stream, frame);
+    }
+    return noContent();
+  }
+
   /** Everyone's pointers as each open page gets them; once for all who look on from the link. */
   private sendCursors(now: number, except?: GuestId) {
     let forViewers: string | null = null;
@@ -1408,6 +1532,35 @@ export class BoardRoom extends DurableObject<Env> {
     return {
       result: { token, shareId: made.shareId, threadId: made.threadId, credential },
     };
+  }
+
+  /** An image kept with this board, or null when it has none by that id or was deleted. */
+  async picture(id: string): Promise<{ type: PictureType; bytes: Uint8Array<ArrayBuffer> } | null> {
+    if (this.room === null || !isPictureId(id)) return null;
+    const stored = (await this.pictureIndex())[id];
+    if (stored === undefined) return null;
+    const keys = Array.from({ length: stored.chunks }, (_, index) => pictureChunkKey(id, index));
+    const read = await this.ctx.storage.get<Uint8Array>(keys);
+    const bytes = new Uint8Array(stored.size);
+    let at = 0;
+    for (const key of keys) {
+      const chunk = read.get(key);
+      if (chunk === undefined) return null;
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return { type: stored.type, bytes };
+  }
+
+  /** Called by the Worker making a copy of a board: keeps one of the source's images here. */
+  async keepPicture(
+    id: string,
+    picture: { readonly type: PictureType; readonly bytes: Uint8Array },
+  ): Promise<void> {
+    if (this.room === null || !isPictureId(id)) return;
+    const index = await this.pictureIndex();
+    if (index[id] !== undefined) return;
+    await this.storePicture(index, id, picture.type, picture.bytes, []);
   }
 
   /** Called by the Worker once it verified `account`: the account's person leaves the board. */
@@ -1691,6 +1844,59 @@ export class BoardRoom extends DurableObject<Env> {
     this.broadcast(event);
   }
 
+  private async pictureIndex(): Promise<PictureIndex> {
+    return (await this.ctx.storage.get<PictureIndex>(PICTURES_KEY)) ?? {};
+  }
+
+  /** Keeps an image someone who can change the board sent, and answers with its address. */
+  private async addPicture(
+    room: CloudRoom,
+    guestId: GuestId,
+    bytes: Uint8Array,
+    url: URL,
+  ): Promise<Response> {
+    if (!allowRequest(this.recent, `picture:${guestId}`, PICTURE_RATE_LIMIT, Date.now())) {
+      return failureResponse(roomFailure("too_fast"));
+    }
+    const index = await this.pictureIndex();
+    const named = picturesIn((this.room ?? room).board, room.shareId);
+    const checked = checkNewPicture(index, bytes, named);
+    if (Result.isFailure(checked)) return failureResponse(checked.failure);
+    const id = makePictureId();
+    await this.storePicture(index, id, checked.success.type, bytes, checked.success.drop);
+    const result: CloudBoardPictureResult = {
+      src: `${url.origin}${picturePath(room.shareId, id)}`,
+    };
+    return Response.json(result, { headers: NO_STORE });
+  }
+
+  /** Writes an image and the list naming it as one, then lets the `drop`ped ones go. */
+  private async storePicture(
+    index: PictureIndex,
+    id: string,
+    type: PictureType,
+    bytes: Uint8Array,
+    drop: ReadonlyArray<string>,
+  ): Promise<void> {
+    if (this.deleted) return;
+    const chunks = pictureChunks(bytes);
+    const kept = Object.entries(index).filter(([other]) => !drop.includes(other));
+    const stored: StoredPicture = {
+      type,
+      size: bytes.byteLength,
+      chunks: chunks.length,
+      at: nowIso(),
+    };
+    await this.ctx.storage.put<unknown>({
+      ...Object.fromEntries(chunks.map((chunk, at) => [pictureChunkKey(id, at), chunk])),
+      [PICTURES_KEY]: Object.fromEntries([...kept, [id, stored]]),
+    });
+    const gone = drop.flatMap((other) =>
+      Array.from({ length: index[other]?.chunks ?? 0 }, (_, at) => pictureChunkKey(other, at)),
+    );
+    await Promise.all(storageBatches(gone).map((batch) => this.ctx.storage.delete([...batch])));
+  }
+
   /** Keeps the room, then shows it to everyone with the board open. */
   private async save(room: CloudRoom): Promise<void> {
     // A request that read the board before it was deleted keeps nothing of it.
@@ -1856,6 +2062,7 @@ export class BoardRoom extends DurableObject<Env> {
     }
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const stream: OpenStream = {
+      id: crypto.randomUUID(),
       guestId: guest?.id ?? GuestId.make(`viewer-${crypto.randomUUID()}`),
       viewHash: guest === null ? viewHash : null,
       address: guest === null ? (address ?? "unknown") : null,
@@ -1884,6 +2091,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (agents.running.length > 0 || (agents.boxes?.length ?? 0) > 0) {
       this.send(stream, sseFrame(agents));
     }
+    this.send(stream, sseFrame(presentingEventFor(this.shows, stream.id)));
     if (!wasOnline) this.broadcast(this.presence(), stream);
     this.heartbeat ??= setInterval(() => this.ping(), HEARTBEAT_MS);
     // WebKit holds back the end of a long first event until the stream is written to again.
@@ -1915,6 +2123,10 @@ export class BoardRoom extends DurableObject<Env> {
     }
     // Everyone left: the home they go back to shows the board as they left it.
     if (this.streams.size === 0 && this.previewTimer !== null) void this.sendPreview();
+    // What the page presented ends with it, however it went.
+    const shown = withoutStream(this.shows, stream.id);
+    this.shows = shown.shows;
+    if (shown.changed) this.broadcast(presentingEventFor(this.shows));
     if (this.isOnline(stream.guestId)) return;
     this.broadcast(this.presence());
     // Someone looking on from the view link had no pointer to take away.

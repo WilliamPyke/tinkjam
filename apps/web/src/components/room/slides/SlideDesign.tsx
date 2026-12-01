@@ -30,7 +30,7 @@ import {
   UngroupIcon,
   UnlinkIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -109,6 +109,8 @@ export interface SlideDesignProps {
   readonly onFlag: (flag: "lock" | "hide") => void;
   readonly onName: (name: string) => void;
   readonly onSkip: (skip: boolean) => void;
+  /** Puts an image file in place of the selected image; absent where images go by address only. */
+  readonly onReplacePicture?: ((file: File) => void) | undefined;
 }
 
 const WEIGHTS = [
@@ -192,6 +194,7 @@ function SelectionSettings({
   onDuplicate,
   onDelete,
   onFlag,
+  onReplacePicture,
 }: SlideDesignProps & { readonly selection: SlideSelection }) {
   const [ratioLocked, setRatioLocked] = useState(false);
   const [toSlide, setToSlide] = useState(false);
@@ -569,7 +572,11 @@ function SelectionSettings({
         </PanelSection>
       ) : null}
       {one && selection.image !== null ? (
-        <ImageSettings image={selection.image} onStyle={onStyle} />
+        <ImageSettings
+          image={selection.image}
+          onStyle={onStyle}
+          onReplacePicture={onReplacePicture}
+        />
       ) : null}
     </>
   );
@@ -741,10 +748,13 @@ function TextSettings({
 function ImageSettings({
   image,
   onStyle,
+  onReplacePicture,
 }: {
   readonly image: NonNullable<SlideSelection["image"]>;
   readonly onStyle: SlideDesignProps["onStyle"];
+  readonly onReplacePicture: SlideDesignProps["onReplacePicture"];
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const replace = () => {
@@ -771,6 +781,24 @@ function ImageSettings({
         <ToggleGroupItem value="cover">Fill</ToggleGroupItem>
         <ToggleGroupItem value="contain">Fit</ToggleGroupItem>
       </ToggleGroup>
+      {onReplacePicture === undefined ? null : (
+        <>
+          <Button size="compact" variant="outline" onClick={() => fileRef.current?.click()}>
+            Replace with a file
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file !== undefined) onReplacePicture(file);
+            }}
+          />
+        </>
+      )}
       <form
         className="flex flex-col gap-1.5"
         onSubmit={(event) => {

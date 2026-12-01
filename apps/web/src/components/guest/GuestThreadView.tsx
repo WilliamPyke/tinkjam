@@ -15,6 +15,7 @@ import {
   GUEST_BOARD_CLIENT_PARAM,
   GUEST_BOARD_CODE_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
+  GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_PULL_REQUEST_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_BOARD_SEQ_PARAM,
@@ -23,6 +24,7 @@ import {
   GuestId,
   GuestMessageId,
   GuestShareId,
+  type GuestShareView,
   type RoomAgentActivity,
   type RoomBoardChange,
   type RoomBoardChangesRequest,
@@ -45,6 +47,9 @@ import {
   guestRoomAtom,
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
+  guestRoomPresentersAtom,
+  guestRoomPresentingAtom,
+  guestRoomReactionAtom,
   guestRoomViewsAtom,
   guestShareEndpointOf,
   guestShareLocation,
@@ -59,7 +64,7 @@ import { CLOUD_BOARD_PATH } from "~/guest/boardAddress";
 import { boardLinksOf } from "~/guest/boardLinks.logic";
 import { boardAccountsEnabled, useBoardAccount } from "~/guest/boardAccount";
 import { cloudBoardsHost } from "~/guest/cloudBoardsHost";
-import { copyCloudBoard, renameCloudBoard } from "~/guest/cloudBoards";
+import { copyCloudBoard, renameCloudBoard, uploadCloudBoardPicture } from "~/guest/cloudBoards";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
 import { endBoardLanding, isLandingOnBoard } from "~/guestPage";
@@ -91,6 +96,7 @@ import {
 import { markBoardGuideStep } from "../room/boardGuideState";
 import { BoardChatPanel, BoardChatPanelNote } from "../room/BoardChatPanel";
 import { BoardMentionsProvider } from "../room/BoardMentions";
+import { type LivePresentLink, presentSender } from "../room/slides/livePresent";
 import { BoardSplit } from "../room/BoardSplit";
 import { BoardThreadPicker } from "../room/BoardThreadPicker";
 import { RoomBoard, RoomCursors } from "../room/RoomBoard";
@@ -674,6 +680,7 @@ function GuestThreadSession({
       });
     }
   });
+  const livePresent = useCloudLivePresent(endpoint, view);
   // Once the board has had to retry, the wait keeps saying so until it opens.
   if (retrying && !struggling) setStruggling(true);
   if (view === null || projection === null) {
@@ -1188,6 +1195,9 @@ function GuestThreadSession({
                   }
                 : {})}
               viewOnly={viewOnly}
+              uploadSlidePicture={
+                cloud && !viewOnly ? (image) => uploadCloudBoardPicture(share, image) : undefined
+              }
               viewLink={viewOnly && share.viewOnly === true ? guestViewLinkOf(share) : undefined}
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
@@ -1213,6 +1223,7 @@ function GuestThreadSession({
                   : (changes) => sendBoardChangesAsPageCloses(endpoint, changes, cloud)
               }
               onCursor={viewOnly ? undefined : (presence) => postBoardCursor(endpoint, presence)}
+              livePresent={cloud ? livePresent : undefined}
               onPromptBox={agents ? promptBox : undefined}
               stopBox={agents ? stopBox : undefined}
               boxChatDeleter={boxChatDeleter}
@@ -1354,6 +1365,39 @@ function GuestBoardLive({
     [live],
   );
   return null;
+}
+
+/**
+ * Presenting to the others on a cloud board, whose host passes it on. Each part reads its own
+ * atom, so a step moving on renders Present and never the board.
+ */
+function useCloudLivePresent(
+  endpoint: GuestShareEndpoint,
+  view: Pick<GuestShareView, "guests" | "guestId" | "viewOnly"> | null,
+): LivePresentLink {
+  // One sender for the page, which spaces out a laser's moves.
+  const [send] = useState(() =>
+    presentSender((request) =>
+      guestShareRequest(endpoint, GUEST_BOARD_PRESENT_ROUTE, {
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request),
+          // Stopping, or no longer following, is sent even as the page goes away.
+          keepalive: request.type === "stop" || request.type === "follow",
+        },
+      }),
+    ),
+  );
+  return {
+    me: view?.guestId ?? null,
+    canPresent: view !== null && view.viewOnly !== true,
+    nameOf: (guestId) => view?.guests.find((guest) => guest.id === guestId)?.name ?? "Someone",
+    presenting: guestRoomPresentingAtom(endpoint.shareId),
+    presenters: guestRoomPresentersAtom(endpoint.shareId),
+    reaction: guestRoomReactionAtom(endpoint.shareId),
+    send,
+  };
 }
 
 /** Everyone else's pointers and views, read here so a pointer moving renders only this. */

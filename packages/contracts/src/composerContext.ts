@@ -14,6 +14,7 @@ import {
   GUEST_MESSAGE_MAX_LENGTH,
   GUEST_NAME_MAX_LENGTH,
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   RoomBoardNote,
 } from "./guestShare.ts";
@@ -303,6 +304,18 @@ export const RoomArtifactContextRecord = Schema.Struct({
   title: BoundedString(ROOM_BOARD_NOTE_MAX_LENGTH),
   /** What the artifact shows now, so the agent can revise it. */
   current: Schema.optional(BoundedString(ROOM_ARTIFACT_MAX_LENGTH)),
+  /**
+   * Set when the reply rewrites a section's slides instead (`noteId` is the section): each slide
+   * card in order, which the reply names by id to replace.
+   */
+  deck: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: RoomBoardNote.fields.id,
+        body: BoundedString(ROOM_ARTIFACT_MAX_LENGTH),
+      }),
+    ).check(Schema.isMaxLength(ROOM_BOARD_MAX_ARTIFACTS)),
+  ),
   /** Who wrote `current`, as a card names its author. Absent when not known. */
   author: RoomBoardContextCard.fields.author,
   name: RoomBoardContextCard.fields.name,

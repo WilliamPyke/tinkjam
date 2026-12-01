@@ -23,7 +23,8 @@ import {
   roomBoxOn,
 } from "@t3tools/shared/guestRoom";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
-import { EMPTY_ROOM_BOARD, roomArtifactSource } from "@t3tools/shared/roomBoard";
+import { EMPTY_ROOM_BOARD } from "@t3tools/shared/roomBoard";
+import { roomArtifactRead } from "@t3tools/shared/roomSlides";
 import {
   roomBoardAgentAdd,
   roomBoardAgentArrange,
@@ -188,12 +189,9 @@ export function artifactFor(
   room: CloudRoom,
   noteId: string,
 ): Result.Result<RoomArtifactRead, RoomFailure> {
-  const note = roomArtifactSource(room.board, noteId);
-  if (note === undefined) return Result.fail(roomFailure("artifact_gone"));
-  return Result.succeed({
-    title: note.text,
-    ...(note.artifact === undefined ? {} : { body: note.artifact.body }),
-  });
+  // An artifact, or a section of slides read as a deck.
+  const read = roomArtifactRead(room.board, noteId);
+  return read === undefined ? Result.fail(roomFailure("artifact_gone")) : Result.succeed(read);
 }
 
 /** The person's own box, as its agent works on the board; another's box is not found. */

@@ -1,0 +1,210 @@
+import {
+  type GuestId,
+  type GuestPresentRequest,
+  ROOM_LOOSE_DECK,
+  type RoomPresentReaction,
+  type RoomPresenting,
+} from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import type { Atom } from "effect/reactivity";
+import type { ComponentProps } from "react";
+
+import { Button } from "../../ui/button";
+import { BoardFloat } from "../BoardChrome";
+import type { PresentAt } from "./slidePresent.logic";
+import { SlidePresent } from "./SlidePresent";
+import type { SlidePoint } from "./SlideStage";
+
+/** What a request to present answered: taken, refused as someone else presents, or lost. */
+type PresentAnswer = "ok" | "taken" | "failed";
+
+/**
+ * Presenting to the others on a board whose host passes it on. Each atom holds its own live
+ * state, so a step moving on renders Present and never the board.
+ */
+export interface LivePresentLink {
+  readonly me: GuestId | null;
+  /** Someone on the board who can change it; anyone else follows only. */
+  readonly canPresent: boolean;
+  readonly nameOf: (guestId: GuestId) => string;
+  readonly presenting: Atom.Atom<{
+    readonly presenting: ReadonlyArray<RoomPresenting>;
+    /** Null until this page's stream named it; nothing is sent before then. */
+    readonly stream: string | null;
+  }>;
+  /** Who presents which deck, changed only when that does. */
+  readonly presenters: Atom.Atom<
+    ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId }>
+  >;
+  readonly reaction: Atom.Atom<{
+    readonly deckId: string;
+    readonly reaction: string;
+    readonly count: number;
+  } | null>;
+  readonly send: (request: GuestPresentRequest) => Promise<PresentAnswer>;
+}
+
+export const deckIdOf = (deck: { readonly sectionId: string | undefined }) =>
+  deck.sectionId ?? ROOM_LOOSE_DECK;
+
+// A step goes at once; a laser moving goes at most this often, the last one always.
+const PRESENT_EVERY_MS = 80;
+
+interface WaitingPresent {
+  request: GuestPresentRequest;
+  readonly answers: Array<(answer: PresentAnswer) => void>;
+}
+
+/** Sends a request to present, keeping only the latest while one waits its turn. */
+export function presentSender(
+  post: (request: GuestPresentRequest) => Promise<Response>,
+): (request: GuestPresentRequest) => Promise<PresentAnswer> {
+  const sent: { lastAt: number; waiting: WaitingPresent | null } = { lastAt: 0, waiting: null };
+  const answerOf = async (request: GuestPresentRequest): Promise<PresentAnswer> => {
+    sent.lastAt = Date.now();
+    const response = await post(request).catch(() => null);
+    if (response === null) return "failed";
+    if (response.ok) return "ok";
+    const body: unknown = await response.json().catch(() => null);
+    return typeof body === "object" &&
+      body !== null &&
+      "detail" in body &&
+      body.detail === "presenting"
+      ? "taken"
+      : "failed";
+  };
+  return (request) => {
+    if (request.type !== "present") return answerOf(request);
+    const waiting = sent.waiting;
+    if (waiting !== null) {
+      waiting.request = request;
+      return new Promise((resolve) => waiting.answers.push(resolve));
+    }
+    const wait = sent.lastAt + PRESENT_EVERY_MS - Date.now();
+    if (wait <= 0) return answerOf(request);
+    const queued: WaitingPresent = { request, answers: [] };
+    sent.waiting = queued;
+    setTimeout(() => {
+      sent.waiting = null;
+      void answerOf(queued.request).then((answer) => {
+        for (const resolve of queued.answers) resolve(answer);
+      });
+    }, wait);
+    return new Promise((resolve) => queued.answers.push(resolve));
+  };
+}
+
+/** Present with this deck's live presentation, where the board passes one on. */
+export function LiveSlidePresent({
+  link,
+  deckId,
+  follow,
+  ...props
+}: Omit<ComponentProps<typeof SlidePresent>, "live"> & {
+  readonly link: LivePresentLink | undefined;
+  readonly deckId: string;
+  /** Opened to follow: from a link to present, or the board's Follow. */
+  readonly follow: boolean;
+}) {
+  if (link === undefined) return <SlidePresent {...props} />;
+  return <LinkedSlidePresent link={link} deckId={deckId} follow={follow} {...props} />;
+}
+
+function LinkedSlidePresent({
+  link,
+  deckId,
+  follow,
+  ...props
+}: Omit<ComponentProps<typeof SlidePresent>, "live"> & {
+  readonly link: LivePresentLink;
+  readonly deckId: string;
+  readonly follow: boolean;
+}) {
+  const { presenting, stream } = useAtomValue(link.presenting);
+  const reaction = useAtomValue(link.reaction);
+  const show = presenting.find((one) => one.deckId === deckId) ?? null;
+  const send = (request: DistributiveOmit<GuestPresentRequest, "stream">) =>
+    stream === null
+      ? Promise.resolve<PresentAnswer>("failed")
+      : link.send({ ...request, stream } as GuestPresentRequest);
+  return (
+    <SlidePresent
+      {...props}
+      live={{
+        show,
+        me: link.me,
+        canPresent: link.canPresent,
+        follow,
+        nameOf: link.nameOf,
+        stream,
+        reaction: reaction?.deckId === deckId ? reaction : null,
+        present: (at: PresentAt, laser: SlidePoint | null, takeOver: boolean) =>
+          send({
+            type: "present",
+            deckId,
+            at,
+            ...(laser === null ? {} : { laser }),
+            ...(takeOver ? { takeOver: true } : {}),
+          }),
+        stop: () => void send({ type: "stop", deckId }),
+        following: (on: boolean) => void send({ type: "follow", deckId: on ? deckId : null }),
+        react: (sent: RoomPresentReaction) => void send({ type: "react", deckId, reaction: sent }),
+      }}
+    />
+  );
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
+ * "Ada is presenting Pitch deck" for each deck someone else presents, with a way to follow, in
+ * the board's own notices. Reads who presents apart from the board, so it alone re-renders.
+ */
+export function PresentingNotices({
+  link,
+  decks,
+  presentingDeckId,
+  onFollow,
+}: {
+  readonly link: LivePresentLink | undefined;
+  readonly decks: ReadonlyArray<{
+    readonly sectionId: string | undefined;
+    readonly title: string;
+    readonly slides: ReadonlyArray<{ readonly id: string }>;
+  }>;
+  /** The deck this person has in Present, which needs no notice. */
+  readonly presentingDeckId: string | null;
+  readonly onFollow: (slideId: string) => void;
+}) {
+  if (link === undefined) return null;
+  return (
+    <PresentersNotices
+      link={link}
+      decks={decks}
+      presentingDeckId={presentingDeckId}
+      onFollow={onFollow}
+    />
+  );
+}
+
+function PresentersNotices({
+  link,
+  decks,
+  presentingDeckId,
+  onFollow,
+}: Parameters<typeof PresentingNotices>[0] & { readonly link: LivePresentLink }) {
+  const presenters = useAtomValue(link.presenters);
+  return presenters.flatMap(({ deckId, guestId }) => {
+    const deck = decks.find((candidate) => deckIdOf(candidate) === deckId);
+    const first = deck?.slides[0];
+    if (guestId === link.me || deckId === presentingDeckId || first === undefined) return [];
+    return [
+      <BoardFloat key={deckId} className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-presenting>
+        {link.nameOf(guestId)} is presenting {deck?.title}
+        <Button size="xs" variant="outline" onClick={() => onFollow(first.id)}>
+          Follow
+        </Button>
+      </BoardFloat>,
+    ];
+  });
+}

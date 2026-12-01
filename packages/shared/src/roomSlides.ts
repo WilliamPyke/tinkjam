@@ -1,0 +1,822 @@
+import {
+  ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_NOTES,
+  ROOM_BOARD_MAX_SECTION_SIZE,
+  ROOM_BOARD_MIN_CARD_SIZE,
+  ROOM_BOARD_NOTE_MAX_LENGTH,
+  type RoomArtifactContent,
+  type RoomArtifactRead,
+  type RoomArtifactSlide,
+  type RoomBoard,
+  type RoomBoardNote,
+  type RoomBoardSize,
+} from "@t3tools/contracts";
+import * as Result from "effect/Result";
+
+import {
+  BOARD_SECTION_PADDING,
+  BOARD_SECTION_TITLE_HEIGHT,
+  BOARD_TIDY_GAP,
+} from "./boardLayout.ts";
+import {
+  applyRoomBoardChange,
+  roomArtifactAfterFill,
+  roomArtifactSource,
+  roomBoardNoteSize,
+} from "./roomBoard.ts";
+import { isBoardSlide } from "./roomSlideFormat.ts";
+
+export { isBoardSlide };
+
+/**
+ * Slides and decks as every holder of a board reads them: a slide is an artifact whose page says
+ * so, and a deck is the slides in one section, in reading order.
+ */
+
+/** A slide's size in its own pixels: the app scales it to fit, the page never does. */
+export const BOARD_SLIDE_WIDTH = 1920;
+export const BOARD_SLIDE_HEIGHT = 1080;
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  nbsp: " ",
+};
+const plainText = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** A slide's name for labels: its first heading, else its `<title>`, else empty. */
+export function boardSlideTitle(body: string): string {
+  for (const pattern of [
+    /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i,
+    /<title\b[^>]*>([\s\S]*?)<\/title>/i,
+  ]) {
+    const text = plainText(pattern.exec(body)?.[1] ?? "");
+    if (text !== "") return text;
+  }
+  return "";
+}
+
+/** The slide a card shows: its own page, or the one it is a live view of. */
+export function boardSlideBody(board: RoomBoard, note: RoomBoardNote): string | undefined {
+  if (note.kind !== "artifact") return undefined;
+  const body = roomArtifactSource(board, note.id)?.artifact?.body;
+  return body !== undefined && isBoardSlide(body) ? body : undefined;
+}
+
+// A slide card's title bar and borders, around a page area kept at 16:9.
+const SLIDE_CARD_CHROME = 35;
+const SLIDE_CARD_BORDERS = 2;
+const SLIDE_CARD_WIDTH = 480;
+
+/** A slide card's size for a width: the page area under its title bar stays 16:9. */
+export function boardSlideCardSize(width: number): RoomBoardSize {
+  const w = Math.max(ROOM_BOARD_MIN_CARD_SIZE * 2, Math.round(width));
+  return {
+    w,
+    h: Math.round(
+      SLIDE_CARD_CHROME + ((w - SLIDE_CARD_BORDERS) * BOARD_SLIDE_HEIGHT) / BOARD_SLIDE_WIDTH,
+    ),
+  };
+}
+
+/** A new slide card's size. */
+export const BOARD_SLIDE_CARD_SIZE = boardSlideCardSize(SLIDE_CARD_WIDTH);
+
+/** The width a slide card takes for a resize that moved only its top or bottom edge. */
+export const boardSlideCardWidthFor = (height: number): number =>
+  Math.round(
+    ((height - SLIDE_CARD_CHROME) * BOARD_SLIDE_WIDTH) / BOARD_SLIDE_HEIGHT + SLIDE_CARD_BORDERS,
+  );
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+const rectOf = (note: RoomBoardNote): Rect => {
+  const size = roomBoardNoteSize(note);
+  return { x: note.x, y: note.y, w: size.w, h: size.h };
+};
+const holds = (outer: Rect, x: number, y: number) =>
+  x >= outer.x && x <= outer.x + outer.w && y >= outer.y && y <= outer.y + outer.h;
+const centreOf = (rect: Rect) => ({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
+
+/** The innermost section whose rect holds the card's centre, as a dragged section carries it. */
+function sectionOf(board: RoomBoard, note: RoomBoardNote): RoomBoardNote | undefined {
+  const { x, y } = centreOf(rectOf(note));
+  let inner: RoomBoardNote | undefined;
+  for (const candidate of board.notes) {
+    if (candidate.section !== true || candidate.id === note.id) continue;
+    if (!holds(rectOf(candidate), x, y)) continue;
+    const size = roomBoardNoteSize(candidate);
+    if (inner === undefined) {
+      inner = candidate;
+      continue;
+    }
+    const best = roomBoardNoteSize(inner);
+    if (size.w * size.h < best.w * best.h) inner = candidate;
+  }
+  return inner;
+}
+
+/** Cards in reading order: rows top to bottom, each left to right. */
+function readingOrder(notes: ReadonlyArray<RoomBoardNote>): ReadonlyArray<RoomBoardNote> {
+  const rows: Array<{ readonly anchor: Rect; readonly cards: Array<RoomBoardNote> }> = [];
+  const byMiddle = notes
+    .map((note) => ({ note, rect: rectOf(note) }))
+    .sort((a, b) => centreOf(a.rect).y - centreOf(b.rect).y || a.rect.x - b.rect.x);
+  for (const { note, rect } of byMiddle) {
+    const row = rows.at(-1);
+    if (
+      row !== undefined &&
+      Math.abs(centreOf(rect).y - centreOf(row.anchor).y) <= Math.min(rect.h, row.anchor.h) / 2
+    ) {
+      row.cards.push(note);
+    } else rows.push({ anchor: rect, cards: [note] });
+  }
+  return rows.flatMap((row) => [...row.cards].sort((a, b) => a.x - b.x || a.y - b.y));
+}
+
+/** The slides read together with one: those in its section, or those outside every section. */
+export interface BoardDeck {
+  /** The section the deck is in; absent for the slides outside every section. */
+  readonly sectionId: string | undefined;
+  readonly title: string;
+  readonly slides: ReadonlyArray<RoomBoardNote>;
+}
+
+/** The deck a slide belongs to, in reading order. */
+export function boardDeckOf(board: RoomBoard, noteId: string): BoardDeck {
+  const note = board.notes.find((candidate) => candidate.id === noteId);
+  const section = note === undefined ? undefined : sectionOf(board, note);
+  const slides = board.notes.filter(
+    (candidate) =>
+      boardSlideBody(board, candidate) !== undefined &&
+      candidate.pinnedTo === undefined &&
+      sectionOf(board, candidate)?.id === section?.id,
+  );
+  return {
+    sectionId: section?.id,
+    title: section?.text.trim() || "Slides",
+    slides: readingOrder(slides),
+  };
+}
+
+/** The decks on a board: each section's slides, then the slides outside every section. */
+export function boardDecks(board: RoomBoard): ReadonlyArray<BoardDeck> {
+  const seen = new Set<string>();
+  const decks: Array<BoardDeck> = [];
+  for (const note of board.notes) {
+    if (seen.has(note.id) || boardSlideBody(board, note) === undefined) continue;
+    const deck = boardDeckOf(board, note.id);
+    for (const slide of deck.slides) seen.add(slide.id);
+    decks.push(deck);
+  }
+  return decks;
+}
+
+/** A card's new place. */
+export interface BoardDeckMove {
+  readonly noteId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Where a new slide goes, the later slides' moves along the deck to make room for it, and how far
+ * its section grows to hold them, if at all.
+ */
+export interface BoardDeckSpot {
+  readonly x: number;
+  readonly y: number;
+  readonly size: RoomBoardSize;
+  readonly moves: ReadonlyArray<BoardDeckMove>;
+  readonly grow?: { readonly sectionId: string; readonly size: RoomBoardSize } | undefined;
+}
+
+type DeckEnd = Omit<BoardDeckSpot, "moves">;
+
+const DECK_SEARCH_ROWS = 200;
+const LOOSE_DECK_COLUMNS = 4;
+
+/**
+ * Where a slide added after `afterNoteId` goes: in the place of the slide that followed it, each
+ * later slide taking the next one's place and the last the deck's next spot, so the new slide is
+ * next in the deck. Same size as the slide it follows.
+ */
+export function boardDeckSpot(
+  board: RoomBoard,
+  deck: BoardDeck,
+  afterNoteId: string,
+): BoardDeckSpot {
+  const index = deck.slides.findIndex((slide) => slide.id === afterNoteId);
+  const after = deck.slides[index === -1 ? deck.slides.length - 1 : index];
+  const end = deckEnd(board, deck);
+  const later = index === -1 ? [] : deck.slides.slice(index + 1);
+  const first = later[0];
+  if (first === undefined) {
+    return { ...end, size: after === undefined ? end.size : roomBoardNoteSize(after), moves: [] };
+  }
+  const places = [...later.slice(1), end];
+  return {
+    x: first.x,
+    y: first.y,
+    size: after === undefined ? end.size : roomBoardNoteSize(after),
+    moves: later.map((slide, at) => ({ noteId: slide.id, x: places[at]!.x, y: places[at]!.y })),
+    ...(end.grow === undefined ? {} : { grow: end.grow }),
+  };
+}
+
+/**
+ * The moves that close the gap a slide leaves in its deck: each later slide takes the place of
+ * the one before it.
+ */
+export function boardDeckGapMoves(deck: BoardDeck, noteId: string): ReadonlyArray<BoardDeckMove> {
+  const index = deck.slides.findIndex((slide) => slide.id === noteId);
+  if (index === -1) return [];
+  return deck.slides.slice(index + 1).map((slide, at) => {
+    const place = deck.slides[index + at]!;
+    return { noteId: slide.id, x: place.x, y: place.y };
+  });
+}
+
+/**
+ * How far a deck's section shrinks once `noteId` is deleted and the gap closed: by as much as its
+ * lowest card rises, so a row left empty goes and any room its maker left below stays. Undefined
+ * when it keeps its size.
+ */
+export function boardDeckShrink(
+  board: RoomBoard,
+  deck: BoardDeck,
+  noteId: string,
+): { readonly sectionId: string; readonly size: RoomBoardSize } | undefined {
+  const section =
+    deck.sectionId === undefined
+      ? undefined
+      : board.notes.find((note) => note.id === deck.sectionId);
+  if (section === undefined) return undefined;
+  const area = rectOf(section);
+  const moved = new Map(boardDeckGapMoves(deck, noteId).map((move) => [move.noteId, move]));
+  const inside = board.notes.filter(
+    (note) =>
+      note.id !== section.id &&
+      note.pinnedTo === undefined &&
+      sectionOf(board, note)?.id === section.id,
+  );
+  const bottom = (notes: ReadonlyArray<RoomBoardNote>) =>
+    Math.max(
+      ...notes.map((note) => {
+        const rect = rectOf(note);
+        return (moved.get(note.id)?.y ?? rect.y) + rect.h;
+      }),
+    );
+  const left = inside.filter((note) => note.id !== noteId);
+  if (left.length === 0) return undefined;
+  const was = Math.max(...inside.map((note) => rectOf(note).y + rectOf(note).h));
+  const rise = was - bottom(left);
+  if (rise <= 0) return undefined;
+  return { sectionId: section.id, size: { w: area.w, h: Math.round(area.h - rise) } };
+}
+
+/**
+ * The deck's next spot after its last slide: just right of it, a gap away, when that is clear and
+ * inside its section; else the first clear spot on the deck's grid after it, wrapping rows, the
+ * section growing down to hold it.
+ */
+function deckEnd(board: RoomBoard, deck: BoardDeck): DeckEnd {
+  const after = deck.slides.at(-1);
+  const section =
+    deck.sectionId === undefined
+      ? undefined
+      : board.notes.find((note) => note.id === deck.sectionId);
+  const area = section === undefined ? undefined : rectOf(section);
+  const size = after === undefined ? BOARD_SLIDE_CARD_SIZE : roomBoardNoteSize(after);
+  const others = board.notes
+    .filter((note) => note.section !== true && note.pinnedTo === undefined)
+    .map(rectOf);
+  const clear = (at: { readonly x: number; readonly y: number }) =>
+    !others.some(
+      (rect) =>
+        at.x < rect.x + rect.w &&
+        rect.x < at.x + size.w &&
+        at.y < rect.y + rect.h &&
+        rect.y < at.y + size.h,
+    );
+  const insideAcross = (x: number) =>
+    area === undefined || (x >= area.x && x + size.w <= area.x + area.w);
+  if (after === undefined) {
+    const at =
+      area === undefined
+        ? { x: 0, y: 0 }
+        : { x: area.x + BOARD_SECTION_PADDING, y: area.y + BOARD_SECTION_PADDING + 40 };
+    return withGrowth({ ...at, size }, section, area);
+  }
+  const next = { x: after.x + size.w + BOARD_TIDY_GAP, y: after.y };
+  if (
+    clear(next) &&
+    insideAcross(next.x) &&
+    (area === undefined || next.y + size.h <= area.y + area.h)
+  ) {
+    return { ...next, size };
+  }
+  const stepX = size.w + BOARD_TIDY_GAP;
+  const stepY = size.h + BOARD_TIDY_GAP;
+  const origin = {
+    x: Math.min(...deck.slides.map((slide) => slide.x)),
+    y: Math.min(...deck.slides.map((slide) => slide.y)),
+  };
+  const columns =
+    area === undefined
+      ? Math.max(
+          LOOSE_DECK_COLUMNS,
+          ...deck.slides.map((slide) => Math.round((slide.x - origin.x) / stepX) + 1),
+        )
+      : Math.max(
+          1,
+          Math.floor((area.x + area.w - BOARD_SECTION_PADDING - origin.x + BOARD_TIDY_GAP) / stepX),
+        );
+  const firstRow = Math.max(0, Math.round((after.y - origin.y) / stepY));
+  const firstColumn = Math.round((after.x - origin.x) / stepX) + 1;
+  for (let row = firstRow; row < firstRow + DECK_SEARCH_ROWS; row++) {
+    for (let column = row === firstRow ? firstColumn : 0; column < columns; column++) {
+      const at = {
+        x: Math.round(origin.x + column * stepX),
+        y: Math.round(origin.y + row * stepY),
+      };
+      if (clear(at)) return withGrowth({ ...at, size }, section, area);
+    }
+  }
+  return withGrowth(
+    { x: origin.x, y: Math.round(origin.y + (firstRow + DECK_SEARCH_ROWS) * stepY), size },
+    section,
+    area,
+  );
+}
+
+function withGrowth(
+  spot: DeckEnd,
+  section: RoomBoardNote | undefined,
+  area: Rect | undefined,
+): DeckEnd {
+  if (section === undefined || area === undefined) return spot;
+  const w = Math.max(area.w, spot.x + spot.size.w + BOARD_SECTION_PADDING - area.x);
+  const h = Math.max(area.h, spot.y + spot.size.h + BOARD_SECTION_PADDING - area.y);
+  if (w === area.w && h === area.h) return spot;
+  return {
+    ...spot,
+    grow: {
+      sectionId: section.id,
+      size: {
+        w: Math.min(ROOM_BOARD_MAX_SECTION_SIZE, Math.ceil(w)),
+        h: Math.min(ROOM_BOARD_MAX_SECTION_SIZE, Math.ceil(h)),
+      },
+    },
+  };
+}
+
+/**
+ * The moves that put a slide at `toIndex` of its deck: the slides trade places, so the grid stays
+ * where it is and only the order changes. Only cards that move are listed.
+ */
+export function boardDeckMoves(
+  deck: BoardDeck,
+  noteId: string,
+  toIndex: number,
+): ReadonlyArray<BoardDeckMove> {
+  const from = deck.slides.findIndex((slide) => slide.id === noteId);
+  if (from === -1) return [];
+  const to = Math.max(0, Math.min(deck.slides.length - 1, Math.round(toIndex)));
+  if (to === from) return [];
+  const order = deck.slides.filter((slide) => slide.id !== noteId);
+  order.splice(to, 0, deck.slides[from]!);
+  return order.flatMap((slide, index) => {
+    const slot = deck.slides[index]!;
+    return slot.x === slide.x && slot.y === slide.y
+      ? []
+      : [{ noteId: slide.id, x: slot.x, y: slot.y }];
+  });
+}
+
+/**
+ * Where a slide dragged within its deck goes in its order: the place of the slide its middle was
+ * dropped on, or null when it landed on none of them and simply moves.
+ */
+export function boardDeckDropIndex(
+  deck: BoardDeck,
+  noteId: string,
+  dropped: { readonly x: number; readonly y: number },
+): number | null {
+  const slide = deck.slides.find((candidate) => candidate.id === noteId);
+  if (slide === undefined) return null;
+  const size = roomBoardNoteSize(slide);
+  const x = dropped.x + size.w / 2;
+  const y = dropped.y + size.h / 2;
+  const index = deck.slides.findIndex(
+    (candidate) => candidate.id !== noteId && holds(rectOf(candidate), x, y),
+  );
+  return index === -1 ? null : index;
+}
+
+/** The slides in a section, in reading order. Undefined when it is not a section. */
+export function boardSectionDeck(board: RoomBoard, sectionId: string): BoardDeck | undefined {
+  const section = board.notes.find((note) => note.id === sectionId && note.section === true);
+  if (section === undefined) return undefined;
+  const slides = board.notes.filter(
+    (candidate) =>
+      boardSlideBody(board, candidate) !== undefined &&
+      candidate.pinnedTo === undefined &&
+      sectionOf(board, candidate)?.id === section.id,
+  );
+  return {
+    sectionId: section.id,
+    title: section.text.trim() || "Slides",
+    slides: readingOrder(slides),
+  };
+}
+
+/**
+ * A section asked about as a deck: its title and its slides' pages in order, which the reply
+ * rewrites. Undefined unless it is a section holding a slide.
+ */
+export function roomDeckAsk(
+  board: RoomBoard | undefined,
+  noteId: string | undefined,
+):
+  | {
+      readonly title: string;
+      readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
+    }
+  | undefined {
+  if (board === undefined || noteId === undefined) return undefined;
+  const deck = boardSectionDeck(board, noteId);
+  if (deck === undefined || deck.slides.length === 0) return undefined;
+  return {
+    title: deck.title,
+    slides: deck.slides.slice(0, ROOM_BOARD_MAX_ARTIFACTS).flatMap((slide) => {
+      const body = boardSlideBody(board, slide);
+      return body === undefined ? [] : [{ id: slide.id, body }];
+    }),
+  };
+}
+
+/** A slide page as a card takes it, cut to what one holds; undefined when it is not a slide. */
+export function roomReplySlide(page: string, id?: string): RoomArtifactSlide | undefined {
+  const trimmed = page.trim();
+  if (!isBoardSlide(trimmed)) return undefined;
+  const named = id === undefined || id === "" ? {} : { id };
+  return trimmed.length <= ROOM_ARTIFACT_MAX_LENGTH
+    ? { ...named, body: trimmed }
+    : {
+        ...named,
+        body: trimmed.slice(0, ROOM_ARTIFACT_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, ""),
+        truncated: true,
+      };
+}
+
+const SLIDE_FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})[ \t]*html(?:[ \t]+(.*))?$/i;
+const SLIDE_ID = /(?:^|\s)slide\s*=\s*["']?([^\s"']{1,64})/i;
+
+/**
+ * The slides a reply holds, in order: each ```html block holding a whole slide page, whose fence
+ * line names the card it rewrites as `slide=<id>`; or the reply itself when it is one slide page.
+ * Blocks that are not slide pages are left out. At most as many as a board holds pages, the rest
+ * counted in `leftOut`. None: the reply fills an artifact as any other reply does.
+ */
+export function roomReplySlides(reply: string): {
+  readonly slides: ReadonlyArray<RoomArtifactSlide>;
+  readonly leftOut: number;
+} {
+  const lines = reply.split(/\r?\n/);
+  const slides: Array<RoomArtifactSlide> = [];
+  for (let start = 0; start < lines.length; start++) {
+    const open = SLIDE_FENCE_OPEN.exec(lines[start] ?? "");
+    const fence = open?.[1];
+    if (open === null || fence === undefined) continue;
+    const close = new RegExp(`^ {0,3}\\${fence[0]}{${fence.length},}[ \t]*$`);
+    let end = start + 1;
+    while (end < lines.length && !close.test(lines[end] ?? "")) end++;
+    const slide = roomReplySlide(
+      lines.slice(start + 1, end).join("\n"),
+      SLIDE_ID.exec(open[2] ?? "")?.[1],
+    );
+    if (slide !== undefined) slides.push(slide);
+    start = end;
+  }
+  if (slides.length === 0) {
+    const whole = roomReplySlide(reply);
+    if (whole !== undefined) slides.push(whole);
+  }
+  return {
+    slides: slides.slice(0, ROOM_BOARD_MAX_ARTIFACTS),
+    leftOut: Math.max(0, slides.length - ROOM_BOARD_MAX_ARTIFACTS),
+  };
+}
+
+/** What a turn posted to the room's host may weigh: under the 256 KB both kinds of host take. */
+const TURN_POST_MAX_BYTES = 240 * 1024;
+
+/**
+ * A turn as it is posted to the room's host: its slides cut from the end until the post fits what
+ * hosts take, those cut counted as left out so the board says so.
+ */
+export function roomTurnPostWithin<
+  T extends {
+    readonly artifact?:
+      | {
+          readonly slides?: ReadonlyArray<RoomArtifactSlide> | undefined;
+          readonly slidesLeftOut?: number | undefined;
+        }
+      | undefined;
+  },
+>(request: T): T {
+  const weight = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  const artifact = request.artifact;
+  const all = artifact?.slides;
+  if (artifact === undefined || all === undefined) return request;
+  let next = request;
+  for (let kept = all.length; kept > 1 && weight(next) > TURN_POST_MAX_BYTES; kept--) {
+    next = {
+      ...request,
+      artifact: {
+        ...artifact,
+        slides: all.slice(0, kept - 1),
+        slidesLeftOut: (artifact.slidesLeftOut ?? 0) + all.length - (kept - 1),
+      },
+    };
+  }
+  return next;
+}
+
+/** What every card a reply of slides writes carries, besides its page. */
+type SlideFill = Omit<RoomArtifactContent, "previous" | "body" | "truncated" | "slidesLeftOut">;
+
+const NO_SCOPE = { hasCard: () => false, hasPerson: () => false };
+
+const hashOf = (text: string, seed: number) => {
+  let value = seed;
+  for (let index = 0; index < text.length; index++) {
+    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193) >>> 0;
+  }
+  return value.toString(36);
+};
+
+/** Names the cards one turn adds the same each time, so the same turn again adds none. */
+const stampOf = (fill: SlideFill) => {
+  const key = `${fill.guestId ?? ""}\n${fill.turnId}`;
+  return `${hashOf(key, 0x811c9dc5)}${hashOf(key, 0x2f5bea)}`;
+};
+
+const withMoves = (board: RoomBoard, moves: ReadonlyArray<BoardDeckMove>): RoomBoard => {
+  if (moves.length === 0) return board;
+  const to = new Map(moves.map((move) => [move.noteId, move]));
+  return {
+    ...board,
+    notes: board.notes.map((note) => {
+      const move = to.get(note.id);
+      return move === undefined ? note : { ...note, x: move.x, y: move.y };
+    }),
+  };
+};
+
+const withSectionSize = (
+  board: RoomBoard,
+  change: { readonly sectionId: string; readonly size: RoomBoardSize } | undefined,
+): RoomBoard =>
+  change === undefined
+    ? board
+    : {
+        ...board,
+        notes: board.notes.map((note) =>
+          note.id === change.sectionId ? { ...note, size: change.size } : note,
+        ),
+      };
+
+const SECTION_COLUMNS = 3;
+
+/**
+ * The board once a reply of slides is written into the artifact asked about (others go after it
+ * in its deck), or into a section's deck (by id, else by place; slides left out are removed where
+ * this person may). Slides with no room are counted on the first written; a turn applies once.
+ */
+export function roomBoardWithSlides(
+  board: RoomBoard,
+  noteId: string,
+  reply: {
+    readonly slides: ReadonlyArray<RoomArtifactSlide>;
+    readonly slidesLeftOut?: number | undefined;
+  },
+  fill: SlideFill,
+): RoomBoard {
+  const slides = reply.slides;
+  const sameTurn = (version: Pick<RoomArtifactContent, "turnId" | "guestId"> | undefined) =>
+    version?.turnId === fill.turnId && version.guestId === fill.guestId;
+  if (
+    slides.length === 0 ||
+    board.notes.some((note) => sameTurn(note.artifact) || sameTurn(note.artifact?.previous))
+  ) {
+    return board;
+  }
+  const asked = board.notes.find((note) => note.id === noteId);
+  if (asked === undefined) return board;
+  const deck = asked.section === true ? boardSectionDeck(board, asked.id) : undefined;
+  const target = deck === undefined ? roomArtifactSource(board, asked.id) : undefined;
+  if (deck === undefined && target === undefined) return board;
+  // The card each reply slide writes, by the card on the board; undefined: a new card.
+  const claims: Array<string | undefined> = slides.map(() => undefined);
+  let removed: ReadonlyArray<string> = [];
+  if (deck !== undefined) {
+    const ids = deck.slides.map((slide) => slide.id);
+    const named = slides.some((slide) => slide.id !== undefined && ids.includes(slide.id));
+    const taken = new Set<string>();
+    slides.forEach((slide, index) => {
+      const id = named ? slide.id : ids[index];
+      if (id === undefined || !ids.includes(id) || taken.has(id)) return;
+      claims[index] = id;
+      taken.add(id);
+    });
+    // A reply cut short may have lost slides it meant to keep, so it removes none.
+    removed = (reply.slidesLeftOut ?? 0) > 0 ? [] : ids.filter((id) => !taken.has(id));
+  } else if (target !== undefined) {
+    const own = slides.findIndex((slide) => slide.id === target.id || slide.id === asked.id);
+    claims[own === -1 ? 0 : own] = asked.id;
+  }
+  const author = fill.guestId ?? null;
+  const at = fill.updatedAt;
+  const person = fill.guestId === undefined ? {} : { guestId: fill.guestId };
+  let next = board;
+  // Removed first, so the deck closes up before new slides take their places.
+  for (const id of removed) {
+    const removal = applyRoomBoardChange(
+      next,
+      NO_SCOPE,
+      author,
+      { type: "note.remove", noteId: id },
+      at,
+    );
+    if (Result.isFailure(removal)) continue;
+    const from = boardDeckOf(next, id);
+    next = withSectionSize(
+      withMoves(removal.success, boardDeckGapMoves(from, id)),
+      boardDeckShrink(next, from, id),
+    );
+  }
+  const becomesSlide =
+    target !== undefined &&
+    asked.viewOf === undefined &&
+    !isBoardSlide(target.artifact?.body ?? "");
+  const fresh = claims.filter((claim) => claim === undefined).length;
+  const wrap = becomesSlide && fresh > 0 && sectionOf(board, asked) === undefined;
+  const room = Math.max(
+    0,
+    Math.min(
+      ROOM_BOARD_MAX_ARTIFACTS - next.notes.filter((note) => note.kind === "artifact").length,
+      ROOM_BOARD_MAX_NOTES - next.notes.length - (wrap ? 1 : 0),
+    ),
+  );
+  const placed = Math.min(fresh, room);
+  const leftOut = (reply.slidesLeftOut ?? 0) + fresh - placed;
+  const firstClaim = claims.findIndex((claim) => claim !== undefined);
+  const leftOutOn =
+    firstClaim !== -1 ? firstClaim : claims.findIndex((claim) => claim === undefined);
+  const contentOf = (slide: RoomArtifactSlide, index: number): RoomArtifactContent => ({
+    ...fill,
+    body: slide.body,
+    ...(slide.truncated === true ? { truncated: true } : {}),
+    ...(index === leftOutOn && leftOut > 0 ? { slidesLeftOut: leftOut } : {}),
+  });
+  slides.forEach((slide, index) => {
+    const claim = claims[index];
+    const note = claim === undefined ? undefined : roomArtifactSource(next, claim);
+    if (note === undefined) return;
+    const filled = {
+      ...note,
+      artifact: roomArtifactAfterFill(note.artifact, contentOf(slide, index)),
+    };
+    next = { ...next, notes: next.notes.map((other) => (other === note ? filled : other)) };
+  });
+  if (becomesSlide) {
+    next = {
+      ...next,
+      notes: next.notes.map((note) =>
+        note.id === asked.id ? { ...note, size: BOARD_SLIDE_CARD_SIZE } : note,
+      ),
+    };
+  }
+  const stamp = stampOf(fill);
+  if (wrap && placed > 0) {
+    const columns = Math.min(SECTION_COLUMNS, placed + 1);
+    const rows = Math.ceil((placed + 1) / columns);
+    const size = BOARD_SLIDE_CARD_SIZE;
+    const title = (
+      asked.text.trim() ||
+      boardSlideTitle(slides[claims.indexOf(asked.id)]?.body ?? "") ||
+      "Slides"
+    ).slice(0, ROOM_BOARD_NOTE_MAX_LENGTH);
+    const section: RoomBoardNote = {
+      id: `deck-${stamp}`,
+      text: title,
+      x: asked.x - BOARD_SECTION_PADDING,
+      y: asked.y - BOARD_SECTION_PADDING - BOARD_SECTION_TITLE_HEIGHT,
+      section: true,
+      size: {
+        w: Math.min(
+          ROOM_BOARD_MAX_SECTION_SIZE,
+          columns * size.w + (columns - 1) * BOARD_TIDY_GAP + 2 * BOARD_SECTION_PADDING,
+        ),
+        h: Math.min(
+          ROOM_BOARD_MAX_SECTION_SIZE,
+          BOARD_SECTION_TITLE_HEIGHT +
+            rows * size.h +
+            (rows - 1) * BOARD_TIDY_GAP +
+            2 * BOARD_SECTION_PADDING,
+        ),
+      },
+      ...person,
+      changed: { at, ...person },
+    };
+    // First, so it is drawn behind the cards over it.
+    next = { ...next, notes: [section, ...next.notes] };
+  }
+  const anchorOf = () =>
+    claims.find((claim) => claim !== undefined && next.notes.some((note) => note.id === claim));
+  let before: string | undefined;
+  let made = 0;
+  slides.forEach((slide, index) => {
+    const claim = claims[index];
+    if (claim !== undefined) {
+      if (next.notes.some((note) => note.id === claim)) before = claim;
+      return;
+    }
+    if (made >= placed) return;
+    const anchor = before ?? anchorOf();
+    const into =
+      anchor !== undefined
+        ? boardDeckOf(next, anchor)
+        : deck?.sectionId === undefined
+          ? undefined
+          : boardSectionDeck(next, deck.sectionId);
+    if (into === undefined) return;
+    const spot = boardDeckSpot(next, into, anchor ?? "");
+    const id = `slide-${stamp}-${index}`;
+    const card: RoomBoardNote = {
+      id,
+      text: "",
+      x: spot.x,
+      y: spot.y,
+      kind: "artifact",
+      size: spot.size,
+      ...person,
+      changed: { at, ...person },
+      artifact: contentOf(slide, index),
+    };
+    next = withSectionSize(
+      withMoves({ ...next, notes: [...next.notes, card] }, spot.moves),
+      spot.grow,
+    );
+    // A slide before every slide the reply kept goes before the first of them.
+    if (before === undefined && anchor !== undefined) {
+      const now = boardDeckOf(next, id);
+      next = withMoves(
+        next,
+        boardDeckMoves(
+          now,
+          id,
+          now.slides.findIndex((one) => one.id === anchor),
+        ),
+      );
+    }
+    before = id;
+    made++;
+  });
+  return next;
+}
+
+/**
+ * What a reply asked of `noteId` reads before it writes: an artifact's title and content, or a
+ * section's slides as a deck. Undefined when it is neither.
+ */
+export function roomArtifactRead(
+  board: RoomBoard | undefined,
+  noteId: string,
+): RoomArtifactRead | undefined {
+  const note = roomArtifactSource(board, noteId);
+  if (note !== undefined) {
+    return {
+      title: note.text,
+      ...(note.artifact === undefined ? {} : { body: note.artifact.body }),
+    };
+  }
+  const deck = roomDeckAsk(board, noteId);
+  return deck === undefined ? undefined : { title: deck.title, deck: deck.slides };
+}

@@ -6,6 +6,8 @@ import {
   RoomAgentsEvent,
   RoomBoard,
   RoomCursorsEvent,
+  RoomPresentingEvent,
+  RoomReactionEvent,
   ThreadGuest,
   ThreadGuestMessage,
   ThreadGuestTurn,
@@ -125,6 +127,8 @@ export const GuestStreamEvent = Schema.Union([
   // ignores these.
   RoomAgentsEvent,
   RoomCursorsEvent,
+  RoomPresentingEvent,
+  RoomReactionEvent,
   Schema.Struct({
     type: Schema.Literal("ended"),
     /** Why it ended, where the host can name it; absent from an older host or a lost session. */

@@ -2,6 +2,8 @@ import {
   CLOUD_BOARD_COPIES_ROUTE,
   CLOUD_BOARD_LINK_ROUTE,
   CLOUD_BOARD_OUTLINE_ROUTE,
+  CLOUD_BOARD_PICTURE_MAX_BYTES,
+  CLOUD_BOARD_PICTURES_ROUTE,
   CLOUD_BOARD_PEOPLE_REMOVE_ROUTE,
   CLOUD_BOARD_PEOPLE_ROLE_ROUTE,
   CLOUD_BOARD_ROUTE,
@@ -9,6 +11,7 @@ import {
   CLOUD_BOARD_TITLE_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
+  GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_HANDOFF_ROUTE,
   GUEST_ROUTE_PREFIX,
@@ -24,6 +27,7 @@ export const STREAM_ROUTE = `${GUEST_ROUTE_PREFIX}/stream`;
 // As on a machine's guest routes: a name, a title or one board change, and a pointer is a few bytes.
 export const JSON_MAX_BODY_BYTES = 64 * 1024;
 const CURSOR_MAX_BODY_BYTES = 256;
+const PRESENT_MAX_BODY_BYTES = 512;
 
 /** The routes signed by a session on one board (`?share=`), each with its method and body cap. */
 export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes: number }>> = {
@@ -41,7 +45,10 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   // A page's changes as it closes, which go as one keepalive request: 64 KiB at most.
   [GUEST_BOARD_CHANGES_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [GUEST_BOARD_CURSOR_ROUTE]: { method: "POST", maxBytes: CURSOR_MAX_BODY_BYTES },
+  [GUEST_BOARD_PRESENT_ROUTE]: { method: "POST", maxBytes: PRESENT_MAX_BODY_BYTES },
   [GUEST_HANDOFF_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  // An image's own bytes, not JSON: only for someone who can change the board.
+  [CLOUD_BOARD_PICTURES_ROUTE]: { method: "POST", maxBytes: CLOUD_BOARD_PICTURE_MAX_BYTES },
 };
 
 /**
@@ -67,7 +74,8 @@ const ON_THE_BOARD: ReadonlySet<string> = new Set([
 
 /** Whether a session with `access` may use a session route at all, or why not. */
 export function checkAccess(access: BoardAccess, route: string): RoomFailure | null {
-  if (access === "edit" || LOOKING.has(route)) return null;
+  // Anyone looking may follow a presentation; `presentRequest` says who may present.
+  if (access === "edit" || LOOKING.has(route) || route === GUEST_BOARD_PRESENT_ROUTE) return null;
   if (access === "view" && ON_THE_BOARD.has(route)) return null;
   return roomFailure("view_only");
 }

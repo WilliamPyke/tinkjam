@@ -364,6 +364,7 @@ import {
 import {
   BOARD_ASK_NEW_BOX,
   boardAskCards,
+  boardAskDeck,
   boardAskDefaultTarget,
   boardAskLines,
   boardAskSuggestions,
@@ -532,6 +533,7 @@ import {
   boardSlideTitle,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import type { SlidePictureUpload } from "./slides/slidePicture";
 import {
   SLIDE_STARTER_DECKS,
   type SlideStarterDeck,
@@ -541,7 +543,14 @@ import {
 import { slideSkipped } from "./slides/slidePresent.logic";
 import { slideDeckTheme } from "./slides/slideTheme.logic";
 import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
-import { SlidePresent } from "./slides/SlidePresent";
+import {
+  LiveSlidePresent,
+  type LivePresentLink,
+  PresentingNotices,
+  deckIdOf,
+} from "./slides/livePresent";
+import { useSlideExport } from "./slides/SlideExport";
+import type { SlideExportKind } from "./slides/slideExport.logic";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 
 const guestCardId = (guest: ThreadGuest) => roomBoardGuestCard(guest.id);
@@ -1213,6 +1222,7 @@ export function RoomBoard({
   onChange,
   onChangeAsPageCloses,
   onCursor,
+  livePresent,
   onUseNote,
   ownerCode,
   onTakeTask,
@@ -1260,6 +1270,7 @@ export function RoomBoard({
   viewOnly = false,
   viewLink,
   marksStart,
+  uploadSlidePicture,
 }: {
   readonly title: string;
   /** Null when the thread is not shared, so there is no room to arrange a board for. */
@@ -1300,6 +1311,8 @@ export function RoomBoard({
     | undefined;
   /** Tells the room where this person's pointer is and what their board shows. */
   readonly onCursor: ((presence: BoardPresence) => void) | undefined;
+  /** Presenting slides to the others, and following who does, where the host passes it on. */
+  readonly livePresent?: LivePresentLink | undefined;
   /** Puts a card's text in this person's message box for the thread. It sends nothing. */
   readonly onUseNote: ((text: string) => void) | undefined;
   /** Where the owner's code is, once known. */
@@ -1404,6 +1417,8 @@ export function RoomBoard({
   readonly roomModel?: string | undefined;
   /** The board is on the cloud host, on nobody's machine. */
   readonly cloud?: RoomBoardCloud | undefined;
+  /** Keeps an image file with the board for a slide; absent where slides take image addresses only. */
+  readonly uploadSlidePicture?: SlidePictureUpload | undefined;
   /**
    * The viewer has no agent on this board yet: Thread, Ask an agent, Run with an agent and
    * Attach my agent open this instead, which says how to bring one.
@@ -3406,9 +3421,15 @@ export function RoomBoard({
   // Presenting from the editor goes back to it, on the slide presented last; from a link, to
   // the deck.
   const [presenting, setPresenting] = useState<
-    (SlideOpen & { readonly fromEditor: boolean; readonly fromLink?: boolean }) | null
+    | (SlideOpen & {
+        readonly fromEditor: boolean;
+        readonly fromLink?: boolean;
+        readonly follow?: boolean;
+      })
+    | null
   >(null);
   const [presentAsked, setPresentAsked] = useState(presentAskedInAddress);
+  const slideExport = useSlideExport();
   const slideOpen = (slideId: string): SlideOpen => ({
     slideId,
     sectionId: slidePlaces.get(slideId)?.deck.sectionId,
@@ -3420,7 +3441,7 @@ export function RoomBoard({
   };
   if (presentAsked !== null && presenting === null && slidePlaces.has(presentAsked)) {
     setPresentAsked(null);
-    setPresenting({ ...slideOpen(presentAsked), fromEditor: false, fromLink: true });
+    setPresenting({ ...slideOpen(presentAsked), fromEditor: false, fromLink: true, follow: true });
   }
   const deckOfOpen = (open: SlideOpen): BoardDeck =>
     slidePlaces.get(open.slideId)?.deck ??
@@ -3591,6 +3612,15 @@ export function RoomBoard({
       body: slideBodyOf(slide) ?? "",
       removable: isRoomCardOwnedBy(slide, viewer),
     }));
+  // Anyone who can see the board can download its decks, as they can its other exports.
+  const exportSlides = (noteId: string, kind: SlideExportKind) => {
+    const deck = slidePlaces.get(noteId)?.deck;
+    if (deck !== undefined) slideExport.start(kind, deck.title, deckSlides(deck));
+  };
+  const exportActions = (noteId: string): ReadonlyArray<CardAction> => [
+    { label: "Download slides as PDF", run: () => exportSlides(noteId, "pdf") },
+    { label: "Download slides as PowerPoint", run: () => exportSlides(noteId, "pptx") },
+  ];
   const slideCardOf = (note: RoomBoardNote): BoardSlideCard | undefined => {
     const body = slideBodyOf(note);
     if (body === undefined) return undefined;
@@ -4154,24 +4184,34 @@ export function RoomBoard({
   const [asking, setAsking] = useState<BoardAsking | null>(null);
   const askAfterMenu = useRef(false);
   const askKey = viewKey ?? shareId ?? title;
+  // A selected section of slides, or several of its slides, is a deck the ask rewrites whole: its
+  // slides go as the deck, not as cards.
+  const askDeck = boardAskDeck(shown, selectedNotes);
+  const inAskDeck = new Set(askDeck?.slides.map((slide) => slide.id));
   // Asking about a view asks about the artifact it shows.
   const askNotes = [
     ...new Set(
       selectedNotes
-        .filter((note) => note.kind !== "thread" && note.section !== true)
+        .filter(
+          (note) => note.kind !== "thread" && note.section !== true && !inAskDeck.has(note.id),
+        )
         .map((note) => roomArtifactSource(shown, note.id) ?? note),
     ),
   ];
-  const askCards = boardAskCards(askNotes, (note) => {
-    const card = boardPromptCard(note, people, boardNoteQuote(note, messages));
-    // A link goes with what its snapshot says, unless the snapshot is asked about too.
-    return card === null
-      ? null
-      : {
-          ...card,
-          text: boardLinkTextWithSnapshot(shown, note, card.text, (ref) => selected.has(ref)),
-        };
-  });
+  const askCards = boardAskCards(
+    askNotes,
+    (note) => {
+      const card = boardPromptCard(note, people, boardNoteQuote(note, messages));
+      // A link goes with what its snapshot says, unless the snapshot is asked about too.
+      return card === null
+        ? null
+        : {
+            ...card,
+            text: boardLinkTextWithSnapshot(shown, note, card.text, (ref) => selected.has(ref)),
+          };
+    },
+    askDeck !== null,
+  );
   const askTargets =
     cards !== undefined || onPromptBox === undefined || !canEdit
       ? []
@@ -4181,7 +4221,9 @@ export function RoomBoard({
           cannotAddThread === null,
           (boxId) => shown.notes.find((note) => note.id === boxId)?.thread?.turns.at(-1)?.model,
         );
-  const canAsk = (askCards.cards.length > 0 || askCards.artifact !== null) && askTargets.length > 0;
+  const canAsk =
+    (askCards.cards.length > 0 || askCards.artifact !== null || askDeck !== null) &&
+    askTargets.length > 0;
   // An ask whose cards went, or that this person may no longer send, closes and stays closed.
   if (asking !== null && !canAsk) setAsking(null);
   // With no agent of this person's here, Ask brings one first, with or without a selection.
@@ -4277,7 +4319,7 @@ export function RoomBoard({
     const sent = await onPromptBox(boxId, {
       text,
       cards: askCards.cards.filter((card) => going.has(card.ref)),
-      artifactId: artifact?.id ?? null,
+      artifactId: askDeck?.sectionId ?? artifact?.id ?? null,
     }).catch(() => false);
     if (!sent) {
       withFlag(unrecorded, () => {
@@ -5348,7 +5390,9 @@ export function RoomBoard({
   const slideMenuActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
     if (note.section === true) {
       const first = slideDecks.find((deck) => deck.sectionId === note.id)?.slides[0];
-      return first === undefined ? [] : [{ label: "Present", run: () => presentSlides(first.id) }];
+      return first === undefined
+        ? []
+        : [{ label: "Present", run: () => presentSlides(first.id) }, ...exportActions(first.id)];
     }
     const slide = slideCardOf(note);
     if (slide === undefined) return [];
@@ -5356,6 +5400,7 @@ export function RoomBoard({
       ...(slide.onEdit === undefined ? [] : [{ label: "Edit slide", run: slide.onEdit }]),
       { label: "Present", run: slide.onPresent },
       ...(slide.onAddAfter === undefined ? [] : [{ label: "Add slide", run: slide.onAddAfter }]),
+      ...exportActions(note.id),
     ];
   };
   const noteMenu = (note: RoomBoardNote): CardMenu => {
@@ -6530,6 +6575,15 @@ export function RoomBoard({
                 </span>
               </BoardFloat>
             )}
+            <PresentingNotices
+              link={livePresent}
+              decks={slideDecks}
+              presentingDeckId={presentedDeck === undefined ? null : deckIdOf(presentedDeck)}
+              onFollow={(slideId) => {
+                setSlideEditor(null);
+                setPresenting({ ...slideOpen(slideId), fromEditor: false, follow: true });
+              }}
+            />
             {following === null ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs">
                 Following {personName(following.person)}
@@ -8225,11 +8279,22 @@ export function RoomBoard({
               }}
               onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
               onPresent={(slideId) => presentSlides(slideId, true)}
+              uploadPicture={uploadSlidePicture}
+              onExport={(kind) =>
+                slideExport.start(kind, slideEditorDeck.title, deckSlides(slideEditorDeck))
+              }
+              exportPanel={slideExport.panel}
               onClose={() => setSlideEditor(null)}
             />
           )}
+          {slideEditor !== null && slideEditorDeck !== undefined && canEdit
+            ? null
+            : slideExport.panel}
           {presenting === null || presentedDeck === undefined ? null : (
-            <SlidePresent
+            <LiveSlidePresent
+              link={livePresent}
+              deckId={deckIdOf(presentedDeck)}
+              follow={presenting.follow === true}
               slides={deckSlides(presentedDeck)}
               slideId={presenting.slideId}
               title={presentedDeck.title}
@@ -8533,12 +8598,14 @@ export function RoomBoard({
             anchor={{ getBoundingClientRect: () => askAnchor(asking.refs) }}
             count={askCards.cards.length}
             left={askCards.left}
-            artifactTitle={askCards.artifact?.text.trim() ?? null}
+            artifactTitle={askDeck?.title ?? askCards.artifact?.text.trim() ?? null}
+            deckSlides={askDeck?.slides.length}
             suggestions={boardAskSuggestions(
               askNotes.filter((note) =>
                 askCards.cards.some((card) => card.ref === noteRef(note.id)),
               ),
               askCards.artifact,
+              askDeck !== null,
             )}
             targets={askTargets}
             initialTarget={

@@ -179,8 +179,12 @@ function slidePresentFrame(config: {
   });
 }
 
+/** Hides what the page marks as hidden while presenting. */
+export const SLIDE_PRESENT_HIDDEN =
+  "<style>section>[data-tj-hide]{visibility:hidden!important}</style>";
+
 const PRESENT_PARTS =
-  "<style>section>[data-tj-hide]{visibility:hidden!important}</style>" +
+  SLIDE_PRESENT_HIDDEN +
   `<script>try{(${slidePresentFrame.toString()})(${JSON.stringify({
     source: SLIDE_PRESENT_MESSAGE,
     keys: Object.keys(KEYS),

@@ -1233,9 +1233,24 @@ export function slideEditPage(
     report();
     draw();
   };
+  // What the last copy took, for the clipboard event that follows the key.
+  let copied = "";
   const copy = () => {
     const html = selected.map((el) => el.outerHTML).join("");
-    if (html !== "" && html.length <= config.htmlMax) say({ type: "copy", html });
+    copied = html.length <= config.htmlMax ? html : "";
+    if (copied !== "") say({ type: "copy", html });
+  };
+  // A paste goes by the clipboard event, which can hold an image file; this answers for a browser
+  // that sends none.
+  let pasteTimer = 0;
+  const imageIn = (data: DataTransfer | null): File | null => {
+    for (const file of Array.from(data?.files ?? [])) {
+      if (file.type.startsWith("image/")) return file;
+    }
+    for (const item of Array.from(data?.items ?? [])) {
+      if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
+    }
+    return null;
   };
 
   /** A key pressed in the frame, or in the editor around it; true when it was ours. */
@@ -1898,9 +1913,50 @@ export function slideEditPage(
     "paste",
     (event) => {
       event.preventDefault();
-      if (editing === null) return;
+      if (editing === null) {
+        window.clearTimeout(pasteTimer);
+        const file = imageIn(event.clipboardData);
+        say(file === null ? { type: "paste" } : { type: "picture", file });
+        return;
+      }
       const text = event.clipboardData?.getData("text/plain") ?? "";
       document.execCommand("insertText", false, text);
+    },
+    true,
+  );
+  for (const kind of ["copy", "cut"]) {
+    window.addEventListener(
+      kind,
+      (event) => {
+        if (editing !== null || !(event instanceof ClipboardEvent)) return;
+        event.preventDefault();
+        if (copied === "" || event.clipboardData === null) return;
+        const template = document.createElement("template");
+        template.innerHTML = copied;
+        // So a paste here next takes these, not an image copied before them.
+        event.clipboardData.setData("text/html", copied);
+        event.clipboardData.setData("text/plain", template.content.textContent?.trim() || " ");
+      },
+      true,
+    );
+  }
+  window.addEventListener(
+    "dragover",
+    (event) => {
+      const data = event.dataTransfer;
+      if (data === null || !Array.from(data.types).includes("Files")) return;
+      event.preventDefault();
+      data.dropEffect = "copy";
+    },
+    true,
+  );
+  window.addEventListener(
+    "drop",
+    (event) => {
+      const data = event.dataTransfer;
+      if (data === null || !Array.from(data.types).includes("Files")) return;
+      event.preventDefault();
+      say({ type: "picture", file: imageIn(data) });
     },
     true,
   );
@@ -1929,8 +1985,15 @@ export function slideEditPage(
         return;
       }
       const mod = event.ctrlKey || event.metaKey;
+      const letter = event.key.toLowerCase();
+      if (mod && !event.altKey && letter === "v") {
+        window.clearTimeout(pasteTimer);
+        pasteTimer = window.setTimeout(() => say({ type: "paste" }), 0);
+        return;
+      }
       if (key(event.key, event.shiftKey, mod, event.altKey)) {
-        event.preventDefault();
+        // Copy and cut go on to the clipboard event, which writes what they took.
+        if (!(mod && !event.altKey && (letter === "c" || letter === "x"))) event.preventDefault();
         return;
       }
       // The editor's own keys, such as zoom and the shortcut list.

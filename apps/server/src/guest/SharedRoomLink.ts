@@ -70,6 +70,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
+import { roomReplySlides, roomTurnPostWithin } from "@t3tools/shared/roomSlides";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -248,7 +249,14 @@ function artifactOfRun(
   const reply = noteId === undefined ? "" : roomRunReplyText(items);
   if (noteId === undefined || reply === "") return undefined;
   const { body, truncated } = roomArtifactBody(reply);
-  return { noteId, body, ...(truncated ? { truncated } : {}) };
+  const { slides, leftOut } = roomReplySlides(reply);
+  return {
+    noteId,
+    body,
+    ...(truncated ? { truncated } : {}),
+    ...(slides.length === 0 ? {} : { slides }),
+    ...(leftOut === 0 ? {} : { slidesLeftOut: leftOut }),
+  };
 }
 
 /** What a finished run posts in the comment thread it was asked to answer: its reply's markdown. */
@@ -612,9 +620,14 @@ const make = Effect.gen(function* () {
     );
     // It goes to this user's agent, so nothing they cannot see comes along.
     const body = read.body === undefined ? "" : sanitizeLinkedPrompt(read.body).text;
+    const deck = read.deck?.map((slide) => ({
+      id: slide.id,
+      body: sanitizeLinkedPrompt(slide.body).text,
+    }));
     const artifact: RoomArtifactRead = {
       title: sanitizeLinkedPrompt(read.title).text.replace(/\s+/g, " "),
       ...(body === "" ? {} : { body }),
+      ...(deck === undefined || deck.length === 0 ? {} : { deck }),
     };
     return artifact;
   }, Effect.scoped);
@@ -790,6 +803,7 @@ const make = Effect.gen(function* () {
               noteId: input.artifactId,
               title: artifact.title,
               current: artifact.body,
+              ...(artifact.deck === undefined ? {} : { deck: artifact.deck }),
               boxId: input.boxId,
             }),
           ]),
@@ -1001,7 +1015,7 @@ const make = Effect.gen(function* () {
       const artifact = artifactOfRun(artifactId, turnItems);
       const { prompt: asked, commentId, ...shown } = facts.box ?? { prompt: turn.prompt };
       const comment = commentOfRun(commentId, turnItems);
-      const request: GuestTurnRequest = {
+      const request: GuestTurnRequest = roomTurnPostWithin({
         ...turn,
         prompt: clip(asked, GUEST_TURN_PROMPT_MAX_LENGTH),
         ...about,
@@ -1009,7 +1023,7 @@ const make = Effect.gen(function* () {
         ...shown,
         ...(comment === undefined ? {} : { comment }),
         ...(changed === null || facts.box === undefined ? {} : { changes: changed.changes }),
-      };
+      });
       const response = yield* http
         .execute(
           HttpClientRequest.post(url).pipe(

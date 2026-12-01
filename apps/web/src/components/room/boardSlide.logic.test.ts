@@ -1,4 +1,5 @@
 import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
+import { ROOM_SLIDE_LAYOUT_CSS, ROOM_SLIDE_THEME_HEAD } from "@t3tools/shared/roomSlideFormat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -14,7 +15,10 @@ import {
   boardSlideTitle,
   isBoardSlide,
   newBoardSlide,
+  slideWithLateStylesheets,
 } from "./boardSlide.logic";
+import { SLIDE_LAYOUTS } from "./slides/slideLayouts";
+import { slideThemeHead } from "./slides/slideTheme.logic";
 
 const SLIDE = BOARD_SLIDE_CARD_SIZE;
 
@@ -77,7 +81,7 @@ describe("a slide's page and name", () => {
   it("puts our fit after the stored page, never in it", () => {
     const body = newBoardSlide("Launch");
     const page = boardSlidePage(body);
-    expect(page.startsWith(body)).toBe(true);
+    expect(page.startsWith(slideWithLateStylesheets(body))).toBe(true);
     expect(page).toContain("scale(");
     expect(boardSlidePage(body, "black")).toContain('"black":true');
   });
@@ -318,5 +322,31 @@ describe("boardDeckMoves", () => {
     expect(boardDeckMoves(deck, "b", 1)).toEqual([]);
     expect(boardDeckMoves(deck, "d", 99)).toEqual([]);
     expect(boardDeckMoves(deck, "zzz", 0)).toEqual([]);
+  });
+});
+
+describe("the slide format agents are given", () => {
+  it("carries the default theme and the layout styles the editor's layouts write", () => {
+    expect(ROOM_SLIDE_THEME_HEAD).toBe(slideThemeHead("clean"));
+    const title = SLIDE_LAYOUTS.find((layout) => layout.id === "title")?.make("clean") ?? "";
+    expect(title).toContain(`<style data-tj-layout>\n${ROOM_SLIDE_LAYOUT_CSS}\n</style>`);
+  });
+});
+
+describe("slideWithLateStylesheets", () => {
+  it("asks for a font sheet from another site without holding the slide back", () => {
+    const fonts =
+      '<link rel="stylesheet" data-tj-fonts href="https://fonts.googleapis.com/css2?family=Outfit">';
+    const own = '<link rel="stylesheet" href="https://example.com/a.css" media="screen">';
+    const page = `<!doctype html><html><head>${fonts}${own}<link rel="icon" href="https://example.com/i.png"></head><body><section><link rel="stylesheet" href="https://example.com/b.css"></section></body></html>`;
+    const late = slideWithLateStylesheets(page);
+    expect(late).toContain(`${fonts.slice(0, -1)} media="print" onload="this.media='all'">`);
+    expect(late).toContain(own);
+    expect(late).toContain('<link rel="icon" href="https://example.com/i.png">');
+    expect(late).toContain(
+      '<section><link rel="stylesheet" href="https://example.com/b.css"></section>',
+    );
+    expect(boardSlidePage(page)).toContain('media="print"');
+    expect(boardSlidePage(page, "black", "first")).not.toContain('media="print"');
   });
 });

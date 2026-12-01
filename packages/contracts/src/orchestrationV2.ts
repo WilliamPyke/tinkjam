@@ -50,6 +50,7 @@ import {
   GuestTeamMember,
   GuestTurnRequest,
   RoomArtifactContent,
+  RoomArtifactSlidesFields,
   RoomBoardAgentMark,
   RoomBoardChange,
   RoomBoardNote,
@@ -3571,6 +3572,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnId: RoomArtifactContent.fields.turnId,
     body: RoomArtifactContent.fields.body,
     truncated: RoomArtifactContent.fields.truncated,
+    ...RoomArtifactSlidesFields,
     /** The guest whose message the turn answered, when the owner sent one. */
     askedBy: RoomArtifactContent.fields.askedBy,
     prompt: RoomArtifactContent.fields.prompt,

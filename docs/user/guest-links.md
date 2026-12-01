@@ -376,17 +376,52 @@ after they are made:
   that uses it, as one step Undo takes back. Slides written by hand or by an agent keep their own
   look.
 - Double-click text to retype it, one paragraph or list item at a time.
+- To add an image, paste it, drop an image file on the slide, or choose **Image** and then
+  **Choose an image file**. Large photos are made smaller first; SVG files become plain images.
+  With an image selected, **Design** fills its box with it or fits it inside, and **Replace with a
+  file** swaps it while keeping its place, size and animations. Image files are kept with the
+  board on Tinkjam: anyone who can open the board sees them, a copy of the board gets its own,
+  and they are deleted with the board. On a board hosted on someone's computer, add images by
+  their `https://` address instead.
 - **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
   before, and how the slide arrives. **Smart move** carries things with the same name (see
   **Layers**) from the slide before to their new place.
 - **Design** with nothing selected names the slide or skips it when presenting. Speaker notes go
   under the slide.
 
+Your agent can make and change slides. Choose **Ask an agent** on an artifact and ask for slides
+("make a 6-slide deck about our Q3 launch"), or pick **Make slides**. The first slide fills the
+artifact and the rest become slide cards after it, in order; an artifact outside every section
+gets a section around its new deck. Ask about one slide ("tighten this slide") and the reply
+replaces that slide; any extra slides in the reply go after it. To change a whole deck, select its
+section, or two or more of its slides, and ask ("make the whole deck shorter"): each slide is
+rewritten in place, new slides go where the reply puts them, and slides the reply leaves out are
+removed (only those you could remove yourself). Slides agents write use the deck's theme and open
+in the slide editor like any other. A slide cut at 16,000 characters, or slides the board had no
+room for, are named on the slide.
+
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
 it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. **Copy
 link to present** gives a link that opens straight into Present; copied by someone who opened the
 board from its view link, it lets anyone it is sent to watch. A slide holds up to 16,000
 characters, and a page's own scripts run only while presenting, never in the editor.
+
+On a board in the cloud, presenting is live. Everyone else on the board sees "Ada is presenting
+Pitch deck" with **Follow**, and a link to present opens already following. Following, your
+Present moves with the presenter's slides, steps and laser pointer. Use the arrow keys to look
+around on your own, then **Back to presenter**. While you present, the top of the screen shows how
+many people follow. One person presents a deck at a time: someone following can choose **Take
+over** to present it themselves. People following can send a reaction that floats over the slide
+for everyone in Present. Someone who can only look at the board can follow, but not present to
+others.
+
+**Download** in the editor's top bar, or **Download slides as PDF** and **Download slides as
+PowerPoint** in a slide's or its section's menu, saves the deck as a file. Both leave out skipped
+slides and show each slide as it looks after its last click. PDF opens your browser's print
+window: choose **Save as PDF**. In the PowerPoint file each slide is a picture with your speaker
+notes beside it, so its text cannot be edited there. Pictures from sites that do not allow
+copying are left out of the PowerPoint file, and Tinkjam says which slides that touched. Anyone
+who can see the board, view link included, can download its decks.
 
 ### Bring documents in with your agent
 

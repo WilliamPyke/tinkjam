@@ -5,6 +5,7 @@ import {
   BOARD_ASK_NEW_BOX,
   boardAgentWorkFresh,
   boardAskCards,
+  boardAskDeck,
   boardAskDefaultTarget,
   boardDraftBox,
   boardAskLines,
@@ -12,6 +13,7 @@ import {
   boardAskTargets,
   boardPopoverAnchor,
 } from "./boardAsk.logic";
+import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
 import { BOARD_PROMPT_MAX_CARDS } from "./roomBoard.logic";
 
 const note = (id: string, extra: Partial<RoomBoardNote> = {}): RoomBoardNote => ({
@@ -66,6 +68,35 @@ describe("boardAskCards", () => {
   });
 });
 
+describe("boardAskDeck", () => {
+  const slide = (id: string, x: number, y: number) =>
+    note(id, {
+      kind: "artifact",
+      x,
+      y,
+      size: BOARD_SLIDE_CARD_SIZE,
+      artifact: { body: newBoardSlide(id), turnId: "t", updatedAt: "2026-12-01T00:00:00.000Z" },
+    });
+  const deck = note("deck", { section: true, size: { w: 2000, h: 800 } });
+  const a = slide("a", 32, 72);
+  const b = slide("b", 600, 72);
+  const loose = slide("loose", 5000, 5000);
+  const other = slide("other", 5600, 5000);
+  const board = { positions: {}, notes: [deck, a, b, loose, other] };
+
+  it("is the section's deck for a selected section or two of its slides, else none", () => {
+    expect(boardAskDeck(board, [deck])?.slides.map((one) => one.id)).toEqual(["a", "b"]);
+    expect(boardAskDeck(board, [a, b, note("idea")])?.sectionId).toBe("deck");
+    expect(boardAskDeck(board, [a])).toBeNull();
+    expect(boardAskDeck(board, [a, loose])).toBeNull();
+    expect(boardAskDeck(board, [loose, other])).toBeNull();
+  });
+
+  it("sends every artifact as a card when the ask rewrites a deck", () => {
+    expect(boardAskCards([a, note("idea")], card, true).artifact).toBeNull();
+  });
+});
+
 describe("boardAskSuggestions", () => {
   it.each([
     [
@@ -92,24 +123,30 @@ describe("boardAskSuggestions", () => {
 
   const content = (body: string) => ({ artifact: { body } });
   it.each([
-    ["an empty artifact", [], {}, ["Write a first draft", "Make a web page"]],
+    ["an empty artifact", [], {}, ["Write a first draft", "Make a web page", "Make slides"]],
     [
       "an empty artifact with cards",
       [{}],
       {},
-      ["Write a first draft", "Write it from the cards", "Make a web page"],
+      ["Write a first draft", "Write it from the cards", "Make a web page", "Make slides"],
     ],
     [
       "a document",
       [],
       content("# Plan"),
-      ["Rewrite this", "Make it shorter", "Make it a web page"],
+      ["Rewrite this", "Make it shorter", "Make it a web page", "Make it slides"],
     ],
     [
       "a page with cards",
       [{ kind: "task" }],
       content("<!doctype html><html></html>"),
-      ["Rewrite this", "Make it shorter", "Make it a document", "Work in the cards"],
+      [
+        "Rewrite this",
+        "Make it shorter",
+        "Make it a document",
+        "Make it slides",
+        "Work in the cards",
+      ],
     ],
     [
       "a slide",

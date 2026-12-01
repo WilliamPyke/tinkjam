@@ -208,10 +208,11 @@ export function SelectionBar({
       if (item === null) return [];
       const drawn = item.getBoundingClientRect();
       // A section's title sits above its frame, and the bar keeps clear of it too.
+      // A slide's or artifact's own controls float above it too, at the board's zoom.
       const title = item.hasAttribute("data-board-section")
         ? item.querySelector("input")?.getBoundingClientRect()
-        : undefined;
-      if (title === undefined) return [drawn];
+        : item.querySelector("[data-artifact-toolbar] > *")?.getBoundingClientRect();
+      if (title === undefined || title.height === 0) return [drawn];
       const top = Math.min(drawn.top, title.top);
       return [new DOMRect(drawn.left, top, drawn.width, drawn.bottom - top)];
     });

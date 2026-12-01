@@ -47,6 +47,7 @@ import {
   roomCommentAnswer,
   type RoomBoardScope,
 } from "./roomBoard.ts";
+import { roomBoardWithSlides, roomReplySlide } from "./roomSlides.ts";
 import { clip } from "./roomUpdates.ts";
 
 /**
@@ -251,18 +252,24 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
       ? changed
       : roomBoardWithTaskAnswered(changed, taskId, guestId, turn);
   // The guest's own agent wrote it, on their machine; no other agent sees the post.
+  const fill = {
+    guestId,
+    turnId: turn.id,
+    updatedAt: at,
+    ...about,
+    ...(box === undefined ? {} : { boxId: box.id }),
+  };
+  const slides = artifact?.slides;
   const filled =
     artifact === undefined || answered === undefined
       ? answered
-      : roomBoardWithArtifactFilled(answered, artifact.noteId, {
-          body: artifact.body,
-          ...(artifact.truncated === true ? { truncated: true } : {}),
-          guestId,
-          turnId: turn.id,
-          updatedAt: at,
-          ...about,
-          ...(box === undefined ? {} : { boxId: box.id }),
-        });
+      : slides !== undefined
+        ? roomBoardWithSlides(answered, artifact.noteId, { ...artifact, slides }, fill)
+        : roomBoardWithArtifactFilled(answered, artifact.noteId, {
+            body: artifact.body,
+            ...(artifact.truncated === true ? { truncated: true } : {}),
+            ...fill,
+          });
   // A box's turn is the box's conversation, so it stays out of the room's own turns.
   if (box !== undefined && filled !== undefined) {
     // Only the guest's own box answers a comment thread, as their agent.
@@ -443,6 +450,12 @@ export function guestTurnFromRequest(
   // can put no more in it than an agent's reply would.
   const filled =
     posted === undefined ? undefined : roomArtifactBody(sanitizeLinkedPrompt(posted.body).text);
+  // Each slide is taken again too, a whole slide page or left out.
+  const slides = posted?.slides?.flatMap((slide) => {
+    const taken = roomReplySlide(sanitizeLinkedPrompt(slide.body).text, slide.id);
+    if (taken === undefined) return [];
+    return [slide.truncated === true ? { ...taken, truncated: true as const } : taken];
+  });
   const artifact =
     posted === undefined || filled === undefined || filled.body === ""
       ? undefined
@@ -450,6 +463,8 @@ export function guestTurnFromRequest(
           noteId: posted.noteId,
           body: filled.body,
           ...(posted.truncated === true || filled.truncated ? { truncated: true } : {}),
+          ...(slides === undefined || slides.length === 0 ? {} : { slides }),
+          ...(posted.slidesLeftOut === undefined ? {} : { slidesLeftOut: posted.slidesLeftOut }),
         };
   // Like an artifact's, the answer is taken from the text again, and only from the guest's own
   // box, as their agent's; the board takes it only in a comment thread.

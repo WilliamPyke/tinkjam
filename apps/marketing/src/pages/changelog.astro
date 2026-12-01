@@ -1,6 +1,32 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec1 = [
+  {
+    title: "Images from your computer",
+    text: "In the slide editor, paste an image, drop a file on the slide, or choose Image, then Choose an image file. Replace with a file swaps an image and keeps its place, size and animations.",
+  },
+  {
+    title: "Present to everyone, live",
+    text: "Start Present on a deck and the others on the board see who is presenting, with a Follow button. Their slides move with yours, laser pointer included. They can look around and come Back to presenter, send a reaction, or Take over.",
+  },
+  {
+    title: "Download a deck",
+    text: "Download in the slide editor saves the deck as a PDF or a PowerPoint file. In the PowerPoint file each slide is a picture with your speaker notes.",
+  },
+  {
+    title: "Ask your agent for slides",
+    text: "Choose Ask an agent on a slide, a deck's section or an empty artifact and ask for slides. The reply becomes real slide cards you can edit and present. Nothing is sent until you press Send.",
+  },
+  {
+    title: "Slides always show",
+    text: "A slide on the board no longer stays blank while its fonts load.",
+  },
+  {
+    title: "Back to board",
+    text: "The slide editor has a Back to board button, and the selection bar no longer sits on top of a slide's Edit, Present and Mark up buttons.",
+  },
+];
 const nov30 = [
   {
     title: "Slides on the board",
@@ -358,6 +384,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>1 December</h2>
+      <ul class="changelog__list">
+        {
+          dec1.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>30 November</h2>
       <ul class="changelog__list">

@@ -1,4 +1,10 @@
-import type { RoomBoardAgentTurn, RoomBoardEdge, RoomBoardNote } from "@t3tools/contracts";
+import type {
+  RoomBoard,
+  RoomBoardAgentTurn,
+  RoomBoardEdge,
+  RoomBoardNote,
+} from "@t3tools/contracts";
+import { boardSectionDeck } from "@t3tools/shared/roomSlides";
 
 import {
   BOARD_PROMPT_MAX_CARDS,
@@ -7,7 +13,7 @@ import {
   canPromptBoardBox,
   isBoardHtmlArtifact,
 } from "./roomBoard.logic";
-import { isBoardSlide } from "./boardSlide.logic";
+import { type BoardDeck, boardDeckOf, boardSlideBody, isBoardSlide } from "./boardSlide.logic";
 
 /** The target that adds a thread box beside the selection. Box ids are UUIDs or "thread". */
 export const BOARD_ASK_NEW_BOX = "new";
@@ -24,12 +30,14 @@ export const BOARD_AGENT_WORK_MS = 4_000;
 export function boardAskCards(
   notes: ReadonlyArray<RoomBoardNote>,
   toCard: (note: RoomBoardNote) => BoardPromptCard | null,
+  /** The ask rewrites a deck, so every artifact goes as a card. */
+  deck = false,
 ): {
   readonly artifact: RoomBoardNote | null;
   readonly cards: ReadonlyArray<BoardPromptCard>;
   readonly left: number;
 } {
-  const artifact = notes.find((note) => note.kind === "artifact") ?? null;
+  const artifact = deck ? null : (notes.find((note) => note.kind === "artifact") ?? null);
   const cards = notes.flatMap((note) => {
     if (note === artifact || note.kind === "thread" || note.section === true) return [];
     const card = toCard(note);
@@ -40,6 +48,30 @@ export function boardAskCards(
     cards: cards.slice(0, BOARD_PROMPT_MAX_CARDS),
     left: Math.max(0, cards.length - BOARD_PROMPT_MAX_CARDS),
   };
+}
+
+/**
+ * The deck an ask rewrites whole: a selected section holding slides, or the section whose deck two
+ * or more selected slides are in. Null otherwise, and for slides outside every section.
+ */
+export function boardAskDeck(
+  board: RoomBoard,
+  selected: ReadonlyArray<RoomBoardNote>,
+): (BoardDeck & { readonly sectionId: string }) | null {
+  const sectionDeck = (sectionId: string | undefined) => {
+    const deck = sectionId === undefined ? undefined : boardSectionDeck(board, sectionId);
+    return deck?.sectionId === undefined || deck.slides.length === 0
+      ? null
+      : { ...deck, sectionId: deck.sectionId };
+  };
+  for (const note of selected) {
+    const deck = note.section === true ? sectionDeck(note.id) : null;
+    if (deck !== null) return deck;
+  }
+  const slides = selected.filter((note) => boardSlideBody(board, note) !== undefined);
+  if (slides.length < 2) return null;
+  const sections = new Set(slides.map((slide) => boardDeckOf(board, slide.id).sectionId));
+  return sections.size === 1 ? sectionDeck([...sections][0]) : null;
 }
 
 export interface BoardAskSuggestion {
@@ -57,7 +89,15 @@ const suggestion = (label: string, prompt: string): BoardAskSuggestion => ({ lab
 export function boardAskSuggestions(
   notes: ReadonlyArray<Pick<RoomBoardNote, "kind">>,
   artifact: { readonly artifact?: { readonly body: string } | undefined } | null = null,
+  deck = false,
 ): ReadonlyArray<BoardAskSuggestion> {
+  if (deck) {
+    return [
+      suggestion("Make it shorter", "Make this deck shorter, keeping what matters."),
+      suggestion("Tighten every slide", "Tighten the words on every slide of this deck."),
+      suggestion("Add a summary slide", "Add a last slide that sums up this deck."),
+    ];
+  }
   if (artifact !== null) {
     const withCards = notes.length > 0;
     const body = artifact.artifact?.body.trim() ?? "";
@@ -68,6 +108,7 @@ export function boardAskSuggestions(
           ? [suggestion("Write it from the cards", "Write this artifact from the cards I sent.")]
           : []),
         suggestion("Make a web page", "Write this artifact as a complete web page."),
+        suggestion("Make slides", "Make a short slide deck for this."),
       ];
     }
     return [
@@ -79,6 +120,7 @@ export function boardAskSuggestions(
             isBoardHtmlArtifact(body)
               ? suggestion("Make it a document", "Rewrite this page as a plain markdown document.")
               : suggestion("Make it a web page", "Write this artifact as a complete web page."),
+            suggestion("Make it slides", "Turn this artifact into a short slide deck."),
           ]),
       ...(withCards
         ? [suggestion("Work in the cards", "Rewrite this artifact to take in the cards I sent.")]

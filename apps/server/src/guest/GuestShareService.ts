@@ -73,7 +73,8 @@ import { guestActivityFromRequest, guestTurnFromRequest } from "@t3tools/shared/
 import { buildGuestLink, buildShortGuestLink } from "@t3tools/shared/guestLinks";
 import { plainLine, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { ownDomainOrigins } from "@t3tools/shared/ownDomains";
-import { roomArtifactSource, roomBoardNoteOfRef, roomWindowBoxId } from "@t3tools/shared/roomBoard";
+import { roomBoardNoteOfRef, roomWindowBoxId } from "@t3tools/shared/roomBoard";
+import { roomArtifactRead } from "@t3tools/shared/roomSlides";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as NodeOS from "node:os";
 
@@ -1966,14 +1967,12 @@ const make = Effect.gen(function* () {
     if (!allowUpdatesRead(`${share.id}:${guestId}`, DateTime.toEpochMillis(yield* DateTime.now))) {
       return yield* new GuestShareAccessError({ reason: "too_fast" });
     }
-    const note = roomArtifactSource(share.board, noteId);
-    if (note === undefined) return yield* new GuestShareAccessError({ reason: "artifact_gone" });
+    // An artifact, or a section of slides read as a deck.
+    const read = roomArtifactRead(share.board, noteId);
+    if (read === undefined) return yield* new GuestShareAccessError({ reason: "artifact_gone" });
     const { redactor } = yield* redactorFor(thread);
-    // The same card the guest's board shows them.
-    return redactor.redact<RoomArtifactRead>({
-      title: note.text,
-      ...(note.artifact === undefined ? {} : { body: note.artifact.body }),
-    });
+    // The same cards the guest's board shows them.
+    return redactor.redact<RoomArtifactRead>(read);
   });
 
   // A board tool call is one request however many cards it adds, so it has its own budget.

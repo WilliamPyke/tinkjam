@@ -7,6 +7,7 @@ import {
   CLOUD_BOARD_PEOPLE_ROLE_ROUTE,
   CLOUD_BOARD_SHARING_ROUTE,
   CLOUD_BOARD_TITLE_ROUTE,
+  GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_HANDOFF_ROUTE,
   GuestId,
@@ -958,8 +959,12 @@ describe("cloud room", () => {
   it("refuses every route but reading the board to whoever can only look", () => {
     for (const route of Object.keys(SESSION_ROUTES)) {
       // The outline names what the stream shows, so whoever may read one may read the other.
+      // Anyone looking may follow a presentation; the presenting rules refuse the rest.
       const reading =
-        route === SESSION_ROUTE || route === STREAM_ROUTE || route === CLOUD_BOARD_OUTLINE_ROUTE;
+        route === SESSION_ROUTE ||
+        route === STREAM_ROUTE ||
+        route === CLOUD_BOARD_OUTLINE_ROUTE ||
+        route === GUEST_BOARD_PRESENT_ROUTE;
       const managing = [
         CLOUD_BOARD_PEOPLE_REMOVE_ROUTE,
         CLOUD_BOARD_PEOPLE_ROLE_ROUTE,

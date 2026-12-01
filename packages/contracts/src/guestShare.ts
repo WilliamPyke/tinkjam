@@ -412,6 +412,8 @@ const RoomArtifactVersionFields = {
   model: Schema.optional(RoomBoxModelName),
   /** A person wrote this version by hand (`artifact.write`): `guestId` is theirs, not an agent's. */
   byHand: Schema.optional(Schema.Literal(true)),
+  /** How many slides of the reply that wrote it the board had no room for. */
+  slidesLeftOut: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 };
 
 /** The version of an artifact that the current one replaced, kept so anyone can go back to it. */
@@ -428,6 +430,25 @@ export const RoomArtifactContent = Schema.Struct({
   previous: Schema.optional(RoomArtifactPrevious),
 });
 export type RoomArtifactContent = typeof RoomArtifactContent.Type;
+
+/**
+ * One slide of an agent's reply, which fills a slide card: the card it names (`id`), or a new one
+ * after the slide before it in the reply.
+ */
+export const RoomArtifactSlide = Schema.Struct({
+  id: Schema.optional(RoomBoardNoteId),
+  body: RoomArtifactContent.fields.body,
+  truncated: Schema.optional(Schema.Literal(true)),
+});
+export type RoomArtifactSlide = typeof RoomArtifactSlide.Type;
+
+/** What a reply of slides carries besides its first one: every slide, and those left out. */
+export const RoomArtifactSlidesFields = {
+  slides: Schema.optional(
+    Schema.Array(RoomArtifactSlide).check(Schema.isMaxLength(ROOM_BOARD_MAX_ARTIFACTS)),
+  ),
+  slidesLeftOut: RoomArtifactVersionFields.slidesLeftOut,
+};
 
 export const ROOM_BOARD_MAX_CODE_WINDOWS = 6;
 /** What a code window lists: at most this many files, each path cut to this length. */
@@ -1502,6 +1523,91 @@ export type RoomCursorInput = typeof RoomCursorInput.Type;
 export const GuestCursorRequest = Schema.Struct(RoomCursorFields);
 export type GuestCursorRequest = typeof GuestCursorRequest.Type;
 
+/** The reactions someone following a presentation can send. */
+export const ROOM_PRESENT_REACTIONS = ["👏", "❤️", "😂", "😮", "🎉", "👍"] as const;
+export const RoomPresentReaction = Schema.Literals(ROOM_PRESENT_REACTIONS);
+export type RoomPresentReaction = typeof RoomPresentReaction.Type;
+
+/** A deck on the board: its section's id, or `ROOM_LOOSE_DECK` for the slides outside them. */
+const RoomDeckId = RoomBoardNoteId;
+export const ROOM_LOOSE_DECK = "loose";
+
+/** Where a presentation is: the slide shown and how many of its steps have played. */
+const RoomPresentAt = Schema.Struct({
+  slideId: RoomBoardNoteId,
+  step: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 })),
+});
+
+/** A point on a slide, each from 0 to 1. */
+const RoomSlidePoint = Schema.Struct({
+  x: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  y: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+});
+
+/**
+ * Presenting to the others on a cloud board, from one open page: `stream` is the id that page's
+ * stream was given. Live only: never kept, and gone with the page.
+ */
+export const GuestPresentRequest = Schema.Union([
+  /** Presents `deckId` at `at`; `takeOver` presents it even while someone else does. */
+  Schema.Struct({
+    type: Schema.Literal("present"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    at: RoomPresentAt,
+    laser: Schema.optional(Schema.NullOr(RoomSlidePoint)),
+    takeOver: Schema.optional(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("stop"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+  }),
+  /** Follows the presentation of `deckId`, or nothing when null. */
+  Schema.Struct({
+    type: Schema.Literal("follow"),
+    stream: TrimmedNonEmptyString,
+    deckId: Schema.NullOr(RoomDeckId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("react"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    reaction: RoomPresentReaction,
+  }),
+]);
+export type GuestPresentRequest = typeof GuestPresentRequest.Type;
+
+/** Someone presenting a deck to the others, where they are in it now. */
+export const RoomPresenting = Schema.Struct({
+  deckId: RoomDeckId,
+  guestId: GuestId,
+  ...RoomPresentAt.fields,
+  laser: Schema.optional(RoomSlidePoint),
+  /** How many follow it, the presenter not among them. */
+  followers: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type RoomPresenting = typeof RoomPresenting.Type;
+
+/**
+ * The decks presented now, sent whenever that changes. `stream` names the page it is sent to, for
+ * its own presenting requests, and comes only on the first one.
+ */
+export const RoomPresentingEvent = Schema.Struct({
+  type: Schema.Literal("presenting"),
+  presenting: Schema.Array(RoomPresenting),
+  stream: Schema.optional(TrimmedNonEmptyString),
+});
+export type RoomPresentingEvent = typeof RoomPresentingEvent.Type;
+
+/** A reaction someone following sent, for everyone in Present on that deck to see. */
+export const RoomReactionEvent = Schema.Struct({
+  type: Schema.Literal("reaction"),
+  deckId: RoomDeckId,
+  reaction: RoomPresentReaction,
+});
+export type RoomReactionEvent = typeof RoomReactionEvent.Type;
+
 /** The GitHub account a guest signed in with. The id stays the same when the login changes. */
 export const GuestAccount = Schema.Struct({ login: TrimmedNonEmptyString, id: Schema.Number });
 export type GuestAccount = typeof GuestAccount.Type;
@@ -1964,6 +2070,7 @@ export const GuestTurnRequest = Schema.Struct({
       noteId: RoomBoardNoteId,
       body: RoomArtifactContent.fields.body,
       truncated: RoomArtifactContent.fields.truncated,
+      ...RoomArtifactSlidesFields,
     }),
   ),
   /**
@@ -2026,6 +2133,12 @@ export type GuestAgentActivityRequest = typeof GuestAgentActivityRequest.Type;
 export const RoomArtifactRead = Schema.Struct({
   title: RoomBoardNote.fields.text,
   body: Schema.optional(RoomArtifactContent.fields.body),
+  /** Read for a section of slides: the deck, in order. */
+  deck: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ id: RoomBoardNoteId, body: RoomArtifactContent.fields.body }),
+    ).check(Schema.isMaxLength(ROOM_BOARD_MAX_ARTIFACTS)),
+  ),
 });
 export type RoomArtifactRead = typeof RoomArtifactRead.Type;
 
@@ -2112,6 +2225,8 @@ export const GUEST_BOARD_ROUTE = `${GUEST_ROUTE_PREFIX}/board`;
 export const GUEST_BOARD_CHANGES_ROUTE = `${GUEST_ROUTE_PREFIX}/board/changes`;
 /** Where a guest's pointer is on the room's board (POST), a `GuestCursorRequest`: `?share=<id>`. */
 export const GUEST_BOARD_CURSOR_ROUTE = `${GUEST_ROUTE_PREFIX}/board/cursor`;
+/** A cloud board's host only: presenting to the others (POST), a `GuestPresentRequest`: `?share=<id>`. */
+export const GUEST_BOARD_PRESENT_ROUTE = `${GUEST_ROUTE_PREFIX}/board/present`;
 /**
  * One file of a code window on the room's board, a `RoomCodePatch`:
  * `?share=<id>&note=<id>&path=<path>&scope=thread|turn`.
@@ -2275,3 +2390,17 @@ export const CloudBoardCopyRequest = Schema.Struct({
   source: TrimmedNonEmptyString,
 });
 export type CloudBoardCopyRequest = typeof CloudBoardCopyRequest.Type;
+
+/**
+ * Images kept with a cloud board, for its slides. POST an image's bytes with `?share=`, signed by
+ * someone who can change the board, answered as `CloudBoardPictureResult`. The answer's `src` is
+ * `<this route>/<share id>/<picture id>`, which anyone holding it can GET: it is only ever written
+ * on the board, and it stops working when the board is deleted.
+ */
+export const CLOUD_BOARD_PICTURES_ROUTE = `${CLOUD_BOARD_ROUTE}/pictures`;
+/** The most one image may be, after the browser has made a large photo smaller. */
+export const CLOUD_BOARD_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+/** The kinds of image the host keeps, told by their bytes. SVG is drawn into a PNG first. */
+export const CLOUD_BOARD_PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export const CloudBoardPictureResult = Schema.Struct({ src: TrimmedNonEmptyString });
+export type CloudBoardPictureResult = typeof CloudBoardPictureResult.Type;

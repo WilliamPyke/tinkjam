@@ -12,6 +12,18 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-01",
+    title: "Slides: images, live presenting and downloads",
+    items: [
+      "In the slide editor, paste an image, drop a file on the slide, or choose Image, then Choose an image file. Replace with a file swaps an image and keeps its place, size and animations.",
+      "Start Present on a deck and the others on the board see who is presenting, with a Follow button. Their slides move with yours, laser pointer included. They can look around and come Back to presenter, send a reaction, or Take over.",
+      "Download in the slide editor saves the deck as a PDF or a PowerPoint file. In the PowerPoint file each slide is a picture with your speaker notes.",
+      "Choose Ask an agent on a slide, a deck's section or an empty artifact and ask for slides. The reply becomes real slide cards you can edit and present. Nothing is sent until you press Send.",
+      "A slide on the board no longer stays blank while its fonts load.",
+      "The slide editor has a Back to board button, and the selection bar no longer sits on top of a slide's Edit, Present and Mark up buttons.",
+    ],
+  },
+  {
     date: "2026-11-30",
     title: "Slides",
     items: [

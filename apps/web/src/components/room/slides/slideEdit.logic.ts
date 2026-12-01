@@ -168,6 +168,12 @@ export function slideFrame(body: string): string {
 export function slideStillDocument(body: string): string {
   const doc = parse(body);
   disarm(doc.documentElement);
+  // After the slide, a slow font sheet holds back nothing that is drawn.
+  for (const sheet of Array.from(
+    doc.head.querySelectorAll('link[rel="stylesheet"][href^="http"]'),
+  )) {
+    doc.body.append(sheet);
+  }
   quietHead(doc, "script-src 'none'; object-src 'none'; base-uri 'none'", FRAME_STYLE);
   return serialize(doc);
 }
@@ -261,10 +267,14 @@ const IMAGE_ADDRESS_MAX_LENGTH = 2_048;
 /** An image address someone typed, when it is an `https:` address; anything else is null. */
 export function slideImageAddress(text: string): string | null {
   const address = text.trim();
-  if (address.length > IMAGE_ADDRESS_MAX_LENGTH || !/^https:\/\//i.test(address)) return null;
+  if (address.length > IMAGE_ADDRESS_MAX_LENGTH || !/^https?:\/\//i.test(address)) return null;
   try {
     const url = new URL(address);
-    return url.protocol === "https:" && url.hostname !== "" ? url.href : null;
+    // Plain `http:` only from this computer, as a board host run for testing answers.
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    return url.hostname !== "" && (url.protocol === "https:" || (url.protocol === "http:" && local))
+      ? url.href
+      : null;
   } catch {
     return null;
   }
@@ -345,6 +355,8 @@ export type SlideFrameMessage =
   | { readonly type: "ready" | "undo" | "redo" | "paste" | "full" }
   | { readonly type: "section"; readonly html: string; readonly tag: string | null }
   | { readonly type: "copy"; readonly html: string }
+  /** An image file pasted or dropped on the slide; null when what was dropped was no image. */
+  | { readonly type: "picture"; readonly file: Blob | null }
   | { readonly type: "selection"; readonly selection: SlideSelection }
   | { readonly type: "menu"; readonly x: number; readonly y: number; readonly on: boolean }
   | {
@@ -496,6 +508,9 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     if (type === "copy") return { type, html: said.html };
     const tag = typeof said.tag === "string" && said.tag.length <= 80 ? said.tag : null;
     return { type, html: said.html, tag };
+  }
+  if (type === "picture") {
+    return { type, file: said.file instanceof Blob ? said.file : null };
   }
   if (type === "menu") {
     const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);

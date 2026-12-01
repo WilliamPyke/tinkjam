@@ -44,6 +44,7 @@ import {
   roomBoardWithoutCards,
   type RoomBoardScope,
 } from "@t3tools/shared/roomBoard";
+import { roomArtifactRead, roomBoardWithSlides, roomDeckAsk } from "@t3tools/shared/roomSlides";
 import {
   ROOM_BOX_NOT_YOURS,
   roomAfterGuestTurn,
@@ -506,7 +507,10 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.busy);
       }
-      if (command.artifactId !== undefined && artifactOn(share, command.artifactId) === undefined) {
+      if (
+        command.artifactId !== undefined &&
+        roomArtifactRead(share.board, command.artifactId) === undefined
+      ) {
         return Result.fail(GUEST_FAILURE.artifactGone);
       }
       // The room thread's card is the owner's and takes guests' messages as it always has.
@@ -800,24 +804,36 @@ export function decideGuestShareCommand(input: {
         ),
       );
     // Like a task's answer: the owner's turn already ran, and the room only sees what it wrote.
-    case "thread.room-artifact.fill":
+    case "thread.room-artifact.fill": {
+      const fill = {
+        ...(command.askedBy === undefined ? {} : { askedBy: command.askedBy }),
+        turnId: command.turnId,
+        updatedAt: DateTime.formatIso(now),
+        ...(command.prompt === undefined ? {} : { prompt: command.prompt }),
+        ...(command.cards === undefined || command.cards.length === 0
+          ? {}
+          : { cards: command.cards }),
+        ...(command.boxId === undefined ? {} : { boxId: command.boxId }),
+        ...(command.model === undefined ? {} : { model: command.model }),
+      };
+      const slides = command.slides;
       return Result.succeed(
         withRoomBoard(thread, command.shareId, (board) =>
-          roomBoardWithArtifactFilled(board, command.noteId, {
-            body: command.body,
-            ...(command.truncated === true ? { truncated: true } : {}),
-            ...(command.askedBy === undefined ? {} : { askedBy: command.askedBy }),
-            turnId: command.turnId,
-            updatedAt: DateTime.formatIso(now),
-            ...(command.prompt === undefined ? {} : { prompt: command.prompt }),
-            ...(command.cards === undefined || command.cards.length === 0
-              ? {}
-              : { cards: command.cards }),
-            ...(command.boxId === undefined ? {} : { boxId: command.boxId }),
-            ...(command.model === undefined ? {} : { model: command.model }),
-          }),
+          slides !== undefined
+            ? roomBoardWithSlides(
+                board,
+                command.noteId,
+                { slides, slidesLeftOut: command.slidesLeftOut },
+                fill,
+              )
+            : roomBoardWithArtifactFilled(board, command.noteId, {
+                body: command.body,
+                ...(command.truncated === true ? { truncated: true } : {}),
+                ...fill,
+              }),
         ),
       );
+    }
     // Like an artifact's fill: the owner's turn already ran, and the thread only shows its answer.
     case "thread.room-comment.answer":
       return Result.succeed(
@@ -903,10 +919,10 @@ export function guestMessageForAgent(
   const name = guestMessageAuthorName(share, message ?? {});
   const guestText = message?.text ?? "";
   const artifact = artifactOn(share, message?.artifactId);
+  const deck = artifact === undefined ? roomDeckAsk(share.board, message?.artifactId) : undefined;
   const artifactRecords =
-    artifact === undefined
-      ? []
-      : [
+    artifact !== undefined
+      ? [
           roomArtifactContextRecord({
             batch: guestMessageId,
             shareId: share.id,
@@ -917,7 +933,21 @@ export function guestMessageForAgent(
             threadId: roomThreadId,
             boxId,
           }),
-        ];
+        ]
+      : deck !== undefined && message?.artifactId !== undefined
+        ? [
+            roomArtifactContextRecord({
+              batch: guestMessageId,
+              shareId: share.id,
+              noteId: message.artifactId,
+              title: deck.title,
+              current: undefined,
+              deck: deck.slides,
+              threadId: roomThreadId,
+              boxId,
+            }),
+          ]
+        : [];
   const chips = artifactRecords
     .map((record) => `\n\n${formatComposerContextReference(record)}`)
     .join("");

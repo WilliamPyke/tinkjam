@@ -4,7 +4,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import "../../../index.css";
 
-import { SlidePresent } from "./SlidePresent";
+import { GuestId, type RoomPresenting } from "@t3tools/contracts";
+
+import { SlidePresent, type SlidePresentLive } from "./SlidePresent";
 
 /** A slide whose own script tells the test how many of its builds are showing. */
 const slide = (title: string, section = "", children = "") => `<!doctype html>
@@ -73,7 +75,116 @@ const present = (slides: ReadonlyArray<{ id: string; body: string }>, slideId: s
   };
 };
 
+const ada = (slideId: string, step = 0): RoomPresenting => ({
+  deckId: "deck",
+  guestId: GuestId.make("ada"),
+  slideId,
+  step,
+  followers: 1,
+});
+
+/** Present on a board that passes presenting on; `show` is where this deck's presenter is. */
+function liveWith(
+  show: RoomPresenting | null,
+  calls: Pick<SlidePresentLive, "present" | "following">,
+) {
+  return {
+    show,
+    me: GuestId.make("me"),
+    canPresent: true,
+    follow: false,
+    nameOf: (guestId: GuestId) => (guestId === "ada" ? "Ada" : "Bea"),
+    stream: "page",
+    reaction: null,
+    stop: () => {},
+    react: () => {},
+    ...calls,
+  } satisfies SlidePresentLive;
+}
+
 describe("SlidePresent", () => {
+  it("follows the presenter's slide and step, steps away on its own, and comes back", async () => {
+    using pages = listen();
+    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    const slides = [
+      { id: "a", body: slide("A", "", TWO_STEPS) },
+      { id: "b", body: slide("B", ' data-tj-transition="fade"') },
+      { id: "c", body: slide("C") },
+    ];
+    const at = (show: RoomPresenting | null) => (
+      <SlidePresent
+        slides={slides}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(show, calls)}
+        onShow={() => {}}
+        onClose={() => {}}
+      />
+    );
+    await using screen = await render(at(ada("a", 1)));
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await vi.waitFor(() => expect(pages.shown.get("A")).toBe(1));
+    await expect.element(view.getByText("Following Ada")).toBeInTheDocument();
+    expect(calls.following).toHaveBeenCalledWith(true);
+
+    await screen.rerender(at(ada("b")));
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["b"]));
+
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["c"]));
+    await expect.element(view.getByText("Ada is on slide 2")).toBeInTheDocument();
+    // Away, the presenter moving on leaves this page where it is.
+    await screen.rerender(at(ada("a", 2)));
+    await expect.element(view.getByText("Ada is on slide 1")).toBeInTheDocument();
+    expect(showing(view.element())).toEqual(["c"]);
+
+    await view.getByRole("button", { name: "Back to presenter" }).click();
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
+    await vi.waitFor(() => expect(pages.shown.get("A")).toBe(2));
+
+    await screen.rerender(at(null));
+    await expect.element(view.getByText("Ada stopped presenting")).toBeInTheDocument();
+    expect(showing(view.element())).toEqual(["a"]);
+    expect(calls.present).not.toHaveBeenCalled();
+  });
+
+  it("presents to the others, and follows instead when someone else holds the deck", async () => {
+    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    const slides = [
+      { id: "a", body: slide("A") },
+      { id: "b", body: slide("B") },
+    ];
+    const at = (show: RoomPresenting | null) => (
+      <SlidePresent
+        slides={slides}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(show, calls)}
+        onShow={() => {}}
+        onClose={() => {}}
+      />
+    );
+    await using screen = await render(at(null));
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await vi.waitFor(() =>
+      expect(calls.present).toHaveBeenLastCalledWith({ slideId: "a", step: 0 }, null, false),
+    );
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() =>
+      expect(calls.present).toHaveBeenLastCalledWith({ slideId: "b", step: 0 }, null, false),
+    );
+    await screen.rerender(at({ ...ada("b"), guestId: GuestId.make("me"), followers: 3 }));
+    await expect.element(view.getByText("3 following")).toBeInTheDocument();
+
+    // Bea took the deck over: this page follows her and says so.
+    await screen.rerender(at({ ...ada("a"), guestId: GuestId.make("bea") }));
+    await expect.element(view.getByText("Bea took over presenting")).toBeInTheDocument();
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
+    expect(calls.following).toHaveBeenCalledWith(true);
+  });
+
   it("plays a slide's steps, then moves to the next slide, which moves on by itself", async () => {
     using pages = listen();
     const shown = present(

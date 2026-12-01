@@ -599,6 +599,24 @@ it.effect("fills an artifact card with the owner's turn, and nothing else on the
     yield* restore(sam);
     assert.deepInclude((yield* read).notes.get("artifact")?.artifact, { body: "# run:sam" });
     yield* restore(sam);
+    // A reply of slides fills the card asked about and adds the rest as slide cards.
+    const slidePage = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section></section></body></html>`;
+    yield* put(null, "doc", { kind: "artifact", x: 2000, y: 2000 });
+    yield* orchestrator.dispatch({
+      type: "thread.room-artifact.fill",
+      commandId: CommandId.make(`fill:${commands++}`),
+      threadId,
+      shareId,
+      noteId: "doc",
+      turnId: "run:slides",
+      body: slidePage("One"),
+      slides: [{ body: slidePage("One") }, { body: slidePage("Two") }],
+    });
+    const slideBodies = [...(yield* read).notes.values()].flatMap((note) =>
+      note.artifact?.turnId === "run:slides" ? [note.artifact.body] : [],
+    );
+    assert.deepEqual(slideBodies, [slidePage("One"), slidePage("Two")]);
     // The room keeps the guest's turn at its own length, without the artifact.
     const turns = (yield* read).thread.guestShare?.turns ?? [];
     assert.notInclude(JSON.stringify(turns), "noteId");

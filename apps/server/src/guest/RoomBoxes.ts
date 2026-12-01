@@ -55,6 +55,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
+import { roomDeckAsk } from "@t3tools/shared/roomSlides";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -495,12 +496,28 @@ const make = Effect.gen(function* () {
     ) {
       return yield* fail("artifact_changed");
     }
+    // A section of slides asked about is a deck: the reply rewrites its slides.
+    const deck = artifact === undefined ? roomDeckAsk(share.board, input.artifactId) : undefined;
     const comment = share.board?.notes.find(
       (note) => note.id === input.commentId && note.kind === "comment",
     );
     const cards = yield* boardCards(share, input.cards ?? []);
     const shown: ReadonlyArray<ComposerContextRecord> = [
       ...(cards.length === 0 ? [] : [roomCardsContextRecord({ batch, cards })]),
+      ...(deck === undefined || input.artifactId === undefined
+        ? []
+        : [
+            roomArtifactContextRecord({
+              batch,
+              shareId: share.id,
+              noteId: input.artifactId,
+              title: deck.title,
+              current: undefined,
+              deck: deck.slides,
+              threadId: room.id,
+              boxId: input.boxId,
+            }),
+          ]),
       ...(artifact === undefined
         ? []
         : [

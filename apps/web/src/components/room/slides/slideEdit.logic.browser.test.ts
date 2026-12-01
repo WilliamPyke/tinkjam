@@ -151,6 +151,7 @@ describe("slideImageAddress", () => {
   it("takes only https addresses", () => {
     expect(slideImageAddress(" https://example.com/a.png ")).toBe("https://example.com/a.png");
     expect(slideImageAddress("http://example.com/a.png")).toBeNull();
+    expect(slideImageAddress("http://localhost:8799/a.png")).toBe("http://localhost:8799/a.png");
     expect(slideImageAddress("data:image/png;base64,AAAA")).toBeNull();
     expect(slideImageAddress("javascript:alert(1)")).toBeNull();
     expect(slideImageAddress(`https://example.com/${"a".repeat(3_000)}`)).toBeNull();
@@ -244,6 +245,14 @@ describe("slideFrameMessage", () => {
     expect(slideFrameMessage({ source: SLIDE_EDIT_SOURCE, type: "eval", code: "x" })).toBeNull();
     expect(slideFrameMessage(null)).toBeNull();
     expect(slideFrameMessage({ source: SLIDE_EDIT_SOURCE, type: "section", html: 4 })).toBeNull();
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    expect(slideFrameMessage({ source: SLIDE_EDIT_SOURCE, type: "picture", file })).toEqual({
+      type: "picture",
+      file,
+    });
+    expect(
+      slideFrameMessage({ source: SLIDE_EDIT_SOURCE, type: "picture", file: "a.png" }),
+    ).toEqual({ type: "picture", file: null });
     expect(
       slideFrameMessage({
         source: SLIDE_EDIT_SOURCE,

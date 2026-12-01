@@ -6,12 +6,14 @@ import {
   CLOUD_BOARD_SHARING_ROUTE,
   CLOUD_BOARD_PEOPLE_REMOVE_ROUTE,
   CLOUD_BOARD_PEOPLE_ROLE_ROUTE,
+  CLOUD_BOARD_PICTURES_ROUTE,
   CLOUD_BOARD_ROUTE,
   CLOUD_BOARD_TITLE_MAX_LENGTH,
   CLOUD_BOARD_TITLE_ROUTE,
   CLOUD_BOARD_VIEW_ROUTE,
   CloudBoardCreateResult,
   CloudBoardLinkResult,
+  CloudBoardPictureResult,
   GUEST_BOARD_ROUTE,
   GUEST_HANDOFF_ROUTE,
   GUEST_NAME_MAX_LENGTH,
@@ -63,6 +65,7 @@ const decodeCreated = Schema.decodeUnknownOption(CloudBoardCreateResult);
 const decodeHandoff = Schema.decodeUnknownOption(GuestHandoff);
 const decodeRedeemed = Schema.decodeUnknownOption(GuestRedeemResult);
 const decodeLinkResult = Schema.decodeUnknownOption(CloudBoardLinkResult);
+const decodePicture = Schema.decodeUnknownOption(CloudBoardPictureResult);
 
 /**
  * The name to join a board under without asking: signed in, the account's own; signed out, the
@@ -309,6 +312,40 @@ export async function removeFromCloudBoard(
       : "Tinkjam did not save that change. Try again.";
   } catch {
     return "Could not reach Tinkjam. Try again.";
+  }
+}
+
+/** Keeps an image with a cloud board: its address, or what went wrong in plain words. */
+export async function uploadCloudBoardPicture(
+  share: JoinedGuestShare,
+  image: Blob,
+): Promise<{ readonly src: string } | { readonly problem: string }> {
+  try {
+    const response = await guestShareRequest(
+      guestShareEndpointOf(share),
+      CLOUD_BOARD_PICTURES_ROUTE,
+      {
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: image,
+        },
+      },
+    );
+    const answer: unknown = await response.json().catch(() => null);
+    const kept = response.ok ? Option.getOrNull(decodePicture(answer)) : null;
+    if (kept !== null) return { src: kept.src };
+    const refusal = Option.getOrNull(decodeRefusalBody(answer));
+    if (response.status === 429)
+      return { problem: "Too many images at once. Try again in a minute." };
+    if (response.status === 403)
+      return { problem: "You can look at this board, but not change it." };
+    if (response.status === 400 || response.status === 409) {
+      return { problem: refusal?.message ?? "Tinkjam could not keep this image." };
+    }
+    return { problem: "Tinkjam could not keep this image. Try again." };
+  } catch {
+    return { problem: "Could not reach Tinkjam. Try again." };
   }
 }
 

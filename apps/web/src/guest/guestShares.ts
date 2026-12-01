@@ -15,6 +15,9 @@ import {
   type RoomCodeState,
   type RoomCursor,
   type RoomCursorsEvent,
+  type RoomPresenting,
+  type RoomPresentingEvent,
+  type RoomReactionEvent,
   type RoomViewport,
   ThreadId,
 } from "@t3tools/contracts";
@@ -370,6 +373,54 @@ export const guestRoomCursorsAtom = Atom.family((shareId: string) =>
 );
 
 /**
+ * The decks presented on a cloud board now, where each is, and the id this page's stream was
+ * given for its own presenting requests. Apart from the room, so a step renders only Present.
+ */
+export const guestRoomPresentingAtom = Atom.family((shareId: string) =>
+  Atom.make<{
+    readonly presenting: ReadonlyArray<RoomPresenting>;
+    readonly stream: string | null;
+  }>({ presenting: [], stream: null }).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-presenting:${shareId}`),
+  ),
+);
+
+/** Who presents which deck, changed only when that does, for the board's notices. */
+export const guestRoomPresentersAtom = Atom.family((shareId: string) =>
+  Atom.make<ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId }>>([]).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-presenters:${shareId}`),
+  ),
+);
+
+/** The last reaction someone sent in Present, counted so the same one twice is two. */
+export const guestRoomReactionAtom = Atom.family((shareId: string) =>
+  Atom.make<{ readonly deckId: string; readonly reaction: string; readonly count: number } | null>(
+    null,
+  ).pipe(Atom.keepAlive, Atom.withLabel(`guest-room-reaction:${shareId}`)),
+);
+
+function notePresenting(shareId: string, event: RoomPresentingEvent | RoomReactionEvent) {
+  if (event.type === "reaction") {
+    appAtomRegistry.update(guestRoomReactionAtom(shareId), (last) => ({
+      deckId: event.deckId,
+      reaction: event.reaction,
+      count: (last?.count ?? 0) + 1,
+    }));
+    return;
+  }
+  appAtomRegistry.update(guestRoomPresentingAtom(shareId), (current) => ({
+    presenting: event.presenting,
+    stream: event.stream ?? current.stream,
+  }));
+  const presenters = event.presenting.map(({ deckId, guestId }) => ({ deckId, guestId }));
+  appAtomRegistry.update(guestRoomPresentersAtom(shareId), (current) =>
+    JSON.stringify(current) === JSON.stringify(presenters) ? current : presenters,
+  );
+}
+
+/**
  * What each thread box's agent is doing now, undefined from an older server. Apart from the room,
  * so a progress tick renders only the board's store and not the guest's whole view.
  */
@@ -478,9 +529,14 @@ export const layerGuestShareAccess = Layer.succeed(
       });
     }),
     // Untraced: pointers move many times a second.
-    live: Effect.fnUntraced(function* (shareId: string, event: RoomAgentsEvent | RoomCursorsEvent) {
+    live: Effect.fnUntraced(function* (
+      shareId: string,
+      event: RoomAgentsEvent | RoomCursorsEvent | RoomPresentingEvent | RoomReactionEvent,
+    ) {
       yield* Effect.sync(() => {
-        if (event.type === "cursors") {
+        if (event.type === "presenting" || event.type === "reaction") {
+          notePresenting(shareId, event);
+        } else if (event.type === "cursors") {
           appAtomRegistry.set(guestRoomCursorsAtom(shareId), event.cursors);
           appAtomRegistry.set(guestRoomViewsAtom(shareId), event.views);
         } else {
