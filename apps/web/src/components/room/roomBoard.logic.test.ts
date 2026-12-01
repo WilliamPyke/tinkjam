@@ -92,6 +92,7 @@ import {
   boardDeletion,
   boardDuplicateSpot,
   boardHistoryChanges,
+  boardHistoryPages,
   boardHistoryQueues,
   boardLineSlots,
   boardLineControlSpot,
@@ -4102,6 +4103,35 @@ describe("undo and redo", () => {
       ["note:n", "note:o"],
       ["note:n"],
     ]);
+  });
+
+  it("writes each slide's page back, or forward, only while none changed since", () => {
+    const pages = [
+      { id: "a", before: "<p>a</p>", after: "<p>a 3 votes</p>" },
+      { id: "b", before: "<p>b</p>", after: "<p>b 1 vote</p>" },
+    ];
+    const kept = new Map([
+      ["a", "<p>a 3 votes</p>"],
+      ["b", "<p>b 1 vote</p>"],
+    ]);
+    expect(boardHistoryPages(pages, "undo", (id) => kept.get(id))).toEqual([
+      { id: "a", body: "<p>a</p>" },
+      { id: "b", body: "<p>b</p>" },
+    ]);
+    const undone = new Map([
+      ["a", "<p>a</p>"],
+      ["b", "<p>b</p>"],
+    ]);
+    expect(boardHistoryPages(pages, "redo", (id) => undone.get(id))).toEqual([
+      { id: "a", body: "<p>a 3 votes</p>" },
+      { id: "b", body: "<p>b 1 vote</p>" },
+    ]);
+    // Someone edited a slide since, or it went: the step is skipped, not half done.
+    const edited = new Map([...kept, ["b", "<p>b, edited</p>"]]);
+    expect(boardHistoryPages(pages, "undo", (id) => edited.get(id))).toBeNull();
+    expect(
+      boardHistoryPages(pages, "undo", (id) => (id === "a" ? kept.get(id) : undefined)),
+    ).toBeNull();
   });
 
   it("records a card an Alt-drag made as not there before, so undo takes it off", () => {

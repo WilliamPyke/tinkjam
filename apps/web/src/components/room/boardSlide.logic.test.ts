@@ -1,5 +1,10 @@
 import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
-import { ROOM_SLIDE_LAYOUT_CSS, ROOM_SLIDE_THEME_HEAD } from "@t3tools/shared/roomSlideFormat";
+import {
+  ROOM_SLIDE_FORMAT,
+  ROOM_SLIDE_LAYOUT_CSS,
+  ROOM_SLIDE_THEME_HEAD,
+} from "@t3tools/shared/roomSlideFormat";
+import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -22,6 +27,7 @@ import {
   slideWithoutFrames,
 } from "./boardSlide.logic";
 import { SLIDE_LAYOUTS, slideLayoutPage } from "./slides/slideLayouts";
+import { SLIDE_BUILDS, SLIDE_TRANSITIONS } from "./slides/slideMotion.logic";
 import { slideThemeHead } from "./slides/slideTheme.logic";
 
 const SLIDE = BOARD_SLIDE_CARD_SIZE;
@@ -424,6 +430,24 @@ describe("the slide format agents are given", () => {
     expect(ROOM_SLIDE_THEME_HEAD).toBe(slideThemeHead("clean"));
     const title = SLIDE_LAYOUTS.find((layout) => layout.id === "title")?.make("clean") ?? "";
     expect(title).toContain(`<style data-tj-layout>\n${ROOM_SLIDE_LAYOUT_CSS}\n</style>`);
+  });
+
+  it("names only classes, theme colours, builds and transitions the editor has", () => {
+    const styles = ROOM_SLIDE_LAYOUT_CSS + roomSlideTableKit().css;
+    for (const name of ROOM_SLIDE_FORMAT.match(/(?<![\w-])tj-[a-z]+/g) ?? []) {
+      expect(styles, name).toMatch(new RegExp(`\\.${name}\\b`));
+    }
+    for (const name of ROOM_SLIDE_FORMAT.match(/--tj-[a-z0-9-]+/g) ?? []) {
+      expect(ROOM_SLIDE_THEME_HEAD, name).toContain(`${name}:`);
+    }
+    const listed = (attr: string) => {
+      const found = new RegExp(`${attr}="([a-z-]+)" \\(or ([a-z, -]+)\\)`).exec(ROOM_SLIDE_FORMAT);
+      return [found?.[1] ?? "", ...(found?.[2]?.split(", ") ?? [])];
+    };
+    const builds: ReadonlyArray<string> = SLIDE_BUILDS.map((build) => build.value);
+    const transitions: ReadonlyArray<string> = SLIDE_TRANSITIONS.map((one) => one.value);
+    expect(listed("data-tj-build").filter((one) => !builds.includes(one))).toEqual([]);
+    expect(listed("data-tj-transition").filter((one) => !transitions.includes(one))).toEqual([]);
   });
 });
 

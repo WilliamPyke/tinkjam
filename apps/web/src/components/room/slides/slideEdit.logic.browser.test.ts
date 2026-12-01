@@ -21,11 +21,12 @@ import {
   slideSkipSet,
   slideStillDocument,
 } from "./slideEdit.logic";
-import { boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
+import { boardSlidePage, boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
 import { slideDefaultPage } from "./slideLayouts";
 import { slideTypedLines } from "./slideLines";
 import { slideSkipped } from "./slidePresent.logic";
 import { slideFontsUsed, slideLinkAddress, slideTextKit } from "./slideText.logic";
+import { slideWithoutProviderStills } from "./slideVideoStill";
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -163,6 +164,30 @@ describe("slideEditDocument", () => {
       "Alpha<br>Beta<br>Gamma<br>Delta",
     );
     expect(box(slideStillDocument(old))).toBe("Alpha<br>Beta<br>Gamma<br>Delta");
+  });
+
+  it("shows a plain poster for a video saved with YouTube's own still, asking YouTube nothing", () => {
+    const old = newBoardSlide().replace(
+      "</section>",
+      '<div data-tj-name="Video" data-tj-video="youtube:dQw4w9WgXcQ" style="position:absolute;left:0px;top:0px;width:960px;height:540px"><div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div><img src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg" alt="" style="position:absolute"><svg viewBox="0 0 960 540"></svg></div></section>',
+    );
+    for (const shown of [
+      slideStillDocument(old),
+      slideEditDocument(old, "n"),
+      slideEditSection(old),
+      boardSlidePage(old),
+    ]) {
+      expect(shown).not.toContain("ytimg");
+      expect(shown).toContain("YouTube video");
+    }
+    // What is stored stays as it is; a slide with the board's own still, or none, is not touched.
+    expect(old).toContain("i.ytimg.com");
+    const kept = old.replace(
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+      "https://images.example/s.jpg",
+    );
+    expect(boardSlidePage(kept)).toContain("https://images.example/s.jpg");
+    expect(slideWithoutProviderStills(kept)).toBe(kept);
   });
 
   it("shows a layout's placeholders in the editor only, and words typed over one everywhere", () => {
@@ -648,7 +673,7 @@ describe("slideLayersOf and the slide's own settings", () => {
   it("names each element from its name, its words or its kind, top-most last", () => {
     const page = newBoardSlide().replace(
       "</section>",
-      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><div data-tj-shape="star"><div data-tj-fill=""></div></div><p data-tj-name="Body">First item and more</p><p data-tj-name="Key point" data-tj-named="">Typed</p><script>1</script></section>',
+      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><div data-tj-shape="star"><div data-tj-fill=""></div></div><p data-tj-name="Body">First item and more</p><p data-tj-name="Key point" data-tj-named="">Typed</p><div data-tj-shape="speech"><div data-tj-fill=""></div><div data-tj-text=""><div>Hello</div></div></div><div data-tj-shape="speech"><div data-tj-fill=""></div></div><div data-tj-shape="rectangle" style="background:#fff;padding:24px"><div>Costs</div></div><div data-tj-shape="ellipse" style="border-radius:50%"></div><script>1</script></section>',
     );
     expect(
       slideLayersOf(page).map(({ index, label, kind, locked, hidden }) => [
@@ -670,6 +695,11 @@ describe("slideLayersOf and the slide's own settings", () => {
       // A name the layout gave gives way to the words; one the person typed stays.
       [8, "First item and more", "text", false, false],
       [9, "Key point", "text", false, false],
+      // A shape holding words goes by its words, a shape still; empty, by its kind.
+      [10, "Hello", "shape", false, false],
+      [11, "Speech bubble", "shape", false, false],
+      [12, "Costs", "shape", false, false],
+      [13, "Ellipse", "shape", false, false],
     ]);
   });
 

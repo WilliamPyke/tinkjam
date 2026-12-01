@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { slideGradientKit } from "./slideGradient.logic";
+import { slideGradientFromSolid, slideGradientKit } from "./slideGradient.logic";
 
 const kit = slideGradientKit();
 const themed = {
@@ -54,6 +54,29 @@ describe("slideGradientKit", () => {
       expect(kit.parse(bad), bad).toBeNull();
     }
     expect(kit.checked({ ...themed, stops: [{ color: "#000000", at: 0 }] })).toBeNull();
+  });
+
+  it("starts a gradient from the solid fill, keeping a theme colour a theme colour", () => {
+    const paper = [
+      { value: "var(--tj-paper)", hex: "#ffffff" },
+      { value: "var(--tj-accent)", hex: "#2f5bea" },
+    ];
+    expect(slideGradientFromSolid("linear", "#FFFFFF", paper, 45)).toEqual({
+      kind: "linear",
+      angle: 45,
+      stops: [
+        { color: "var(--tj-paper)", at: 0 },
+        { color: "#17141c", at: 100 },
+      ],
+    });
+    expect(slideGradientFromSolid("radial", "#bfdfff", paper, 180).stops).toEqual([
+      { color: "#bfdfff", at: 0 },
+      { color: "#ffffff", at: 100 },
+    ]);
+    expect(slideGradientFromSolid("linear", "", paper, 180).stops[0]?.color).toBe(
+      "var(--tj-paper)",
+    );
+    expect(slideGradientFromSolid("linear", "", [], 180).stops[0]?.color).toBe("#bfdfff");
   });
 
   it("puts a picture behind a slide, filled or fitted, darkened, over a colour or a gradient", () => {

@@ -803,6 +803,11 @@ describe("SlideEditor", () => {
     await addShape("Rectangle");
     await userEvent.click(page.getByRole("button", { name: "Linear", exact: true }));
     await expect.element(page.getByRole("textbox", { name: "Fill angle" })).toHaveValue("180");
+    await userEvent.fill(page.getByRole("textbox", { name: "Fill angle" }), "45");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("button", { name: "Radial", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Linear", exact: true }));
+    await expect.element(page.getByRole("textbox", { name: "Fill angle" })).toHaveValue("45");
     await userEvent.click(slideFrame(), { position: onFrame(1900, 1060) });
     await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Add a picture" }));
@@ -830,9 +835,9 @@ describe("SlideEditor", () => {
     expect(written().at(-1)?.backgroundImage).toBe("");
     await done();
     const shape = lastSaved(onWrite).querySelector<HTMLElement>("section > div");
-    // From its own colour to white, top to bottom (the browser leaves out 180deg).
+    // From its own colour to white, at the angle kept through Radial and back.
     expect(shape?.style.backgroundImage).toBe(
-      "linear-gradient(rgb(191, 223, 255) 0%, rgb(255, 255, 255) 100%)",
+      "linear-gradient(45deg, rgb(191, 223, 255) 0%, rgb(255, 255, 255) 100%)",
     );
   });
 
@@ -877,6 +882,33 @@ describe("SlideEditor", () => {
       targetPosition: onFrame(960, 746),
     });
     await expect.element(page.getByRole("textbox", { name: "Y" })).toHaveValue("300");
+  });
+
+  it("keeps this person's rulers, grid and margins after a reload", async () => {
+    // An earlier test may have turned the rulers on, and this computer remembers it.
+    window.localStorage.removeItem("tinkjam:slide-view");
+    using _forget = {
+      [Symbol.dispose]: () => window.localStorage.removeItem("tinkjam:slide-view"),
+    };
+    await using _viewport = await desktop();
+    {
+      await using _first = await render(editor({}));
+      await userEvent.click(page.getByRole("button", { name: "View", exact: true }));
+      await userEvent.click(page.getByRole("switch", { name: "Rulers and guides Shift+R" }));
+      await userEvent.click(page.getByRole("button", { name: "Grid of 40" }));
+      await userEvent.click(page.getByRole("switch", { name: "Safe margins" }));
+      await userEvent.keyboard("{Escape}");
+    }
+    await using _again = await render(editor({}));
+    expect(document.querySelector('[data-slide-ruler="top"]')).not.toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "View", exact: true }));
+    await expect
+      .element(page.getByRole("switch", { name: "Rulers and guides Shift+R" }))
+      .toBeChecked();
+    await expect.element(page.getByRole("switch", { name: "Safe margins" })).toBeChecked();
+    await expect
+      .element(page.getByRole("button", { name: "Grid of 40" }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("undoes a whole sitting of theme customising as one step", async () => {
@@ -1495,8 +1527,14 @@ describe("SlideEditor", () => {
     await userEvent.fill(page.getByRole("textbox", { name: "Option 1" }), "Pizza");
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("textbox", { name: "Option 1" })).toHaveValue("Pizza");
+    await userEvent.click(page.getByRole("button", { name: "Duplicate", exact: true }));
     await done();
-    const poll = lastSaved(onWrite).querySelector("section > [data-tj-poll]");
+    const both = [...lastSaved(onWrite).querySelectorAll("section > [data-tj-poll]")];
+    expect(both).toHaveLength(2);
+    // The copy runs as a poll of its own in Present.
+    const ids = both.map((one) => JSON.parse(one.getAttribute("data-tj-poll") ?? "{}").id);
+    expect(new Set(ids).size).toBe(2);
+    const poll = both[0];
     expect(JSON.parse(poll?.getAttribute("data-tj-poll") ?? "{}")).toMatchObject({
       question: "Lunch?",
       options: ["Pizza", "Option B"],

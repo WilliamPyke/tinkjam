@@ -4276,7 +4276,29 @@ export const boardHistoryWith = <Entry>(
  */
 export type BoardHistoryItem =
   | { readonly steps: BoardHistoryEntry; readonly seen: string }
-  | { readonly turnId: string; readonly seen: string };
+  | { readonly turnId: string; readonly seen: string }
+  | { readonly pages: ReadonlyArray<BoardPageStep>; readonly seen: string };
+
+/** A slide's page as one change outside the slide editor left it, and as it was before. */
+export interface BoardPageStep {
+  readonly id: string;
+  readonly before: string;
+  readonly after: string;
+}
+
+/** The pages an undo or redo of a page step writes; null when any changed since. */
+export function boardHistoryPages(
+  pages: ReadonlyArray<BoardPageStep>,
+  direction: "undo" | "redo",
+  bodyOf: (id: string) => string | undefined,
+): Array<{ readonly id: string; readonly body: string }> | null {
+  const writes = pages.map(({ id, before, after }) =>
+    direction === "undo" ? { id, from: after, body: before } : { id, from: before, body: after },
+  );
+  return writes.every(({ id, from }) => bodyOf(id) === from)
+    ? writes.map(({ id, body }) => ({ id, body }))
+    : null;
+}
 
 /**
  * The undo history with this viewer's newest change. The first text typed into a card they just

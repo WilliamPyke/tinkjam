@@ -1,6 +1,7 @@
 import { BOARD_SLIDE_HEIGHT, BOARD_SLIDE_WIDTH } from "@t3tools/shared/roomSlides";
 
 import { slidePromptsHidden, slideTypedLines } from "./slides/slideLines";
+import { slideWithoutProviderStills } from "./slides/slideVideoStill";
 
 export {
   BOARD_SLIDE_CARD_SIZE,
@@ -91,8 +92,10 @@ export const boardSlidePage = (
   body: string,
   backdrop: "neutral" | "black" = "neutral",
   sheets: "late" | "first" = "late",
-): string =>
-  `${slideWithoutFrames(sheets === "late" ? slideWithLateStylesheets(body) : body)}\n${backdrop === "black" ? SLIDE_FIT_DARK : SLIDE_FIT}`;
+): string => {
+  const shown = slideWithoutProviderStills(body);
+  return `${slideWithoutFrames(sheets === "late" ? slideWithLateStylesheets(shown) : shown)}\n${backdrop === "black" ? SLIDE_FIT_DARK : SLIDE_FIT}`;
+};
 
 const SLIDE_NO_FRAMES = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">`;
 

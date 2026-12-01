@@ -1,3 +1,4 @@
+import { roomSlidePollKit, roomSlidePollOf } from "./roomSlidePoll.ts";
 import { roomSlideTableKit } from "./roomSlideTable.ts";
 import { roomSlideVideoOf, roomSlideVideoStill } from "./roomSlideVideo.ts";
 
@@ -456,23 +457,25 @@ const CHART_EMPTY =
   /<(div|figure)\b([^>]*?\sdata-tj-chart\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>\s*<\/\1\s*>/gi;
 const VIDEO_EMPTY =
   /<div\b([^>]*?\sdata-tj-video\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>\s*<\/div\s*>/gi;
+const POLL_EMPTY =
+  /<div\b([^>]*?\sdata-tj-poll\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>\s*<\/div\s*>/gi;
 const TABLE_OPEN =
   /<table\b[^>]*\bclass\s*=\s*(?:"[^"]*\btj-tb\b[^"]*"|'[^']*\btj-tb\b[^']*')[^>]*>(?!\s*<style)/gi;
 
 /**
  * A slide page as an agent wrote it, with what the editor would draw put in: each empty chart
- * element drawn from its `data-tj-chart` data, each `tj-tb` table given its style block, and each
- * empty video element its still.
+ * and poll element drawn from its data, each `tj-tb` table given its style block, and each empty
+ * video element its still.
  */
 export function roomSlideBlocksFilled(page: string): string {
   const charts = roomSlideChartKit();
   const tables = roomSlideTableKit();
+  const polls = roomSlidePollKit();
+  const decoded = (value: string) =>
+    value.replace(/&(?:quot|#34|#39|apos|lt|gt|amp);/g, (one) => ENTITIES[one] ?? one);
   return page
     .replace(CHART_EMPTY, (whole, tag: string, attrs: string, double?: string, single?: string) => {
-      const raw = (double ?? single ?? "").replace(
-        /&(?:quot|#34|#39|apos|lt|gt|amp);/g,
-        (one) => ENTITIES[one] ?? one,
-      );
+      const raw = decoded(double ?? single ?? "");
       const chart = charts.fromText(raw);
       if (chart === null) return whole;
       const size = (name: string) => {
@@ -480,6 +483,16 @@ export function roomSlideBlocksFilled(page: string): string {
         return found === null ? null : Number(found[1]);
       };
       return `<${tag}${attrs}>${charts.svg(chart, size("width") ?? 960, size("height") ?? 600)}</${tag}>`;
+    })
+    .replace(POLL_EMPTY, (whole, attrs: string, double?: string, single?: string) => {
+      let said: unknown = null;
+      try {
+        said = JSON.parse(decoded(double ?? single ?? ""));
+      } catch {
+        return whole;
+      }
+      const poll = roomSlidePollOf(said);
+      return poll === null ? whole : `<div${attrs}>${polls.markup(poll)}</div>`;
     })
     .replace(TABLE_OPEN, (open) => `${open}<style>${tables.css}</style>`)
     .replace(VIDEO_EMPTY, (whole, attrs: string, double?: string, single?: string) => {

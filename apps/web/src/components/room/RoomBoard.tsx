@@ -158,6 +158,7 @@ import {
   type BoardBox,
   type BoardHistoryEntry,
   type BoardHistoryItem,
+  type BoardPageStep,
   type BoardMessage,
   type BoardPeople,
   type BoardPoint,
@@ -233,6 +234,7 @@ import {
   boardHistoryChanges,
   boardHistoryQueues,
   boardHistoryRemember,
+  boardHistoryPages,
   boardHistoryWith,
   boardStepBefore,
   boardItemsInRect,
@@ -2712,6 +2714,60 @@ export function RoomBoard({
     const last = held.current.get(noteRef(note.id));
     return last !== undefined && "text" in last ? last : note;
   };
+  // A step that changed slides' pages outside the editor, written back or forward again.
+  const travelPages = useStableCallback(
+    (
+      item: Extract<BoardHistoryItem, { readonly pages: unknown }>,
+      now: BoardHistoryItem,
+      direction: "undo" | "redo",
+    ) => {
+      const noteOf = (id: string) => shown.notes.find((candidate) => candidate.id === id);
+      const writes = boardHistoryPages(item.pages, direction, (id) => {
+        const note = noteOf(id);
+        return note === undefined
+          ? undefined
+          : (slideDrafts.get(id)?.body ?? boardSlideBody(shown, note));
+      });
+      setHistory((current) =>
+        direction === "undo"
+          ? {
+              undo: current.undo.slice(0, -1),
+              redo: writes === null ? current.redo : [...current.redo, item],
+            }
+          : {
+              undo: writes === null ? current.undo : [...current.undo, now],
+              redo: current.redo.slice(0, -1),
+            },
+      );
+      if (writes === null) {
+        toastManager.add({
+          type: "info",
+          title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
+          description: "Someone changed that slide since, so it was left as it is.",
+        });
+        return;
+      }
+      for (const { id, body } of writes) {
+        const note = noteOf(id);
+        const source = note === undefined ? undefined : (roomArtifactSource(shown, id) ?? note);
+        const write = source === undefined ? undefined : writeOf(source);
+        if (source === undefined || write === undefined) continue;
+        const against = slideRestoreOf(source.id);
+        const base = source.artifact?.body;
+        setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base, against }));
+        void write(body, against).then((taken) => {
+          if (taken) return;
+          setSlideDrafts((drafts) => {
+            if (drafts.get(source.id)?.body !== body) return drafts;
+            const kept = new Map(drafts);
+            kept.delete(source.id);
+            return kept;
+          });
+          toastManager.add({ type: "error", title: "Could not save the slide. Try again." });
+        });
+      }
+    },
+  );
   const travel = (direction: "undo" | "redo") => {
     if (!canEdit) return;
     // An undo pressed while arrow-key nudges are still settling takes the nudge back, not an
@@ -2759,6 +2815,10 @@ export function RoomBoard({
         return;
       }
       undoAgentTurn(turn, direction === "undo");
+      return;
+    }
+    if ("pages" in item) {
+      travelPages(item, now, direction);
       return;
     }
     const steps = boardEntryWithAttached(
@@ -3610,6 +3670,26 @@ export function RoomBoard({
       toastManager.add({ type: "error", title: "Could not save the slide. Try again." });
       return taken;
     });
+  };
+  // Results a presentation's end kept on its slides, all of them, are one step to take back.
+  const keptPages = useRef<Array<BoardPageStep> | null>(null);
+  const keepResults = (slideId: string, body: string) => {
+    const note = shown.notes.find((candidate) => candidate.id === slideId);
+    const before = note === undefined ? undefined : slideBodyOf(note);
+    if (before === undefined || writeSlide(slideId, body) === undefined) return;
+    if (keptPages.current === null) {
+      const pages: Array<BoardPageStep> = [];
+      const seen = boardAgentTurnsSeen(shown);
+      keptPages.current = pages;
+      queueMicrotask(() => {
+        keptPages.current = null;
+        setHistory((current) => ({
+          undo: boardHistoryWith(current.undo, { pages, seen }),
+          redo: [],
+        }));
+      });
+    }
+    keptPages.current.push({ id: slideId, before, after: body });
   };
   // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
   const addSlideAfter = (afterId: string, chosen?: string) => {
@@ -8891,7 +8971,7 @@ export function RoomBoard({
             linkTo={(slideId) =>
               presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })
             }
-            onKeepResults={canEdit ? writeSlide : undefined}
+            onKeepResults={canEdit ? keepResults : undefined}
             onShow={(slideId) =>
               setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
             }

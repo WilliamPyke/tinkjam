@@ -7,7 +7,12 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import { slideImageAddress } from "./slideEdit.logic";
 import { ColorField, FieldRow, NumberField, SlideThemeColors } from "./SlideFields";
-import { type SlideBackdrop, type SlideGradient, slideGradientKit } from "./slideGradient.logic";
+import {
+  type SlideBackdrop,
+  type SlideGradient,
+  slideGradientFromSolid,
+  slideGradientKit,
+} from "./slideGradient.logic";
 
 const KIT = slideGradientKit();
 
@@ -191,29 +196,20 @@ export function SlidePaintField({
   readonly onGradient: (gradient: SlideGradient, tag: string | null) => void;
 }) {
   const themed = use(SlideThemeColors);
+  const lastAngle = useRef(180);
   const mode: Mode = gradient?.kind ?? "solid";
   const pick = (next: Mode) => {
     if (next === mode) return;
+    if (gradient?.kind === "linear") lastAngle.current = gradient.angle;
     if (next === "solid") {
       onSolid(gradient?.stops[0]?.color ?? (solid || "#ffffff"), null);
       return;
     }
     if (gradient !== null) {
-      onGradient({ ...gradient, kind: next }, null);
+      onGradient({ ...gradient, kind: next, angle: lastAngle.current }, null);
       return;
     }
-    const start = solid || themed[0]?.value || "#bfdfff";
-    onGradient(
-      {
-        kind: next,
-        angle: 180,
-        stops: [
-          { color: start, at: 0 },
-          { color: start === "#ffffff" ? "#17141c" : "#ffffff", at: 100 },
-        ],
-      },
-      null,
-    );
+    onGradient(slideGradientFromSolid(next, solid, themed, lastAngle.current), null);
   };
   return (
     <div className="flex flex-col gap-2">

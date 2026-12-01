@@ -286,7 +286,10 @@ export function slideShapeKit() {
       size: [360, 360],
     },
   };
+  /** Box shapes carry only their name; drawn ones also their fill layer. */
   const NAMES: Readonly<Record<string, string>> = {
+    rectangle: "Rectangle",
+    ellipse: "Ellipse",
     rounded: "Rounded rectangle",
     ...Object.fromEntries(Object.entries(SHAPES).map(([kind, def]) => [kind, def.name])),
   };

@@ -423,7 +423,7 @@ after they are made:
 - **View**, beside the zoom buttons, shows rulers (Shift+R), a grid to snap to (Ctrl+') and the
   layouts' safe margins. With rulers on, drag from a ruler onto the slide to add a guide, and drag a
   guide off the slide to remove it. Guides belong to the deck and show only in the editor; rulers,
-  the grid and margins are your own view.
+  the grid and margins are your own view, and this computer keeps them as you left them.
 - Something new from the top bar goes in the largest clear part of the slide, or in the middle
   when nowhere is clear. Tools that do not fit a narrow window are under **More** at the end of
   the top bar.
@@ -536,7 +536,8 @@ the agent never saw, stay as they are, and a slide someone deleted meanwhile sta
 whose slides hold more than 150,000
 characters is too long to ask about whole: ask about one slide at a time, or move some slides into
 a section of their own. Slides agents write use the deck's theme, get its footer, logo and slide
-numbers, and open in the slide editor like any other. A slide cut short, or slides the board had no room for, are named on the slide.
+numbers, and open in the slide editor like any other, with any charts, tables, polls and videos
+they add. A slide cut short, or slides the board had no room for, are named on the slide.
 
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
 it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. On a
@@ -576,7 +577,8 @@ turns in the same place: **Poll** brings the poll back. Presenting,
 one **Answered**, **Dismiss** it, or **Show on screen** to put it over the slide for everyone. A
 question shows the name of whoever asked, or "Guest" for someone on the view link. Votes and
 questions last only while you present. When you end, choose **Keep the results on the slide** to
-write the final counts into each poll, and **Copy questions** to keep the questions as text. None
+write the final counts into each poll (Undo on the board takes them off again), and **Copy
+questions** to keep the questions as text. None
 of this goes to anyone's agent.
 
 On a board in the cloud, **History** in the editor's top bar lists saved versions of the deck,

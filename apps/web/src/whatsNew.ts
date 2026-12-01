@@ -45,6 +45,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Shapes has triangles, a star, arrows, a speech bubble and more. Type in any of them. Drop the end of a line on the side of something and it stays attached when that thing moves. Lines can bend or curve.",
       "Drag the round handle above a selection to turn it. Fills and slide backgrounds can fade between colours, and a background can be a picture. View has rulers, guides you drag out, a grid and margins.",
       "When you follow a presentation on a phone, the slide, the poll and the questions each have their own place. A vote shows as sending until it is counted. A video's picture is kept with the board, so opening a board no longer reaches out to the video site.",
+      "A gradient made from a theme colour changes with the theme. Undo on the board takes kept poll results back off a slide. A copied poll runs as its own. Your agent can add a poll to a slide.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

@@ -1,9 +1,12 @@
+import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
+import { roomReplySlide } from "@t3tools/shared/roomSlides";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   SLIDE_POLL_ATTR,
   slidePageWithResults,
   slidePollHtml,
+  slidePollKit,
   slidePollOf,
   slidePollsOf,
 } from "./slidePoll.logic";
@@ -43,5 +46,38 @@ describe("slide polls", () => {
     const drawn = doc.querySelector(`[${SLIDE_POLL_ATTR}]`)!.textContent;
     expect(drawn).toContain("75% · 3");
     expect(drawn).toContain("4 votes");
+  });
+
+  it("gives a pasted or duplicated poll its own id and none of the original's results", () => {
+    const kept = slidePageWithResults(page(poll("a", ["Red", "Blue"])), new Map([["a", [2, 1]]]))!;
+    const doc = new DOMParser().parseFromString(kept, "text/html");
+    const original = doc.querySelector(`[${SLIDE_POLL_ATTR}]`)!;
+    const group = doc.createElement("div");
+    group.append(original.cloneNode(true), original.cloneNode(true));
+    const copy = original.cloneNode(true) as Element;
+    slidePollKit().renew([copy, group]);
+    const ids = [copy, ...group.children].map(
+      (el) => JSON.parse(el.getAttribute(SLIDE_POLL_ATTR) ?? "{}") as Record<string, unknown>,
+    );
+    expect(new Set(ids.map((one) => one.id)).size).toBe(3);
+    expect(ids.map((one) => one.id)).not.toContain("a");
+    for (const one of ids) {
+      expect(one).toEqual({ id: one.id, question: "Poll a?", options: ["Red", "Blue"] });
+    }
+    expect(copy.textContent).not.toContain("votes");
+    expect(original.textContent).toContain("3 votes");
+  });
+
+  it("reads charts and polls in the form agents are given, drawn as they arrive", () => {
+    const example = (attr: string) =>
+      new RegExp(`<div ${attr}='[^']*'></div>`).exec(ROOM_SLIDE_FORMAT)?.[0] ?? "";
+    const written = page(example("data-tj-chart"), example("data-tj-poll"));
+    const placed = roomReplySlide(written)?.body ?? "";
+    expect(slidePollsOf(placed)).toEqual([
+      { id: "p1", question: "Lunch?", options: ["Pizza", "Soup"] },
+    ]);
+    const doc = new DOMParser().parseFromString(placed, "text/html");
+    expect(doc.querySelector("[data-tj-chart] svg")).not.toBeNull();
+    expect(doc.querySelector("[data-tj-poll]")?.textContent).toContain("Lunch?");
   });
 });

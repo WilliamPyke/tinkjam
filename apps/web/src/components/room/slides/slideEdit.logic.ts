@@ -6,12 +6,13 @@ import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
-import { type SlidePoll, slidePollFromText } from "./slidePoll.logic";
+import { type SlidePoll, slidePollFromText, slidePollKit } from "./slidePoll.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideCropKit } from "./slideCrop.logic";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePromptsHidden, slideTypedLines } from "./slideLines";
+import { slideProviderStillsHidden } from "./slideVideoStill";
 import { slideMediaFrame } from "./slideMediaFrame";
 import { slideGeometryKit } from "./slideGeometry.logic";
 import { slideTransformFrame } from "./slideTransformFrame";
@@ -160,6 +161,7 @@ export function slideEditDocument(body: string, nonce: string): string {
   const section = sectionOf(doc);
   if (section !== null) {
     slideTypedLines(section);
+    slideProviderStillsHidden(section);
     editableSection(section);
   }
   disarm(doc.documentElement);
@@ -176,7 +178,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()},${slideGeometryKit.toString()},${slideTransformFrame.toString()},${slideShapeKit.toString()},${slideGradientKit.toString()},${slideConnectorKit.toString()},${slideConnectorFrame.toString()},${slideGuideFrame.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()},${slideGeometryKit.toString()},${slideTransformFrame.toString()},${slideShapeKit.toString()},${slideGradientKit.toString()},${slideConnectorKit.toString()},${slideConnectorFrame.toString()},${slideGuideFrame.toString()},${slidePollKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -186,6 +188,7 @@ export function slideEditSection(body: string): string {
   const section = sectionOf(parse(body));
   if (section === null) return "";
   slideTypedLines(section);
+  slideProviderStillsHidden(section);
   editableSection(section);
   disarm(section);
   return section.outerHTML;
@@ -213,6 +216,7 @@ export function slideStillDocument(body: string): string {
   if (section !== null) {
     slideTypedLines(section);
     slidePromptsHidden(section);
+    slideProviderStillsHidden(section);
   }
   disarm(doc.documentElement);
   // After the slide, a slow font sheet holds back nothing that is drawn.
@@ -239,6 +243,7 @@ export function slidePreviewDocument(body: string, nonce: string): string {
   if (section !== null) {
     slideTypedLines(section);
     slidePromptsHidden(section);
+    slideProviderStillsHidden(section);
   }
   disarm(doc.documentElement);
   quietHead(
@@ -325,7 +330,7 @@ export function slideInsertHtml(kind: SlideInsertKind, themed = false): string {
   if (kind === "note") {
     return `<div style="position:absolute;left:0px;top:0px;box-sizing:border-box;width:380px;padding:32px;margin:0;border-radius:8px;background:#ffe58a;box-shadow:0 2px 4px rgba(0,0,0,0.06),0 10px 22px -8px rgba(0,0,0,0.18);color:#1f1d1a;${themed ? THEMED_BOX_FONT : "font:500 34px/1.28 'Instrument Sans',Arial,sans-serif"}">Note</div>`;
   }
-  return `<div style="position:absolute;left:0px;top:0px;width:${kind === "ellipse" ? 320 : 480}px;height:320px;margin:0;border-radius:${kind === "ellipse" ? "50%" : "24px"};background:${themed ? "var(--tj-note-3)" : "#bfdfff"}"></div>`;
+  return `<div data-tj-shape="${kind}" style="position:absolute;left:0px;top:0px;width:${kind === "ellipse" ? 320 : 480}px;height:320px;margin:0;border-radius:${kind === "ellipse" ? "50%" : "24px"};background:${themed ? "var(--tj-note-3)" : "#bfdfff"}"></div>`;
 }
 
 const IMAGE_ADDRESS_MAX_LENGTH = 2_048;
@@ -825,6 +830,11 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
       }
     }
     const words = pieces.join(" ").replace(/\s+/g, " ").trim();
+    const clipped =
+      words.length > LABEL_MAX_LENGTH
+        ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
+        : words;
+    const shapeName = SHAPES.nameOf(el);
     const kind: SlideLayer["kind"] = el.hasAttribute("data-tj-group")
       ? "group"
       : el.hasAttribute("data-tj-line")
@@ -838,7 +848,7 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
                 tag === "video" ||
                 el.querySelector("img") !== null
               ? "image"
-              : words !== "" && tag !== "svg"
+              : words !== "" && tag !== "svg" && shapeName === null
                 ? "text"
                 : "shape";
     const fallback =
@@ -859,13 +869,11 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
               ? "Icon"
               : kind === "video"
                 ? "Video"
-                : kind === "text"
-                  ? words.length > LABEL_MAX_LENGTH
-                    ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
-                    : words
+                : kind === "text" || (shapeName !== null && words !== "")
+                  ? clipped
                   : tag === "svg"
                     ? "Shape"
-                    : (SHAPES.nameOf(el) ??
+                    : (shapeName ??
                       (/^50%/.test((el as HTMLElement).style.borderRadius)
                         ? "Ellipse"
                         : "Rectangle"));

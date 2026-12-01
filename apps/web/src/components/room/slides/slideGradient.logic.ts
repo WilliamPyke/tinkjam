@@ -253,3 +253,25 @@ export function slideGradientKit() {
 }
 
 export type SlideGradientKit = ReturnType<typeof slideGradientKit>;
+
+/**
+ * The gradient a solid fill becomes: its colour first, then white (or near-black after white).
+ * A colour that is one of the theme's stays the theme's, so the gradient follows the theme.
+ */
+export function slideGradientFromSolid(
+  kind: SlideGradient["kind"],
+  solid: string,
+  themed: ReadonlyArray<{ readonly value: string; readonly hex: string }>,
+  angle: number,
+): SlideGradient {
+  const hex = solid.toLowerCase() || themed[0]?.hex || "#bfdfff";
+  const start = themed.find((paint) => paint.hex === hex)?.value ?? hex;
+  return {
+    kind,
+    angle,
+    stops: [
+      { color: start, at: 0 },
+      { color: hex === "#ffffff" ? "#17141c" : "#ffffff", at: 100 },
+    ],
+  };
+}

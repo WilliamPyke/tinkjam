@@ -109,10 +109,15 @@ describe("roomSlideChartKit", () => {
     expect(html.length).toBeLessThan(9_000);
   });
 
-  it("draws an agent's empty charts and videos and styles its tables on the way in, once", () => {
+  it("draws an agent's empty charts, polls and videos and styles its tables on the way in, once", () => {
     const data = kit.attr(kit.blank("line"));
-    const page = `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section><div data-tj-name="Chart" data-tj-chart='${data}' style="position:absolute;left:128px;top:300px;width:800px;height:500px"></div><table class="tj-tb tj-ln" style="position:absolute"><tr><td>a</td></tr></table><div data-tj-chart="{nope}"></div><div data-tj-video="youtube:dQw4w9WgXcQ" style="position:absolute;width:960px;height:540px"></div><div data-tj-video="iframe:https://evil.example"></div></section></body></html>`;
+    const page = `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section><div data-tj-name="Chart" data-tj-chart='${data}' style="position:absolute;left:128px;top:300px;width:800px;height:500px"></div><table class="tj-tb tj-ln" style="position:absolute"><tr><td>a</td></tr></table><div data-tj-chart="{nope}"></div><div data-tj-video="youtube:dQw4w9WgXcQ" style="position:absolute;width:960px;height:540px"></div><div data-tj-video="iframe:https://evil.example"></div><div data-tj-poll='{"id":"p1","question":"Lunch?","options":["Pizza","Soup &amp; bread"]}' style="position:absolute;width:960px;height:600px"></div><div data-tj-poll='{"id":"p2","options":["Only one"]}'></div></section></body></html>`;
     const filled = roomSlideBlocksFilled(page);
+    // An agent's poll is drawn as the editor draws one; one that is not a poll is left alone.
+    expect(filled).toMatch(
+      /height:600px"><div style="box-sizing:border-box[^]*Lunch\?[^]*Soup &amp; bread/,
+    );
+    expect(filled).toContain(`<div data-tj-poll='{"id":"p2","options":["Only one"]}'></div>`);
     expect(filled).toContain('<svg viewBox="0 0 800 500"');
     expect(filled).toContain('style="position:absolute"><style>.tj-tb{');
     expect(filled).toContain('<div data-tj-chart="{nope}"></div>');

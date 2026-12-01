@@ -15,6 +15,7 @@ import type { slideGradientKit } from "./slideGradient.logic";
 import type { slideConnectorKit } from "./slideConnector.logic";
 import type { slideConnectorFrame } from "./slideConnectorFrame";
 import type { slideGuideFrame } from "./slideGuideFrame";
+import type { slidePollKit } from "./slidePoll.logic";
 
 /**
  * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
@@ -48,8 +49,10 @@ export function slideEditPage(
   connectorKit: typeof slideConnectorKit,
   connectorFrame: typeof slideConnectorFrame,
   guideFrame: typeof slideGuideFrame,
+  pollKit: typeof slidePollKit,
 ): void {
   const tools = textKit();
+  const polls = pollKit();
   const clips = clipKit();
   const found =
     document.body.querySelector(":scope > section") ?? document.querySelector("section");
@@ -1329,6 +1332,7 @@ export function slideEditPage(
     if (selected.length === 0) return;
     selected = selected.map((el) => cloneAfter(el, 24));
     connectors.adopt(selected);
+    polls.renew(selected);
     commit();
   };
   // Once the stack is rearranged, what a group's parts were under no longer holds.
@@ -1579,6 +1583,7 @@ export function slideEditPage(
       scope.appendChild(el);
     }
     connectors.adopt(added);
+    polls.renew(added);
     // A new thing goes in the largest clear part of the slide that holds it; else in the middle,
     // stepping down and right off one already there, so none hides another.
     const corners = items()
@@ -2574,6 +2579,7 @@ export function slideEditPage(
           if (gesture.copy) {
             const copies = gesture.items.map((item) => cloneAfter(item.el, 0));
             connectors.adopt(copies);
+            polls.renew(copies);
             gesture.items = copies.map((el) => ({ el, left: 0, top: 0, ends: null }));
             selected = copies;
           }
