@@ -96,6 +96,13 @@ const HOST_LIMIT = { count: 10, windowMs: 1_000 };
 const POLLS_PER_DECK = 60;
 
 const SLIDE_HEIGHT = 1080;
+
+/** The page is not the deck's presenter (yet): it may present first, then send again. */
+export const NOT_PRESENTING_DETAIL = "not_presenting";
+const notPresenting = () =>
+  Result.fail(
+    roomFailure("rejected", "This page is not presenting these slides.", NOT_PRESENTING_DETAIL),
+  );
 const pollKey = (slideId: string, pollId: string) => `${slideId}:${pollId}`;
 
 /** Applies one request of the presenter's or the audience's, or says why not. */
@@ -106,7 +113,13 @@ export function audienceRequest(
   now: number,
 ): Result.Result<PresentOutcome, RoomFailure> {
   const show = live.shows.get(request.deckId);
-  if (show === undefined) return Result.fail(roomFailure("rejected"));
+  const presenterOnly =
+    request.type === "draw" ||
+    request.type === "erase" ||
+    request.type === "poll" ||
+    request.type === "moderate";
+  if (show === undefined)
+    return presenterOnly ? notPresenting() : Result.fail(roomFailure("rejected"));
   const presenter = show.stream === from.stream && from.presents;
   const follower = !presenter && live.follows.get(from.stream)?.deckId === request.deckId;
   const sent: Sent = new Map(live.sent);
@@ -126,7 +139,7 @@ export function audienceRequest(
 
   switch (request.type) {
     case "draw": {
-      if (!presenter) return Result.fail(roomFailure("rejected"));
+      if (!presenter) return notPresenting();
       if (!take(sent, `draw:${from.stream}`, DRAW_LIMIT, now)) {
         return Result.fail(roomFailure("too_fast"));
       }
@@ -175,7 +188,7 @@ export function audienceRequest(
       );
     }
     case "erase": {
-      if (!presenter) return Result.fail(roomFailure("rejected"));
+      if (!presenter) return notPresenting();
       if (!take(sent, `draw:${from.stream}`, DRAW_LIMIT, now)) {
         return Result.fail(roomFailure("too_fast"));
       }
@@ -203,7 +216,7 @@ export function audienceRequest(
       );
     }
     case "poll": {
-      if (!presenter) return Result.fail(roomFailure("rejected"));
+      if (!presenter) return notPresenting();
       if (!take(sent, `host:${from.stream}`, HOST_LIMIT, now)) {
         return Result.fail(roomFailure("too_fast"));
       }
@@ -305,7 +318,7 @@ export function audienceRequest(
       );
     }
     case "moderate": {
-      if (!presenter) return Result.fail(roomFailure("rejected"));
+      if (!presenter) return notPresenting();
       if (!take(sent, `host:${from.stream}`, HOST_LIMIT, now)) {
         return Result.fail(roomFailure("too_fast"));
       }

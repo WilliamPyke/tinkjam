@@ -5,13 +5,14 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
+import type { PresentAnswer } from "./slidePresent.logic";
 
 /** Questions in a presentation the board passes on: asked and upvoted by those following. */
 export interface PresentQuestionsLink {
-  readonly ask?: ((text: string) => Promise<"ok" | "taken" | "failed">) | undefined;
+  readonly ask?: ((text: string) => Promise<PresentAnswer>) | undefined;
   /** Whether the board took it; "replaced" when a later one for the question went instead. */
   readonly upvote?:
-    | ((questionId: string, on: boolean) => Promise<"ok" | "taken" | "failed" | "replaced">)
+    | ((questionId: string, on: boolean) => Promise<PresentAnswer | "replaced">)
     | undefined;
   readonly moderate?:
     | ((questionId: string, action: "answer" | "dismiss" | "show" | "hide") => void)

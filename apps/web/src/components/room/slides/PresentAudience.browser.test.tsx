@@ -14,6 +14,7 @@ import {
 
 import { NO_AUDIENCE } from "../../../guest/presentAudience";
 import type { DrawSend } from "./presentDraw.logic";
+import type { PresentAnswer } from "./slidePresent.logic";
 import { slidePollHtml, slidePollsOf } from "./slidePoll.logic";
 import { SlidePresent, type SlidePresentLive } from "./SlidePresent";
 
@@ -217,7 +218,7 @@ const pollState = (extra: Partial<RoomPoll> = {}): RoomPoll => ({
 
 describe("Present's polls", () => {
   it("opens the slide's poll for the presenter, fills its bars, and keeps the results at the end", async () => {
-    const poll = vi.fn();
+    const poll = vi.fn(async (_poll: unknown) => "ok" as const);
     const onKeepResults = vi.fn();
     const onClose = vi.fn();
     const presenting = (polls: ReadonlyArray<RoomPoll>) => (
@@ -261,6 +262,40 @@ describe("Present's polls", () => {
     const [slideId, body] = onKeepResults.mock.calls[0]!;
     expect(slideId).toBe("a");
     expect(slidePollsOf(body)[0]?.results).toEqual([1, 3, 0]);
+  });
+
+  it("opens the poll of the slide it starts on once the board takes this page as presenter, and again after a refusal", async () => {
+    const answers: Array<(answer: "ok") => void> = [];
+    const present = vi.fn(() => new Promise<"ok">((resolve) => answers.push(resolve)));
+    const poll = vi.fn(async (_poll: unknown): Promise<PresentAnswer> => "not_presenting");
+    await using _screen = await render(
+      <SlidePresent
+        slides={POLL_SLIDES}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(null, { present, poll })}
+        onShow={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await vi.waitFor(() => expect(present).toHaveBeenCalledTimes(1));
+    expect(poll).not.toHaveBeenCalled();
+    answers[0]!("ok");
+    await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(1));
+    // The board had lost this page as presenter: it presents again, then opens the poll again.
+    await vi.waitFor(() => expect(present).toHaveBeenCalledTimes(2));
+    expect(poll).toHaveBeenCalledTimes(1);
+    poll.mockImplementation(async () => "ok");
+    answers[1]!("ok");
+    await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(2));
+    expect(poll).toHaveBeenLastCalledWith({
+      slideId: "a",
+      pollId: "p1",
+      options: 3,
+      shown: false,
+      closed: false,
+    });
   });
 
   it("gives a follower large options to tap at 360px wide, one vote they can change, and the results once shown", async () => {

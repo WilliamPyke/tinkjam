@@ -10,6 +10,7 @@ import {
   slideSetClicked,
   slideSetIn,
 } from "./slideSet.logic";
+import { slidePageRenewed } from "./slidePoll.logic";
 import { slideSkipped } from "./slidePresent.logic";
 import { slideFurnished, slideWithLook } from "./slideFurniture.logic";
 import { slideDeckTheme, slideThemeApplies } from "./slideTheme.logic";
@@ -93,7 +94,11 @@ export function useSlideSet({
     const last = ids.at(-1);
     if (one === undefined || last === undefined) return;
     if (ids.length === 1 || onAddSlides === undefined) duplicateOne(one);
-    else addPages(last, ids.map(pageOf));
+    else
+      addPages(
+        last,
+        ids.map((id) => slidePageRenewed(pageOf(id))),
+      );
   };
   const skipSet = (ids: ReadonlyArray<string>) =>
     skip(ids, !ids.every((id) => slideSkipped(pageOf(id))));

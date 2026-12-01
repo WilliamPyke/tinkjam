@@ -659,7 +659,6 @@ describe("SlideEditor", () => {
         expect(inStrip, `${width} ${title}`).toEqual(expect.arrayContaining(tools.slice(0, 7)));
       }
       expect(inStrip.length, `${width}`).toBeGreaterThan(0);
-      expect(header.querySelector("h2")?.getAttribute("title")).toBe(title);
       for (const name of ["Back to board", "Present", "Done", "Download"]) {
         await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
       }
@@ -685,6 +684,80 @@ describe("SlideEditor", () => {
       }
     }
   });
+
+  it.each([
+    "Pitch",
+    "Quarterly product review for the leadership offsite, second draft with notes",
+  ])(
+    "keeps every control in the top bar apart and in the window at every width: %s",
+    async (title) => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      await using _viewport = {
+        [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+      };
+      {
+        await page.viewport(1600, 900);
+        await using _screen = await render(
+          editor({
+            onExport: vi.fn(),
+            history: {} as SlideEditorProps["history"],
+            polls: true,
+            title,
+          }),
+        );
+        const header = document.querySelector<HTMLElement>("[data-slide-editor] header")!;
+        for (let width = 760; width <= 1600; width += 20) {
+          await page.viewport(width, 900);
+          await vi.waitFor(() => {
+            const strip = header.querySelector<HTMLElement>("[data-slide-tools]")!;
+            const box = strip.getBoundingClientRect();
+            const shown = [...header.querySelectorAll<HTMLElement>("button, h2, [role='status']")]
+              .map((el) => ({
+                name: `${width} ${title.length}: ${el.ariaLabel ?? el.textContent}`,
+                rect: el.getBoundingClientRect(),
+                inStrip: strip.contains(el),
+              }))
+              .filter(({ rect }) => rect.width > 1 && rect.height > 1);
+            for (const a of shown) {
+              expect(a.rect.left, a.name).toBeGreaterThanOrEqual(0);
+              expect(a.rect.right, a.name).toBeLessThanOrEqual(width);
+              if (a.inStrip) {
+                expect(a.rect.left, a.name).toBeGreaterThanOrEqual(box.left - 0.5);
+                expect(a.rect.right, a.name).toBeLessThanOrEqual(box.right + 0.5);
+              }
+              for (const b of shown) {
+                if (a === b) continue;
+                const over =
+                  a.rect.left < b.rect.right - 0.5 &&
+                  a.rect.right > b.rect.left + 0.5 &&
+                  a.rect.top < b.rect.bottom - 0.5 &&
+                  a.rect.bottom > b.rect.top + 0.5;
+                expect(over, `${a.name} on ${b.name}`).toBe(false);
+              }
+            }
+            const heading = header.querySelector("h2");
+            const headingBox = heading?.getBoundingClientRect();
+            expect(
+              heading === null ||
+                headingBox!.width === 0 ||
+                heading.scrollWidth <= heading.clientWidth ||
+                headingBox!.width >= 96,
+              `${width} ${title.length}: title ${headingBox?.width}`,
+            ).toBe(true);
+            if (heading !== null && headingBox!.width === 0) {
+              expect(getComputedStyle(heading).display, `${width}: title`).toBe("none");
+            }
+          });
+        }
+        // The title shows the whole name on hover, cut short or not.
+        await page.viewport(1280, 900);
+        await userEvent.hover(page.getByRole("heading", { name: title }));
+        await vi.waitFor(() =>
+          expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe(title),
+        );
+      }
+    },
+  );
 
   it("reorders the deck by dragging a slide in the rail", async () => {
     const onMove = vi.fn();
@@ -729,7 +802,8 @@ describe("SlideEditor", () => {
     const images = lastSaved(onWrite).querySelectorAll<HTMLImageElement>("section > img");
     expect(images).toHaveLength(1);
     expect(images[0]?.getAttribute("src")).toBe(second);
-    expect([images[0]?.style.width, images[0]?.style.height]).toEqual(["400px", "300px"]);
+    // The title leaves no clear room, so it went in at half size, and the new picture took its place.
+    expect([images[0]?.style.width, images[0]?.style.height]).toEqual(["200px", "150px"]);
   });
 
   it("adds a new slide after the open one and opens it when the board has it", async () => {
@@ -835,9 +909,9 @@ describe("SlideEditor", () => {
     expect(written().at(-1)?.backgroundImage).toBe("");
     await done();
     const shape = lastSaved(onWrite).querySelector<HTMLElement>("section > div");
-    // From its own colour to white, at the angle kept through Radial and back.
+    // From its own colour to a lighter shade of it, at the angle kept through Radial and back.
     expect(shape?.style.backgroundImage).toBe(
-      "linear-gradient(45deg, rgb(191, 223, 255) 0%, rgb(255, 255, 255) 100%)",
+      "linear-gradient(45deg, rgb(191, 223, 255) 0%, rgb(210, 233, 255) 100%)",
     );
   });
 

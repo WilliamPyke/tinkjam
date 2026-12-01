@@ -1,3 +1,5 @@
+import { slideContrast } from "./slideTheme.logic";
+
 /** A colour stop: a `#rrggbb` colour or a theme colour (`var(--tj-…)`), at 0 to 100 percent. */
 export interface SlideGradientStop {
   readonly color: string;
@@ -254,9 +256,38 @@ export function slideGradientKit() {
 
 export type SlideGradientKit = ReturnType<typeof slideGradientKit>;
 
+const COLOUR = /^#[0-9a-f]{6}$/;
+// Made to go together: the theme's text reads on both.
+const PARTNERS: Readonly<Record<string, string>> = {
+  "var(--tj-paper)": "var(--tj-surface)",
+  "var(--tj-surface)": "var(--tj-paper)",
+};
+
+const lightness = (hex: string) => slideContrast(hex, "#000000");
+/** Whether text on `hex` would be dark. */
+const isLight = (hex: string) => lightness(hex) > slideContrast(hex, "#ffffff");
+
+const mixed = (hex: string, towards: number, amount: number) =>
+  `#${[1, 3, 5]
+    .map((at) => {
+      const channel = Number.parseInt(hex.slice(at, at + 2), 16);
+      return Math.round(channel + (towards - channel) * amount)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+
+/** `hex` further from the text on it: lighter when light, darker when dark, else a little the other way. */
+const shadeOf = (hex: string) => {
+  const away = mixed(hex, isLight(hex) ? 255 : 0, 0.3);
+  return slideContrast(away, hex) >= 1.05 ? away : mixed(hex, isLight(hex) ? 0 : 255, 0.08);
+};
+
 /**
- * The gradient a solid fill becomes: its colour first, then white (or near-black after white).
- * A colour that is one of the theme's stays the theme's, so the gradient follows the theme.
+ * The gradient a solid fill becomes: its colour first, then a neighbour further from the text on
+ * it. A theme colour goes to another theme colour (Background and Surface to each other, any other
+ * to the nearest one lighter when it is light, darker when dark), so the gradient follows the
+ * theme; a colour of the person's own, or one with no near neighbour, goes to a shade of itself.
  */
 export function slideGradientFromSolid(
   kind: SlideGradient["kind"],
@@ -265,13 +296,26 @@ export function slideGradientFromSolid(
   angle: number,
 ): SlideGradient {
   const hex = solid.toLowerCase() || themed[0]?.hex || "#bfdfff";
-  const start = themed.find((paint) => paint.hex === hex)?.value ?? hex;
+  const own = themed.find((paint) => paint.hex === hex);
+  const others = themed.filter((paint) => COLOUR.test(paint.hex) && paint.hex !== hex);
+  const light = COLOUR.test(hex) && isLight(hex);
+  // Only further from the text on the colour, so that text reads on both ends.
+  const near = others
+    .filter((paint) => lightness(paint.hex) > lightness(hex) === light)
+    .map((paint) => ({ paint, apart: slideContrast(paint.hex, hex) }))
+    .filter(({ apart }) => apart >= 1.1)
+    .toSorted((a, b) => a.apart - b.apart)[0]?.paint;
+  const end =
+    own === undefined || !COLOUR.test(hex)
+      ? shadeOf(COLOUR.test(hex) ? hex : "#bfdfff")
+      : ((others.find((paint) => paint.value === PARTNERS[own.value]) ?? near)?.value ??
+        shadeOf(hex));
   return {
     kind,
     angle,
     stops: [
-      { color: start, at: 0 },
-      { color: hex === "#ffffff" ? "#17141c" : "#ffffff", at: 100 },
+      { color: own?.value ?? hex, at: 0 },
+      { color: end, at: 100 },
     ],
   };
 }

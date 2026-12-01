@@ -11,12 +11,15 @@ const presentAt = (step: number): GuestPresentRequest => ({
 });
 
 describe("presentSender", () => {
-  it("sends only the latest of a burst, answers each, and tells a taken deck apart", async () => {
+  it("sends only the latest of a burst, answers each, and tells a taken deck and a page not presenting apart", async () => {
     vi.useFakeTimers();
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     const posted: Array<GuestPresentRequest> = [];
     const send = presentSender(async (request) => {
       posted.push(request);
+      if (request.type === "poll") {
+        return Response.json({ reason: "rejected", detail: "not_presenting" }, { status: 409 });
+      }
       return request.type === "present" && request.at.step === 9
         ? Response.json({ reason: "rejected", detail: "presenting" }, { status: 409 })
         : new Response(null, { status: 204 });
@@ -35,6 +38,18 @@ describe("presentSender", () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await send(presentAt(9))).toBe("taken");
+    expect(
+      await send({
+        type: "poll",
+        stream: "page",
+        deckId: "deck",
+        slideId: "a",
+        pollId: "p1",
+        options: 2,
+        shown: false,
+        closed: false,
+      }),
+    ).toBe("not_presenting");
   });
 });
 

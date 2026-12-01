@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { slideGradientFromSolid, slideGradientKit } from "./slideGradient.logic";
+import {
+  SLIDE_THEMES,
+  slideContrast,
+  slideCustomThemeId,
+  slideThemeColors,
+  slideThemeFor,
+} from "./slideTheme.logic";
 
 const kit = slideGradientKit();
 const themed = {
@@ -66,17 +73,62 @@ describe("slideGradientKit", () => {
       angle: 45,
       stops: [
         { color: "var(--tj-paper)", at: 0 },
-        { color: "#17141c", at: 100 },
+        { color: "#ebebeb", at: 100 },
       ],
     });
+    // A colour of the person's own goes to a shade of itself.
     expect(slideGradientFromSolid("radial", "#bfdfff", paper, 180).stops).toEqual([
       { color: "#bfdfff", at: 0 },
-      { color: "#ffffff", at: 100 },
+      { color: "#d2e9ff", at: 100 },
     ]);
+    expect(slideGradientFromSolid("linear", "#121016", [], 180).stops[1]?.color).toBe("#252329");
     expect(slideGradientFromSolid("linear", "", paper, 180).stops[0]?.color).toBe(
       "var(--tj-paper)",
     );
     expect(slideGradientFromSolid("linear", "", [], 180).stops[0]?.color).toBe("#bfdfff");
+  });
+
+  it("fades a theme's background, notes and accent to a theme colour its text still reads on", () => {
+    const custom = slideCustomThemeId({
+      base: "night",
+      background: "#0f2a3d",
+      text: "#f2f7fa",
+      accent: "#ff8a3d",
+      surface: "#16384f",
+      heading: "Outfit",
+      body: "Outfit",
+    });
+    for (const themeId of [...SLIDE_THEMES.map((theme) => theme.id), custom]) {
+      const v = slideThemeFor(themeId)!.variables;
+      const paints = slideThemeColors(themeId);
+      const hexOf = (color: string) =>
+        color.startsWith("var(") ? paints.find((one) => one.value === color)?.hex : color;
+      for (const [from, ink] of [
+        [v["--tj-bg"], v["--tj-ink"]],
+        [v["--tj-note-1"], v["--tj-note-ink"]],
+        [v["--tj-note-3"], v["--tj-note-ink"]],
+        [v["--tj-accent"], v["--tj-accent-ink"]],
+      ] as const) {
+        const stops = slideGradientFromSolid("linear", from, paints, 180).stops;
+        const ends = stops.map((stop) => hexOf(stop.color) ?? "");
+        expect(ends[0], `${themeId} ${from}`).toBe(from.toLowerCase());
+        expect(ends[1], `${themeId} ${from}`).toMatch(/^#[0-9a-f]{6}$/);
+        expect(ends[1], `${themeId} ${from}`).not.toBe(ends[0]);
+        for (const end of ends) {
+          expect(slideContrast(ink, end), `${themeId}: ${ink} on ${end}`).toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
+        if (stops[0]?.color.startsWith("var(")) {
+          expect(stops[1]?.color, `${themeId} ${from}`).toMatch(/^var\(--tj-/);
+        }
+      }
+    }
+    const night = slideThemeColors("night");
+    expect(slideGradientFromSolid("linear", "#121016", night, 180).stops).toEqual([
+      { color: "var(--tj-paper)", at: 0 },
+      { color: "var(--tj-surface)", at: 100 },
+    ]);
   });
 
   it("puts a picture behind a slide, filled or fitted, darkened, over a colour or a gradient", () => {

@@ -5,7 +5,7 @@ import {
   type RoomPresentPen,
   type RoomStroke,
 } from "@t3tools/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
@@ -61,12 +61,22 @@ export interface PresentDrawLink {
  * What is drawn over each slide of this presentation. Shared, it is the board's, kept while the
  * presentation lasts; alone, it is this page's, gone when Present closes. Never in the deck.
  */
-export function usePresentDrawing(link: PresentDrawLink | undefined, shared: boolean) {
+export function usePresentDrawing(
+  link: PresentDrawLink | undefined,
+  shared: boolean,
+  /** Whether the board took this page as presenter: what the pen does waits until then. */
+  sendable: boolean,
+) {
   const [own, setOwn] = useState<PresentDrawings>(NO_DRAWINGS);
   const post = useStableCallback(
     (request: DrawSend): Promise<unknown> => link?.draw?.(request) ?? Promise.resolve(),
   );
-  const [send] = useState(() => drawSender(post));
+  const ready = useStableCallback(() => sendable);
+  const [send] = useState(() => drawSender(post, ready));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends to the board host what the pen did while the page was not yet its presenter
+  useEffect(() => {
+    if (sendable) send.resume();
+  }, [send, sendable]);
   const drawings = shared ? (link?.drawings ?? NO_DRAWINGS) : own;
   const set = (slideId: string, strokes: ReadonlyArray<RoomStroke>) => {
     if (shared) link?.drawn?.(slideId, strokes);

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   SLIDE_POLL_ATTR,
+  slidePageRenewed,
   slidePageWithResults,
   slidePollHtml,
   slidePollKit,
@@ -66,6 +67,15 @@ describe("slide polls", () => {
     }
     expect(copy.textContent).not.toContain("votes");
     expect(original.textContent).toContain("3 votes");
+
+    // A duplicated slide's page: the same, but its polls start afresh.
+    const duplicated = slidePageRenewed(kept);
+    const [renewed] = slidePollsOf(duplicated);
+    expect(renewed).toEqual({ id: renewed?.id, question: "Poll a?", options: ["Red", "Blue"] });
+    expect(renewed?.id).not.toBe("a");
+    expect(duplicated).not.toContain("votes");
+    const plain = page('<h1 style="left:10px">Hi</h1>');
+    expect(slidePageRenewed(plain)).toBe(plain);
   });
 
   it("reads charts and polls in the form agents are given, drawn as they arrive", () => {

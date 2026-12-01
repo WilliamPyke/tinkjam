@@ -121,12 +121,37 @@ export function zoomBoardAt(view: BoardView, anchor: BoardPoint, factor: number)
   return { zoom, x: anchor.x - held.x * zoom, y: anchor.y - held.y * zoom };
 }
 
-/** The zoom one press of a zoom button by `factor` goes to: 100% when it passes it, within the limits. */
+/** Where the zoom buttons stop, the same going in and out, 100% among them. */
+const BOARD_ZOOM_STOPS = [
+  BOARD_MIN_ZOOM,
+  0.24,
+  0.29,
+  0.35,
+  0.42,
+  0.5,
+  0.6,
+  0.72,
+  0.86,
+  1,
+  1.2,
+  1.44,
+  1.73,
+  BOARD_MAX_ZOOM,
+];
+
+/**
+ * The zoom one press of a zoom button goes to: the next stop the way `factor` points, from
+ * wherever the zoom is, so zooming out and back in passes the same stops. A `factor` that makes
+ * 100% exactly, as Zoom to 100% does, goes to 100%.
+ */
 export function zoomBoardStep(zoom: number, factor: number): number {
-  // A zoom that shows as 100% is 100%: a view at 0.99999 must step past it, not onto it again.
-  const from = Math.round(zoom * 100) === 100 ? 1 : zoom;
-  const next = Math.min(BOARD_MAX_ZOOM, Math.max(BOARD_MIN_ZOOM, from * factor));
-  return (from < 1 && next > 1) || (from > 1 && next < 1) ? 1 : next;
+  if (Math.abs(zoom * factor - 1) < 1e-9) return 1;
+  // A zoom that shows as a stop is that stop: a view at 0.99999 steps past 100%, not onto it.
+  const shown = Math.round(zoom * 100);
+  const at = (stop: number) => Math.round(stop * 100);
+  if (factor > 1) return BOARD_ZOOM_STOPS.find((stop) => at(stop) > shown) ?? BOARD_MAX_ZOOM;
+  if (factor < 1) return BOARD_ZOOM_STOPS.findLast((stop) => at(stop) < shown) ?? BOARD_MIN_ZOOM;
+  return zoom;
 }
 
 /**

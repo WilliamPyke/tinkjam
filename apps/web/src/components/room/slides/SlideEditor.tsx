@@ -57,6 +57,7 @@ import {
   slideStepReordered,
 } from "./slideAnimate.logic";
 import { SlideChartTool, SlideTableTool } from "./SlideBlockTools";
+import { slidePageRenewed } from "./slidePoll.logic";
 import { SlidePollTool, slidePollChange } from "./SlidePollDesign";
 import { SlideIconTool } from "./SlideIconTool";
 import { type SlideShapePick, SlideShapeTool } from "./SlideShapeTool";
@@ -767,7 +768,12 @@ export function SlideEditor({
     onAdd(after, page);
   };
   const duplicate = (id: string) =>
-    add(id, id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? ""));
+    add(
+      id,
+      slidePageRenewed(
+        id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? ""),
+      ),
+    );
   const [deleting, setDeleting] = useState<ReadonlyArray<string> | null>(null);
   /**
    * Deletes slides as one step that Undo brings back; more than one asks first. Slides that are
@@ -1499,7 +1505,7 @@ export function SlideEditor({
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 max-md:h-auto max-md:flex-wrap max-md:px-2 max-md:pt-1.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex flex-1 items-center gap-2">
               <Button
                 size="sm"
                 variant="ghost-muted"
@@ -1511,12 +1517,14 @@ export function SlideEditor({
                 <ArrowLeftIcon />
                 <span className="max-xl:sr-only">Back to board</span>
               </Button>
-              <DialogPrimitive.Title
-                className="min-w-0 truncate text-sm font-semibold"
-                title={title.trim() || "Slides"}
-              >
-                {title.trim() || "Slides"}
-              </DialogPrimitive.Title>
+              <Tip label={title.trim() || "Slides"}>
+                <DialogPrimitive.Title
+                  className="w-30 max-w-fit grow truncate text-sm font-semibold"
+                  data-slide-title
+                >
+                  {title.trim() || "Slides"}
+                </DialogPrimitive.Title>
+              </Tip>
               <span
                 role="status"
                 className="flex shrink-0 text-xs text-muted-foreground xl:min-w-12"

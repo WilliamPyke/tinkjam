@@ -64,9 +64,9 @@ export function slideArranged(
 }
 
 /**
- * Where a new `w` by `h` box goes: the middle of the largest area clear of `boxes` that holds it,
- * else shrunk (to `smallest` of its size at least, same shape) into the clear area that takes it
- * largest; null when none does. Boxes over nearly all the slide are its background. Stringified.
+ * Where a new `w` by `h` box goes: the middle of the largest clear area that holds it, else shrunk
+ * (to `smallest` at least) into the clear area that takes it largest, else at `smallest` where it
+ * covers least, never exactly on another; null when it may not shrink. Stringified.
  */
 export function slideFreeSpot(
   boxes: ReadonlyArray<SlideArrangeBox>,
@@ -77,9 +77,15 @@ export function slideFreeSpot(
   const edge = 64;
   const gap = 32;
   const least = Math.min(1, smallest);
-  const solid = boxes
-    .filter((box) => !(box.r - box.l >= slide.width * 0.9 && box.b - box.t >= slide.height * 0.9))
-    .map((box) => ({ l: box.l - gap, t: box.t - gap, r: box.r + gap, b: box.b + gap }));
+  const parts = boxes.filter(
+    (box) => !(box.r - box.l >= slide.width * 0.9 && box.b - box.t >= slide.height * 0.9),
+  );
+  const solid = parts.map((box) => ({
+    l: box.l - gap,
+    t: box.t - gap,
+    r: box.r + gap,
+    b: box.b + gap,
+  }));
   const lefts = [edge, ...solid.map((box) => box.r)].filter((x) => x >= edge);
   const rights = [slide.width - edge, ...solid.map((box) => box.l)].filter(
     (x) => x <= slide.width - edge,
@@ -106,7 +112,28 @@ export function slideFreeSpot(
       }
     }
   }
-  if (best === null) return null;
+  if (best === null) {
+    if (least >= 1) return null;
+    const w = Math.floor(size.w * least);
+    const h = Math.floor(size.h * least);
+    let spot: { x: number; y: number; cover: number; far: number } | null = null;
+    for (let y = edge; y + h <= slide.height - edge; y += 16) {
+      for (let x = edge; x + w <= slide.width - edge; x += 16) {
+        if (parts.some((box) => Math.abs(box.l - x) < 2 && Math.abs(box.t - y) < 2)) continue;
+        let cover = 0;
+        for (const box of parts) {
+          cover +=
+            Math.max(0, Math.min(box.r, x + w) - Math.max(box.l, x)) *
+            Math.max(0, Math.min(box.b, y + h) - Math.max(box.t, y));
+        }
+        const far = Math.abs(x + w / 2 - slide.width / 2) + Math.abs(y + h / 2 - slide.height / 2);
+        if (spot === null || cover < spot.cover || (cover === spot.cover && far < spot.far)) {
+          spot = { x, y, cover, far };
+        }
+      }
+    }
+    return spot === null ? null : { x: spot.x, y: spot.y, w, h };
+  }
   const w = Math.floor(size.w * best.scale);
   const h = Math.floor(size.h * best.scale);
   return {

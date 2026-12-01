@@ -210,6 +210,15 @@ describe("polls while presenting", () => {
     });
   });
 
+  it("takes a poll only once the page presents, and says why it refused one sent before", () => {
+    const notPresenting = { failure: { reason: "rejected", detail: "not_presenting" } };
+    expect(ask(EMPTY_SHOWS, ada, poll("p1"))).toMatchObject(notPresenting);
+    expect(ask(EMPTY_SHOWS, ada, stroke("a", [1, 2]))).toMatchObject(notPresenting);
+    const live = apply(EMPTY_SHOWS, ada, { type: "present", at: { slideId: "s1", step: 0 } });
+    expect(ask(live.shows, ada, poll("p1"))).toMatchObject({ success: { audience: {} } });
+    expect(ask(live.shows, bea, poll("p1"))).toMatchObject(notPresenting);
+  });
+
   it("limits how fast a page votes", () => {
     let live = apply(presenting(), ada, poll("p1")).shows;
     for (let index = 0; index < ROOM_POLL_LIMITS.votes.count; index++) {

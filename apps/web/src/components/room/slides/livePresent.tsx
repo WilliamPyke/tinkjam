@@ -21,12 +21,9 @@ import {
 } from "../../../guest/presentAudience";
 import { Button } from "../../ui/button";
 import { BoardFloat } from "../BoardChrome";
-import type { PresentAt } from "./slidePresent.logic";
+import type { PresentAnswer, PresentAt } from "./slidePresent.logic";
 import { SlidePresent } from "./SlidePresent";
 import type { SlidePoint } from "./SlideStage";
-
-/** What a request to present answered: taken, refused as someone else presents, or lost. */
-type PresentAnswer = "ok" | "taken" | "failed";
 
 /**
  * Presenting to the others on a board whose host passes it on. Each atom holds its own live
@@ -90,12 +87,13 @@ export function presentSender(
     if (response === null) return "failed";
     if (response.ok) return "ok";
     const body: unknown = await response.json().catch(() => null);
-    return typeof body === "object" &&
-      body !== null &&
-      "detail" in body &&
-      body.detail === "presenting"
+    const detail =
+      typeof body === "object" && body !== null && "detail" in body ? body.detail : null;
+    return detail === "presenting"
       ? "taken"
-      : "failed";
+      : detail === "not_presenting"
+        ? "not_presenting"
+        : "failed";
   };
   return (request) => {
     if (request.type !== "present") return answerOf(request);
@@ -265,7 +263,7 @@ function LinkedSlidePresent({
         drawn: (slideId, strokes) => link.drawn(deckId, slideId, strokes),
         draw: (request) => send({ ...request, deckId }),
         audience: audience?.deckId === deckId ? audience.audience : NO_AUDIENCE,
-        poll: (poll) => void send({ type: "poll", deckId, ...poll }),
+        poll: (poll) => send({ type: "poll", deckId, ...poll }),
         vote: (slideId, pollId, option) =>
           held.votes(`${slideId}:${pollId}`, () =>
             send({ type: "vote", deckId, slideId, pollId, option }),

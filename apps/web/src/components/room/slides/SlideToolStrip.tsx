@@ -13,8 +13,8 @@ interface SlideStripTool {
   readonly render: (done: () => void) => ReactNode;
 }
 
-/** The room a title in the top bar keeps before tools go into More; it truncates to this. */
-const TITLE_ROOM = 64;
+/** The room a title in the top bar keeps before tools go into More, as its own width says. */
+const TITLE_ROOM = 120;
 const MORE_WIDTH = 72;
 
 const px = (value: string) => Number.parseFloat(value) || 0;
@@ -28,7 +28,7 @@ function leastWidth(group: HTMLElement): number {
   const packed = parts.reduce(
     (sum, part) =>
       sum +
-      (getComputedStyle(part).minWidth === "0px"
+      (part.dataset.slideTitle !== undefined
         ? Math.min(part.scrollWidth, TITLE_ROOM)
         : part.getBoundingClientRect().width),
     px(style.columnGap) * Math.max(0, parts.length - 1),

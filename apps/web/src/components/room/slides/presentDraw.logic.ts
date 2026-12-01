@@ -103,15 +103,20 @@ export type DrawSend =
 
 /**
  * Sends the pen's requests one at a time and in order, so a stroke's points arrive as drawn, at
- * most every `DRAW_EVERY_MS`. Points added while one waits go out together with the next.
+ * most every `DRAW_EVERY_MS`. Points added while one waits go out together with the next. Nothing
+ * goes until `ready`, as the board refuses the pen of a page it has not taken as presenter yet;
+ * `resume` sends what waited.
  */
-export function drawSender(send: (request: DrawSend) => Promise<unknown>) {
+export function drawSender(
+  send: (request: DrawSend) => Promise<unknown>,
+  ready: () => boolean = () => true,
+) {
   const queue: Array<DrawSend> = [];
   let busy = false;
   let lastAt = Number.NEGATIVE_INFINITY;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const pump = () => {
-    if (busy || timer !== null) return;
+    if (busy || timer !== null || !ready()) return;
     const next = queue[0];
     if (next === undefined) return;
     const wait = lastAt + DRAW_EVERY_MS - Date.now();
@@ -132,7 +137,7 @@ export function drawSender(send: (request: DrawSend) => Promise<unknown>) {
         pump();
       });
   };
-  return (request: DrawSend) => {
+  const add = (request: DrawSend) => {
     const last = queue.at(-1);
     if (
       request.type === "draw" &&
@@ -145,4 +150,5 @@ export function drawSender(send: (request: DrawSend) => Promise<unknown>) {
     } else queue.push(request);
     pump();
   };
+  return Object.assign(add, { resume: pump });
 }

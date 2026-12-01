@@ -1594,7 +1594,8 @@ export function slideEditPage(
     for (const el of added) {
       const f = frameOf(el);
       if (place === "centre") {
-        // A big thing may shrink to half its size to land clear rather than on top of others.
+        // A big thing shrinks, to half its size at most, to land clear; with no clear room left it
+        // goes at half its size where it covers least.
         const kind = kindOf(el);
         const shrinks = ["poll", "chart", "table", "video", "image"].includes(kind);
         const clear = freeSpot(

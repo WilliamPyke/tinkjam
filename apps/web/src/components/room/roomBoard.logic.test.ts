@@ -208,22 +208,29 @@ describe("zoomBoardAt", () => {
     expect(zoomBoardAt(INITIAL_BOARD_VIEW, anchor, 0.001).zoom).toBe(BOARD_MIN_ZOOM);
   });
 
-  it("steps the zoom buttons through 100% on the way, and stops at the limits", () => {
+  it("steps the zoom buttons through the same stops in and out, from wherever the zoom is", () => {
     const steps = (zoom: number, factor: number, count: number) =>
-      Array.from({ length: count }).reduce<Array<number>>(
-        (seen) => [...seen, zoomBoardStep(seen.at(-1) ?? zoom, factor)],
-        [],
-      );
-    const up = steps(BOARD_MIN_ZOOM, 1.2, 14).map((zoom) => Math.round(zoom * 100));
-    expect(up.slice(6, 10)).toEqual([72, 86, 100, 120]);
-    expect(up.at(-1)).toBe(BOARD_MAX_ZOOM * 100);
-    const down = steps(1.44, 1 / 1.2, 3).map((zoom) => Math.round(zoom * 100));
-    expect(down).toEqual([120, 100, 83]);
-    expect(zoomBoardStep(BOARD_MIN_ZOOM, 1 / 1.2)).toBe(BOARD_MIN_ZOOM);
+      Array.from({ length: count })
+        .reduce<Array<number>>((seen) => [...seen, zoomBoardStep(seen.at(-1) ?? zoom, factor)], [])
+        .map((one) => Math.round(one * 100));
+    const up = steps(BOARD_MIN_ZOOM, 1.2, 14);
+    expect(up).toEqual([24, 29, 35, 42, 50, 60, 72, 86, 100, 120, 144, 173, 200, 200]);
+    expect(steps(BOARD_MAX_ZOOM, 1 / 1.2, 14)).toEqual([
+      173, 144, 120, 100, 86, 72, 60, 50, 42, 35, 29, 24, 20, 20,
+    ]);
+    expect(steps(1, 1 / 1.2, 3)).toEqual([86, 72, 60]);
+    expect(steps(0.6, 1.2, 3)).toEqual([72, 86, 100]);
+    // After a pinch or the wheel, the next press goes to the nearest stop that way.
+    expect(steps(0.865, 1.2, 1)).toEqual([100]);
+    expect(steps(0.865, 1 / 1.2, 1)).toEqual([86]);
+    expect(steps(0.55, 1.2, 1)).toEqual([60]);
+    expect(steps(0.55, 1 / 1.2, 1)).toEqual([50]);
     for (const atHundred of [1, 1 - 1e-12, 1 + 1e-12, 0.999, 1.004]) {
-      expect(Math.round(zoomBoardStep(atHundred, 1.2) * 100)).toBe(120);
-      expect(Math.round(zoomBoardStep(atHundred, 1 / 1.2) * 100)).toBe(83);
+      expect(steps(atHundred, 1.2, 1)).toEqual([120]);
+      expect(steps(atHundred, 1 / 1.2, 1)).toEqual([86]);
     }
+    // Zoom to 100% goes there from anywhere.
+    expect(zoomBoardStep(0.55, 1 / 0.55)).toBe(1);
   });
 
   it("pinches: zooms by the fingers' spread and keeps the point between them under them", () => {

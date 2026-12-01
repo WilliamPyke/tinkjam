@@ -8,6 +8,7 @@ import { cn } from "~/lib/utils";
 import type { PresentAudience } from "../../../guest/presentAudience";
 import { Button } from "../../ui/button";
 import { type SlidePoll, slidePollsOf } from "./slidePoll.logic";
+import type { PresentAnswer } from "./slidePresent.logic";
 
 const LETTERS = "ABCDEF";
 
@@ -22,15 +23,11 @@ export interface PresentPollLink {
         readonly options: number;
         readonly shown: boolean;
         readonly closed: boolean;
-      }) => void)
+      }) => Promise<PresentAnswer>)
     | undefined;
   /** Whether the board took the vote; "replaced" when a later choice went instead. */
   readonly vote?:
-    | ((
-        slideId: string,
-        pollId: string,
-        option: number,
-      ) => Promise<"ok" | "taken" | "failed" | "replaced">)
+    | ((slideId: string, pollId: string, option: number) => Promise<PresentAnswer | "replaced">)
     | undefined;
 }
 
@@ -58,16 +55,24 @@ export function presentPollsWith(
 }
 
 /**
- * Opens each poll on the slide the presenter shows on the board host, once, so the people
- * following can vote. A poll whose options changed opens again with the new count.
+ * Opens each poll on the slide the presenter shows on the board host, once each time the board
+ * takes this page as presenter, so the people following can vote. A poll whose options changed
+ * opens again with the new count; one the board refused opens again when the slide comes back.
  */
 export function usePresentPollsOpen(
-  link: (PresentPollLink & { readonly stream: string | null }) | undefined,
+  link: PresentPollLink | undefined,
+  /** Whether the board took this page as presenter: a poll sent before then is refused. */
   presenting: boolean,
   slideId: string | null,
   polls: ReadonlyArray<SlidePoll>,
+  /** The board says this page does not present: it presents again, which opens them again. */
+  onNotPresenting: () => void,
 ) {
   const sent = useRef(new Set<string>());
+  const [round, setRound] = useState({ presenting, count: 0 });
+  if (round.presenting !== presenting) {
+    setRound({ presenting, count: round.count + (presenting ? 1 : 0) });
+  }
   const known = link?.audience?.polls ?? [];
   const wanted =
     !presenting || slideId === null
@@ -76,21 +81,27 @@ export function usePresentPollsOpen(
           const state = known.find((one) => one.slideId === slideId && one.pollId === poll.id);
           return state === undefined || state.options !== poll.options.length;
         });
-  // A page that reconnected presents afresh, and opens its polls again.
   const sentKey = (poll: SlidePoll) =>
-    `${link?.stream}:${slideId}:${poll.id}:${poll.options.length}`;
+    `${round.count}:${slideId}:${poll.id}:${poll.options.length}`;
   const open = useStableCallback(() => {
     for (const poll of wanted) {
-      if (slideId === null || sent.current.has(sentKey(poll))) continue;
-      sent.current.add(sentKey(poll));
+      const key = sentKey(poll);
+      if (slideId === null || sent.current.has(key)) continue;
+      sent.current.add(key);
       const state = known.find((one) => one.slideId === slideId && one.pollId === poll.id);
-      link?.poll?.({
-        slideId,
-        pollId: poll.id,
-        options: poll.options.length,
-        shown: state?.shown ?? false,
-        closed: state?.closed ?? false,
-      });
+      void link
+        ?.poll?.({
+          slideId,
+          pollId: poll.id,
+          options: poll.options.length,
+          shown: state?.shown ?? false,
+          closed: state?.closed ?? false,
+        })
+        .then((answer) => {
+          if (answer === "ok") return;
+          sent.current.delete(key);
+          if (answer === "not_presenting") onNotPresenting();
+        });
     }
   });
   const key = wanted.map(sentKey).join("|");

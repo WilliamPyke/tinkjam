@@ -44,6 +44,16 @@ export function slidePollsOf(body: string): ReadonlyArray<SlidePoll> {
   return polls;
 }
 
+/** A copy of a slide's page whose polls run as their own, with no kept results. */
+export function slidePageRenewed(body: string): string {
+  const doc = new DOMParser().parseFromString(body, "text/html");
+  const polls = Array.from(doc.querySelectorAll(`section [${SLIDE_POLL_ATTR}]`));
+  if (polls.length === 0) return body;
+  KIT.renew(polls);
+  return `<!doctype html>
+${doc.documentElement.outerHTML}`;
+}
+
 /** A slide's page with each poll in `results` keeping those counts; null when none is there. */
 export function slidePageWithResults(
   body: string,

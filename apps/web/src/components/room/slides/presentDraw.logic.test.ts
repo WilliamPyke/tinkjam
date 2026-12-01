@@ -54,6 +54,22 @@ describe("presentDraw", () => {
     expect(sent.at(-1)).toEqual({ type: "erase", slideId: "s1", strokeId: "a" });
   }
 
+  it("holds what the pen does until the board takes the page as presenter", () => {
+    const sent: Array<DrawSend> = [];
+    let ready = false;
+    const send = drawSender(
+      async (request) => {
+        sent.push(request);
+      },
+      () => ready,
+    );
+    send({ type: "erase", slideId: "s1", strokeId: null });
+    expect(sent).toEqual([]);
+    ready = true;
+    send.resume();
+    expect(sent).toEqual([{ type: "erase", slideId: "s1", strokeId: null }]);
+  });
+
   it("keeps points apart, and stops a stroke where it is full", () => {
     expect(strokeWith([10, 10], 11, 11)).toEqual([10, 10]);
     expect(strokeWith([10, 10], 20, 10)).toEqual([10, 10, 20, 10]);

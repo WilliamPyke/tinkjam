@@ -91,9 +91,32 @@ describe("slideFreeSpot", () => {
     expect(clear(spot, { w: 480, h: 320 }, background.slice(1))).toBe(true);
   });
 
-  it("finds no spot when nothing fits clear of what is there", () => {
+  it("finds no spot for what cannot shrink when nothing fits clear of what is there", () => {
     expect(slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide)).toBeNull();
-    expect(slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide, 0.5)).toBeNull();
+  });
+
+  it("puts what can shrink at its smallest where it covers least, apart from one already there", () => {
+    const overlap = (
+      a: ReturnType<typeof box>,
+      spot: { x: number; y: number; w: number; h: number },
+    ) =>
+      Math.max(0, Math.min(a.r, spot.x + spot.w) - Math.max(a.l, spot.x)) *
+      Math.max(0, Math.min(a.b, spot.y + spot.h) - Math.max(a.t, spot.y));
+    const titled = [box(128, 160, 1500, 100), box(128, 276, 1100, 60)];
+    const poll = { w: 960, h: 600 };
+    const first = slideFreeSpot(titled, poll, slide, 0.5);
+    expect(clear(first, first ?? poll, titled)).toBe(true);
+    const placed = [...titled, box(first!.x, first!.y, first!.w, first!.h)];
+    const second = slideFreeSpot(placed, poll, slide, 0.5);
+    expect(second).toMatchObject({ w: 480, h: 300 });
+    expect(second).not.toMatchObject({ x: first!.x, y: first!.y });
+    const covered = placed.reduce((sum, one) => sum + overlap(one, second!), 0);
+    // Anywhere over the middle of the slide would cover far more of the title or the first poll.
+    expect(covered).toBeLessThan(480 * 300 * 0.25);
+    const middle = { x: 720, y: 390, w: 480, h: 300 };
+    expect(covered).toBeLessThan(placed.reduce((sum, one) => sum + overlap(one, middle), 0));
+    const full = slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide, 0.5);
+    expect(full).toMatchObject({ w: 240, h: 160 });
   });
 
   it("shrinks a big new element, keeping its shape, to fit the largest clear area", () => {

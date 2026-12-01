@@ -34,6 +34,7 @@ import { type PresentLink, presentLinkNote } from "./presentLink";
 import { openAudienceWindow } from "./presentWindow";
 import { SlideOverview } from "./SlideOverview";
 import {
+  type PresentAnswer,
   type PresentAt,
   SLIDE_PRESENT_KEYS,
   type SlidePresentFrameMessage,
@@ -149,7 +150,7 @@ export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, Pres
     at: PresentAt,
     laser: SlidePoint | null,
     takeOver: boolean,
-  ) => Promise<"ok" | "taken" | "failed">;
+  ) => Promise<PresentAnswer>;
   readonly stop: () => void;
   readonly following: (on: boolean) => void;
   /** Sends a reaction if the board takes one now; how long until the next may go, in ms. */
@@ -253,6 +254,8 @@ export function SlidePresent({
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   // Whether the board showed this page presenting yet: until then, another presenter is old news.
   const [claimed, setClaimed] = useState(false);
+  // The stream the board last took as presenting: polls and the pen go only once it did.
+  const [accepted, setAccepted] = useState<string | null>(null);
   // The reaction buttons rest while the board would refuse another.
   const [reactionsRest, setReactionsRest] = useState(false);
   const react = (reaction: RoomPresentReaction) => {
@@ -279,17 +282,13 @@ export function SlidePresent({
     setLiveNotice(`${nameOf(followed)} stopped presenting`);
   }
   const tracking = mode === "following" && show !== null && !away;
+  const established =
+    live !== undefined && mode === "presenting" && live.stream !== null && accepted === live.stream;
   // The presenter draws for everyone following; alone, the pen draws for this page only.
-  const drawing = usePresentDrawing(live, live !== undefined && mode !== "alone");
+  const drawing = usePresentDrawing(live, live !== undefined && mode !== "alone", established);
   const inking = mode === "following" ? null : tool;
   const atBody = at === null ? undefined : slides.find((one) => one.id === at.slideId)?.body;
   const slidePolls = presentPollsOf(atBody);
-  usePresentPollsOpen(
-    live,
-    live !== undefined && mode === "presenting",
-    at?.slideId ?? null,
-    slidePolls,
-  );
   const pollsHere =
     at === null ? [] : presentPollsWith(slidePolls, live?.audience?.polls ?? [], at.slideId);
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -316,7 +315,7 @@ export function SlidePresent({
       <PresentPollsHost
         polls={pollsHere}
         onPoll={(state, change) =>
-          live.poll?.({
+          void live.poll?.({
             slideId: state.slideId,
             pollId: state.pollId,
             options: state.options,
@@ -631,12 +630,19 @@ export function SlidePresent({
 
   const laserShown = laserOn ? laser : null;
   const announce = useStableCallback((to: PresentAt, laserAt: SlidePoint | null) => {
+    const sentOn = live?.stream ?? null;
     void live?.present(to, laserAt, false).then((answer) => {
+      if (answer === "ok") setAccepted(sentOn);
       if (answer !== "taken") return;
       setMode("following");
       setClaimed(false);
       setLiveNotice("Someone else is presenting these slides");
     });
+  });
+  usePresentPollsOpen(live, established, at?.slideId ?? null, slidePolls, () => {
+    setAccepted(null);
+    const from = here();
+    if (from !== null) announce(from, null);
   });
   const stream = live?.stream ?? null;
   const announcing = live !== undefined && mode === "presenting";
@@ -679,8 +685,10 @@ export function SlidePresent({
   const takeOver = useStableCallback(() => {
     const from = here();
     if (live === undefined || from === null) return;
+    const sentOn = live.stream;
     void live.present(from, null, true).then((answer) => {
       if (answer !== "ok") return;
+      setAccepted(sentOn);
       setMode("presenting");
       setAway(false);
       setFollowed(null);

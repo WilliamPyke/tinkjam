@@ -269,6 +269,12 @@ export interface PresentAt {
   readonly step: number;
 }
 
+/**
+ * What the board answered a presenting request: taken, refused as someone else presents, refused
+ * as this page does not present the deck (yet), or lost.
+ */
+export type PresentAnswer = "ok" | "taken" | "not_presenting" | "failed";
+
 const SECTION_START = /<section\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
 
 /** Whether the page's `<section>` says to leave it out: `data-tj-skip`, unless it says "false". */
