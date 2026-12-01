@@ -3688,9 +3688,9 @@ describe("selecting several cards", () => {
     { name: "nothing when all of it is copied", kinds: [undefined, "task"], cards: 0, said: null },
     {
       name: "what it left out, in one sentence",
-      kinds: [undefined, "artifact", "comment", "thread", "code"],
+      kinds: [undefined, "artifact", "comment", "thread", "code", "pull-request"],
       cards: 0,
-      said: "Artifacts, comment threads, agent boxes and code windows are not copied.",
+      said: "Comment threads, agent boxes, code windows and pull request windows are not copied.",
     },
     {
       name: "the room's cards",
@@ -4400,6 +4400,15 @@ describe("boardMenuEntries", () => {
       "copy-link",
     ]);
     expect(boardMenuEntries({ kind: "card", note: evesBox }, guest)).toEqual(["connect"]);
+    // A section copies with what is in it, and a page or slide with its page.
+    for (const note of [
+      { id: "s", text: "Plan", x: 0, y: 0, section: true as const },
+      { id: "p", text: "Page", x: 0, y: 0, kind: "artifact" as const },
+    ]) {
+      expect(boardMenuEntries({ kind: "card", note }, guest)).toEqual(
+        expect.arrayContaining(["duplicate", "copy"]),
+      );
+    }
     expect(boardMenuEntries({ kind: "card", note: evesLink }, looker)).toEqual(["copy-link"]);
     // Only whoever made the board says where new visitors start.
     expect(

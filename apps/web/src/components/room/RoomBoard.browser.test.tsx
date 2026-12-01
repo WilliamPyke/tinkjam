@@ -3416,3 +3416,151 @@ describe("RoomBoard guide", () => {
     );
   });
 });
+
+describe("RoomBoard copy and paste", () => {
+  const headerIn = (container: HTMLElement, id: string) => {
+    const element = container.querySelector(`[data-board-item="note:${id}"] > div`);
+    if (element === null) throw new Error(`The board did not draw note ${id}`);
+    return element;
+  };
+  const sent = <Type extends RoomBoardChange["type"]>(
+    onChange: { mock: { calls: Array<[RoomBoardChange]> } },
+    type: Type,
+  ) =>
+    onChange.mock.calls.flatMap(([change]) =>
+      change.type === type ? [change as Extract<RoomBoardChange, { type: Type }>] : [],
+    );
+  const clip = (surface: Element, type: "copy" | "cut" | "paste", data: DataTransfer) =>
+    surface.dispatchEvent(
+      new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  const slide = (id: string, title: string, x: number): RoomBoardNote => ({
+    id,
+    text: "",
+    x,
+    y: 100,
+    kind: "artifact",
+    size: BOARD_SLIDE_CARD_SIZE,
+    artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
+  });
+
+  it("copies a section with its notes and their line, and pastes them in another browser", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard(
+      [
+        { id: "frame", text: "Plan", x: 0, y: 0, section: true, size: { w: 500, h: 400 } },
+        { id: "a", text: "In", x: 40, y: 80 },
+        { id: "b", text: "Also in", x: 280, y: 80 },
+        { id: "out", text: "Out", x: 700, y: 100 },
+      ],
+      undefined,
+      { edges: [{ id: "e", from: "note:a", to: "note:b", shape: "elbow" }] },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "frame"), { position: { x: 400, y: 10 } });
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    const copied = new DataTransfer();
+    clip(surface, "copy", copied);
+    expect(copied.getData("text/plain")).toBe("Plan\n\nIn\n\nAlso in");
+    // Another browser gets only the HTML form, with none of this one's own copy behind it.
+    const elsewhere = new DataTransfer();
+    elsewhere.setData("text/html", copied.getData("text/html"));
+    elsewhere.setData("text/plain", "Plan In Also in");
+    clip(surface, "paste", elsewhere);
+    await vi.waitFor(() => expect(sent(onChange, "edge.put")).toHaveLength(1));
+    const [section, a, b, ...rest] = sent(onChange, "note.put");
+    expect(rest).toEqual([]);
+    expect(section).toMatchObject({ text: "Plan", section: true, size: { w: 500, h: 400 } });
+    expect([a?.text, b?.text]).toEqual(["In", "Also in"]);
+    if (section === undefined || a === undefined || b === undefined) return;
+    // Each keeps its place in the section, so it is in the new one.
+    expect([a.x - section.x, a.y - section.y, b.x - section.x, b.y - section.y]).toEqual([
+      40, 80, 280, 80,
+    ]);
+    expect(sent(onChange, "edge.put")[0]).toMatchObject({
+      from: `note:${a.noteId}`,
+      to: `note:${b.noteId}`,
+      shape: "elbow",
+    });
+    await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+  });
+
+  it("pastes a copied deck as a deck in the same order, and one undo takes all of it back", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_100, h: 420 } },
+      slide("b", "Who it is for", 540),
+      slide("a", "Launch", 32),
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "deck"), { position: { x: 600, y: 10 } });
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    const copied = new DataTransfer();
+    clip(surface, "copy", copied);
+    clip(surface, "paste", copied);
+    await vi.waitFor(() => expect(sent(onChange, "artifact.write")).toHaveLength(2));
+    const puts = sent(onChange, "note.put");
+    expect(puts.map((put) => [put.text, put.section, put.kind, put.slide])).toEqual([
+      ["Pitch", true, undefined, undefined],
+      ["", undefined, "artifact", true],
+      ["", undefined, "artifact", true],
+    ]);
+    const [, first, second] = puts;
+    expect((first?.x ?? 0) < (second?.x ?? 0)).toBe(true);
+    const writes = sent(onChange, "artifact.write");
+    expect(writes.map((write) => write.noteId)).toEqual([first?.noteId, second?.noteId]);
+    expect(writes[0]?.body).toContain("Launch");
+    expect(writes[1]?.body).toContain("Who it is for");
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        sent(onChange, "note.remove")
+          .map((remove) => remove.noteId)
+          .toSorted(),
+      ).toEqual(puts.map((put) => put.noteId).toSorted()),
+    );
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(sent(onChange, "artifact.write")).toHaveLength(4));
+    expect(sent(onChange, "artifact.write")[2]?.body).toContain("Launch");
+  });
+
+  it("cuts with Ctrl+X: copies, deletes, and one undo puts the cards back", async () => {
+    const board = renderBoard([
+      { id: "a", text: "First", x: 0, y: 0 },
+      { id: "b", text: "Second", x: 300, y: 0 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "a"));
+    await userEvent.click(headerIn(screen.container, "b"), { modifiers: ["Shift"] });
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    const cut = new DataTransfer();
+    clip(surface, "cut", cut);
+    expect(cut.getData("text/plain")).toBe("First\n\nSecond");
+    await vi.waitFor(() =>
+      expect(
+        sent(onChange, "note.remove")
+          .map(({ noteId }) => noteId)
+          .toSorted(),
+      ).toEqual(["a", "b"]),
+    );
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        sent(onChange, "note.put")
+          .map(({ noteId }) => noteId)
+          .toSorted(),
+      ).toEqual(["a", "b"]),
+    );
+    clip(surface, "paste", cut);
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(4));
+    expect(
+      sent(onChange, "note.put")
+        .slice(2)
+        .map(({ text }) => text),
+    ).toEqual(["First", "Second"]);
+  });
+});

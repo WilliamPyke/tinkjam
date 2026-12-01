@@ -75,6 +75,7 @@ import {
   boardViewLinkOf,
   copyCloudBoard,
   renameCloudBoard,
+  copyCloudBoardPictures,
   uploadCloudBoardPicture,
 } from "~/guest/cloudBoards";
 import { cloudDeckHistory } from "~/guest/cloudDeckHistory";
@@ -1218,6 +1219,9 @@ function GuestThreadSession({
               viewOnly={viewOnly}
               uploadSlidePicture={
                 cloud && !viewOnly ? (image) => uploadCloudBoardPicture(share, image) : undefined
+              }
+              copySlidePictures={
+                cloud && !viewOnly ? (pages) => copyCloudBoardPictures(share, pages) : undefined
               }
               presentLinks={
                 cloud

@@ -1,4 +1,5 @@
 import {
+  CLOUD_BOARD_PICTURE_COPY_MAX,
   CLOUD_BOARD_PICTURE_MAX_BYTES,
   CLOUD_BOARD_PICTURES_ROUTE,
   type RoomBoard,
@@ -117,6 +118,19 @@ export function pictureChunks(bytes: Uint8Array): ReadonlyArray<Uint8Array> {
     chunks.push(bytes.slice(at, at + PICTURE_CHUNK_BYTES));
   }
   return chunks;
+}
+
+/**
+ * The images of board `from` that a paste on board `to` asks to keep: each id once, as many as
+ * one request takes. Null when `from` is no board, or is `to` itself.
+ */
+export function picturesToCopy(
+  from: string,
+  to: string,
+  ids: ReadonlyArray<string>,
+): ReadonlyArray<string> | null {
+  if (!isShareId(from) || from === to) return null;
+  return [...new Set(ids)].filter(isPictureId).slice(0, CLOUD_BOARD_PICTURE_COPY_MAX);
 }
 
 /** A copied board's cards, naming the copy's images where they named the source's. */

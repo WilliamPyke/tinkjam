@@ -108,12 +108,31 @@ notes at once, and has:
 
 - **Tidy**, which lines the selected cards up in an even grid from where the top-left one was, in
   the order you read them, moving it right or down only as far as it takes to clear other cards.
-- **Duplicate** (or Ctrl+D, Cmd+D on a Mac), which copies the selected notes, tasks and links next
-  to them as your own cards and selects the copies. Agent boxes, artifacts, code and pull request
-  windows, comment threads and sections are not copied, and the board says so. Ctrl+C then Ctrl+V (Cmd on a Mac) does the same, placing the copies at
-  your pointer, on this board or another one open in the same browser. Pasting text copied anywhere else makes a note of it, and pasting a link makes a
-  link card.
+- **Duplicate** (or Ctrl+D, Cmd+D on a Mac), which copies the selected cards next to them as your
+  own cards and selects the copies.
 - **Group in a section**, which puts a section around them where they are.
+
+Ctrl+C then Ctrl+V (Cmd on a Mac) copies the same way, placing the copies at your pointer, or in
+the middle of the view when the pointer is off the board; paste again and the next copies go
+beside the last. It works on this board or another one, in another tab or another browser.
+Ctrl+X cuts: it copies, then deletes what you copied that you may delete. One Undo takes back a
+whole paste, duplicate or cut.
+
+- Notes, tasks, links, sections, pages and slides are copied. A section comes with the cards in
+  it, each in its place; select only some cards in a section to copy just those. A line between
+  two copied cards comes too. Copies are new cards: a task starts afresh, and a page or slide has
+  only what it shows now, without its earlier versions, comments or who asked an agent for it.
+- A deck copied as a section pastes as a deck, slides in the same order and in their own look.
+  Polls on pasted slides start with no answers. Images on slides pasted on another board in the
+  cloud are kept with that board too, up to 30 a minute; any beyond that, or on a board hosted on
+  someone's computer, still show but go when the board they came from is deleted.
+- Agent boxes, code and pull request windows (live views of someone's computer), and comment
+  threads and comments on replies (conversations) are not copied, and the board says what it left
+  out. A cut leaves cards that are someone else's, and pages Undo could not bring back.
+- A board takes 50 cards, 24 pages and 200 slides. When a paste does not all fit, the board says
+  how many came in and why the rest did not. A very large copy, such as most of a board's pages,
+  pastes only in the browser it was copied in.
+- Pasting text copied anywhere else makes a note of it, and pasting a link makes a link card.
 
 Delete (or Backspace) removes the selected cards you may delete after you confirm; cards that are
 someone else's stay, and the board says how many it left. Escape or **Clear** ends the selection.

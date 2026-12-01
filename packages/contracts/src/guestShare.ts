@@ -2802,3 +2802,23 @@ export const CLOUD_BOARD_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 export const CLOUD_BOARD_PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const CloudBoardPictureResult = Schema.Struct({ src: TrimmedNonEmptyString });
 export type CloudBoardPictureResult = typeof CloudBoardPictureResult.Type;
+
+/**
+ * Keeps images of board `from` with this one (`?share=`), under the same ids, for slides pasted
+ * here from there: POST, signed by someone who can change this board, with the limits of an
+ * upload. An image's address is all it takes to read it, so having one is all it takes to copy it.
+ * Answered as `CloudBoardPictureCopyResult`: the ids this board now keeps.
+ */
+export const CLOUD_BOARD_PICTURE_COPY_ROUTE = `${CLOUD_BOARD_ROUTE}/picture-copies`;
+export const CLOUD_BOARD_PICTURE_COPY_MAX = 50;
+export const CloudBoardPictureCopyRequest = Schema.Struct({
+  from: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  ids: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(32))).check(
+    Schema.isMaxLength(CLOUD_BOARD_PICTURE_COPY_MAX),
+  ),
+});
+export type CloudBoardPictureCopyRequest = typeof CloudBoardPictureCopyRequest.Type;
+export const CloudBoardPictureCopyResult = Schema.Struct({
+  ids: Schema.Array(TrimmedNonEmptyString),
+});
+export type CloudBoardPictureCopyResult = typeof CloudBoardPictureCopyResult.Type;

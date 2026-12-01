@@ -1,4 +1,8 @@
-import { CLOUD_BOARD_PICTURE_MAX_BYTES, type RoomBoard } from "@t3tools/contracts";
+import {
+  CLOUD_BOARD_PICTURE_COPY_MAX,
+  CLOUD_BOARD_PICTURE_MAX_BYTES,
+  type RoomBoard,
+} from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,6 +16,7 @@ import {
   picturePath,
   pictureResponse,
   picturesIn,
+  picturesToCopy,
   pictureTypeOf,
   withPicturesMoved,
   type PictureIndex,
@@ -113,6 +118,16 @@ describe("picture addresses", () => {
     const moved = withPicturesMoved(board, SHARE, COPY);
     expect([...picturesIn(moved, SHARE)]).toEqual([]);
     expect([...picturesIn(moved, COPY)].sort()).toEqual([id, other].sort());
+  });
+
+  it("copies another board's images to a paste's board: each once, real ids, at most 50", () => {
+    const id = makePictureId();
+    expect(picturesToCopy(SHARE, COPY, [id, id, "../x", "short"])).toEqual([id]);
+    const many = Array.from({ length: 60 }, () => makePictureId());
+    expect(picturesToCopy(SHARE, COPY, many)).toEqual(many.slice(0, CLOUD_BOARD_PICTURE_COPY_MAX));
+    // Not from itself, and only from a board.
+    expect(picturesToCopy(COPY, COPY, [id])).toBeNull();
+    expect(picturesToCopy("..", COPY, [id])).toBeNull();
   });
 });
 

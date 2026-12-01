@@ -51,6 +51,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "The slide editor saves while you type. If the browser closes before a change is kept, the slide offers it back the next time you open it on that computer.",
       "If a deck is restored while your agent is working on it, the agent's reply is not applied over the restored slides, and you are told.",
       "A board holds 50 people. When it is full, someone new takes the oldest seat that was never used. On the Board paper theme, gradients now follow the theme.",
+      "Copy a section and everything in it comes along, with the lines between the cards. Slides and pages copy too, and a deck pastes as a deck. Ctrl+X cuts. What you copy pastes in another browser or on another computer.",
+      "Tinkjam now names Claude, Codex, Grok and Gemini as the agents you can bring.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

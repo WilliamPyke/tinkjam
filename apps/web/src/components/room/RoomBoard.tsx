@@ -180,6 +180,8 @@ import {
   boardBounds,
   boardBoxColumn,
   boardDuplicates,
+  boardNoteRect,
+  isBoardCopyable,
   boardCentreSpot,
   boardKeyEditsNote,
   type BoardMenuEntry,
@@ -415,7 +417,20 @@ import {
 import { BoardPromptBox } from "./RoomBoardPrompt";
 import { useBoardBringIn } from "./BoardBringIn";
 import { boardLinkTextWithSnapshot } from "./boardSnapshot.logic";
-import { boardCopyOf, boardPastedCopies, rememberBoardCopy } from "./boardClipboard";
+import {
+  type BoardCopy,
+  type BoardPasteData,
+  type BoardPastePlan,
+  type BoardRoomLeft,
+  boardClipOf,
+  boardCopyOfSelection,
+  boardPasteDataOf,
+  boardPastePlan,
+  boardPasteSaid,
+  readBoardClipboard,
+  rememberBoardCopy,
+  writeBoardClipEvent,
+} from "./boardClipboard";
 import { useBoardPower } from "./BoardPower";
 import { boardKeyLabel } from "./boardShortcuts";
 import { BoardPlan, BoardViewSwitch, useBoardViewMode } from "./BoardPlan";
@@ -558,6 +573,7 @@ import {
 import { slideCommentsLink } from "./slides/slideCommentsLink";
 import { SLIDE_RESTORED_SINCE, type SlideDeckHistory } from "./slides/slideHistory.logic";
 import type { SlidePictureUpload } from "./slides/slidePicture";
+import { slidePageRenewed } from "./slides/slidePoll.logic";
 import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
 import { slideDefaultPage } from "./slides/slideLayouts";
 import { SlideStarterItem } from "./slides/SlideStarterItem";
@@ -1312,6 +1328,7 @@ export function RoomBoard({
   presentLinks,
   marksStart,
   uploadSlidePicture,
+  copySlidePictures,
   slideHistory,
 }: {
   readonly title: string;
@@ -1464,6 +1481,13 @@ export function RoomBoard({
   readonly cloud?: RoomBoardCloud | undefined;
   /** Keeps an image file with the board for a slide; absent where slides take image addresses only. */
   readonly uploadSlidePicture?: SlidePictureUpload | undefined;
+  /**
+   * Pages pasted from another board with their images kept with this one; null when they name
+   * none to bring. Absent where images are not kept with the board.
+   */
+  readonly copySlidePictures?:
+    | ((pages: ReadonlyArray<string>) => Promise<ReadonlyArray<string>> | null)
+    | undefined;
   /** A deck's saved versions, by `ROOM_LOOSE_DECK` or its section's id; absent where none are kept. */
   readonly slideHistory?: ((deckId: string) => SlideDeckHistory) | undefined;
   /**
@@ -1511,6 +1535,8 @@ export function RoomBoard({
   const gestureFrom = useRef(new Map<string, BoardValue>());
   const batch = useRef<Array<BoardStep> | null>(null);
   const deletedSlideBodies = useRef(new Map<string, string>());
+  // Pages pasted here, which undo can take off and redo write again, as slides.
+  const pastedPages = useRef(new Set<string>());
   // A slide written here shows at once, until the board brings any newer version of it.
   const [slideDrafts, setSlideDrafts] = useState<
     ReadonlyMap<
@@ -2369,7 +2395,8 @@ export function RoomBoard({
     typingSaves.current.set(key, pending);
   };
   const slideContentRestorable = (note: RoomBoardNote) =>
-    note.artifact?.body !== undefined && isBoardSlide(note.artifact.body);
+    note.artifact?.body !== undefined &&
+    (isBoardSlide(note.artifact.body) || pastedPages.current.has(note.id));
   const noteRestorable = (note: RoomBoardNote) =>
     boardNoteRestorable(note) || slideContentRestorable(note);
   // `after` names the queue a change waits in: a line to a new card goes once the card is there.
@@ -2870,14 +2897,16 @@ export function RoomBoard({
       if (target.kind !== "note" || from === null || to !== null) continue;
       const note = shown.notes.find((candidate) => candidate.id === target.id);
       const body = slideDrafts.get(target.id)?.body ?? note?.artifact?.body;
-      if (body !== undefined && isBoardSlide(body)) {
+      if (body !== undefined && (isBoardSlide(body) || pastedPages.current.has(target.id))) {
         deletedSlideBodies.current.set(target.id, body);
       }
     }
     const restoredSlides = travelled.flatMap(({ target, from, to }) => {
       if (target.kind !== "note" || from !== null || to === null || !("text" in to)) return [];
       const body = deletedSlideBodies.current.get(target.id) ?? to.artifact?.body;
-      return body !== undefined && isBoardSlide(body) ? [{ id: target.id, body }] : [];
+      return body !== undefined && (isBoardSlide(body) || pastedPages.current.has(target.id))
+        ? [{ id: target.id, body }]
+        : [];
     });
     const queues = boardHistoryQueues(changes);
     withFlag(unrecorded, () => {
@@ -2886,7 +2915,9 @@ export function RoomBoard({
     if (onChange !== undefined) {
       for (const { id, body } of restoredSlides) {
         deletedSlideBodies.current.delete(id);
-        setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+        if (isBoardSlide(body)) {
+          setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+        }
         const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
         void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
       }
@@ -4007,53 +4038,98 @@ export function RoomBoard({
     );
   };
   const selectedNotes = selectedItems.flatMap(({ value }) => ("id" in value ? [value] : []));
-  const canDuplicate =
-    canEdit && cards === undefined && boardDuplicates(selectedNotes, viewer, () => "").length > 0;
-  // The notes, tasks and links of a selection Duplicate copies, each as it is drawn now.
-  const copiesOf = (notes: ReadonlyArray<RoomBoardNote>) =>
-    boardDuplicates(notes, viewer, randomUUID).flatMap((copy) => {
-      const element = drawnItem(noteRef(copy.from));
-      return element === null ? [] : [{ ...copy, rect: drawnRect(element) }];
+  const canDuplicate = canEdit && cards === undefined && selectedNotes.some(isBoardCopyable);
+  // The cards drawn over a section, as a section's drag carries them.
+  const sectionContents = (section: RoomBoardNote) => {
+    const key = noteRef(section.id);
+    const element = drawnItem(key);
+    if (element === null) return [];
+    const items = [
+      ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
+        "[data-board-item]:not([data-board-pin])",
+      ) ?? []),
+    ].map((item) => ({ ref: item.dataset.boardItem ?? "", rect: drawnRect(item) }));
+    return boardItemsCentredIn(items, drawnRect(element), key).flatMap((ref) =>
+      ref.startsWith("note:") ? [ref.slice("note:".length)] : [],
+    );
+  };
+  // What the selection copies, with what is in its sections, each card as it is drawn now.
+  const copyOfSelection = () =>
+    boardCopyOfSelection({
+      board: shown,
+      selected: selectedNotes,
+      inSection: sectionContents,
+      rectOf: (id) => {
+        const element = drawnItem(noteRef(id));
+        return element === null ? null : drawnRect(element);
+      },
+      pageOf: (note) => slideBodyOf(note) ?? roomArtifactSource(shown, note.id)?.artifact?.body,
     });
-  // Copies land together and become the selection: pasted, clear of every card near `around`;
-  // duplicated, right of the originals, stepping down past the cards already there.
-  const landCopies = (
-    made: ReadonlyArray<{ readonly note: RoomBoardNote; readonly rect: BoardRect }>,
-    around?: BoardPoint,
+  const roomLeft = (): BoardRoomLeft => ({
+    cards: ROOM_BOARD_MAX_NOTES - usage.cards,
+    pages: ROOM_BOARD_MAX_ARTIFACTS - usage.pages,
+    slides: ROOM_BOARD_MAX_SLIDES - usage.slides,
+    characters: ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown,
+    lines: ROOM_BOARD_MAX_EDGES - edges.length,
+  });
+  // Pasted or duplicated cards land together, clear of the cards there (and of sections, when
+  // they bring one), with their pages, their lines, and say what did not fit: one undo step.
+  const landPaste = (
+    plan: BoardPastePlan,
+    place: (bounds: BoardRect, taken: ReadonlyArray<BoardRect>) => BoardPoint,
   ) => {
-    const copies = made.slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - roomBoardUsage(shown).cards));
-    const bounds = boardBounds(copies.map(({ rect }) => rect));
-    if (!canEdit || bounds === null) return;
-    const spot =
-      around === undefined
-        ? boardDuplicateSpot(bounds, takenRects())
-        : placeBoardItem({ w: bounds.width, h: bounds.height }, around, takenRects());
-    for (const { note } of copies) {
-      const value = settleBoardValue({
-        ...note,
-        x: note.x + spot.x - bounds.x,
-        y: note.y + spot.y - bounds.y,
-      });
-      send({ kind: "note", id: note.id }, value);
+    const bounds = boardBounds(plan.cards.map(({ rect }) => rect));
+    const said = boardPasteSaid(plan);
+    if (said !== null) {
+      toastManager.add({ type: "info", title: said.title, description: said.description });
     }
-    setSelection(new Set(copies.map(({ note }) => noteRef(note.id))));
+    if (!canEdit || onChange === undefined || bounds === null) return;
+    const sections = plan.cards.some(({ note }) => note.section === true)
+      ? shown.notes.filter((note) => note.section === true).map(boardNoteRect)
+      : [];
+    const spot = place(bounds, [...takenRects(), ...sections]);
+    const dx = spot.x - bounds.x;
+    const dy = spot.y - bounds.y;
+    for (const { note, page } of plan.cards) {
+      send(
+        { kind: "note", id: note.id },
+        settleBoardValue({ ...note, x: note.x + dx, y: note.y + dy }),
+      );
+      if (page === undefined) continue;
+      if (isBoardSlide(page)) {
+        setSlideDrafts((drafts) => new Map(drafts).set(note.id, { body: page, base: undefined }));
+      } else pastedPages.current.add(note.id);
+      const change: RoomBoardChange = { type: "artifact.write", noteId: note.id, body: page };
+      void queueChange(noteRef(note.id), (retry) => onChange(change, retry), change);
+    }
+    for (const line of plan.lines) {
+      const queue = boardChangeQueueKey(shown, { kind: "edge", id: line.id }, line);
+      send({ kind: "edge", id: line.id }, line, [queue, line.from, line.to]);
+    }
+    setSelection(new Set(plan.cards.map(({ note }) => noteRef(note.id))));
     reveal({ ...spot, width: bounds.width, height: bounds.height }, true);
   };
   // Copying a mixed selection says what it left out, as Delete does.
-  const sayCopied = (copied: number) => {
-    const skipped = boardCopySkipped(
-      selectedNotes,
+  const copySkipped = (considered: ReadonlyArray<RoomBoardNote>) =>
+    boardCopySkipped(
+      considered,
       selectedItems.filter(({ target }) => target.kind === "card").length,
     );
+  const sayCopied = (considered: ReadonlyArray<RoomBoardNote>, copied: number) => {
+    const skipped = copySkipped(considered);
     if (skipped !== null) {
       toastManager.add({ type: "info", title: `Copied ${copied}`, description: skipped });
     }
   };
   const duplicateSelection = () => {
     if (!canDuplicate) return;
-    const copies = copiesOf(selectedNotes);
-    landCopies(copies);
-    sayCopied(copies.length);
+    const { copy, considered } = copyOfSelection();
+    if (copy.cards.length === 0) return;
+    sayCopied(considered, copy.cards.length);
+    landPaste(
+      boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
+      boardDuplicateSpot,
+    );
   };
   /** A blank note of the same kind, paint and size just right of `note`, selected; null if none fits. */
   const addNextNote = (note: RoomBoardNote) => {
@@ -4085,22 +4161,71 @@ export function RoomBoard({
     );
     return { x: within.x + within.width / 2, y: within.y + within.height / 2 };
   };
-  /** Copies the selection's notes, tasks and links, saying what it left out; null if none. */
-  const copyCards = () => {
-    const copies = canDuplicate ? copiesOf(selectedNotes) : [];
-    if (copies.length === 0) return null;
-    const text = copies.map(({ note }) => boardNoteMessage(note)).join("\n\n");
-    rememberBoardCopy(text, copies);
-    sayCopied(copies.length);
-    return text;
+  /** Copies the selection's cards, saying what it left out: the forms to put on the clipboard. */
+  const copyCards = (say = true) => {
+    const copying = canDuplicate ? copyOfSelection() : null;
+    if (copying === null || copying.copy.cards.length === 0) return null;
+    if (say) sayCopied(copying.considered, copying.copy.cards.length);
+    return {
+      forms: rememberBoardCopy(copying.copy),
+      copied: copying.copied,
+      skipped: copySkipped(copying.considered),
+    };
   };
   const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
     // Text someone selected on a card or in a field is theirs to copy.
     if (!isBoardKey(event.target) || !window.getSelection()?.isCollapsed) return;
-    const text = copyCards();
-    if (text === null) return;
+    const copied = copyCards();
+    if (copied === null) return;
     event.preventDefault();
-    event.clipboardData.setData("text/plain", text);
+    writeBoardClipEvent(event.clipboardData, copied.forms);
+  };
+  // A cut copies, then deletes what was copied that this person may delete and Undo can put back.
+  const cutSelection = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (!isBoardKey(event.target) || !window.getSelection()?.isCollapsed) return;
+    const copied = copyCards(false);
+    if (copied === null) return;
+    event.preventDefault();
+    writeBoardClipEvent(event.clipboardData, copied.forms);
+    const theirs = copied.copied.filter((note) => !isRoomCardOwnedBy(note, viewer));
+    const kept = copied.copied.filter(
+      (note) => isRoomCardOwnedBy(note, viewer) && !noteRestorable(note),
+    );
+    const going = copied.copied.filter(
+      (note) => isRoomCardOwnedBy(note, viewer) && noteRestorable(note),
+    );
+    const steps =
+      going.length === 0
+        ? undefined
+        : removeNotes(
+            going.map(({ id }) => id),
+            "quietly",
+          );
+    const left = [
+      theirs.length === 0
+        ? null
+        : `Left ${theirs.length} that ${theirs.length === 1 ? "is" : "are"} someone else's.`,
+      kept.length === 0
+        ? null
+        : `Left ${kept.length} ${kept.length === 1 ? "page" : "pages"}: Undo could not bring ${kept.length === 1 ? "it" : "them"} back. Delete ${kept.length === 1 ? "it" : "them"} instead.`,
+      copied.skipped,
+    ].filter((line) => line !== null);
+    const toast = toastManager.add({
+      type: "info",
+      title: going.length === 0 ? "Copied, nothing cut" : `Cut ${going.length}`,
+      ...(left.length === 0 ? {} : { description: left.join(" ") }),
+      ...(steps === undefined
+        ? {}
+        : {
+            actionProps: {
+              children: "Undo",
+              onClick: () => {
+                toastManager.close(toast);
+                undoDeletion(steps);
+              },
+            },
+          }),
+    });
   };
   // The part of the board people see, clear of the chrome floating over it.
   const seenRect = (): BoardRect => {
@@ -4129,21 +4254,43 @@ export function RoomBoard({
    * Puts what was copied on the board at `pointer` when it points into view, else mid-view, clear
    * of every card, and selects it; says whether it took it.
    */
-  const pasteText = (text: string, pointer: BoardPoint | null): boolean => {
+  const pasteData = (data: BoardPasteData, pointer: BoardPoint | null): boolean => {
     if (!canEdit) return false;
-    const own = boardCopyOf(text);
-    if (own !== null) {
-      const bounds = boardBounds(own.map(({ rect }) => rect));
-      const spot =
-        bounds === null ? null : pointedSpot({ w: bounds.width, h: bounds.height }, pointer);
-      landCopies(
-        boardPastedCopies(own, viewer, randomUUID),
-        spot === null || bounds === null
-          ? undefined
-          : { x: spot.x + bounds.width / 2, y: spot.y + bounds.height / 2 },
-      );
+    const copy = cards === undefined ? boardClipOf(data) : null;
+    if (copy === null) return pasteText(data.text, pointer);
+    const pages = copy.cards.flatMap(({ page }) => (page === undefined ? [] : [page]));
+    const brought = pages.length === 0 ? null : (copySlidePictures?.(pages) ?? null);
+    if (brought === null) {
+      pasteCopy(copy, pointer);
       return true;
     }
+    void brought.then(
+      (moved) => {
+        let at = 0;
+        pasteCopy(
+          {
+            ...copy,
+            cards: copy.cards.map((card) =>
+              card.page === undefined ? card : { ...card, page: moved[at++] ?? card.page },
+            ),
+          },
+          pointer,
+        );
+      },
+      () => pasteCopy(copy, pointer),
+    );
+    return true;
+  };
+  // Lands after any images were brought, so it reads the board as it is then.
+  const pasteCopy = useStableCallback((copy: BoardCopy, pointer: BoardPoint | null) =>
+    landPaste(
+      boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
+      (bounds, taken) =>
+        boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
+    ),
+  );
+  const pasteText = (text: string, pointer: BoardPoint | null): boolean => {
+    if (!canEdit) return false;
     const url = boardUrlIn(text);
     // A pull request pasted on a room's board shows itself, live, instead of as a plain link.
     const pullRequest =
@@ -4179,8 +4326,8 @@ export function RoomBoard({
     atPointer === true && pointerOver.current ? lastPointer.current : null;
   const pasteOnBoard = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!isBoardKey(event.target)) return;
-    const text = event.clipboardData.getData("text/plain");
-    if (pasteText(text, pointerOver.current ? lastPointer.current : null)) event.preventDefault();
+    const data = boardPasteDataOf(event.clipboardData);
+    if (pasteData(data, pointerOver.current ? lastPointer.current : null)) event.preventDefault();
   };
   // A link dragged in from a browser tab or another app lands as a card where it is dropped. A
   // drop on a text field is that field's.
@@ -5730,7 +5877,9 @@ export function RoomBoard({
     for (const id of noteIds) {
       const note = shown.notes.find((candidate) => candidate.id === id);
       const body = slideDrafts.get(id)?.body ?? note?.artifact?.body;
-      if (body !== undefined && isBoardSlide(body)) deletedSlideBodies.current.set(id, body);
+      if (body !== undefined && (isBoardSlide(body) || pastedPages.current.has(id))) {
+        deletedSlideBodies.current.set(id, body);
+      }
     }
     const { edgeIds } = boardDeletion(shown, noteIds, noteRestorable);
     const sendDeletion = () => {
@@ -6099,10 +6248,9 @@ export function RoomBoard({
       paste: {
         label: "Paste",
         run: () =>
-          void readTextFromClipboard().then(
-            (text) => pasteText(text, at),
-            () => undefined,
-          ),
+          void readBoardClipboard().then((data) => {
+            if (data !== null) pasteData(data, at);
+          }),
       },
       "select-all": {
         label: "Select all",
@@ -6123,8 +6271,14 @@ export function RoomBoard({
         label: "Copy",
         shortcut: boardKeyLabel({ key: "C", mod: true }, isMacPlatform(navigator.platform)),
         run: () => {
-          const text = copyCards();
-          if (text !== null) void writeTextToClipboard(text).catch(() => undefined);
+          const copied = copyCards();
+          if (copied === null) return;
+          const { html, text } = copied.forms;
+          void writeTextToClipboard(
+            text,
+            "text",
+            html === "" ? undefined : { "text/html": html },
+          ).catch(() => undefined);
         },
       },
       "start-here": {
@@ -7917,6 +8071,7 @@ export function RoomBoard({
             openMenu(event.clientX, event.clientY, ref);
           }}
           onCopy={copySelection}
+          onCut={cutSelection}
           onPointerUp={(event) => {
             if (!marquee.end(event)) pan.onPointerUp(event);
           }}

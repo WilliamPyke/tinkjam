@@ -6,6 +6,8 @@ import {
   CLOUD_BOARD_SHARING_ROUTE,
   CLOUD_BOARD_PEOPLE_REMOVE_ROUTE,
   CLOUD_BOARD_PEOPLE_ROLE_ROUTE,
+  CLOUD_BOARD_PICTURE_COPY_MAX,
+  CLOUD_BOARD_PICTURE_COPY_ROUTE,
   CLOUD_BOARD_PICTURES_ROUTE,
   CLOUD_BOARD_ROUTE,
   CLOUD_BOARD_TITLE_MAX_LENGTH,
@@ -13,6 +15,7 @@ import {
   CLOUD_BOARD_VIEW_ROUTE,
   CloudBoardCreateResult,
   CloudBoardLinkResult,
+  CloudBoardPictureCopyResult,
   CloudBoardPictureResult,
   GUEST_BOARD_ROUTE,
   GUEST_HANDOFF_ROUTE,
@@ -46,7 +49,8 @@ import {
   readSignedOutName,
   rememberSignedOutName,
 } from "./browserIdentity";
-import { cloudBoardsHost, cloudBoardsOrigin } from "./cloudBoardsHost";
+import { cloudPicturesElsewhere, cloudPicturesMoved } from "./cloudBoardPictures.logic";
+import { cloudBoardsHost, cloudBoardsHosts, cloudBoardsOrigin } from "./cloudBoardsHost";
 import {
   type JoinedGuestShare,
   guestShareEndpointOf,
@@ -68,6 +72,7 @@ const decodeHandoff = Schema.decodeUnknownOption(GuestHandoff);
 const decodeRedeemed = Schema.decodeUnknownOption(GuestRedeemResult);
 const decodeLinkResult = Schema.decodeUnknownOption(CloudBoardLinkResult);
 const decodePicture = Schema.decodeUnknownOption(CloudBoardPictureResult);
+const decodePictureCopy = Schema.decodeUnknownOption(CloudBoardPictureCopyResult);
 
 /**
  * The name to join a board under without asking: signed in, the account's own; signed out, the
@@ -349,6 +354,50 @@ export async function uploadCloudBoardPicture(
   } catch {
     return { problem: "Could not reach Tinkjam. Try again." };
   }
+}
+
+/**
+ * Pages pasted on a cloud board, naming the copies it now keeps of the images they showed from
+ * other boards; null when they show none. An image the board did not take keeps its address.
+ */
+export function copyCloudBoardPictures(
+  share: JoinedGuestShare,
+  pages: ReadonlyArray<string>,
+): Promise<ReadonlyArray<string>> | null {
+  const hosts = cloudBoardsHosts();
+  const elsewhere = cloudPicturesElsewhere(pages, share.shareId, hosts);
+  if (elsewhere.size === 0) return null;
+  return (async () => {
+    let now = pages;
+    for (const [from, ids] of elsewhere) {
+      for (let at = 0; at < ids.length; at += CLOUD_BOARD_PICTURE_COPY_MAX) {
+        try {
+          const response = await guestShareRequest(
+            guestShareEndpointOf(share),
+            CLOUD_BOARD_PICTURE_COPY_ROUTE,
+            {
+              init: {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  from,
+                  ids: ids.slice(at, at + CLOUD_BOARD_PICTURE_COPY_MAX),
+                }),
+              },
+            },
+          );
+          const kept = response.ok
+            ? Option.getOrNull(decodePictureCopy(await response.json().catch(() => null)))
+            : null;
+          if (kept === null) break;
+          now = cloudPicturesMoved(now, from, share.shareId, new Set(kept.ids), hosts);
+        } catch {
+          break;
+        }
+      }
+    }
+    return now;
+  })();
 }
 
 /** A short-lived token this person's own machine joins a cloud board with, or null. */

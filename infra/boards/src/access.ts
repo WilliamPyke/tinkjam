@@ -4,6 +4,7 @@ import {
   CLOUD_BOARD_OUTLINE_ROUTE,
   CLOUD_BOARD_PICTURE_MAX_BYTES,
   CLOUD_BOARD_PICTURES_ROUTE,
+  CLOUD_BOARD_PICTURE_COPY_ROUTE,
   CLOUD_BOARD_PEOPLE_REMOVE_ROUTE,
   CLOUD_BOARD_PEOPLE_ROLE_ROUTE,
   CLOUD_BOARD_ROUTE,
@@ -61,6 +62,8 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [GUEST_HANDOFF_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   // An image's own bytes, not JSON: only for someone who can change the board.
   [CLOUD_BOARD_PICTURES_ROUTE]: { method: "POST", maxBytes: CLOUD_BOARD_PICTURE_MAX_BYTES },
+  // Another board's images, by id, for slides pasted here: only for someone who can change it.
+  [CLOUD_BOARD_PICTURE_COPY_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   // A deck's saved versions: only for someone who can change the board.
   [CLOUD_DECK_HISTORY_ROUTE]: { method: "GET", maxBytes: 0 },
   [CLOUD_DECK_VERSION_ROUTE]: { method: "GET", maxBytes: 0 },

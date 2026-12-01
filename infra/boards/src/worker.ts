@@ -9,7 +9,10 @@ import {
   CLOUD_BOARD_COPY_ROUTE,
   CLOUD_BOARD_FRAME_CHECK_ROUTE,
   CLOUD_BOARD_PICTURES_ROUTE,
+  CLOUD_BOARD_PICTURE_COPY_ROUTE,
   type CloudBoardPictureResult,
+  CloudBoardPictureCopyRequest,
+  type CloudBoardPictureCopyResult,
   CloudBoardCopiesRequest,
   CloudBoardCopyRequest,
   type RoomBoard,
@@ -212,6 +215,7 @@ import {
   picturePath,
   pictureResponse,
   picturesIn,
+  picturesToCopy,
   withPicturesMoved,
   type PictureIndex,
   type PictureType,
@@ -303,6 +307,9 @@ const decodeLink = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardLi
 const decodeSharing = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardSharingRequest));
 const decodeRole = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardRoleRequest));
 const decodeCopies = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardCopiesRequest));
+const decodePictureCopy = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CloudBoardPictureCopyRequest),
+);
 const decodeCopy = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardCopyRequest));
 const decodeInvite = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ credential: Schema.String })),
@@ -1112,6 +1119,8 @@ export class BoardRoom extends DurableObject<Env> {
         return noContent();
       case CLOUD_BOARD_PICTURES_ROUTE:
         return this.addPicture(room, guest.id, new Uint8Array(await request.arrayBuffer()), url);
+      case CLOUD_BOARD_PICTURE_COPY_ROUTE:
+        return this.copyPictures(room, guest.id, await request.text());
       case CLOUD_BOARD_OUTLINE_ROUTE:
         return outlined(room);
       case STREAM_ROUTE:
@@ -2126,6 +2135,40 @@ export class BoardRoom extends DurableObject<Env> {
     const result: CloudBoardPictureResult = {
       src: `${url.origin}${picturePath(room.shareId, id)}`,
     };
+    return Response.json(result, { headers: NO_STORE });
+  }
+
+  /**
+   * Keeps another board's images here under the same ids, for slides pasted from it, one at a
+   * time and with an upload's limits; answers with the ids this board keeps now.
+   */
+  private async copyPictures(room: CloudRoom, guestId: GuestId, text: string): Promise<Response> {
+    const body = decodePictureCopy(text);
+    if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
+    const wanted = picturesToCopy(body.value.from, room.shareId, body.value.ids);
+    if (wanted === null) return failureResponse(roomFailure("bad_request"));
+    let index = await this.pictureIndex();
+    // The pasted slides name them, so none of them is the one let go to make room.
+    const named = new Set([...picturesIn((this.room ?? room).board, room.shareId), ...wanted]);
+    const kept: Array<string> = [];
+    for (const id of wanted) {
+      if (index[id] !== undefined) {
+        kept.push(id);
+        continue;
+      }
+      if (!allowRequest(this.recent, `picture:${guestId}`, PICTURE_RATE_LIMIT, Date.now())) break;
+      const picture = await boardOf(this.env, body.value.from).picture(id);
+      if (picture === null) continue;
+      const checked = checkNewPicture(index, picture.bytes, named);
+      if (Result.isFailure(checked)) {
+        if (checked.failure.reason === "limit") break;
+        continue;
+      }
+      await this.storePicture(index, id, checked.success.type, picture.bytes, checked.success.drop);
+      index = await this.pictureIndex();
+      kept.push(id);
+    }
+    const result: CloudBoardPictureCopyResult = { ids: kept };
     return Response.json(result, { headers: NO_STORE });
   }
 

@@ -3706,10 +3706,22 @@ export function boardDuplicateSpot(bounds: BoardRect, taken: ReadonlyArray<Board
 }
 
 /**
+ * Whether copying, cutting or duplicating takes a card: notes, tasks, links, sections and pages
+ * (slides too). Thread boxes, code windows and pull request windows are live views of someone's
+ * computer, and comment threads and comments on replies are conversations: they stay.
+ */
+export const isBoardCopyable = (note: RoomBoardNote): boolean =>
+  note.pinnedTo === undefined &&
+  (note.section === true ||
+    note.kind === undefined ||
+    note.kind === "task" ||
+    note.kind === "link" ||
+    note.kind === "artifact");
+
+/**
  * Copies of the notes, tasks and links among `notes`, each named by `newId`, as `viewer`'s own
- * (null for the owner), where the originals are: a task as not done and given to no one. Thread
- * boxes, artifacts, code windows, comment threads, comments on replies and sections are not
- * copied: what makes them is their conversation, content or what sits on them.
+ * (null for the owner), where the originals are: a task as not done and given to no one. What an
+ * Alt-drag leaves behind; copying and duplicating take sections and pages too.
  */
 export function boardDuplicates(
   notes: ReadonlyArray<RoomBoardNote>,
@@ -3749,10 +3761,9 @@ export function boardCopySkipped(
 ): string | null {
   const kinds = new Set<string>();
   for (const note of notes) {
-    if (note.section === true) kinds.add("Sections");
-    else if (note.pinnedTo !== undefined) kinds.add("Comments on replies");
+    if (note.section === true) continue;
+    if (note.pinnedTo !== undefined) kinds.add("Comments on replies");
     else if (note.kind === "thread") kinds.add("Agent boxes");
-    else if (note.kind === "artifact") kinds.add("Artifacts");
     else if (note.kind === "code") kinds.add("Code windows");
     else if (note.kind === "pull-request") kinds.add("Pull request windows");
     else if (note.kind === "comment") kinds.add("Comment threads");
@@ -4625,10 +4636,7 @@ export function boardMenuEntries(
   // Never copied or deleted, and never the board's: only its own actions.
   if (on.kind === "fixed-card") return entries;
   const notes = on.kind === "card" ? [on.note] : on.notes;
-  const copies =
-    rights.canEdit &&
-    rights.roomBoard &&
-    boardDuplicates(notes, rights.viewer, () => "").length > 0;
+  const copies = rights.canEdit && rights.roomBoard && notes.some(isBoardCopyable);
   if (on.kind === "card") {
     // Notes, tasks and sections have words anyone who may change the board can edit.
     add(

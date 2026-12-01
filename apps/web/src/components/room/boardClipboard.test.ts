@@ -1,36 +1,191 @@
-import { GuestId } from "@t3tools/contracts";
+import { GuestId, type RoomBoardNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { boardCopyOf, boardPastedCopies, rememberBoardCopy } from "./boardClipboard";
+import {
+  BOARD_CLIP_MAX_LENGTH,
+  type BoardCopy,
+  type BoardRoomLeft,
+  boardClipOf,
+  boardClipRead,
+  boardClipWrite,
+  boardCopyOfSelection,
+  boardPastePlan,
+  boardPasteSaid,
+  rememberBoardCopy,
+} from "./boardClipboard";
 import { boardBounds, boardPointedSpot } from "./roomBoard.logic";
 
 const maya = GuestId.make("maya");
 const sam = GuestId.make("sam");
-const copies = [
-  {
-    note: { id: "a", text: "First", x: 100, y: 100, guestId: maya, color: "pink" as const },
-    rect: { x: 100, y: 100, width: 200, height: 150 },
-  },
-  {
-    note: { id: "b", text: "Second", x: 400, y: 100, kind: "task" as const },
-    rect: { x: 400, y: 100, width: 192, height: 184 },
-  },
-];
+const slide = (words: string) =>
+  `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${words}</title></head><body><section>${words}</section></body></html>`;
+const ROOM: BoardRoomLeft = {
+  cards: 50,
+  pages: 24,
+  slides: 200,
+  characters: 1_000_000,
+  lines: 100,
+};
 
-describe("pasting copied cards", () => {
-  it("makes them new cards of whoever pastes them, as they were copied", () => {
-    let next = 0;
-    const newId = () => `new-${(next += 1)}`;
-    expect(boardPastedCopies(copies, sam, newId).map(({ note }) => note)).toEqual([
-      { id: "new-1", text: "First", x: 100, y: 100, guestId: sam, color: "pink" },
-      { id: "new-2", text: "Second", x: 400, y: 100, kind: "task", guestId: sam },
+const notes: ReadonlyArray<RoomBoardNote> = [
+  { id: "s", text: "Plan", x: 0, y: 0, section: true, size: { w: 800, h: 600 }, guestId: maya },
+  { id: "a", text: "First", x: 40, y: 80, guestId: maya, color: "pink", mentions: [] },
+  {
+    id: "t",
+    text: "Ship",
+    x: 300,
+    y: 80,
+    kind: "task",
+    done: true,
+    assignee: { guestId: sam },
+    editedAt: "2026-12-01T00:00:00.000Z",
+  },
+  { id: "b", text: "Box", x: 40, y: 300, kind: "thread" },
+  { id: "c", text: "Why?", x: 300, y: 300, kind: "comment" },
+  { id: "p", text: "", x: 1000, y: 0, kind: "artifact", slide: true },
+  { id: "l", text: "Docs", x: 1000, y: 400, kind: "link", url: "https://x.dev" },
+];
+const edges = [
+  { id: "e1", from: "note:a", to: "note:t", shape: "elbow" as const, pinned: true as const },
+  { id: "e2", from: "note:a", to: "note:b" },
+  { id: "e3", from: "note:t", to: "note:l" },
+];
+const rectOf = (id: string) => {
+  const note = notes.find((candidate) => candidate.id === id);
+  return note === undefined
+    ? null
+    : { x: note.x, y: note.y, width: note.size?.w ?? 200, height: note.size?.h ?? 150 };
+};
+const copyOf = (selected: ReadonlyArray<string>) =>
+  boardCopyOfSelection({
+    board: { notes, edges },
+    selected: notes.filter((note) => selected.includes(note.id)),
+    inSection: (section) => (section.id === "s" ? ["a", "t", "b", "c"] : []),
+    rectOf,
+    pageOf: (note) => (note.id === "p" ? slide("Intro") : undefined),
+  });
+let next = 0;
+const newId = () => `new-${(next += 1)}`;
+
+describe("copying a selection", () => {
+  it("takes a section with what is in it, and the lines between what it took", () => {
+    const { copy, considered, copied } = copyOf(["s"]);
+    expect(copy.cards).toEqual([
+      {
+        text: "Plan",
+        section: true,
+        size: { w: 800, h: 600 },
+        rect: { x: 0, y: 0, width: 800, height: 600 },
+      },
+      { text: "First", color: "pink", rect: { x: 40, y: 80, width: 200, height: 150 } },
+      { text: "Ship", kind: "task", rect: { x: 300, y: 80, width: 200, height: 150 } },
     ]);
-    // The owner's own cards carry no guest.
-    expect(boardPastedCopies(copies, null, newId)[0]?.note).not.toHaveProperty("guestId");
+    // The line to the agent box is left out with it, and the line keeps its shape, not its pin.
+    expect(copy.lines).toEqual([{ from: 1, to: 2, shape: "elbow" }]);
+    expect(considered.map(({ id }) => id)).toEqual(["s", "a", "t", "b", "c"]);
+    expect(copied.map(({ id }) => id)).toEqual(["s", "a", "t"]);
+  });
+
+  it("takes only the cards picked inside a section, and a slide with its page", () => {
+    const { copy } = copyOf(["t", "p", "l"]);
+    expect(copy.cards.map((card) => card.text)).toEqual(["", "Ship", "Docs"]);
+    expect(copy.cards.some((card) => card.section === true)).toBe(false);
+    expect(copy.cards[0]).toMatchObject({ kind: "artifact", slide: true, page: slide("Intro") });
+    expect(copy.lines).toEqual([{ from: 1, to: 2 }]);
+  });
+});
+
+describe("pasting a copy", () => {
+  it("makes new cards and lines of whoever pastes them, in the places they were copied", () => {
+    const { copy } = copyOf(["s", "p"]);
+    const plan = boardPastePlan(copy, ROOM, sam, newId, (page) => `${page}<!-- renewed -->`);
+    expect(plan.cards.map(({ note }) => note)).toEqual([
+      expect.objectContaining({ text: "Plan", section: true, x: 0, y: 0, guestId: sam }),
+      expect.objectContaining({ kind: "artifact", slide: true, x: 1000, y: 0, guestId: sam }),
+      expect.objectContaining({ text: "First", color: "pink", x: 40, y: 80, guestId: sam }),
+      expect.objectContaining({ text: "Ship", kind: "task", x: 300, y: 80, guestId: sam }),
+    ]);
+    const ids = plan.cards.map(({ note }) => note.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids.some((id) => ["s", "a", "t", "p"].includes(id))).toBe(false);
+    // A pasted task starts afresh.
+    expect(plan.cards[3]?.note).not.toHaveProperty("done");
+    expect(plan.cards[1]?.page).toBe(`${slide("Intro")}<!-- renewed -->`);
+    expect(plan.lines).toEqual([
+      expect.objectContaining({ from: `note:${ids[2]}`, to: `note:${ids[3]}`, shape: "elbow" }),
+    ]);
+    expect(boardPasteSaid(plan)).toBeNull();
+    expect(boardPastePlan(copy, ROOM, null, newId).cards[0]?.note).not.toHaveProperty("guestId");
+  });
+
+  it.each([
+    {
+      name: "cards",
+      left: { ...ROOM, cards: 2 },
+      landed: ["Plan", "", "First"],
+      said: {
+        title: "Pasted 3 of 4",
+        description: "1 did not fit. The board holds 50 cards at most.",
+      },
+    },
+    {
+      name: "slides",
+      left: { ...ROOM, slides: 0 },
+      landed: ["Plan", "First", "Ship"],
+      said: {
+        title: "Pasted 3 of 4",
+        description: "1 did not fit. The board holds 200 slides at most.",
+      },
+    },
+    {
+      name: "characters of pages",
+      left: { ...ROOM, characters: 10 },
+      landed: ["Plan", "First", "Ship"],
+      said: {
+        title: "Pasted 3 of 4",
+        description:
+          "1 did not fit. The pages and slides on this board hold as much text as it keeps. Remove some first.",
+      },
+    },
+    {
+      name: "lines",
+      left: { ...ROOM, lines: 0 },
+      landed: ["Plan", "", "First", "Ship"],
+      said: {
+        title: "Pasted 4",
+        description: "1 line was left out. The board holds 100 lines at most.",
+      },
+    },
+  ])("pastes as many as the board has room for, and says so: $name", ({ left, landed, said }) => {
+    const plan = boardPastePlan(copyOf(["s", "p"]).copy, left, null, newId);
+    expect(plan.cards.map(({ note }) => note.text)).toEqual(landed);
+    expect(boardPasteSaid(plan)).toEqual(said);
+  });
+
+  it("counts a page against the board's pages, and a line only with both its cards", () => {
+    const copy: BoardCopy = {
+      cards: [
+        {
+          text: "Page",
+          kind: "artifact",
+          page: "# Notes",
+          rect: { x: 0, y: 0, width: 300, height: 200 },
+        },
+        { text: "Note", rect: { x: 400, y: 0, width: 200, height: 150 } },
+      ],
+      lines: [{ from: 0, to: 1 }],
+    };
+    const plan = boardPastePlan(copy, { ...ROOM, pages: 0 }, null, newId);
+    expect(plan.cards.map(({ note }) => note.text)).toEqual(["Note"]);
+    expect(plan.lines).toEqual([]);
+    expect(boardPasteSaid(plan)?.description).toBe(
+      "1 did not fit. The board holds 24 pages at most.",
+    );
   });
 
   it("lands them at the pointer when it is in view, else in the middle of the view", () => {
-    const bounds = boardBounds(copies.map(({ rect }) => rect));
+    const { copy } = copyOf(["a", "t"]);
+    const bounds = boardBounds(copy.cards.map(({ rect }) => rect));
     if (bounds === null) throw new Error("No bounds");
     const size = { w: bounds.width, h: bounds.height };
     const view = { x: 0, y: 0, width: 2000, height: 1200 };
@@ -40,11 +195,97 @@ describe("pasting copied cards", () => {
     });
     const middle = boardPointedSpot(size, { x: 5000, y: 5000 }, view, []);
     expect(middle).toEqual({ x: 1000 - bounds.width / 2, y: 600 - bounds.height / 2 });
+    // A second paste at the same spot lands beside the first, not on it.
+    const first = { ...middle, width: bounds.width, height: bounds.height };
+    const second = boardPointedSpot(size, { x: 5000, y: 5000 }, view, [first]);
+    expect(second).not.toEqual(middle);
+  });
+});
+
+describe("the clipboard", () => {
+  it("carries a copy through its own form and back", () => {
+    const { copy } = copyOf(["s", "p", "l"]);
+    const forms = boardClipWrite(copy);
+    expect(forms.text).toBe("Plan\n\nIntro\n\nFirst\n\nShip\n\nDocs\nhttps://x.dev");
+    expect(forms.html).toContain("data-tinkjam-board=");
+    expect(boardClipRead(forms.custom)).toEqual(copy);
   });
 
-  it("knows its own copy by the text it put on the clipboard, whatever the line endings", () => {
-    rememberBoardCopy("First\n\nSecond", copies);
-    expect(boardCopyOf("First\r\n\r\nSecond")).toEqual(copies);
-    expect(boardCopyOf("Something else")).toBeNull();
+  it("reads a marker as untrusted: other kinds, long text, ids, authors and extra fields go", () => {
+    const rect = { x: 0, y: 0, width: 200, height: 150 };
+    const page = "<!doctype html><html><body><script>alert(1)</script><p>Hi</p></body></html>";
+    const raw = JSON.stringify({
+      tinkjam: 1,
+      kind: "board",
+      cards: [
+        { text: "Kept", rect, id: "planted", guestId: "maya", editedBy: "maya", role: "owner" },
+        { text: "Box", kind: "thread", rect },
+        { text: "Why?", kind: "comment", rect },
+        { text: "x".repeat(281), rect },
+        { text: "No address", kind: "link", rect },
+        { text: "Bad address", kind: "link", url: "javascript:alert(1)", rect },
+        { text: "Too long a page", kind: "artifact", page: "x".repeat(16_001), rect },
+        { text: "Page", kind: "artifact", page, slide: true, rect, artifact: { previous: {} } },
+        { text: "Far", rect: { ...rect, x: 1e9 } },
+        { text: "Section", section: true, kind: "task", rect },
+        { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
+      ],
+      lines: [
+        { from: 0, to: 7, shape: "elbow", id: "planted-line", guestId: "maya" },
+        { from: 0, to: 1 },
+        { from: 0, to: 0 },
+        { from: 7, to: 99 },
+        { from: 0, to: 10, shape: "zigzag" },
+      ],
+    });
+    expect(boardClipRead(raw)).toEqual({
+      cards: [
+        { text: "Kept", rect },
+        // A page is kept as it was written, as one typed by hand: the board shows it in a
+        // sandboxed frame. Not a slide, it is no slide.
+        { text: "Page", kind: "artifact", page, rect },
+        { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
+      ],
+      lines: [{ from: 0, to: 1, shape: "elbow" }],
+    });
+  });
+
+  it.each([
+    { name: "not ours", raw: JSON.stringify({ tinkjam: 2, kind: "board", cards: [] }) },
+    { name: "the slide editor's", raw: JSON.stringify({ tinkjam: 1, kind: "slides", items: [] }) },
+    { name: "not JSON", raw: "<p>hello</p>" },
+    {
+      name: "too long",
+      raw: `{"tinkjam":1,"kind":"board","cards":[],"x":"${"x".repeat(BOARD_CLIP_MAX_LENGTH)}"}`,
+    },
+    { name: "no card", raw: JSON.stringify({ tinkjam: 1, kind: "board", cards: [{ text: 1 }] }) },
+  ])("reads nothing from a marker that is $name", ({ raw }) => {
+    expect(boardClipRead(raw)).toBeNull();
+  });
+
+  it("pastes this browser's copy when the clipboard holds its text, whatever the line endings", () => {
+    const { copy } = copyOf(["a", "t"]);
+    const forms = rememberBoardCopy(copy);
+    expect(boardClipOf({ custom: "", html: "", text: "First\r\n\r\nShip" })).toEqual(copy);
+    expect(boardClipOf({ custom: "", html: "", text: forms.text })).toEqual(copy);
+    expect(boardClipOf({ custom: "", html: "", text: "Something else" })).toBeNull();
+  });
+
+  it("keeps a copy too large for the clipboard in this browser only", () => {
+    const big = "x".repeat(45_000);
+    const copy: BoardCopy = {
+      cards: Array.from({ length: 12 }, (_, index) => ({
+        text: `Slide ${index}`,
+        kind: "artifact" as const,
+        slide: true as const,
+        page: slide(`${index}${big}`),
+        rect: { x: index * 500, y: 0, width: 480, height: 305 },
+      })),
+      lines: [],
+    };
+    const forms = rememberBoardCopy(copy);
+    expect(forms.custom).toBe("");
+    expect(forms.html).toBe("");
+    expect(boardClipOf({ custom: "", html: "", text: forms.text })?.cards).toHaveLength(12);
   });
 });
