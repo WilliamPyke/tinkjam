@@ -1,7 +1,12 @@
 import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
+import type { RoomChart } from "@t3tools/shared/roomSlideChart";
+import { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
+import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 
 import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged } from "./slideArrange.logic";
+import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
+import { slideBlockFrame } from "./slideBlockFrame";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
@@ -146,7 +151,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -312,6 +317,8 @@ export type SlideElementKind =
   | "image"
   | "line"
   | "group"
+  | "table"
+  | "chart"
   | "other"
   | "many";
 export type SlideAlign = "left" | "center" | "right" | "justify";
@@ -371,6 +378,8 @@ export interface SlideSelection {
   readonly hidden: boolean;
   /** The slide's own background, `#rrggbb` or empty. */
   readonly background: string;
+  readonly table: SlideTableState | null;
+  readonly chart: RoomChart | null;
 }
 
 export type SlideFrameMessage =
@@ -405,6 +414,8 @@ const KINDS: ReadonlyArray<SlideElementKind> = [
   "image",
   "line",
   "group",
+  "table",
+  "chart",
   "other",
   "many",
 ];
@@ -516,6 +527,8 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     locked: said.locked === true,
     hidden: said.hidden === true,
     background: colorOf(said.background),
+    table: slideTableStateOf(said.table),
+    chart: slideChartOf(said.chart),
   };
 }
 

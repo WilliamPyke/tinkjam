@@ -55,6 +55,7 @@ import {
   slideStepBadges,
   slideStepReordered,
 } from "./slideAnimate.logic";
+import { SlideChartTool, SlideTableTool } from "./SlideBlockTools";
 import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
 import {
   SLIDE_EDIT_MARGIN,
@@ -181,6 +182,14 @@ const SENT_KEPT = 8;
 /** How soon after this person's save another's can still have been made without it. */
 const CONCURRENT_MS = 10_000;
 const PANEL_KEY = "tinkjam:slide-panel-open";
+const TABLE_MENU = [
+  { op: "row-above", label: "Add row above" },
+  { op: "row-below", label: "Add row below" },
+  { op: "column-left", label: "Add column left" },
+  { op: "column-right", label: "Add column right" },
+  { op: "remove-row", label: "Delete row" },
+  { op: "remove-column", label: "Delete column" },
+] as const;
 
 interface History {
   readonly past: ReadonlyArray<string>;
@@ -1120,6 +1129,8 @@ export function SlideEditor({
                 onInsert={insertImage}
                 onUpload={uploadPicture === undefined ? undefined : (file) => void addPicture(file)}
               />
+              <SlideTableTool onInsert={insertImage} />
+              <SlideChartTool onInsert={insertImage} />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
               <SlideThemeMenu
@@ -1422,6 +1433,8 @@ export function SlideEditor({
                   onReplacePicture={
                     uploadPicture === undefined ? undefined : (file) => void addPicture(file, true)
                   }
+                  onTable={(change) => post({ type: "block", table: change })}
+                  onChart={(chart) => post({ type: "block", chart })}
                   onElement={(index, patch, tag) =>
                     applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
                   }
@@ -1526,6 +1539,19 @@ export function SlideEditor({
                 onPick={() => post({ type: "flag", flag: "lock" })}
                 after={focusFrame}
               />
+              {selection?.table?.cell != null ? (
+                <>
+                  <MenuSeparator />
+                  {TABLE_MENU.map((item) => (
+                    <EditorMenuItem
+                      key={item.op}
+                      label={item.label}
+                      onPick={() => post({ type: "block", table: { op: item.op } })}
+                      after={focusFrame}
+                    />
+                  ))}
+                </>
+              ) : null}
               <MenuSeparator />
               <EditorMenuItem label="Add animation" onPick={addAnimation} after={focusFrame} />
             </>

@@ -31,6 +31,7 @@ import {
   roomBoardNoteSize,
   roomBoardUsage,
 } from "./roomBoard.ts";
+import { roomSlideBlocksFilled } from "./roomSlideChart.ts";
 import { isBoardSlide } from "./roomSlideFormat.ts";
 
 export { isBoardSlide };
@@ -492,8 +493,10 @@ export const roomDeckAskFits = (slides: ReadonlyArray<{ readonly body: string }>
 
 /** A slide page as a card takes it, cut to what one holds; undefined when it is not a slide. */
 export function roomReplySlide(page: string, id?: string): RoomArtifactSlide | undefined {
-  const trimmed = page.trim();
-  if (!isBoardSlide(trimmed)) return undefined;
+  const written = page.trim();
+  if (!isBoardSlide(written)) return undefined;
+  const filled = roomSlideBlocksFilled(written);
+  const trimmed = filled.length <= ROOM_SLIDE_MAX_LENGTH ? filled : written;
   const named = id === undefined || id === "" ? {} : { id };
   const body = roomArtifactCut(trimmed, ROOM_SLIDE_MAX_LENGTH);
   return body === trimmed ? { ...named, body } : { ...named, body, truncated: true };

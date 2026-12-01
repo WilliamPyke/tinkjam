@@ -1,5 +1,9 @@
+import type { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
+import type { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
+
 import type { slideArranged } from "./slideArrange.logic";
 import type { slideTextKit } from "./slideText.logic";
+import type { slideBlockFrame } from "./slideBlockFrame";
 
 /**
  * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
@@ -18,6 +22,9 @@ export function slideEditPage(
   },
   arranged: typeof slideArranged,
   textKit: typeof slideTextKit,
+  blockFrame: typeof slideBlockFrame,
+  tableKit: typeof roomSlideTableKit,
+  chartKit: typeof roomSlideChartKit,
 ): void {
   const tools = textKit();
   const found =
@@ -105,6 +112,24 @@ export function slideEditPage(
   const root = host.attachShadow({ mode: "closed" });
   const say = (message: Record<string, unknown>) =>
     window.parent.postMessage(Object.assign({ source: config.source }, message), "*");
+  const tables = tableKit();
+  const blocks = blockFrame(
+    {
+      selected: () => selected,
+      editingBlock: () => editing?.block ?? null,
+      startEditing: (el, block) => startEditing(el, block),
+      stopEditing: () => stopEditing(),
+      commit: () => commit(),
+      report: () => report(),
+      draw: () => draw(),
+      scale: () => scale,
+      color: () => color,
+      ink: () => ink,
+      setCursor: (cursor) => setCursor(cursor),
+    },
+    tables,
+    chartKit(),
+  );
 
   const isLocked = (el: Element) => el.hasAttribute(LOCK);
   const isHidden = (el: Element) =>
@@ -298,6 +323,8 @@ export function slideEditPage(
     style.backgroundImage !== "none" ||
     (parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== "none");
   const kindOf = (el: Element): string => {
+    const block = blocks.kind(el);
+    if (block !== null) return block;
     const tag = el.tagName.toLowerCase();
     if (el.hasAttribute(GROUP)) return "group";
     if (isLine(el)) return "line";
@@ -365,6 +392,8 @@ export function slideEditPage(
     }
     const one = selected.length === 1 ? selected[0] : undefined;
     if (one === undefined || isLine(one) || one.hasAttribute(GROUP)) return null;
+    const kind = kindOf(one);
+    if (kind === "chart" || kind === "table") return null;
     return textTarget(one);
   };
   /** Whether text is drawn with a line, its own or from the elements around it. */
@@ -712,6 +741,7 @@ export function slideEditPage(
       locked: one !== null && isLocked(topOf(one)),
       hidden: one !== null && topOf(one).hasAttribute(HIDE),
       background: hex(getComputedStyle(section).backgroundColor),
+      ...blocks.report(),
     });
   };
   const commit = () => {
@@ -887,6 +917,7 @@ export function slideEditPage(
       div.style.color = ink;
       div.style.boxShadow = "0 0 0 " + 2 * px + "px #fff";
     }
+    blocks.draw(layer, px);
   };
 
   const handleAt = (at: Point): string | null => {
@@ -1411,6 +1442,7 @@ export function slideEditPage(
           ),
       ),
     ];
+    blocks.replaced();
     report();
     draw();
   };
@@ -1570,6 +1602,7 @@ export function slideEditPage(
 
   /** A key pressed in the frame, or in the editor around it; true when it was ours. */
   const key = (name: string, shift: boolean, mod: boolean, alt: boolean): boolean => {
+    if (blocks.key(name, shift, mod, alt)) return true;
     const letter = name.length === 1 ? name.toLowerCase() : name;
     if (mod && !alt && textKey(name, shift)) return true;
     if (mod && letter === "z") say({ type: shift ? "redo" : "undo" });
@@ -1813,6 +1846,7 @@ export function slideEditPage(
         pin(el);
         if (typeof w === "number") style.width = Math.round(w) + "px";
         if (typeof h === "number") style.height = Math.round(h) + "px";
+        blocks.resized(el);
       }
     }
     for (const el of selected) {
@@ -2041,11 +2075,13 @@ export function slideEditPage(
         }
         if (el !== null && !selected.includes(el)) select([el]);
         if (el === null) select([]);
+        blocks.aim(event);
         say({ type: "menu", x: event.clientX, y: event.clientY, on: el !== null });
         return;
       }
       if (event.button !== 0) return;
       stopEditing();
+      if (blocks.down(event)) return;
       const at = toSlide(event);
       const handle = handleAt(at);
       const one = selected[0];
@@ -2066,7 +2102,7 @@ export function slideEditPage(
         (one instanceof HTMLElement || one instanceof SVGElement)
       ) {
         const kind = kindOf(one);
-        const textual = kind === "text" || kind === "note";
+        const textual = kind === "text" || kind === "note" || kind === "table";
         const pinned = pin(one);
         const computed = getComputedStyle(one);
         const f = frameOf(one);
@@ -2132,6 +2168,7 @@ export function slideEditPage(
   window.addEventListener(
     "pointermove",
     (event) => {
+      if (blocks.move(event)) return;
       const at = toSlide(event);
       if (gesture === null) {
         if (editing !== null) return;
@@ -2273,6 +2310,7 @@ export function slideEditPage(
     true,
   );
   const finish = () => {
+    if (blocks.up()) return;
     const done = gesture;
     gesture = null;
     guides = [];
@@ -2280,6 +2318,7 @@ export function slideEditPage(
     setCursor(spaceHeld ? "grab" : "default");
     if (done === null) return;
     if ((done.kind === "move" && done.moved) || done.kind === "resize" || done.kind === "end") {
+      if (done.kind === "resize") blocks.resized(done.el);
       commit();
     } else if (done.kind !== "pan") {
       report();
@@ -2348,6 +2387,7 @@ export function slideEditPage(
   window.addEventListener(
     "paste",
     (event) => {
+      if (blocks.paste(event)) return;
       event.preventDefault();
       if (editing === null) {
         window.clearTimeout(pasteTimer);
@@ -2371,7 +2411,15 @@ export function slideEditPage(
         template.innerHTML = copied;
         // So a paste here next takes these, not an image copied before them.
         event.clipboardData.setData("text/html", copied);
-        event.clipboardData.setData("text/plain", template.content.textContent?.trim() || " ");
+        const only =
+          template.content.children.length === 1 ? template.content.firstElementChild : null;
+        for (const style of Array.from(template.content.querySelectorAll("style"))) style.remove();
+        event.clipboardData.setData(
+          "text/plain",
+          (only !== null && tables.is(only) ? tables.tsv(tables.read(only)) : "") ||
+            template.content.textContent?.trim() ||
+            " ",
+        );
       },
       true,
     );
@@ -2403,6 +2451,7 @@ export function slideEditPage(
   window.addEventListener(
     "keydown",
     (event) => {
+      if (blocks.keydown(event)) return;
       if (editing !== null) {
         const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "Escape") {
@@ -2493,6 +2542,8 @@ export function slideEditPage(
       pendingTag = typeof said.tag === "string" && said.tag.length <= 80 ? said.tag : null;
       applyStyle({ ...said.change });
       pendingTag = null;
+    } else if (said.type === "block") {
+      blocks.message(said);
     } else if (said.type === "insert" && html !== null) {
       insert(html, said.place === "centre" ? "centre" : "offset");
     } else if (said.type === "section" && html !== null) {

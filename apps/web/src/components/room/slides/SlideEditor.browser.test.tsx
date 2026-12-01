@@ -521,6 +521,78 @@ describe("SlideEditor", () => {
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
+  it("adds a table, types into its cells with Tab between them, and grows it from the panel", async () => {
+    const small = newBoardSlide()
+      .replace(/<link rel="stylesheet"[^>]*>/, "")
+      .replace(
+        /<section([^>]*)>[\s\S]*<\/section>/,
+        '<section$1><h1 style="position:absolute;left:100px;top:60px;width:400px;margin:0;font:400 60px Arial,sans-serif">Costs</h1></section>',
+      );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: small, removable: true }] }),
+    );
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(200, 90) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Table", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Add table" }));
+    await expect.element(page.getByText("Header row")).toBeVisible();
+    // A 3 by 3 table is 900 wide, placed in the middle: its first cell is near (660, 470).
+    await userEvent.click(slideFrame(), { position: onFrame(660, 470) });
+    await expect.element(page.getByText(/Type to replace the cell/)).toBeVisible();
+    await userEvent.keyboard("Plan{Tab}Cost{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Row below" }));
+    await expect.element(page.getByText(/^4 × 3\./)).toBeVisible();
+    await done();
+    const saved = lastSaved(onWrite);
+    const table = saved.querySelector("section > table.tj-tb");
+    expect(Array.from(table?.querySelectorAll("thead th") ?? [], (th) => th.textContent)).toEqual([
+      "Plan",
+      "Cost",
+      "",
+    ]);
+    expect(table?.querySelectorAll("tbody tr")).toHaveLength(3);
+    expect(table?.querySelector("style")?.textContent).toContain("var(--tj-line)");
+    expect(String(onWrite.mock.calls.at(-1)?.[1])).not.toContain("contenteditable");
+  });
+  it("adds a chart and redraws it from the panel's data", async () => {
+    const small = newBoardSlide()
+      .replace(/<link rel="stylesheet"[^>]*>/, "")
+      .replace(
+        /<section([^>]*)>[\s\S]*<\/section>/,
+        '<section$1><h1 style="position:absolute;left:100px;top:60px;width:400px;margin:0;font:400 60px Arial,sans-serif">Costs</h1></section>',
+      );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: small, removable: true }] }),
+    );
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(200, 90) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.click(page.getByRole("button", { name: "Chart", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Bar chart" }));
+    await expect.element(page.getByRole("textbox", { name: "Chart title" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Line chart" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Chart title" }), "Signups");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Row 1, series 1" }), "1,500");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("textbox", { name: "Row 1, series 1" }))
+      .toHaveValue("1500");
+    await done();
+    const chart = lastSaved(onWrite).querySelector("section > [data-tj-chart]");
+    const data = JSON.parse(chart?.getAttribute("data-tj-chart") ?? "{}");
+    expect(data).toMatchObject({ type: "line", title: "Signups" });
+    expect(data.series[0].values[0]).toBe(1500);
+    expect(chart?.querySelector("svg")?.getAttribute("aria-label")).toBe("Signups");
+    expect(chart?.querySelectorAll("svg circle")).toHaveLength(8);
+  });
 });
 
 describe("SlideEditor rail", () => {

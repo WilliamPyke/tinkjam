@@ -63,6 +63,10 @@ import {
   type SlideVerticalAlign,
   slideImageAddress,
 } from "./slideEdit.logic";
+import type { RoomChart } from "@t3tools/shared/roomSlideChart";
+
+import type { SlideTableChange } from "./slideBlocks.logic";
+import { SlideChartDesign } from "./SlideChartDesign";
 import {
   SLIDE_FONT_GROUPS,
   SLIDE_FONTS,
@@ -81,6 +85,7 @@ import {
   PanelSection,
   Tip,
 } from "./SlideFields";
+import { SlideTableDesign } from "./SlideTableDesign";
 
 /** A change the panel asks the frame to make to what is selected, or to the slide. */
 export interface SlideStyleChange {
@@ -155,6 +160,8 @@ export interface SlideDesignProps {
   readonly onReplacePicture?: ((file: File) => void) | undefined;
   /** More about the slide, shown under its own settings when nothing is selected. */
   readonly slideExtras?: ReactNode;
+  readonly onTable?: ((change: SlideTableChange) => void) | undefined;
+  readonly onChart?: ((chart: RoomChart) => void) | undefined;
 }
 
 const THEME_HEADING = "var(--tj-heading)";
@@ -187,6 +194,8 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
   image: "Image",
   line: "Line",
   group: "Group",
+  table: "Table",
+  chart: "Chart",
   other: "Element",
 };
 
@@ -260,6 +269,8 @@ function SelectionSettings({
   onDelete,
   onFlag,
   onReplacePicture,
+  onTable,
+  onChart,
 }: SlideDesignProps & { readonly selection: SlideSelection }) {
   const [ratioLocked, setRatioLocked] = useState(false);
   const [toSlide, setToSlide] = useState(false);
@@ -576,6 +587,12 @@ function SelectionSettings({
           ) : null}
         </FieldRow>
       </PanelSection>
+      {one && selection.table !== null && onTable !== undefined ? (
+        <SlideTableDesign table={selection.table} onTable={onTable} />
+      ) : null}
+      {one && selection.chart !== null && onChart !== undefined ? (
+        <SlideChartDesign chart={selection.chart} onChart={onChart} />
+      ) : null}
       {text !== null && one ? (
         <TextSettings
           text={text}

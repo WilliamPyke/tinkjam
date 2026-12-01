@@ -1,4 +1,4 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 
 import { slideSkipped } from "./slidePresent.logic";
 import { SLIDE_THEMES, headSpans, slideThemeOf, slideWithTheme, splice } from "./slideTheme.logic";
@@ -133,7 +133,7 @@ export const slideWithFurniture = (
         ? gone(first)
         : { ...first, text: block };
   const page = splice(body, [...extra.map(gone), placed]);
-  return page.length > ROOM_ARTIFACT_MAX_LENGTH ? { tooLong: true } : page;
+  return page.length > ROOM_SLIDE_MAX_LENGTH ? { tooLong: true } : page;
 };
 
 /** Whether this slide leaves the deck's furniture off. */

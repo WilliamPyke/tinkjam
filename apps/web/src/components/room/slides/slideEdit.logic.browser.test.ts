@@ -243,6 +243,8 @@ describe("slideFrameMessage", () => {
         locked: false,
         hidden: false,
         background: "#ffffff",
+        table: null,
+        chart: null,
       },
     });
     const odd = selection({

@@ -402,6 +402,16 @@ after they are made:
   board on Tinkjam: anyone who can open the board sees them, a copy of the board gets its own,
   and they are deleted with the board. On a board hosted on someone's computer, add images by
   their `https://` address instead.
+- **Table** adds a table of the rows and columns you pick. Click it, then click a cell: type to
+  replace the cell, double-click or press Enter to edit it, Tab moves to the next cell (and adds a
+  row after the last), and the arrow keys move between cells. Paste cells copied from Excel or
+  Google Sheets into a cell to fill the table from there. Drag the line between two columns to
+  change their widths. The **+** buttons beside the table add a row or a column; **Design** adds
+  and deletes them at the selected cell and sets the header row, stripes, lines, text size and
+  each column's alignment.
+- **Chart** adds a bar, horizontal bar, line, pie or donut chart with example data. In **Design**,
+  type over the data (labels down, one column per series) or paste it from a spreadsheet, and set
+  the title, legend and values. Tables and charts take their colours from the theme.
 - **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
   before, and how the slide arrives. **Smart move** carries things with the same name (see
   **Layers**) from the slide before to their new place.

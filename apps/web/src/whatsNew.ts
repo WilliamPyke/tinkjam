@@ -25,6 +25,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Theme has Customise colours and fonts. Change the deck's colours and its two fonts, and every slide follows. It tells you when text will be hard to read.",
       "With nothing selected, Design has On every slide: slide numbers, a footer and a small logo for the whole deck. Show on this slide leaves them off one slide.",
       "With nothing selected, Design has Change layout. Your words move to the matching parts of the new layout.",
+      "The slide editor has Table and Chart. Type in cells, press Tab to move on, and paste cells from a spreadsheet. A chart draws from a small grid of numbers as bars, lines, a pie or a donut, in the deck's colours.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",
