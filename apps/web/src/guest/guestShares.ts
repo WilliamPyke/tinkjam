@@ -6,6 +6,7 @@ import { guestEnvironmentId } from "@t3tools/client-runtime/environment";
 import { GuestShareAccess, type GuestShareEndpoint } from "@t3tools/client-runtime/rpc";
 import {
   type CloudBoardAccountBoard,
+  GUEST_HOST_PARAM,
   type GuestId,
   type GuestShareView,
   type RoomAgentActivity,
@@ -399,6 +400,14 @@ export const isCloudShare = (share: Pick<JoinedGuestShare, "host">) =>
 export const guestShareLocation = (
   share: Pick<JoinedGuestShare, "host" | "shareId" | "threadId">,
 ) => sharedThreadLocationOf(share, isCloudShare(share));
+
+/** The link a board opened from a view link was opened with, to hand on: anyone can watch with it. */
+export const guestViewLinkOf = (share: Pick<JoinedGuestShare, "host" | "token">): string => {
+  const url = new URL("/guest", window.location.origin);
+  url.searchParams.set(GUEST_HOST_PARAM, share.host);
+  url.hash = share.token;
+  return url.toString();
+};
 
 export const guestShareEndpointOf = (share: JoinedGuestShare): GuestShareEndpoint => ({
   httpBaseUrl: guestShareOrigin(share.host),

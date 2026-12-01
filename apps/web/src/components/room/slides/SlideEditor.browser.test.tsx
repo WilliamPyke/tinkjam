@@ -7,6 +7,8 @@ import "../../../index.css";
 import { newBoardSlide } from "../boardSlide.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
+import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
+import { slideThemeOf } from "./slideTheme.logic";
 
 // One title over most of the slide (one over all of it would be the slide's background), so a
 // click in the middle selects it. No web fonts: a stylesheet still loading would hold back the
@@ -219,6 +221,28 @@ describe("SlideEditor", () => {
     expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
   });
 
+  it("moves several selected things as one, and gives each the size and opacity typed", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(300, 290), modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.fill(page.getByRole("textbox", { name: "X" }), "100");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Width" }), "900");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Opacity" }), "50");
+    await userEvent.keyboard("{Enter}");
+    await done();
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector<HTMLElement>("section > h1");
+    const subtitle = saved.querySelector<HTMLElement>("section > p");
+    expect([title?.style.left, subtitle?.style.left]).toEqual(["132px", "100px"]);
+    expect([title?.style.width, subtitle?.style.width]).toEqual(["900px", "900px"]);
+    expect([title?.style.opacity, subtitle?.style.opacity]).toEqual(["0.5", "0.5"]);
+  });
+
   it("reorders the deck by dragging a slide in the rail", async () => {
     const onMove = vi.fn();
     await using _viewport = await desktop();
@@ -236,8 +260,8 @@ describe("SlideEditor", () => {
     const onOpen = vi.fn();
     await using _viewport = await desktop();
     await using screen = await render(editor({ onAdd, onOpen }));
-    await userEvent.click(page.getByRole("button", { name: "New slide" }));
-    expect(onAdd).toHaveBeenCalledWith("one", newBoardSlide());
+    await userEvent.click(page.getByRole("button", { name: "New slide", exact: true }));
+    expect(onAdd).toHaveBeenCalledWith("one", slideDefaultPage(2, undefined));
     await screen.rerender(
       editor({
         onAdd,
@@ -246,6 +270,52 @@ describe("SlideEditor", () => {
       }),
     );
     expect(onOpen).toHaveBeenCalledWith("three");
+  });
+
+  it("adds a slide from a layout in the deck's theme", async () => {
+    const onAdd = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "night"), removable: true },
+      ...deck.slice(1),
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onAdd, slides: themed }));
+    await userEvent.click(page.getByRole("button", { name: "New slide from a layout" }));
+    await userEvent.click(page.getByRole("button", { name: "Two columns" }));
+    expect(onAdd).toHaveBeenCalledWith("one", slideLayoutPage("two-columns", "night"));
+    await expect.element(page.getByRole("dialog", { name: "New slide" })).not.toBeInTheDocument();
+  });
+
+  it("changes the theme of every themed slide as one step that Undo takes back and Redo repeats", async () => {
+    const onWrite = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "clean"), removable: true },
+      { id: "two", body: slideLayoutPage("quote", "paper"), removable: true },
+      { id: "own", body: newBoardSlide(), removable: true },
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, slides: themed }));
+    await userEvent.click(page.getByRole("button", { name: "Theme: Clean" }));
+    await expect
+      .element(page.getByText("Changes the look of 2 slides. 1 slide keeps its own look."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Night" }));
+    const writes = () =>
+      new Map(onWrite.mock.calls.map(([id, body]) => [id, slideThemeOf(String(body))]));
+    expect(writes()).toEqual(new Map([["two", "night"]]));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(writes()).toEqual(new Map([["two", "paper"]]));
+    await userEvent.click(page.getByRole("button", { name: "Redo" }));
+    expect(writes()).toEqual(new Map([["two", "night"]]));
+    await done();
+    expect(writes()).toEqual(
+      new Map([
+        ["two", "night"],
+        ["one", "night"],
+      ]),
+    );
+    expect(onWrite.mock.calls.some(([id]) => id === "own")).toBe(false);
   });
 
   it("puts someone else's change to another part of the slide together with unsaved edits", async () => {
@@ -260,6 +330,29 @@ describe("SlideEditor", () => {
     await screen.rerender(
       editor({ onWrite, slides: [{ id: "one", body: theirs, removable: true }] }),
     );
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
+    expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
+  });
+
+  it("keeps its saved change when someone else's, made at the same time, lands after it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await done();
+    const mine = String(onWrite.mock.calls.at(-1)?.[1]);
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: mine, removable: true }] }),
+    );
+    const theirs = FILLED.replace(">Subtitle<", ">Their subtitle<");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: theirs, removable: true }] }),
+    );
+    await expect.element(page.getByText("Saving…")).toBeVisible();
     await done();
     const saved = lastSaved(onWrite);
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");

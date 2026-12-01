@@ -51,6 +51,7 @@ import {
   CopyIcon,
   EllipsisIcon,
   ExternalLinkIcon,
+  EyeOffIcon,
   FrameIcon,
   GitBranchIcon,
   LayoutGridIcon,
@@ -522,15 +523,23 @@ import {
   boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
+  boardDeckShrink,
   boardDeckSpot,
   boardDecks,
   boardSlideBody,
   boardSlideCardSize,
   boardSlideCardWidthFor,
   boardSlideTitle,
-  newBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import {
+  SLIDE_STARTER_DECKS,
+  type SlideStarterDeck,
+  slideDefaultPage,
+  slideStarterPages,
+} from "./slides/slideLayouts";
+import { slideSkipped } from "./slides/slidePresent.logic";
+import { slideDeckTheme } from "./slides/slideTheme.logic";
 import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
 import { SlidePresent } from "./slides/SlidePresent";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
@@ -555,6 +564,8 @@ interface BoardSlideCard {
   readonly onAddAfter: (() => void) | undefined;
   /** Whether it ends its deck, where a hover offers the next slide. */
   readonly last: boolean;
+  /** Left out when presenting. */
+  readonly skipped: boolean;
 }
 
 interface SlideOpen {
@@ -1247,6 +1258,7 @@ export function RoomBoard({
   onViewChange,
   onToggleChat,
   viewOnly = false,
+  viewLink,
   marksStart,
 }: {
   readonly title: string;
@@ -1413,6 +1425,8 @@ export function RoomBoard({
   readonly onToggleChat?: (() => void) | undefined;
   /** The viewer can only look: the tools to add, undo and redo are not shown at all. */
   readonly viewOnly?: boolean | undefined;
+  /** The view link this viewer opened the board with, which a link to present then is. */
+  readonly viewLink?: string | undefined;
   /**
    * The viewer says where new visitors start: a cloud board's maker. Absent: the room's owner
    * (no `viewer`) does.
@@ -3434,7 +3448,7 @@ export function RoomBoard({
     });
   };
   // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
-  const addSlideAfter = (afterId: string, body: string = newBoardSlide()) => {
+  const addSlideAfter = (afterId: string, chosen?: string) => {
     if (!canEdit || onChange === undefined) return null;
     if (full || artifactsFull) {
       toastManager.add({
@@ -3445,6 +3459,12 @@ export function RoomBoard({
       return null;
     }
     const deck = boardDeckOf(slideBoard, afterId);
+    const body =
+      chosen ??
+      slideDefaultPage(
+        deck.slides.length,
+        slideDeckTheme(deck.slides.map((slide) => slideBodyOf(slide) ?? "")),
+      );
     const spot = boardDeckSpot(slideBoard, deck, afterId);
     const section =
       spot.grow === undefined
@@ -3475,15 +3495,19 @@ export function RoomBoard({
     reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
     return id;
   };
-  // A section titled "Slides" with a title slide in it, room for three more beside it.
-  const addSlides = (wanted?: BoardPoint) => {
+  // A section titled "Slides" holding a starter deck, four slides to a row, room for one more.
+  const addSlides = (wanted?: BoardPoint, starter: SlideStarterDeck = SLIDE_STARTER_DECKS[0]!) => {
     if (!canEdit || onChange === undefined || full || artifactsFull) return null;
+    const room = ROOM_BOARD_MAX_ARTIFACTS - shown.notes.filter((n) => n.kind === "artifact").length;
+    const pages = slideStarterPages(starter).slice(0, Math.max(1, room));
     const pad = 32;
     const title = 40;
     const gap = 24;
+    const columns = 4;
+    const rows = Math.ceil((pages.length + 1) / columns);
     const size = {
-      w: pad * 2 + BOARD_SLIDE_CARD_SIZE.w * 4 + gap * 3,
-      h: title + pad * 2 + BOARD_SLIDE_CARD_SIZE.h,
+      w: pad * 2 + BOARD_SLIDE_CARD_SIZE.w * columns + gap * (columns - 1),
+      h: title + pad * 2 + BOARD_SLIDE_CARD_SIZE.h * rows + gap * (rows - 1),
     };
     const at = wanted ?? freeSpot(undefined, size, false);
     const sectionId = randomUUID();
@@ -3491,7 +3515,7 @@ export function RoomBoard({
       { kind: "note", id: sectionId },
       settleBoardValue({
         id: sectionId,
-        text: "Slides",
+        text: starter.id === "blank" ? "Slides" : starter.name,
         x: at.x,
         y: at.y,
         size,
@@ -3499,27 +3523,30 @@ export function RoomBoard({
         ...(viewer === null ? {} : { guestId: viewer }),
       }),
     );
-    const id = randomUUID();
-    const body = newBoardSlide();
-    send(
-      { kind: "note", id },
-      settleBoardValue({
-        id,
-        text: "",
-        x: at.x + pad,
-        y: at.y + title + pad,
-        kind: "artifact",
-        size: BOARD_SLIDE_CARD_SIZE,
-        ...(viewer === null ? {} : { guestId: viewer }),
-      }),
-    );
-    setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
-    const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
-    void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
-    lastCard.current = noteRef(id);
+    const ids = pages.map((body, index) => {
+      const id = randomUUID();
+      send(
+        { kind: "note", id },
+        settleBoardValue({
+          id,
+          text: "",
+          x: at.x + pad + (index % columns) * (BOARD_SLIDE_CARD_SIZE.w + gap),
+          y: at.y + title + pad + Math.floor(index / columns) * (BOARD_SLIDE_CARD_SIZE.h + gap),
+          kind: "artifact",
+          size: BOARD_SLIDE_CARD_SIZE,
+          ...(viewer === null ? {} : { guestId: viewer }),
+        }),
+      );
+      setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+      const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
+      void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
+      return id;
+    });
+    const first = ids[0]!;
+    lastCard.current = noteRef(first);
     reveal({ x: at.x, y: at.y, width: size.w, height: size.h }, true);
-    openSlideEditor(id);
-    return id;
+    setSlideEditor({ slideId: first, sectionId });
+    return first;
   };
   // A slide dropped on another in its deck takes that one's place, the rest moving along.
   const slideDropOrder = (note: RoomBoardNote) => {
@@ -3577,6 +3604,7 @@ export function RoomBoard({
       onPresent: () => presentSlides(note.id),
       onAddAfter: writes && !full && !artifactsFull ? () => void addSlideAfter(note.id) : undefined,
       last: place?.deck.slides.at(-1)?.id === note.id,
+      skipped: slideSkipped(body),
     };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
@@ -6671,16 +6699,46 @@ export function RoomBoard({
                     </WhyNot>
                   ) : null}
                   {cards === undefined ? (
-                    <WhyNot reason={cannotAddArtifact}>
-                      <BoardTool
-                        label="Slides"
-                        hint="Slides: a deck of slides in a section, to edit together and present"
-                        disabled={cannotAddArtifact !== null}
-                        onClick={() => void addSlides()}
-                      >
-                        <PresentationIcon />
-                      </BoardTool>
-                    </WhyNot>
+                    <Menu>
+                      <WhyNot reason={cannotAddArtifact}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            delay={200}
+                            render={
+                              <MenuTrigger
+                                disabled={cannotAddArtifact !== null}
+                                render={
+                                  <Button size="icon" variant="ghost-strong" aria-label="Slides" />
+                                }
+                              />
+                            }
+                          >
+                            <PresentationIcon />
+                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
+                          </TooltipTrigger>
+                          <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
+                            Slides: a deck of slides in a section, to edit together and present
+                          </TooltipPopup>
+                        </Tooltip>
+                      </WhyNot>
+                      {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
+                      <MenuPopup align="start" finalFocus={false}>
+                        {SLIDE_STARTER_DECKS.map((starter) => (
+                          <MenuItem
+                            key={starter.id}
+                            data-slide-starter={starter.id}
+                            onClick={() => void addSlides(undefined, starter)}
+                          >
+                            <span className="flex flex-col">
+                              {starter.name}
+                              <span className="text-xs text-muted-foreground">
+                                {starter.description}
+                              </span>
+                            </span>
+                          </MenuItem>
+                        ))}
+                      </MenuPopup>
+                    </Menu>
                   ) : null}
                   {machineToolsShown ? (
                     <span className="contents @max-xl/board:hidden">
@@ -8152,8 +8210,16 @@ export function RoomBoard({
                 const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
                 const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
                 // The editor asked first, and Undo could not bring a slide's page back.
+                const shrink = boardDeckShrink(slideBoard, slideEditorDeck, slideId);
                 removeNotes([slideId], false);
                 moveNotesTo(boardDeckGapMoves(slideEditorDeck, slideId));
+                const section =
+                  shrink === undefined
+                    ? undefined
+                    : shown.notes.find((note) => note.id === shrink.sectionId);
+                if (section !== undefined && shrink !== undefined) {
+                  changeNote(section, (current) => ({ ...current, size: shrink.size }));
+                }
                 if (next === undefined) setSlideEditor(null);
                 else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
               }}
@@ -8167,7 +8233,7 @@ export function RoomBoard({
               slides={deckSlides(presentedDeck)}
               slideId={presenting.slideId}
               title={presentedDeck.title}
-              linkTo={presentLinkOf}
+              linkTo={(slideId) => presentLinkOf(slideId, window.location.href, viewLink)}
               onShow={(slideId) =>
                 setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
               }
@@ -9119,6 +9185,15 @@ function BoardNote({
               <span className="min-w-0 truncate font-medium">
                 {slideCard.title === "" ? "Untitled" : slideCard.title}
               </span>
+              {slideCard.skipped ? (
+                <span
+                  className="flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground"
+                  data-slide-skipped
+                >
+                  <EyeOffIcon aria-hidden className="size-3" />
+                  Skipped
+                </span>
+              ) : null}
             </TooltipTrigger>
             <TooltipPopup side="top">
               <RoomSlideMeta

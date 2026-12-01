@@ -112,18 +112,90 @@ function slideMotionPage(
     right: { translate: "96px 0" },
     zoom: { scale: "0.85" },
   };
+  /** The element's lines of text, top to bottom, in its own pixels, each with its letter count. */
+  const linesOf = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    const own =
+      element instanceof HTMLElement && box.width > 0 ? element.offsetWidth / box.width : 1;
+    const lines: Array<{
+      top: number;
+      bottom: number;
+      left: number;
+      right: number;
+      letters: number;
+    }> = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (let at = 0; at < text.length; at++) {
+        if (text[at]!.trim() === "") continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        const top = (rect.top - box.top) * own;
+        const bottom = (rect.bottom - box.top) * own;
+        const left = (rect.left - box.left) * own;
+        const right = (rect.right - box.left) * own;
+        const line = lines.find((each) => top < each.bottom - 1 && bottom > each.top + 1);
+        if (line === undefined) lines.push({ top, bottom, left, right, letters: 1 });
+        else {
+          line.top = Math.min(line.top, top);
+          line.bottom = Math.max(line.bottom, bottom);
+          line.left = Math.min(line.left, left);
+          line.right = Math.max(line.right, right);
+          line.letters += 1;
+        }
+        if (lines.length > 60) return lines;
+      }
+    }
+    return lines.sort((a, b) => a.top - b.top);
+  };
+  /** Types the text on in reading order: each line left to right, then the next. */
+  const typeOn = (element: Element, options: KeyframeAnimationOptions, letters: number) => {
+    const lines = linesOf(element);
+    if (lines.length < 2) {
+      return play(element, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], {
+        ...options,
+        easing: `steps(${letters}, end)`,
+      });
+    }
+    const total = lines.reduce((sum, line) => sum + line.letters, 0);
+    // Everything above the line, and the line itself up to `x`.
+    const shape = (top: number, bottom: number, x: number) =>
+      `polygon(-50% -50%, 150% -50%, 150% ${top}px, ${x}px ${top}px, ${x}px ${bottom}px, -50% ${bottom}px)`;
+    const frames: Array<Keyframe> = [];
+    let done = 0;
+    lines.forEach((line, index) => {
+      const top = index === 0 ? -20_000 : line.top;
+      const bottom = index === lines.length - 1 ? 20_000 : (lines[index + 1]?.top ?? line.bottom);
+      frames.push({
+        offset: done / total,
+        clipPath: shape(top, bottom, line.left),
+        easing: `steps(${line.letters}, end)`,
+      });
+      done += line.letters;
+      frames.push({ offset: done / total, clipPath: shape(top, bottom, line.right + 1) });
+    });
+    return play(element, frames, { ...options, easing: "linear" });
+  };
   const build = (element: Element, cues: SlideCues) => {
     const effect = cues.build?.effect ?? "fade";
     element.setAttribute(SHOWN, "");
-    if (effect === "wipe" || effect === "type") {
+    if (effect === "type") {
       const letters = Math.max(1, Math.min(400, (element.textContent ?? "").trim().length));
-      const typed =
-        effect === "type" && cues.ms === null ? Math.min(5000, letters * 40) : undefined;
-      const options = timing(cues, "backwards", typed);
+      return typeOn(
+        element,
+        timing(cues, "backwards", cues.ms === null ? Math.min(5000, letters * 40) : undefined),
+        letters,
+      );
+    }
+    if (effect === "wipe") {
       return play(
         element,
         [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
-        effect === "type" ? { ...options, easing: `steps(${letters}, end)` } : options,
+        timing(cues, "backwards"),
       );
     }
     const settled = opacityOf(element);
@@ -214,12 +286,31 @@ function slideMotionPage(
     const scale = scaleOf();
     const origin = section.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
+    const matrix = style.transform.startsWith("matrix(")
+      ? style.transform.slice(7, -1).split(",").map(Number)
+      : [];
+    const turned =
+      (matrix.length === 6 ? (Math.atan2(matrix[1]!, matrix[0]!) * 180) / Math.PI : 0) +
+      (Number.parseFloat(style.rotate) || 0);
+    const rotate = Math.round(turned * 100) / 100;
+    // A turned element's outer box grows as it turns: its own box, about the same middle.
+    const [scaleX = 1, scaleY = scaleX] =
+      style.scale === "none" ? [] : style.scale.split(" ").map(Number);
+    const own =
+      rotate !== 0 && element instanceof HTMLElement
+        ? { width: element.offsetWidth * scaleX, height: element.offsetHeight * scaleY }
+        : { width: rect.width * scale, height: rect.height * scale };
+    const middle = {
+      x: (rect.left + rect.width / 2 - origin.left) * scale,
+      y: (rect.top + rect.height / 2 - origin.top) * scale,
+    };
     return boxOf({
       name,
-      x: (rect.left - origin.left) * scale,
-      y: (rect.top - origin.top) * scale,
-      width: rect.width * scale,
-      height: rect.height * scale,
+      x: middle.x - own.width / 2,
+      y: middle.y - own.height / 2,
+      width: own.width,
+      height: own.height,
+      rotate,
       opacity: Number(style.opacity),
       radius: style.borderRadius,
       background: style.backgroundColor,
@@ -260,6 +351,10 @@ function slideMotionPage(
         opacity: from.opacity,
       };
       const end: Keyframe = { translate: "0 0", scale: "1 1", opacity: to.opacity };
+      if (from.rotate !== to.rotate) {
+        start.rotate = `${from.rotate - to.rotate}deg`;
+        end.rotate = "0deg";
+      }
       for (const [key, before, after] of [
         ["backgroundColor", from.background, to.background],
         ["color", from.color, to.color],

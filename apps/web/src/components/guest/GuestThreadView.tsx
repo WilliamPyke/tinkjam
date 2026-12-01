@@ -49,6 +49,7 @@ import {
   guestShareEndpointOf,
   guestShareLocation,
   guestSharesAtom,
+  guestViewLinkOf,
   isCloudShare,
   type JoinedGuestShare,
   markGuestShareOpened,
@@ -1187,6 +1188,7 @@ function GuestThreadSession({
                   }
                 : {})}
               viewOnly={viewOnly}
+              viewLink={viewOnly && share.viewOnly === true ? guestViewLinkOf(share) : undefined}
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
               ownerName={view.ownerName}

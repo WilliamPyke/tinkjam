@@ -203,6 +203,8 @@ export interface SlideBox {
   readonly width: number;
   readonly height: number;
   readonly opacity: number;
+  /** Its turn in degrees; the box is the one it has before turning. */
+  readonly rotate: number;
   /** CSS `border-radius`, or empty. */
   readonly radius: string;
   /** CSS colours, or empty. */
@@ -247,6 +249,7 @@ export function slideBoxOf(value: unknown) {
     width,
     height,
     opacity: length(said.opacity, 0, 1) ?? 1,
+    rotate: length(said.rotate, -3600, 3600) ?? 0,
     radius: text(said.radius, /^[\d.\s%a-z/]{1,64}$/i),
     background: text(said.background, colour),
     color: text(said.color, colour),

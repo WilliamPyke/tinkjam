@@ -361,6 +361,33 @@ to their own agent. It opens as a draft in their thread from this room, with the
 current content attached. Nothing runs until they send it; when their turn finishes, its reply
 fills the artifact.
 
+### Slides
+
+Slides are artifacts shown as 16:9 tiles. A **deck** is the slides inside one section, read left
+to right, then top to bottom; slides outside every section make one deck together. Drag a slide
+onto another in its deck to change the order.
+
+To start one, pick the **Slides** tool and choose **Blank deck** or a starter deck. Choose **Edit**
+on a slide to open the slide editor, where everyone's changes save for the whole board a moment
+after they are made:
+
+- **New slide** adds a slide after the open one; the arrow beside it picks a layout. New slides use
+  the deck's theme, which is the first themed slide's. **Theme** in the top bar changes every slide
+  that uses it, as one step Undo takes back. Slides written by hand or by an agent keep their own
+  look.
+- Double-click text to retype it, one paragraph or list item at a time.
+- **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
+  before, and how the slide arrives. **Smart move** carries things with the same name (see
+  **Layers**) from the slide before to their new place.
+- **Design** with nothing selected names the slide or skips it when presenting. Speaker notes go
+  under the slide.
+
+**Present** shows the deck full window from the slide you are on: arrow keys or Space step through
+it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. **Copy
+link to present** gives a link that opens straight into Present; copied by someone who opened the
+board from its view link, it lets anyone it is sent to watch. A slide holds up to 16,000
+characters, and a page's own scripts run only while presenting, never in the editor.
+
 ### Bring documents in with your agent
 
 Many sources (Linear, GitHub, Notion, Jira, Superhuman, private Google Docs) do not show inside a

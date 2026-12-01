@@ -1,5 +1,5 @@
 import { ChevronDownIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../ui/input-group";
@@ -7,6 +7,14 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { SLIDE_PAINTS } from "./slideEdit.logic";
+
+/** The open slide's theme colours, offered first by every colour field; none when it has no theme. */
+export const SlideThemeColors = createContext<
+  ReadonlyArray<{ readonly name: string; readonly value: string; readonly hex: string }>
+>([]);
+
+const SWATCH =
+  "size-7 cursor-pointer rounded-full ring-1 ring-foreground/15 ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary";
 
 export function Tip({
   label,
@@ -81,6 +89,7 @@ export function NumberField({
   decimals = 0,
   suffix,
   disabled = false,
+  mixed = false,
   onCommit,
 }: {
   /** What a screen reader says. */
@@ -94,6 +103,8 @@ export function NumberField({
   readonly decimals?: number;
   readonly suffix?: string;
   readonly disabled?: boolean;
+  /** The selection's parts differ: empty, yet a number typed applies to each. */
+  readonly mixed?: boolean;
   readonly onCommit: (value: number, tag: string | null) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -125,7 +136,7 @@ export function NumberField({
         size="compact"
         inputMode="decimal"
         aria-label={label}
-        disabled={disabled || value === null}
+        disabled={disabled || (value === null && !mixed)}
         value={draft ?? shown}
         placeholder={value === null ? "Mixed" : undefined}
         onChange={(event) => setDraft(event.target.value)}
@@ -194,7 +205,7 @@ export function ChoiceField<Value extends string>({
   );
 }
 
-/** A colour: the board's paints, then any colour. Dragging in the custom picker is one change. */
+/** A colour: the slide theme's colours, the board's paints, then any colour. Dragging in the custom picker is one change. */
 export function ColorField({
   label,
   value,
@@ -208,7 +219,11 @@ export function ColorField({
   /** Shows the colour's name or code beside the swatch. */
   readonly wide?: boolean;
 }) {
-  const name = SLIDE_PAINTS.find((paint) => paint.value === value)?.name ?? (value || "None");
+  const themed = use(SlideThemeColors);
+  const lower = value.toLowerCase();
+  const themeName = themed.find((paint) => paint.hex === lower)?.name;
+  const name =
+    themeName ?? SLIDE_PAINTS.find((paint) => paint.value === lower)?.name ?? (value || "None");
   return (
     <Popover>
       <PopoverTrigger
@@ -232,14 +247,33 @@ export function ColorField({
       <PopoverPopup padding="compact" align="start">
         <div className="flex flex-col gap-2">
           <p className="text-xs font-medium text-muted-foreground">{label}</p>
+          {themed.length === 0 ? null : (
+            <>
+              <p className="text-xs text-muted-foreground">Theme</p>
+              <div className="grid grid-cols-5 gap-1.5" data-slide-theme-colors>
+                {themed.map((paint) => (
+                  <button
+                    key={paint.value}
+                    type="button"
+                    aria-label={paint.name}
+                    aria-pressed={paint.hex === lower}
+                    className={SWATCH}
+                    style={{ background: paint.hex }}
+                    onClick={() => onPick(paint.value, null)}
+                  />
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">All colours</p>
+            </>
+          )}
           <div className="grid grid-cols-5 gap-1.5">
             {SLIDE_PAINTS.map((paint) => (
               <button
                 key={paint.value}
                 type="button"
                 aria-label={paint.name}
-                aria-pressed={paint.value === value}
-                className="size-7 cursor-pointer rounded-full ring-1 ring-foreground/15 ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary"
+                aria-pressed={themeName === undefined && paint.value === lower}
+                className={SWATCH}
                 style={{ background: paint.value }}
                 onClick={() => onPick(paint.value, null)}
               />

@@ -43,6 +43,7 @@ import { TinkjamLoading } from "../TinkjamLoading";
 import { TinkjamWordmark } from "../TinkjamLogo";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import { presentAskedInAddress } from "../room/slides/presentLink";
 import { useAccountBoardOpen } from "./useAccountBoardOpen";
 import { GoToTinkjam, GuestNotice, noteGuestSignInFailure } from "./GuestNotice";
 import {
@@ -223,6 +224,8 @@ export function GuestPage() {
   }, [checking]);
 
   const open = joined ?? (step.step === "open" ? step.share : null);
+  // A link to present keeps asking for it on the board's own address.
+  const present = presentAskedInAddress();
   const onJoined = (share: JoinedGuestShare) => {
     forgetKeptInvite();
     rememberGuestShare(share);
@@ -233,7 +236,11 @@ export function GuestPage() {
       {open === null ? <AccountCorner /> : null}
       {open !== null ? (
         <>
-          <Navigate {...guestShareLocation(open)} replace />
+          <Navigate
+            {...guestShareLocation(open)}
+            search={present === null ? {} : { present }}
+            replace
+          />
           {/* Until the board's page has loaded and takes over with a cover of its own. */}
           <TinkjamLoading cover label="Opening the board" />
         </>

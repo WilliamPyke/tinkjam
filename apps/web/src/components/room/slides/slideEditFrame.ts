@@ -1295,7 +1295,15 @@ export function slideEditPage(
   const applyStyle = (change: Readonly<Record<string, unknown>>) => {
     const text = (name: string, test: (value: unknown) => boolean) =>
       test(change[name]) ? change[name] : undefined;
-    const isColor = (value: unknown) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+    const isColor = (value: unknown) =>
+      typeof value === "string" &&
+      (/^#[0-9a-f]{6}$/i.test(value) || /^var\(--tj-[a-z0-9-]{1,24}\)$/.test(value));
+    // An SVG attribute takes no variable: a line gets the theme colour as it is now.
+    const solid = (value: string) =>
+      value.startsWith("var(")
+        ? getComputedStyle(document.documentElement).getPropertyValue(value.slice(4, -1)).trim() ||
+          "#17141c"
+        : value;
     const within = (least: number, most: number) => (value: unknown) =>
       typeof value === "number" && Number.isFinite(value) && value >= least && value <= most;
     const isBoolean = (value: unknown) => typeof value === "boolean";
@@ -1395,24 +1403,27 @@ export function slideEditPage(
       commit();
       return;
     }
-    const one = selected.length === 1 ? selected[0] : undefined;
-    if (one !== undefined && (typeof x === "number" || typeof y === "number")) {
-      const box = boxOf(one);
+    // X and Y move the selection as a whole; W and H size each part of it.
+    const box = typeof x === "number" || typeof y === "number" ? unionOf(selected) : null;
+    if (box !== null) {
       const dx = typeof x === "number" ? x - box.l : 0;
       const dy = typeof y === "number" ? y - box.t : 0;
-      if (isLine(one)) {
-        const ends = endsOf(one);
-        setLine(
-          one,
-          { x: ends.a.x + dx, y: ends.a.y + dy },
-          { x: ends.b.x + dx, y: ends.b.y + dy },
-        );
-      } else shift(one, Math.round(dx), Math.round(dy));
+      for (const el of selected) {
+        if (isLine(el)) {
+          const ends = endsOf(el);
+          setLine(
+            el,
+            { x: ends.a.x + dx, y: ends.a.y + dy },
+            { x: ends.b.x + dx, y: ends.b.y + dy },
+          );
+        } else shift(el, Math.round(dx), Math.round(dy));
+      }
     }
-    if (one !== undefined && !isLine(one) && (typeof w === "number" || typeof h === "number")) {
-      const style = styleOf(one);
-      if (style !== null) {
-        pin(one);
+    if (typeof w === "number" || typeof h === "number") {
+      for (const el of selected) {
+        const style = isLine(el) ? null : styleOf(el);
+        if (style === null) continue;
+        pin(el);
         if (typeof w === "number") style.width = Math.round(w) + "px";
         if (typeof h === "number") style.height = Math.round(h) + "px";
       }
@@ -1425,8 +1436,8 @@ export function slideEditPage(
         const strokes = Array.from(el.querySelectorAll("line"));
         const visible = strokes.filter((line) => line.getAttribute("stroke") !== "transparent");
         if (typeof fill === "string") {
-          for (const line of visible) line.setAttribute("stroke", fill);
-          el.querySelector("[data-tj-tip]")?.setAttribute("fill", fill);
+          for (const line of visible) line.setAttribute("stroke", solid(fill));
+          el.querySelector("[data-tj-tip]")?.setAttribute("fill", solid(fill));
         }
         if (typeof strokeWidth === "number") {
           for (const line of visible)

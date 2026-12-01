@@ -344,6 +344,44 @@ export function boardDeckGapMoves(deck: BoardDeck, noteId: string): ReadonlyArra
 }
 
 /**
+ * How far a deck's section shrinks once `noteId` is deleted and the gap closed: by as much as its
+ * lowest card rises, so a row left empty goes and any room its maker left below stays. Undefined
+ * when it keeps its size.
+ */
+export function boardDeckShrink(
+  board: RoomBoard,
+  deck: BoardDeck,
+  noteId: string,
+): { readonly sectionId: string; readonly size: RoomBoardSize } | undefined {
+  const section =
+    deck.sectionId === undefined
+      ? undefined
+      : board.notes.find((note) => note.id === deck.sectionId);
+  if (section === undefined) return undefined;
+  const area = rectOf(section);
+  const moved = new Map(boardDeckGapMoves(deck, noteId).map((move) => [move.noteId, move]));
+  const inside = board.notes.filter(
+    (note) =>
+      note.id !== section.id &&
+      note.pinnedTo === undefined &&
+      sectionOf(board, note)?.id === section.id,
+  );
+  const bottom = (notes: ReadonlyArray<RoomBoardNote>) =>
+    Math.max(
+      ...notes.map((note) => {
+        const rect = rectOf(note);
+        return (moved.get(note.id)?.y ?? rect.y) + rect.h;
+      }),
+    );
+  const left = inside.filter((note) => note.id !== noteId);
+  if (left.length === 0) return undefined;
+  const was = Math.max(...inside.map((note) => rectOf(note).y + rectOf(note).h));
+  const rise = was - bottom(left);
+  if (rise <= 0) return undefined;
+  return { sectionId: section.id, size: { w: area.w, h: Math.round(area.h - rise) } };
+}
+
+/**
  * The deck's next spot after its last slide: just right of it, a gap away, when that is clear and
  * inside its section; else the first clear spot on the deck's grid after it, wrapping rows, the
  * section growing down to hold it.

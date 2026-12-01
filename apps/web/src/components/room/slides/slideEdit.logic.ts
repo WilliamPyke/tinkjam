@@ -1,5 +1,6 @@
 import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
 
+import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged } from "./slideArrange.logic";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePageWithMotion } from "./slideMotionPage";
@@ -610,9 +611,6 @@ function pageWithEditedSection(
   return serialize(doc);
 }
 
-export const slideSkipped = (body: string) =>
-  sectionOf(parse(body))?.hasAttribute("data-tj-skip") ?? false;
-
 /** Marks the slide to be left out when presenting, or not. */
 export const slideSkipSet = (body: string, skip: boolean) =>
   pageWithEditedSection(body, (section) => {
@@ -636,6 +634,14 @@ export const slideNameSet = (body: string, name: string) =>
     }
     title.textContent = clean;
   });
+
+/** The edited page, its name kept the same as its first heading when it was before the edit. */
+export const slideNameFollowed = (before: string, after: string): string => {
+  const heading = boardSlideTitle(after);
+  const was = boardSlideTitle(before);
+  if (heading === was || heading === "" || slideNameOf(before) !== was) return after;
+  return slideNameSet(after, heading) ?? after;
+};
 
 interface Hunk {
   /** The base's elements it replaces, `[start, end)`; empty for an insertion. */
