@@ -30,6 +30,7 @@ import {
 } from "./access.ts";
 import { askAccess } from "./accessRequests.ts";
 import { lockedOutRefusal, withAccountSession } from "./account.ts";
+import { EMPTY_EDITORS } from "./editing.ts";
 import { EMPTY_AGENTS, machineGuestOf } from "./machines.ts";
 import {
   CLOUD_BOARD_MAX_GUESTS,
@@ -506,6 +507,7 @@ describe("cloud room", () => {
       deliver(room: CloudRoom, deliveries: ReadonlyArray<unknown>): Promise<ReadonlyArray<GuestId>>;
       keepTaskIndex(previous: CloudRoom | null, room: CloudRoom): Promise<void>;
       previewLater(): void;
+      noteDeckChange(): Promise<void>;
     };
     object.room = before;
     object.deleted = false;
@@ -525,6 +527,7 @@ describe("cloud room", () => {
     };
     object.keepTaskIndex = async () => undefined;
     object.previewLater = () => undefined;
+    object.noteDeckChange = async () => undefined;
     await object.saveChange(before, after);
     expect(object.room?.title).toBe("Newer title");
   });
@@ -644,6 +647,7 @@ describe("cloud room", () => {
       streams: Set<never>;
       live: typeof EMPTY_LIVE;
       agents: typeof EMPTY_AGENTS;
+      editors: typeof EMPTY_EDITORS;
       previewTimer: ReturnType<typeof setTimeout> | null;
       ctx: { readonly storage: object };
       handle(request: Request): Promise<Response>;
@@ -656,6 +660,7 @@ describe("cloud room", () => {
     object.streams = new Set();
     object.live = EMPTY_LIVE;
     object.agents = EMPTY_AGENTS;
+    object.editors = EMPTY_EDITORS;
     object.previewTimer = null;
     object.ctx = {
       storage: {

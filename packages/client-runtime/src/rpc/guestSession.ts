@@ -22,6 +22,7 @@ import {
   ProviderInstanceId,
   type RoomAgentsEvent,
   type RoomCursorsEvent,
+  type RoomEditingEvent,
   type RoomPresentingEvent,
   type RoomReactionEvent,
   type ServerConfig,
@@ -74,10 +75,15 @@ export class GuestShareAccess extends Context.Reference<{
     online: ReadonlyArray<GuestId>,
     viewing?: number,
   ) => Effect.Effect<void>;
-  /** Whose agents run now, where everyone else's pointer is, or who presents what. */
+  /** Whose agents run now, where everyone else's pointer is, who presents or edits what. */
   readonly live: (
     shareId: string,
-    event: RoomAgentsEvent | RoomCursorsEvent | RoomPresentingEvent | RoomReactionEvent,
+    event:
+      | RoomAgentsEvent
+      | RoomCursorsEvent
+      | RoomPresentingEvent
+      | RoomReactionEvent
+      | RoomEditingEvent,
   ) => Effect.Effect<void>;
   /** The share ended, or this guest was removed; `detail` is why, where the host named it. */
   readonly ended: (shareId: string, detail?: string) => Effect.Effect<void>;
@@ -590,6 +596,7 @@ export const connectGuestSession = Effect.fn("GuestSession.connect")(function* (
             case "cursors":
             case "presenting":
             case "reaction":
+            case "editing":
               return [
                 synchronized,
                 [

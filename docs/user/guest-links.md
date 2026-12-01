@@ -369,7 +369,10 @@ to right, then top to bottom; slides outside every section make one deck togethe
 onto another in its deck to change the order. After the last slide in a deck, **Add slide**
 adds a Title and body slide; the arrow beside it picks a layout.
 
-To start one, pick the **Slides** tool and choose **Blank deck** or a starter deck. Choose **Edit**
+To start one, pick the **Slides** tool and choose **Blank deck** or a starter deck: a product
+review, a workshop, a pitch deck, a quarterly plan, a project kickoff, a research readout, a team
+update or a launch plan. Starters hold sample words to type over, and take the deck's theme like
+any slide. You can also bring in a deck you already have (see below). Choose **Edit**
 on a slide to open the slide editor, where everyone's changes save for the whole board a moment
 after they are made:
 
@@ -405,10 +408,10 @@ after they are made:
 - **Table** adds a table of the rows and columns you pick. Click it, then click a cell: type to
   replace the cell, double-click or press Enter to edit it, Tab moves to the next cell (and adds a
   row after the last), and the arrow keys move between cells. Paste cells copied from Excel or
-  Google Sheets into a cell to fill the table from there. Drag the line between two columns to
-  change their widths. The **+** buttons beside the table add a row or a column; **Design** adds
-  and deletes them at the selected cell and sets the header row, stripes, lines, text size and
-  each column's alignment.
+  Google Sheets into a cell to fill the table from there, or paste them with no cell selected to
+  add a new table of them. Drag the line between two columns to change their widths. The **+**
+  buttons beside the table add a row or a column; **Design** adds and deletes them at the selected
+  cell and sets the header row, stripes, lines, text size and each column's alignment.
 - **Chart** adds a bar, horizontal bar, line, pie or donut chart with example data. In **Design**,
   type over the data (labels down, one column per series) or paste it from a spreadsheet, and set
   the title, legend and values. Tables and charts take their colours from the theme.
@@ -420,8 +423,34 @@ after they are made:
   under the slide.
 - A locked element can't be moved or resized, on the slide or by typing its position and size.
   Unlock it first.
+- Copy and paste work across slides, decks, boards and browser tabs, and after closing the editor.
+  Pasted things keep their place, size, style, name and animations, and take the deck's theme;
+  pasted again on the same slide, a copy goes a little down and right. Text from another app
+  becomes a text box in the slide's fonts and colours, keeping bold, italic, underline, links and
+  lists; a web address alone becomes a link. Ctrl+Shift+V pastes text only. Ctrl+Alt+C copies the
+  selected thing's style and Ctrl+Alt+V puts it on what is selected. If your browser keeps
+  Tinkjam from the clipboard, paste still works within the same tab.
+- In the slides on the left, Shift-click or Ctrl-click picks several slides, and Ctrl+A picks
+  them all. Drag them to move them together, or use a slide's **...** menu to duplicate, skip,
+  copy, cut or delete them. Paste (Ctrl+V) puts copied slides after the open slide, in this deck's
+  theme unless they were made by hand. Tinkjam says when some did not fit on the board.
+- **All slides** (G), below the slides on the left, shows the whole deck as a grid for working with
+  many slides at once; double-click a slide to open it. Deleting slides is one step Undo brings
+  back.
 - In a narrow window the slides run across the top, and the side panel button opens Design,
   Animate and Layers over the slide.
+
+On a board in the cloud you see who else has the deck open in the editor. Their initials show in
+the top bar, where pressing one opens the slide they are on, and on that slide in the list down
+the side. On your open slide, what they selected is outlined in their colour with their name, it
+says "is typing" while they type in it, and their pointer moves as on the board.
+
+Two people can change one slide at the same time. Changes to different things, or to different
+parts of one thing (one moves a box while the other recolours it), are both kept. When both change
+the same part, such as the same text, your change is kept while you are still making it, and
+otherwise the later change is; a notice names who else changed it. While you drag something or
+type in it, nothing anyone else saves interrupts you: their changes appear once you let go, and
+the words you are typing stay.
 
 Your agent can make and change slides. Choose **Ask an agent** on an artifact and ask for slides
 ("make a 6-slide deck about our Q3 launch"), or pick **Make slides**. The first slide fills the
@@ -455,6 +484,20 @@ over** to present it themselves. People following can send a reaction that float
 for everyone in Present. Someone who can only look at the board can follow, but not present to
 others.
 
+On a board in the cloud, **History** in the editor's top bar lists saved versions of the deck,
+newest first, with when each was saved and who changed the deck since the one before. Tinkjam
+saves one about every 10 minutes while people change the deck, and when everyone leaves the board.
+**Save a version now** keeps the deck as it is under a name, such as "Before the board review".
+Named versions are kept until you delete them, up to 20 a deck; others thin out to the last 20,
+then one a day for a month. Choose a version to step through it. **Restore this version** makes
+the deck look like that again for everyone: slides added since are deleted, slides deleted since
+come back, and the order is that version's. A slide someone else added since stays at the end,
+since only whoever added a slide can delete it. History keeps the deck as it was before, so you
+can restore that to undo. **Copy as a new deck** puts the version beside the deck as a section of
+its own instead. Only people who can change the board can open History. A copy of the board starts
+with no history, and deleting the board deletes it. Boards hosted on someone's computer have no
+History.
+
 **Download** in the editor's top bar, or **Download slides as PDF** and **Download slides as
 PowerPoint** in a slide's or its section's menu, saves the deck as a file. Both leave out skipped
 slides and show each slide as it looks after its last click. PDF opens your browser's print
@@ -462,6 +505,26 @@ window: choose **Save as PDF**. In the PowerPoint file each slide is a picture w
 notes beside it, so its text cannot be edited there. Pictures from sites that do not allow
 copying are left out of the PowerPoint file, and Tinkjam says which slides that touched. Anyone
 who can see the board, view link included, can download its decks.
+
+To bring in a deck you already have, choose **Import a PowerPoint or PDF** under the **Slides**
+tool, or drop a .pptx or .pdf file on the board. From Keynote or Google Slides, download the deck
+as PowerPoint or PDF first. The file is read in your browser and never uploaded; only the slides
+are saved, as a new section named after the file, and Undo takes the whole deck back off.
+
+- From PowerPoint, each slide comes in editable: text boxes with their bullets, numbering, bold,
+  italic, colours and links, pictures, rectangles, circles, lines and arrows, tables, the
+  background, speaker notes, and hidden slides marked to skip when presenting. Fonts Tinkjam does
+  not offer are swapped for a close one. Charts, SmartArt, special shapes and embedded objects come
+  in as a picture when the file holds one, or as a labelled box; videos come in as their first
+  picture. Animations are left out. When it finishes, Tinkjam says what it simplified and on which
+  slides.
+- From a PDF, each page becomes a slide holding a picture of the page, with the page's text in the
+  speaker notes, so it can be searched and read by an agent but not edited.
+- A board keeps 30 images a minute from one person, so a deck with many pictures pauses now and
+  then. A board that runs on someone's computer cannot keep pictures: PowerPoint slides come in
+  with labelled boxes where the pictures were, and PDFs cannot be brought in there.
+- When a deck has more slides than the board has room for, the first ones come in and Tinkjam
+  says how many did not. A file with a password can't be read: save a copy without it first.
 
 ### Bring documents in with your agent
 

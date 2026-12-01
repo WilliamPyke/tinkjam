@@ -1,4 +1,4 @@
-import { ChevronDownIcon, EllipsisIcon, EyeOffIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, EyeOffIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
@@ -9,6 +9,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/
 import { boardSlideTitle } from "../boardSlide.logic";
 import { useNearRows } from "../LiveFrames";
 import { slideSkipped } from "./slidePresent.logic";
+import { RailPeople, type SlideEditLive } from "./liveEditing";
 import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
@@ -17,6 +18,27 @@ const THUMB_WIDTH = 168;
 const STRIP_THUMB_WIDTH = 96;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
+
+/** How a click picks slides: Shift picks a run, Ctrl or Cmd adds one or takes it away. */
+export const slidePickHow = (event: {
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+}) => (event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "one");
+
+/** What can be done to the slides picked, beside the rail's own actions for one. */
+export interface SlideRailSet {
+  /** The slides picked, in deck order. */
+  readonly picked: ReadonlyArray<string>;
+  readonly onPick: (slideId: string, how: "one" | "toggle" | "range") => void;
+  /** The picked slides, dragged together to this place between slides. */
+  readonly onDrop: (at: number) => void;
+  readonly onSkip: (slideId: string) => void;
+  readonly onCopy: (slideId: string) => void;
+  readonly onCut: (slideId: string) => void;
+  readonly onPaste: () => void;
+  readonly onSorter: () => void;
+}
 
 /** The deck's slides down the editor's left side: open one, reorder, duplicate, delete, add. */
 export function SlideRail({
@@ -29,6 +51,8 @@ export function SlideRail({
   onAdd,
   onPickLayout,
   picking,
+  live,
+  set,
 }: {
   readonly slides: ReadonlyArray<{
     readonly id: string;
@@ -44,21 +68,29 @@ export function SlideRail({
   /** Opens the layouts to add a slide from. */
   readonly onPickLayout: () => void;
   readonly picking: boolean;
+  /** Who else has the deck open, drawn on the tiles of the slides they are on. */
+  readonly live?: SlideEditLive | undefined;
+  readonly set?: SlideRailSet | undefined;
 }) {
+  const picked = set?.picked ?? [];
+  const many = (slideId: string) => picked.length > 1 && picked.includes(slideId);
   const { drag, begin } = useListDrag("slide", "between", (from, at) => {
     const to = at > from ? at - 1 : at;
     const slide = slides[from];
-    if (slide !== undefined && to !== from) onMove(slide.id, to);
+    if (slide !== undefined && set !== undefined && many(slide.id)) set.onDrop(at);
+    else if (slide !== undefined && to !== from) onMove(slide.id, to);
   });
   // In a narrow window the rail is a strip across the top, of smaller slides.
   const strip = useMediaQuery("max-md");
   const dropAt = drag?.at ?? null;
   const dragging = drag === null ? null : (slides[drag.from]?.id ?? null);
+  const draggingMany = dragging !== null && many(dragging);
   const { list: nearList, isLive } = useNearRows(slides.map((slide) => slide.id));
   return (
     <nav
       ref={nearList}
       aria-label="Slides"
+      data-slide-set
       className="flex w-56 shrink-0 flex-col overflow-y-auto border-e border-border bg-background max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:overflow-y-hidden max-md:border-e-0 max-md:border-b"
     >
       <ol
@@ -68,6 +100,9 @@ export function SlideRail({
         {slides.map((slide, index) => {
           const open = slide.id === openId;
           const skipped = slideSkipped(slide.body);
+          const isPicked = picked.length > 1 && picked.includes(slide.id);
+          const count = many(slide.id) ? picked.length : 1;
+          const several = count > 1 ? ` ${count} slides` : "";
           return (
             <li
               key={slide.id}
@@ -100,15 +135,23 @@ export function SlideRail({
                   type="button"
                   aria-label={`Slide ${index + 1}`}
                   aria-current={open ? "true" : undefined}
+                  aria-description={isPicked ? "Selected" : undefined}
                   ref={open ? showInRail : undefined}
                   data-slide-thumb={slide.id}
                   data-slide-skipped={skipped ? "" : undefined}
                   onPointerDown={(event) => begin(event, index)}
-                  onClick={() => onOpen(slide.id)}
+                  onClick={(event) =>
+                    set === undefined ? onOpen(slide.id) : set.onPick(slide.id, slidePickHow(event))
+                  }
+                  data-slide-picked={isPicked ? "" : undefined}
                   className={cn(
                     "relative scroll-my-4 cursor-pointer touch-none overflow-hidden max-md:touch-pan-x rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                    open ? "ring-2 ring-primary" : "ring-border hover:ring-foreground/25",
-                    dragging === slide.id && "opacity-50",
+                    open
+                      ? "ring-2 ring-primary"
+                      : isPicked
+                        ? "ring-2 ring-primary/45"
+                        : "ring-border hover:ring-foreground/25",
+                    (dragging === slide.id || (draggingMany && isPicked)) && "opacity-50",
                   )}
                 >
                   <span className={cn("block", skipped && "opacity-40")}>
@@ -124,6 +167,7 @@ export function SlideRail({
                       Skipped
                     </span>
                   ) : null}
+                  <RailPeople live={live} slideId={slide.id} />
                 </button>
                 <span className="w-42 truncate text-xs text-muted-foreground max-md:hidden">
                   {boardSlideTitle(slide.body) || "Untitled"}
@@ -143,25 +187,39 @@ export function SlideRail({
                     <EllipsisIcon />
                   </MenuTrigger>
                   <MenuPopup align="start">
-                    <MenuItem onClick={() => onDuplicate(slide.id)}>Duplicate</MenuItem>
-                    <MenuItem disabled={index === 0} onClick={() => onMove(slide.id, index - 1)}>
+                    <MenuItem onClick={() => onDuplicate(slide.id)}>Duplicate{several}</MenuItem>
+                    <MenuItem
+                      disabled={index === 0 || count > 1}
+                      onClick={() => onMove(slide.id, index - 1)}
+                    >
                       Move up
                     </MenuItem>
                     <MenuItem
-                      disabled={index === slides.length - 1}
+                      disabled={index === slides.length - 1 || count > 1}
                       onClick={() => onMove(slide.id, index + 1)}
                     >
                       Move down
                     </MenuItem>
+                    {set === undefined ? null : (
+                      <>
+                        <MenuItem onClick={() => set.onSkip(slide.id)}>
+                          {skipped ? "Show when presenting" : "Skip when presenting"}
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuItem onClick={() => set.onCopy(slide.id)}>Copy{several}</MenuItem>
+                        <MenuItem onClick={() => set.onCut(slide.id)}>Cut{several}</MenuItem>
+                        <MenuItem onClick={set.onPaste}>Paste</MenuItem>
+                      </>
+                    )}
                     <MenuSeparator />
                     <MenuItem
                       variant="destructive"
-                      disabled={slides.length <= 1 || !slide.removable}
+                      disabled={count >= slides.length || (count === 1 && !slide.removable)}
                       onClick={() => onRemove(slide.id)}
                     >
-                      Delete
+                      Delete{several}
                     </MenuItem>
-                    {slide.removable ? null : (
+                    {slide.removable || count > 1 ? null : (
                       <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
                         Only whoever added it, or the board owner, can delete it.
                       </p>
@@ -173,7 +231,7 @@ export function SlideRail({
           );
         })}
       </ol>
-      <div className="px-3 pb-3 ps-9 max-md:shrink-0 max-md:p-2">
+      <div className="flex items-center gap-1.5 px-3 pb-3 ps-9 max-md:shrink-0 max-md:p-2">
         <Group aria-label="New slide">
           <Button size="sm" variant="outline" onClick={onAdd} data-slide-new>
             <PlusIcon />
@@ -193,6 +251,19 @@ export function SlideRail({
             </Button>
           </Tip>
         </Group>
+        {set === undefined ? null : (
+          <Tip label="All slides  G">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              aria-label="All slides"
+              onClick={set.onSorter}
+              data-slide-sorter-open
+            >
+              <LayoutGridIcon />
+            </Button>
+          </Tip>
+        )}
       </div>
     </nav>
   );

@@ -531,24 +531,25 @@ import {
   boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
+  boardDeckOrderMoves,
   boardDeckShrink,
   boardDeckSpot,
+  boardDeckSpots,
   boardDecks,
   boardSlideBody,
   boardSlideCardSize,
   boardSlideCardWidthFor,
+  boardSlidesThatFit,
   boardSlideTitle,
   isBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import type { SlideDeckHistory } from "./slides/slideHistory.logic";
 import type { SlidePictureUpload } from "./slides/slidePicture";
 import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
-import {
-  SLIDE_STARTER_DECKS,
-  type SlideStarterDeck,
-  slideDefaultPage,
-  slideStarterPages,
-} from "./slides/slideLayouts";
+import { slideDefaultPage } from "./slides/slideLayouts";
+import { SlideStarterItem } from "./slides/SlideStarterItem";
+import { SLIDE_STARTERS, type SlideStarter } from "./slides/slideStarters";
 import { slideSkipped } from "./slides/slidePresent.logic";
 import { slideDeckTheme } from "./slides/slideTheme.logic";
 import {
@@ -564,7 +565,10 @@ import {
   PresentingNotices,
   deckIdOf,
 } from "./slides/livePresent";
+import type { LiveEditLink } from "./slides/liveEditing";
 import { useSlideExport } from "./slides/SlideExport";
+import { useSlideImport } from "./slides/SlideImport";
+import { SLIDE_IMPORT_ACCEPT, deckFileOf, draggingDeck } from "./slides/slideImport.logic";
 import type { SlideExportKind } from "./slides/slideExport.logic";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 import { useBoardLiveFrames } from "./LiveFrames";
@@ -1243,6 +1247,7 @@ export function RoomBoard({
   onChangeAsPageCloses,
   onCursor,
   livePresent,
+  liveEdit,
   onUseNote,
   ownerCode,
   onTakeTask,
@@ -1291,6 +1296,7 @@ export function RoomBoard({
   presentLinks,
   marksStart,
   uploadSlidePicture,
+  slideHistory,
 }: {
   readonly title: string;
   /** Null when the thread is not shared, so there is no room to arrange a board for. */
@@ -1333,6 +1339,8 @@ export function RoomBoard({
   readonly onCursor: ((presence: BoardPresence) => void) | undefined;
   /** Presenting slides to the others, and following who does, where the host passes it on. */
   readonly livePresent?: LivePresentLink | undefined;
+  /** Who else has a deck open in the slide editor, where the host passes it on. */
+  readonly liveEdit?: LiveEditLink | undefined;
   /** Puts a card's text in this person's message box for the thread. It sends nothing. */
   readonly onUseNote: ((text: string) => void) | undefined;
   /** Where the owner's code is, once known. */
@@ -1439,6 +1447,8 @@ export function RoomBoard({
   readonly cloud?: RoomBoardCloud | undefined;
   /** Keeps an image file with the board for a slide; absent where slides take image addresses only. */
   readonly uploadSlidePicture?: SlidePictureUpload | undefined;
+  /** A deck's saved versions, by `ROOM_LOOSE_DECK` or its section's id; absent where none are kept. */
+  readonly slideHistory?: ((deckId: string) => SlideDeckHistory) | undefined;
   /**
    * The viewer has no agent on this board yet: Thread, Ask an agent, Run with an agent and
    * Attach my agent open this instead, which says how to bring one.
@@ -2785,9 +2795,11 @@ export function RoomBoard({
     }
   };
   // A toast's Undo takes back its own deleting, while it is still the newest step.
-  const undoDeletion = useStableCallback((steps: BoardHistoryEntry) => {
+  const undoDeletion = useStableCallback((steps: BoardHistoryEntry): boolean => {
     const last = history.undo.at(-1);
-    if (last !== undefined && "steps" in last && last.steps === steps) travel("undo");
+    if (last === undefined || !("steps" in last) || last.steps !== steps) return false;
+    travel("undo");
+    return true;
   });
   // Undo and redo reach the board while focus rests on a plain control outside it, such as the
   // sidebar's toggle; fields, dialogs, menus and other widgets keep their keys.
@@ -3604,12 +3616,70 @@ export function RoomBoard({
     reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
     return id;
   };
-  // A section titled "Slides" holding a starter deck, four slides to a row, room for one more.
-  const addSlides = (wanted?: BoardPoint, starter: SlideStarterDeck = SLIDE_STARTER_DECKS[0]!) => {
+  // Slides added together after one of a deck's slides, as many as the board has room for.
+  const addSlidesAfter = (afterId: string, bodies: ReadonlyArray<string>) => {
+    if (!canEdit || onChange === undefined) return { added: [], why: cannotAdd };
+    const fit = boardSlidesThatFit(
+      bodies.map((body) => body.length),
+      ROOM_BOARD_MAX_SLIDES - usage.slides,
+      ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown,
+    );
+    const why =
+      fit.full === "slides"
+        ? `The board holds ${ROOM_BOARD_MAX_SLIDES} slides at most.`
+        : fit.full === "room"
+          ? ROOM_BOARD_ARTIFACTS_FULL
+          : null;
+    const ids = bodies.slice(0, fit.count).map(() => randomUUID());
+    const placed = boardDeckSpots(slideBoard, boardDeckOf(slideBoard, afterId), afterId, ids);
+    const grow = placed.grow;
+    const section =
+      grow === undefined ? undefined : shown.notes.find((note) => note.id === grow.sectionId);
+    if (section !== undefined && grow !== undefined) {
+      changeNote(section, (current) => ({ ...current, size: grow.size }));
+    }
+    moveNotesTo(placed.moves);
+    placed.spots.forEach((spot, index) => {
+      const body = bodies[index] ?? "";
+      send(
+        { kind: "note", id: spot.id },
+        settleBoardValue({
+          id: spot.id,
+          text: "",
+          x: spot.x,
+          y: spot.y,
+          kind: "artifact",
+          slide: true,
+          size: spot.size,
+          ...(viewer === null ? {} : { guestId: viewer }),
+        }),
+      );
+      setSlideDrafts((drafts) => new Map(drafts).set(spot.id, { body, base: undefined }));
+      const change: RoomBoardChange = { type: "artifact.write", noteId: spot.id, body };
+      void queueChange(noteRef(spot.id), (retry) => onChange(change, retry), change);
+    });
+    const first = placed.spots[0];
+    if (first !== undefined) {
+      lastCard.current = noteRef(first.id);
+      reveal({ x: first.x, y: first.y, width: first.size.w, height: first.size.h }, true);
+    }
+    return { added: ids, why };
+  };
+  // A section titled "Slides" holding a starter deck, opened in the editor.
+  const addSlides = (wanted?: BoardPoint, starter: SlideStarter = SLIDE_STARTERS[0]!) =>
+    addDeck(starter.pages(), starter.id === "blank" ? "Slides" : starter.name, wanted, true)?.[0] ??
+    null;
+  // A section named `name` holding these slides, four to a row, room for one more: one undo step.
+  const addDeck = (
+    allPages: ReadonlyArray<string>,
+    name: string,
+    wanted: BoardPoint | undefined,
+    open: boolean,
+  ) => {
     if (!canEdit || onChange === undefined || cannotAddDeck !== null) return null;
     let left = ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown;
     const pages: Array<string> = [];
-    for (const page of slideStarterPages(starter).slice(0, ROOM_BOARD_MAX_SLIDES - usage.slides)) {
+    for (const page of allPages.slice(0, ROOM_BOARD_MAX_SLIDES - usage.slides)) {
       left -= page.length;
       if (left < 0) break;
       pages.push(page);
@@ -3637,7 +3707,7 @@ export function RoomBoard({
       { kind: "note", id: sectionId },
       settleBoardValue({
         id: sectionId,
-        text: starter.id === "blank" ? "Slides" : starter.name,
+        text: name,
         x: at.x,
         y: at.y,
         size,
@@ -3668,8 +3738,31 @@ export function RoomBoard({
     const first = ids[0]!;
     lastCard.current = noteRef(first);
     reveal({ x: at.x, y: at.y, width: size.w, height: size.h }, true);
-    setSlideEditor({ slideId: first, sectionId });
-    return first;
+    if (open) setSlideEditor({ slideId: first, sectionId });
+    return ids;
+  };
+  // A deck brought in from a PowerPoint or PDF file, where it was dropped or in a free spot.
+  const importAt = useRef<BoardPoint | undefined>(undefined);
+  const importInput = useRef<HTMLInputElement>(null);
+  const addImportedDeck = useStableCallback(
+    (name: string, pages: ReadonlyArray<string>) =>
+      addDeck(pages, name, importAt.current, false)?.length ?? null,
+  );
+  const slideImport = useSlideImport({ upload: uploadSlidePicture, onAdd: addImportedDeck });
+  const importDeck = (file: File, at?: BoardPoint) => {
+    if (cannotAddDeck !== null) {
+      toastManager.add({
+        type: "info",
+        title: "Could not bring in the deck",
+        description: cannotAddDeck,
+      });
+      return;
+    }
+    importAt.current = at;
+    slideImport.start(file, {
+      slides: ROOM_BOARD_MAX_SLIDES - usage.slides,
+      characters: ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown,
+    });
   };
   // A slide dropped on another in its deck takes that one's place, the rest moving along.
   const slideDropOrder = (note: RoomBoardNote) => {
@@ -3953,12 +4046,27 @@ export function RoomBoard({
     !full &&
     isBoardKey(event.target) &&
     ["text/uri-list", "text/plain"].some((type) => event.dataTransfer.types.includes(type));
+  // A PowerPoint or PDF file dropped anywhere on the board comes in as a deck.
+  const takesDeckDrop = (event: DragEvent<HTMLDivElement>) =>
+    cards === undefined && canEdit && isBoardKey(event.target) && draggingDeck(event.dataTransfer);
   const dragOverBoard = (event: DragEvent<HTMLDivElement>) => {
+    if (takesDeckDrop(event)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      return;
+    }
     if (!takesDrop(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };
   const dropOnBoard = (event: DragEvent<HTMLDivElement>) => {
+    if (takesDeckDrop(event)) {
+      event.preventDefault();
+      // Anything else gets a word on what can come in.
+      const file = deckFileOf(event.dataTransfer) ?? event.dataTransfer.files[0];
+      if (file !== undefined) importDeck(file, pointerOnBoard(event) ?? undefined);
+      return;
+    }
     if (!takesDrop(event)) return;
     const listed = event.dataTransfer
       .getData("text/uri-list")
@@ -5445,7 +5553,8 @@ export function RoomBoard({
       shrink: boardDeckShrink(slideBoard, deck, noteIds),
     }));
   };
-  const removeNotes = (chosen: ReadonlyArray<string>, offerUndo = true) => {
+  // `quietly`: undone from the board's history, as the slide editor does, with no toast.
+  const removeNotes = (chosen: ReadonlyArray<string>, offerUndo: boolean | "quietly" = true) => {
     const closing = slideDeletions(chosen);
     const noteIds = withCommentsOn(chosen);
     for (const id of noteIds) {
@@ -5468,10 +5577,10 @@ export function RoomBoard({
         }
       }
     };
-    if (offerUndo) sendDeletion();
+    if (offerUndo !== false) sendDeletion();
     else withFlag(unrecorded, sendDeletion);
     const steps = batch.current;
-    if (steps === null || !offerUndo) return;
+    if (steps === null || offerUndo !== true) return steps ?? undefined;
     const toast = toastManager.add({
       type: "info",
       title: chosen.length === 1 ? "Deleted" : `Deleted ${chosen.length}`,
@@ -5483,6 +5592,7 @@ export function RoomBoard({
         },
       },
     });
+    return steps;
   };
   const deleteNow = (noteIds: ReadonlyArray<string>) => {
     if (boardDeletion(shown, withCommentsOn(noteIds), noteRestorable).undoable) {
@@ -6932,20 +7042,21 @@ export function RoomBoard({
                       </WhyNot>
                       {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
                       <MenuPopup align="start" finalFocus={false}>
-                        {SLIDE_STARTER_DECKS.map((starter) => (
-                          <MenuItem
+                        {SLIDE_STARTERS.map((starter) => (
+                          <SlideStarterItem
                             key={starter.id}
-                            data-slide-starter={starter.id}
-                            onClick={() => void addSlides(undefined, starter)}
-                          >
-                            <span className="flex flex-col">
-                              {starter.name}
-                              <span className="text-xs text-muted-foreground">
-                                {starter.description}
-                              </span>
-                            </span>
-                          </MenuItem>
+                            starter={starter}
+                            onPick={() => void addSlides(undefined, starter)}
+                          />
                         ))}
+                        <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
+                          <span className="flex flex-col">
+                            Import a PowerPoint or PDF
+                            <span className="text-xs text-muted-foreground">
+                              Or drop the file on the board
+                            </span>
+                          </span>
+                        </MenuItem>
                       </MenuPopup>
                     </Menu>
                   ) : null}
@@ -8427,17 +8538,30 @@ export function RoomBoard({
                 if (id !== null)
                   setSlideEditor({ slideId: id, sectionId: slideEditorDeck.sectionId });
               }}
-              onRemove={(slideId) => {
-                const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
-                const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
-                // The editor asked first, so the board's deleting toast does not offer Undo again.
-                removeNotes([slideId], false);
+              onRemove={(slideIds) => {
+                const deck = slideEditorDeck.slides;
+                const at = deck.findIndex((slide) => slideIds.includes(slide.id));
+                const left = deck.filter((slide) => !slideIds.includes(slide.id));
+                const next = left.find((slide) => deck.indexOf(slide) > at) ?? left.at(-1);
+                // The editor's Undo brings them back, so the board's deleting toast does not offer it.
+                const steps = removeNotes(slideIds, "quietly");
                 if (next === undefined) setSlideEditor(null);
-                else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
+                else if (slideIds.includes(slideEditor.slideId)) {
+                  setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
+                }
+                return steps === undefined ? undefined : () => undoDeletion(steps);
               }}
               onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
+              onArrange={(order) => moveNotesTo(boardDeckOrderMoves(slideEditorDeck, order))}
+              onAddSlides={addSlidesAfter}
               onPresent={(slideId) => presentSlides(slideId, true)}
               uploadPicture={uploadSlidePicture}
+              history={slideHistory?.(deckIdOf(slideEditorDeck))}
+              live={
+                liveEdit === undefined
+                  ? undefined
+                  : { link: liveEdit, deckId: deckIdOf(slideEditorDeck) }
+              }
               onExport={(kind) =>
                 slideExport.start(kind, slideEditorDeck.title, deckSlides(slideEditorDeck))
               }
@@ -8448,6 +8572,19 @@ export function RoomBoard({
           {slideEditor !== null && slideEditorDeck !== undefined && canEdit
             ? null
             : slideExport.panel}
+          {slideImport.panel}
+          <input
+            ref={importInput}
+            type="file"
+            accept={SLIDE_IMPORT_ACCEPT}
+            hidden
+            aria-label="Import a PowerPoint or PDF"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file !== undefined) importDeck(file);
+            }}
+          />
           {presenting === null || presentedDeck === undefined ? null : (
             <LiveSlidePresent
               link={livePresent}

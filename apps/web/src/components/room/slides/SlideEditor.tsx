@@ -75,7 +75,7 @@ import {
   slideImageHtml,
   slideInsertHtml,
   slideLayersOf,
-  slideMerged,
+  slideMergedKeeping,
   slideNameFollowed,
   slideNameOf,
   slideNameSet,
@@ -108,8 +108,19 @@ import {
   prepareSlidePicture,
   type SlidePictureUpload,
 } from "./slidePicture";
-import { SlideRail } from "./SlideRail";
+import {
+  EditorPeople,
+  type SlideEditLive,
+  SlidePresenceLayer,
+  othersOnSlide,
+  useEditPresence,
+} from "./liveEditing";
+import { slideClashNotice, slideElementContentChanged } from "./slideMerge.logic";
+import { slideClipboardOf, slideLookKept } from "./slideClipboard";
+import { SlideRail, type SlideRailSet } from "./SlideRail";
 import { SlideShortcuts } from "./SlideShortcuts";
+import { SlideSorter } from "./SlideSorter";
+import { type SlidesAdded, useSlideSet } from "./useSlideSet";
 import { slideThemeFonts } from "./slideText.logic";
 import { SlideDeckFurniture, SlideLayoutChange } from "./SlideDeckLook";
 import {
@@ -132,6 +143,8 @@ import {
   slideThemeOf,
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
+import { SlideHistoryButton } from "./SlideHistory";
+import type { SlideDeckHistory } from "./slideHistory.logic";
 
 export interface SlideEditorSlide {
   readonly id: string;
@@ -153,9 +166,16 @@ export interface SlideEditorProps {
   readonly onWrite: (slideId: string, body: string) => void;
   /** Adds a new slide with this page after `afterSlideId`; the board answers by adding it to `slides`. */
   readonly onAdd: (afterSlideId: string, body: string) => void;
-  readonly onRemove: (slideId: string) => void;
+  /** Deletes slides together; answers a way to bring them back, true when it could. */
+  readonly onRemove: (slideIds: ReadonlyArray<string>) => (() => boolean) | undefined;
   /** Moves a slide to this index in the deck. */
   readonly onMove: (slideId: string, toIndex: number) => void;
+  /** Puts these slides of the deck in this order, in the places they hold. */
+  readonly onArrange?: ((order: ReadonlyArray<string>) => void) | undefined;
+  /** Adds slides with these pages after `afterSlideId`, as many as the board has room for. */
+  readonly onAddSlides?:
+    | ((afterSlideId: string, pages: ReadonlyArray<string>) => SlidesAdded)
+    | undefined;
   readonly onPresent: (slideId: string) => void;
   /** Downloads the deck as a file. */
   readonly onExport?: ((kind: SlideExportKind) => void) | undefined;
@@ -167,6 +187,10 @@ export interface SlideEditorProps {
    * where the board cannot keep files, and for someone who cannot change it: images go by address.
    */
   readonly uploadPicture?: SlidePictureUpload | undefined;
+  /** The deck's saved versions. Absent where the board keeps none, as on someone's own computer. */
+  readonly history?: SlideDeckHistory | undefined;
+  /** Who else has the deck open, where the board's host passes that on. */
+  readonly live?: SlideEditLive | undefined;
 }
 
 const SAVE_DELAY = 1_200;
@@ -201,6 +225,13 @@ const NO_COLORS: ReturnType<typeof slideThemeColors> = [];
 interface Owed {
   readonly slideId: string;
   readonly body: string;
+}
+
+/** Slides deleted in the editor, as the last step to undo. */
+interface DeckStep {
+  readonly ids: ReadonlyArray<string>;
+  readonly undo: () => boolean;
+  readonly undone: boolean;
 }
 
 /** The last deck-wide look change: each changed slide's look before it, and the one chosen. */
@@ -274,11 +305,15 @@ export function SlideEditor({
   onAdd,
   onRemove,
   onMove,
+  onArrange,
+  onAddSlides,
   onPresent,
   onExport,
   exportPanel,
   onClose,
   uploadPicture,
+  history: deckHistory,
+  live,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -298,7 +333,6 @@ export function SlideEditor({
   );
   const lastTagRef = useRef<{ tag: string; at: number; slideId: string } | null>(null);
   const timerRef = useRef(0);
-  const clipboardRef = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef(0);
@@ -307,6 +341,10 @@ export function SlideEditor({
   const addingRef = useRef<ReadonlyArray<string> | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [tab, setTab] = useState<SlidePanelTab>("design");
+  const presence = useEditPresence(live, slideId);
+  // While an element is dragged or resized, someone else's save waits until it lands.
+  const movingRef = useRef(false);
+  const heldRef = useRef(false);
   const [panelOpen, setPanelOpen] = useState(readPanelOpen);
   // A narrow window has no room beside the slide: the panel opens over it, only when asked for.
   const narrow = useMediaQuery("max-md");
@@ -320,6 +358,8 @@ export function SlideEditor({
   const [relayout, setRelayout] = useState(false);
   const [themeStep, setThemeStep] = useState<ThemeStep | null>(null);
   const themeStepRef = useRef<ThemeStep | null>(null);
+  const [deckStep, setDeckStep] = useState<DeckStep | null>(null);
+  const deckStepRef = useRef<DeckStep | null>(null);
   // Pages written here to slides that are not open, until the board's copy catches up.
   const wroteRef = useRef<ReadonlyMap<string, { readonly over: string; readonly body: string }>>(
     new Map(),
@@ -401,13 +441,19 @@ export function SlideEditor({
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(flush, SAVE_DELAY);
   };
+  const setDeckStepTo = (next: DeckStep | null) => {
+    deckStepRef.current = next;
+    setDeckStep(next);
+  };
   const setThemeStepTo = (next: ThemeStep | null) => {
     themeStepRef.current = next;
     setThemeStep(next);
+    if (next !== null && deckStepRef.current !== null) setDeckStepTo(null);
   };
   const change = (next: string, remember: boolean, tag: string | null = null) => {
     const id = stage.slideId;
     if (remember && themeStepRef.current !== null) setThemeStepTo(null);
+    if (remember && deckStepRef.current !== null) setDeckStepTo(null);
     if (baseRef.current?.slideId !== id) baseRef.current = { slideId: id, body: storedNow() };
     if (remember) {
       const now = Date.now();
@@ -551,6 +597,15 @@ export function SlideEditor({
   const chooseTheme = (themeId: string) => changeLook({ theme: themeId });
   const furnished = (page: string) => slideFurnished(page, deckBodies());
   const undo = () => {
+    const deleted = deckStepRef.current;
+    if (deleted !== null && !deleted.undone) {
+      if (deleted.undo()) setDeckStepTo({ ...deleted, undone: true });
+      else {
+        setDeckStepTo(null);
+        notify("Those slides cannot come back: the board changed since.");
+      }
+      return;
+    }
     const step = themeStepRef.current;
     if (step !== null && !step.undone) {
       restyleDeck((id) => step.before.get(id));
@@ -572,6 +627,13 @@ export function SlideEditor({
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const next = kept?.future.at(-1);
+    const deleted = deckStepRef.current;
+    if ((kept === undefined || next === undefined) && deleted?.undone === true) {
+      flush();
+      const again = onRemove(deleted.ids);
+      setDeckStepTo(again === undefined ? null : { ids: deleted.ids, undo: again, undone: false });
+      return;
+    }
     if (kept === undefined || next === undefined) {
       if (step === null || !step.undone) return;
       restyleDeck((slideId) => (step.before.has(slideId) ? step.to : undefined));
@@ -583,11 +645,139 @@ export function SlideEditor({
     show(next);
     change(next, false);
   };
-  const paste = () => {
-    if (clipboardRef.current !== null) {
-      post({ type: "insert", html: clipboardRef.current, place: "offset" });
+  const open = useStableCallback((id: string) => {
+    flush();
+    if (id !== slideId) onOpen(id);
+  });
+  // Another change to the deck's order or slides: deleted slides are no longer the step to undo.
+  const deckChanged = () => {
+    if (deckStepRef.current !== null) setDeckStepTo(null);
+  };
+  const moveSlide = (id: string, toIndex: number) => {
+    deckChanged();
+    onMove(id, toIndex);
+  };
+  const add = (after: string, page: string) => {
+    deckChanged();
+    addingRef.current = slides.map((slide) => slide.id);
+    onAdd(after, page);
+  };
+  const duplicate = (id: string) =>
+    add(id, id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? ""));
+  const [deleting, setDeleting] = useState<ReadonlyArray<string> | null>(null);
+  /**
+   * Deletes slides as one step that Undo brings back; more than one asks first. Slides that are
+   * someone else's stay, and a deck keeps one slide.
+   */
+  const removeSlides = (ids: ReadonlyArray<string>, ask = true) => {
+    setDeleting(null);
+    const mine = slides.filter((slide) => ids.includes(slide.id) && slide.removable);
+    const others = ids.length - mine.length;
+    if (mine.length === 0) {
+      if (others > 0) notify("Only whoever added a slide, or the board owner, can delete it.");
+      return;
+    }
+    if (mine.length >= slides.length) {
+      notify("A deck keeps at least one slide.");
+      return;
+    }
+    if (ask && mine.length > 1) {
+      setDeleting(mine.map((slide) => slide.id));
+      return;
+    }
+    const going = mine.map((slide) => slide.id);
+    if (going.includes(slideId)) {
+      const index = slides.findIndex((slide) => slide.id === slideId);
+      const neighbour =
+        slides.slice(index + 1).find((slide) => !going.includes(slide.id)) ??
+        slides
+          .slice(0, index)
+          .toReversed()
+          .find((slide) => !going.includes(slide.id));
+      if (neighbour !== undefined) open(neighbour.id);
+    } else flush();
+    const bringBack = onRemove(going);
+    if (bringBack !== undefined) {
+      setThemeStepTo(null);
+      setDeckStepTo({ ids: going, undo: bringBack, undone: false });
+    }
+    const count = going.length === 1 ? "Slide" : `${going.length} slides`;
+    const back =
+      bringBack === undefined ? "" : ` Undo brings ${going.length === 1 ? "it" : "them"} back.`;
+    const stayed =
+      others === 0
+        ? ""
+        : ` ${others} ${others === 1 ? "is" : "are"} someone else's, so ${others === 1 ? "it stays" : "they stay"}.`;
+    notify(`${count} deleted.${back}${stayed}`);
+  };
+  const skipSlides = (ids: ReadonlyArray<string>, skip: boolean) => {
+    for (const id of ids) {
+      if (id === stage.slideId) {
+        applyPage(slideSkipSet(bodyNow(), skip));
+        continue;
+      }
+      const page = slides.find((slide) => slide.id === id)?.body;
+      const next = page === undefined ? null : slideSkipSet(page, skip);
+      if (page !== undefined && next !== null && next !== page) onWrite(id, next);
     }
   };
+  const slideSet = useSlideSet({
+    slides,
+    openId: slideId,
+    pageOf: (id) => (id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? "")),
+    open,
+    onArrange:
+      onArrange === undefined
+        ? undefined
+        : (order) => {
+            deckChanged();
+            onArrange(order);
+          },
+    onAddSlides:
+      onAddSlides === undefined
+        ? undefined
+        : (after, pages) => {
+            deckChanged();
+            return onAddSlides(after, pages);
+          },
+    duplicateOne: duplicate,
+    remove: (ids) => removeSlides(ids),
+    skip: skipSlides,
+    notify,
+    adding: () => {
+      flush();
+      addingRef.current = slides.map((slide) => slide.id);
+    },
+  });
+  // Made when a handler needs it, from what is true then.
+  const clipboard = () =>
+    slideClipboardOf({
+      slideId: stage.slideId,
+      themed: () => bodyNow().includes("data-tj-theme"),
+      selectedElements: () => {
+        if (selection === null || selection.inGroup || selection.editing) return null;
+        const section = new DOMParser()
+          .parseFromString(bodyNow(), "text/html")
+          .querySelector("section");
+        if (section === null) return null;
+        return selection.indexes.flatMap((index) => {
+          const el = section.children[index];
+          return el === undefined ? [] : [el.outerHTML];
+        });
+      },
+      selection,
+      insert: (html, place) => {
+        post({ type: "insert", html, place });
+        frameRef.current?.focus();
+      },
+      style: (change) => post({ type: "style", change, tag: null }),
+      addPicture: (file) => void addPicture(file),
+      pasteSlides: (pages) => slideSet.paste(pages),
+      notify: (text) => notify(text),
+    });
+  const paste = () => clipboard().pasteFromMenu();
+  // Ctrl+Shift+V outside the frame: the paste event that follows asks for text alone.
+  const pastePlainRef = useRef(false);
 
   const fit =
     area.width === 0
@@ -651,6 +841,7 @@ export function SlideEditor({
     else if (!mod && shift && (key === "!" || key === "1")) zoomTo(null);
     else if (!mod && shift && (key === ")" || key === "0")) zoomTo(1);
     else if (!mod && key === "?") setShortcutsOpen(true);
+    else if (!mod && (key === "g" || key === "G")) slideSet.setSorting(!slideSet.sorting);
     else return false;
     return true;
   };
@@ -691,17 +882,81 @@ export function SlideEditor({
   const tellBadges = useStableCallback((items: ReadonlyArray<{ index: number; text: string }>) =>
     post({ type: "badges", items }),
   );
+  const adopt = useStableCallback((remote: string | undefined) => {
+    if (remote === undefined) return;
+    if (movingRef.current) {
+      heldRef.current = true;
+      return;
+    }
+    heldRef.current = false;
+    const id = stage.slideId;
+    const mine = workingRef.current?.slideId === id ? workingRef.current.body : null;
+    const known = mine ?? shown().base;
+    const base = baseRef.current?.slideId === id ? baseRef.current.body : null;
+    baseRef.current = { slideId: id, body: remote };
+    if (sentRef.current.includes(remote)) {
+      echoRef.current = { slideId: id, body: remote, from: base, at: Date.now() };
+      // It gave way to someone else's save that the board then took this one over.
+      if (mine === null && owedRef.current === null && remote !== known) show(remote);
+      return;
+    }
+    if (remote === known) return;
+    if (mine === null) {
+      // What this person types stays while they type: the frame keeps their words in place.
+      const typing = selection?.editing === true ? selection.indexes[0] : undefined;
+      if (typing !== undefined && slideElementContentChanged(known, remote, typing)) {
+        notify(slideClashNotice(othersOnSlide(live, id), "typing"));
+      }
+      show(remote);
+      return;
+    }
+    // Someone else saved this slide while this person has changes of their own.
+    const echo = echoRef.current;
+    const from =
+      echo !== null &&
+      echo.slideId === id &&
+      echo.body === base &&
+      echo.from !== null &&
+      Date.now() - echo.at < CONCURRENT_MS
+        ? echo.from
+        : base;
+    // Where both changed the same thing, unsaved edits here win and saved ones give way.
+    const keep = owedRef.current?.slideId === id ? "mine" : "theirs";
+    const merged = from === null ? null : slideMergedKeeping(from, mine, remote, keep);
+    if (merged !== null && slideFits(merged.body)) {
+      const next = merged.body;
+      setWorkingBody(next === remote ? null : { slideId: id, body: next });
+      show(next);
+      if (next !== remote) owe(id, next);
+      else if (owedRef.current?.slideId === id) owedRef.current = null;
+      if (merged.clashes > 0) notify(slideClashNotice(othersOnSlide(live, id), keep));
+      return;
+    }
+    // Too unsure to merge: unsaved edits here win, saved ones give way.
+    if (owedRef.current?.slideId === id) return;
+    setWorkingBody(null);
+    show(remote);
+  });
   const hear = useStableCallback((message: SlideFrameMessage) => {
     if (message.type === "ready") {
       tellView(scale);
       tellBadges(badges);
-    } else if (message.type === "selection") setSelection(message.selection);
-    else if (message.type === "section") accept(message.html, message.tag);
+    } else if (message.type === "selection") {
+      setSelection(message.selection);
+      presence.selected(message.selection);
+      if (movingRef.current) {
+        movingRef.current = false;
+        if (heldRef.current) adopt(stored);
+      }
+    } else if (message.type === "pointer") {
+      movingRef.current = message.box !== null;
+      presence.pointed(message.at, message.box);
+    } else if (message.type === "section") accept(message.html, message.tag);
     else if (message.type === "full") refuse();
     else if (message.type === "undo") undo();
     else if (message.type === "redo") redo();
-    else if (message.type === "copy") clipboardRef.current = message.html;
-    else if (message.type === "paste") paste();
+    else if (message.type === "copy") clipboard().heardCopy(message.html);
+    else if (message.type === "paste") clipboard().heardPaste(message.plain, message.data);
     else if (message.type === "picture") void addPicture(message.file);
     else if (message.type === "menu") {
       const rect = frameRef.current?.getBoundingClientRect();
@@ -718,8 +973,11 @@ export function SlideEditor({
         y: frameTop + message.y * scale,
       });
     } else if (message.type === "pan") panBy(message.dx, message.dy);
-    else if (message.type === "unheard") shellKey(message.key, message.shift, message.mod);
-    else if (message.type === "link") {
+    else if (message.type === "unheard") {
+      if (!(message.mod && message.alt && clipboard().lookKey(message.key))) {
+        shellKey(message.key, message.shift, message.mod);
+      }
+    } else if (message.type === "link") {
       setTab("design");
       setLinkAsked((asked) => asked + 1);
     }
@@ -742,55 +1000,10 @@ export function SlideEditor({
   useEffect(() => {
     tellBadges(badges);
   }, [tellBadges, badges]);
-  const adopt = useStableCallback((remote: string | undefined) => {
-    if (remote === undefined) return;
-    const id = stage.slideId;
-    const mine = workingRef.current?.slideId === id ? workingRef.current.body : null;
-    const known = mine ?? shown().base;
-    const base = baseRef.current?.slideId === id ? baseRef.current.body : null;
-    baseRef.current = { slideId: id, body: remote };
-    if (sentRef.current.includes(remote)) {
-      echoRef.current = { slideId: id, body: remote, from: base, at: Date.now() };
-      // It gave way to someone else's save that the board then took this one over.
-      if (mine === null && owedRef.current === null && remote !== known) show(remote);
-      return;
-    }
-    if (remote === known) return;
-    if (mine === null) {
-      show(remote);
-      return;
-    }
-    // Someone else saved this slide while this person has changes of their own.
-    const echo = echoRef.current;
-    const from =
-      echo !== null &&
-      echo.slideId === id &&
-      echo.body === base &&
-      echo.from !== null &&
-      Date.now() - echo.at < CONCURRENT_MS
-        ? echo.from
-        : base;
-    const merged = from === null ? null : slideMerged(from, mine, remote);
-    if (merged !== null && slideFits(merged)) {
-      setWorkingBody(merged === remote ? null : { slideId: id, body: merged });
-      show(merged);
-      if (merged !== remote) owe(id, merged);
-      else if (owedRef.current?.slideId === id) owedRef.current = null;
-      return;
-    }
-    // Both changed the same part: unsaved edits here win, saved ones give way.
-    if (owedRef.current?.slideId === id) return;
-    setWorkingBody(null);
-    show(remote);
-  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows in the frame, another document, a version of this slide someone else saved, merged with unsaved edits here
   useEffect(() => {
     adopt(stored);
   }, [adopt, stored]);
-  const open = useStableCallback((id: string) => {
-    flush();
-    if (id !== slideId) onOpen(id);
-  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the slide the board added for us, once it arrives
   useEffect(() => {
     const known = addingRef.current;
@@ -829,24 +1042,6 @@ export function SlideEditor({
     };
   }, [saving, flush]);
 
-  const add = (after: string, page: string) => {
-    addingRef.current = slides.map((slide) => slide.id);
-    onAdd(after, page);
-  };
-  const duplicate = (id: string) =>
-    add(id, id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? ""));
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const deletingNumber = slides.findIndex((slide) => slide.id === deleting) + 1;
-  const remove = (id: string) => {
-    setDeleting(null);
-    if (slides.length <= 1) return;
-    if (id === slideId) {
-      const index = slides.findIndex((slide) => slide.id === id);
-      const neighbour = slides[index + 1] ?? slides[index - 1];
-      if (neighbour !== undefined) open(neighbour.id);
-    }
-    onRemove(id);
-  };
   const focusFrame = () => frameRef.current?.focus();
   const insert = (kind: SlideInsertKind) => {
     post({ type: "insert", html: slideInsertHtml(kind, openTheme !== undefined), place: "centre" });
@@ -860,10 +1055,29 @@ export function SlideEditor({
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(TYPING) != null) return;
     window.clearTimeout(pasteTimerRef.current);
-    event.preventDefault();
-    const file = pictureFileOf(event.clipboardData);
-    if (file === null) paste();
-    else void addPicture(file);
+    slideSet.pasted();
+    clipboard().pasteEvent(event, pastePlainRef.current);
+    pastePlainRef.current = false;
+  };
+  const copySlides = (ids: ReadonlyArray<string>, event?: ClipboardEvent<HTMLElement>) =>
+    clipboard().copySlides(slideSet.pagesOf(ids), event);
+  const cutSlides = (ids: ReadonlyArray<string>, event?: ClipboardEvent<HTMLElement>) => {
+    copySlides(ids, event);
+    slideSet.removeOwn(ids);
+  };
+  const railSet: SlideRailSet = {
+    ...slideSet.rail,
+    onCopy: (id) => copySlides(slideSet.targets(id)),
+    onCut: (id) => cutSlides(slideSet.targets(id)),
+    onPaste: paste,
+  };
+  const copied = (event: ClipboardEvent<HTMLDivElement>, cut: boolean) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(TYPING) != null) return;
+    if (target?.closest("[data-slide-set]") != null) {
+      if (cut) cutSlides(slideSet.picked, event);
+      else copySlides(slideSet.picked, event);
+    } else clipboard().copyEvent(event);
   };
   const draggedOver = (event: DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(event.dataTransfer)) return;
@@ -952,6 +1166,17 @@ export function SlideEditor({
       setPreview(null);
       return;
     }
+    if (
+      target?.closest("[data-slide-set]") != null &&
+      slideSet.key(event, () => clipboard().pasteKept(false))
+    ) {
+      return;
+    }
+    if (mod && event.altKey && (event.code === "KeyC" || event.code === "KeyV")) {
+      event.preventDefault();
+      clipboard().lookKey(event.code === "KeyC" ? "c" : "v");
+      return;
+    }
     if (shellKey(event.key, event.shiftKey, mod)) {
       event.preventDefault();
       return;
@@ -967,7 +1192,9 @@ export function SlideEditor({
       // The paste event that follows may hold an image file; this answers for a browser that
       // sends none.
       window.clearTimeout(pasteTimerRef.current);
-      pasteTimerRef.current = window.setTimeout(paste, 0);
+      const plain = event.shiftKey;
+      pastePlainRef.current = plain;
+      pasteTimerRef.current = window.setTimeout(() => clipboard().pasteKept(plain), 0);
       return;
     }
     const always = mod
@@ -976,13 +1203,17 @@ export function SlideEditor({
       : ["Escape", "Delete", "Backspace"].includes(event.key);
     const free = !mod && (event.key.startsWith("Arrow") || event.key === "Enter");
     if (always || (free && target?.closest(CONTROL) == null)) {
-      event.preventDefault();
+      // Copy and cut go on to the clipboard event, which writes what is selected.
+      if (!(mod && (letter === "c" || letter === "x"))) event.preventDefault();
       post({ type: "key", key: event.key, shift: event.shiftKey, mod, alt: event.altKey });
     }
   };
   const kept = history.get(slideId) ?? NO_HISTORY;
-  const canUndo = (themeStep !== null && !themeStep.undone) || kept.past.length > 0;
-  const canRedo = themeStep?.undone === true || kept.future.length > 0;
+  const canUndo =
+    (deckStep !== null && !deckStep.undone) ||
+    (themeStep !== null && !themeStep.undone) ||
+    kept.past.length > 0;
+  const canRedo = deckStep?.undone === true || themeStep?.undone === true || kept.future.length > 0;
   const menuAnchor = {
     getBoundingClientRect: () =>
       DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),
@@ -1008,6 +1239,8 @@ export function SlideEditor({
           initialFocus={frameRef}
           onKeyDown={keyDown}
           onPaste={pasted}
+          onCopy={(event) => copied(event, false)}
+          onCut={(event) => copied(event, true)}
           onDragOver={draggedOver}
           onDrop={dropped}
           data-slide-editor
@@ -1059,6 +1292,18 @@ export function SlideEditor({
                   <Redo2Icon />
                 </Button>
               </Tip>
+              {deckHistory === undefined ? null : (
+                <SlideHistoryButton
+                  history={deckHistory}
+                  slides={slides}
+                  onBefore={flush}
+                  onRestored={() => {
+                    deckChanged();
+                    setThemeStepTo(null);
+                  }}
+                  notify={notify}
+                />
+              )}
               <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
               <Tip label="Text">
                 <Button
@@ -1133,6 +1378,7 @@ export function SlideEditor({
               <SlideChartTool onInsert={insertImage} />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
+              <EditorPeople live={live} slides={slides} onOpen={open} />
               <SlideThemeMenu
                 themeId={deckTheme}
                 bodies={deckBodies}
@@ -1274,13 +1520,36 @@ export function SlideEditor({
               )}
               openId={slideId}
               onOpen={open}
-              onDuplicate={duplicate}
-              onRemove={setDeleting}
-              onMove={onMove}
+              onDuplicate={slideSet.duplicate}
+              onRemove={slideSet.remove}
+              onMove={moveSlide}
               onAdd={() => add(slideId, furnished(slideDefaultPage(slides.length, deckTheme)))}
               onPickLayout={() => setPicking((was) => !was)}
               picking={picking}
+              live={live}
+              set={railSet}
             />
+            {slideSet.sorting ? (
+              <SlideSorter
+                slides={slideDeckNumbered(
+                  slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide)),
+                )}
+                openId={slideId}
+                set={railSet}
+                onOpen={(id) => {
+                  open(id);
+                  slideSet.setSorting(false);
+                }}
+                onMove={moveSlide}
+                onDuplicate={slideSet.duplicate}
+                onRemove={slideSet.remove}
+                live={live}
+                onClose={() => {
+                  slideSet.setSorting(false);
+                  focusFrame();
+                }}
+              />
+            ) : null}
             <div className="flex min-w-0 flex-1 flex-col">
               <div
                 ref={measureCanvas}
@@ -1316,6 +1585,13 @@ export function SlideEditor({
                     frameRef={frameRef}
                   />
                 </div>
+                <SlidePresenceLayer
+                  live={live}
+                  slideId={slideId}
+                  left={slideLeft}
+                  top={slideTop}
+                  scale={scale}
+                />
                 {preview === null ? null : (
                   <div
                     className="absolute overflow-hidden rounded-sm"
@@ -1489,10 +1765,27 @@ export function SlideEditor({
               <EditorMenuItem
                 label="Copy"
                 shortcut="Ctrl+C"
-                onPick={() => key("c", true)}
+                onPick={() => {
+                  clipboard().copyFromMenu();
+                  key("c", true);
+                }}
                 after={focusFrame}
               />
               <EditorMenuItem label="Paste" shortcut="Ctrl+V" onPick={paste} after={focusFrame} />
+              <EditorMenuItem
+                label="Copy style"
+                shortcut="Ctrl+Alt+C"
+                onPick={() => clipboard().lookKey("c")}
+                after={focusFrame}
+              />
+              {slideLookKept() ? (
+                <EditorMenuItem
+                  label="Paste style"
+                  shortcut="Ctrl+Alt+V"
+                  onPick={() => clipboard().lookKey("v")}
+                  after={focusFrame}
+                />
+              ) : null}
               <EditorMenuItem
                 label="Duplicate"
                 shortcut="Ctrl+D"
@@ -1578,16 +1871,16 @@ export function SlideEditor({
       </Menu>
       <SlideShortcuts open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <AlertDialog
-        open={deleting !== null && deletingNumber > 0}
+        open={deleting !== null}
         onOpenChange={(next) => {
           if (!next) setDeleting(null);
         }}
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete slide {deletingNumber}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {deleting?.length ?? 0} slides?</AlertDialogTitle>
             <AlertDialogDescription>
-              It goes for everyone on the board, and Undo cannot bring it back.
+              They go for everyone on the board. Undo brings them back.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1598,7 +1891,7 @@ export function SlideEditor({
               variant="destructive"
               size="sm"
               onClick={() => {
-                if (deleting !== null) remove(deleting);
+                if (deleting !== null) removeSlides(deleting, false);
               }}
             >
               Delete

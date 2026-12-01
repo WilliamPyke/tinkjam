@@ -7,7 +7,9 @@ import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged } from "./slideArrange.logic";
 import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
+import { slideClipKit } from "./slideClipKit";
 import { slideEditPage } from "./slideEditFrame";
+import { type SlideKeep, slideElementsMerged } from "./slideMerge.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
   SLIDE_FONT_LINKS,
@@ -151,7 +153,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -390,7 +392,20 @@ export interface SlideSelection {
 }
 
 export type SlideFrameMessage =
-  | { readonly type: "ready" | "undo" | "redo" | "paste" | "full" | "link" }
+  | { readonly type: "ready" | "undo" | "redo" | "full" | "link" }
+  /**
+   * A paste on the slide. `data` is what the clipboard held, when the browser let the frame read
+   * it; `plain` asks for its text alone.
+   */
+  | {
+      readonly type: "paste";
+      readonly plain: boolean;
+      readonly data: {
+        readonly custom: string;
+        readonly html: string;
+        readonly text: string;
+      } | null;
+    }
   | { readonly type: "section"; readonly html: string; readonly tag: string | null }
   | { readonly type: "copy"; readonly html: string }
   /** An image file pasted or dropped on the slide; null when what was dropped was no image. */
@@ -406,6 +421,12 @@ export type SlideFrameMessage =
       readonly y: number;
     }
   | { readonly type: "pan"; readonly dx: number; readonly dy: number }
+  /** The pointer over the frame in slide pixels, null once it left; the selection's box mid-move. */
+  | {
+      readonly type: "pointer";
+      readonly at: { readonly x: number; readonly y: number } | null;
+      readonly box: SlideSelection["box"];
+    }
   | {
       readonly type: "unheard";
       readonly key: string;
@@ -553,11 +574,19 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     type === "ready" ||
     type === "undo" ||
     type === "redo" ||
-    type === "paste" ||
     type === "full" ||
     type === "link"
   ) {
     return { type };
+  }
+  if (type === "paste") {
+    const form = (value: unknown) =>
+      typeof value === "string" && value.length <= SECTION_MAX_LENGTH * 10 ? value : "";
+    const data =
+      typeof said.html === "string" || typeof said.text === "string"
+        ? { custom: form(said.custom), html: form(said.html), text: form(said.text) }
+        : null;
+    return { type, plain: said.plain === true, data };
   }
   if (type === "section" || type === "copy") {
     if (typeof said.html !== "string" || said.html.length > SECTION_MAX_LENGTH) return null;
@@ -586,6 +615,23 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     const dx = numberIn(said.dx, -FRAME_REACH, FRAME_REACH);
     const dy = numberIn(said.dy, -FRAME_REACH, FRAME_REACH);
     return dx === null || dy === null ? null : { type, dx, dy };
+  }
+  if (type === "pointer") {
+    const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);
+    const y = numberIn(said.y, -FRAME_REACH, FRAME_REACH);
+    const box = recordOf(said.box);
+    const left = numberIn(box?.x, -FRAME_REACH, FRAME_REACH);
+    const top = numberIn(box?.y, -FRAME_REACH, FRAME_REACH);
+    const width = numberIn(box?.width, 0, FRAME_REACH);
+    const height = numberIn(box?.height, 0, FRAME_REACH);
+    return {
+      type,
+      at: x === null || y === null ? null : { x, y },
+      box:
+        left === null || top === null || width === null || height === null
+          ? null
+          : { x: left, y: top, width, height },
+    };
   }
   if (type === "unheard") {
     return typeof said.key === "string" && said.key.length <= KEY_MAX_LENGTH
@@ -867,23 +913,60 @@ const partsOf = (body: string): PageParts | null => {
  * the elements cannot be followed safely; the caller then keeps one side whole.
  */
 export function slideMerged(base: string, mine: string, theirs: string): string | null {
-  if (mine === base) return theirs;
-  if (theirs === base || theirs === mine) return mine;
+  return mergedPage(base, mine, theirs, null)?.body ?? null;
+}
+
+/**
+ * Two people's edits to one slide put together as `slideMerged` does, and where both changed the
+ * same thing (a property of one element, an element one removed and the other changed, the
+ * stacking order, a setting of the slide's own) `keep`'s change stays and the clash is counted.
+ * Null only when the elements cannot be followed safely.
+ */
+export function slideMergedKeeping(
+  base: string,
+  mine: string,
+  theirs: string,
+  keep: SlideKeep,
+): { readonly body: string; readonly clashes: number } | null {
+  return mergedPage(base, mine, theirs, keep);
+}
+
+function mergedPage(
+  base: string,
+  mine: string,
+  theirs: string,
+  keep: SlideKeep | null,
+): { readonly body: string; readonly clashes: number } | null {
+  if (mine === base) return { body: theirs, clashes: 0 };
+  if (theirs === base || theirs === mine) return { body: mine, clashes: 0 };
   const b = partsOf(base);
   const m = partsOf(mine);
   const t = partsOf(theirs);
   if (b === null || m === null || t === null) return null;
-  const head = pick(b.head, m.head, t.head);
-  const outside = pick(b.outside, m.outside, t.outside);
+  let clashes = 0;
+  const choose = <Value>(was: Value, ours: Value, others: Value): { value: Value } | null => {
+    const picked = pick(was, ours, others);
+    if (picked !== null || keep === null) return picked;
+    clashes += 1;
+    return { value: keep === "mine" ? ours : others };
+  };
+  const head = choose(b.head, m.head, t.head);
+  const outside = choose(b.outside, m.outside, t.outside);
   if (head === null || outside === null) return null;
   const names = new Set([...b.attributes.keys(), ...m.attributes.keys(), ...t.attributes.keys()]);
   const attributes = new Map<string, string>();
   for (const name of names) {
-    const chosen = pick(b.attributes.get(name), m.attributes.get(name), t.attributes.get(name));
+    const chosen = choose(b.attributes.get(name), m.attributes.get(name), t.attributes.get(name));
     if (chosen === null) return null;
     if (chosen.value !== undefined) attributes.set(name, chosen.value);
   }
-  const elements = mergedElements(b.elements, m.elements, t.elements);
+  let elements: ReadonlyArray<string> | null;
+  if (keep === null) elements = mergedElements(b.elements, m.elements, t.elements);
+  else {
+    const merged = slideElementsMerged(b.elements, m.elements, t.elements, keep);
+    clashes += merged.clashes;
+    elements = merged.elements;
+  }
   if (elements === null) return null;
   const into = outside.value === m.outside ? m : t;
   const doc = into.doc;
@@ -896,5 +979,5 @@ export function slideMerged(base: string, mine: string, theirs: string): string 
   for (const [name, value] of attributes) section.setAttribute(name, value);
   section.innerHTML = `\n${elements.join("\n")}\n`;
   slideFontLinksSync(doc, section);
-  return serialize(doc);
+  return { body: serialize(doc), clashes };
 }

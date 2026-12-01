@@ -15,6 +15,7 @@ import {
   GUEST_BOARD_CLIENT_PARAM,
   GUEST_BOARD_CODE_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
+  GUEST_BOARD_EDITING_ROUTE,
   GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_PULL_REQUEST_ROUTE,
   GUEST_BOARD_ROUTE,
@@ -47,9 +48,12 @@ import {
   guestRoomAtom,
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
+  guestRoomEditingAtom,
+  guestRoomEditorsAtom,
   guestRoomPresentersAtom,
   guestRoomPresentingAtom,
   guestRoomReactionAtom,
+  guestRoomStreamAtom,
   guestRoomViewsAtom,
   guestShareEndpointOf,
   guestShareLocation,
@@ -69,6 +73,7 @@ import {
   renameCloudBoard,
   uploadCloudBoardPicture,
 } from "~/guest/cloudBoards";
+import { cloudDeckHistory } from "~/guest/cloudDeckHistory";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
 import { endBoardLanding, isLandingOnBoard } from "~/guestPage";
@@ -101,6 +106,7 @@ import { markBoardGuideStep } from "../room/boardGuideState";
 import { BoardChatPanel, BoardChatPanelNote } from "../room/BoardChatPanel";
 import { BoardMentionsProvider } from "../room/BoardMentions";
 import { type LivePresentLink, presentSender, reactionLimiter } from "../room/slides/livePresent";
+import { editingSender, type LiveEditLink } from "../room/slides/liveEditing";
 import { BoardSplit } from "../room/BoardSplit";
 import { BoardThreadPicker } from "../room/BoardThreadPicker";
 import { RoomBoard, RoomCursors } from "../room/RoomBoard";
@@ -117,6 +123,7 @@ import {
   BOARD_THREAD_MESSAGES,
   type BoardPresence,
   appendNoteToDraft,
+  boardCursorColor,
   type BoardPoint,
   type BoardPrompt,
   boardMessages,
@@ -124,6 +131,7 @@ import {
   boardThreadBoxTitle,
 } from "../room/roomBoard.logic";
 import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "../room/roomBoardLive";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
@@ -685,6 +693,7 @@ function GuestThreadSession({
     }
   });
   const livePresent = useCloudLivePresent(endpoint, view);
+  const liveEdit = useCloudLiveEdit(endpoint, view);
   // Once the board has had to retry, the wait keeps saying so until it opens.
   if (retrying && !struggling) setStruggling(true);
   if (view === null || projection === null) {
@@ -1210,6 +1219,9 @@ function GuestThreadSession({
                     }
                   : undefined
               }
+              slideHistory={
+                cloud && !viewOnly ? (deck) => cloudDeckHistory(share, deck) : undefined
+              }
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
               ownerName={view.ownerName}
@@ -1235,6 +1247,7 @@ function GuestThreadSession({
               }
               onCursor={viewOnly ? undefined : (presence) => postBoardCursor(endpoint, presence)}
               livePresent={cloud ? livePresent : undefined}
+              liveEdit={cloud && !viewOnly ? liveEdit : undefined}
               onPromptBox={agents ? promptBox : undefined}
               stopBox={agents ? stopBox : undefined}
               boxChatDeleter={boxChatDeleter}
@@ -1410,6 +1423,41 @@ function useCloudLivePresent(
     reaction: guestRoomReactionAtom(endpoint.shareId),
     send,
     takeReaction,
+  };
+}
+
+/**
+ * Working together in the slide editor on a cloud board, whose host passes on where each person
+ * is. Each part reads its own atom, so a pointer moving renders only what draws it.
+ */
+function useCloudLiveEdit(
+  endpoint: GuestShareEndpoint,
+  view: Pick<GuestShareView, "guests" | "guestId"> | null,
+): LiveEditLink {
+  // One sender for the page, which spaces out a pointer's moves.
+  const [send] = useState(() =>
+    editingSender((request, closing) => {
+      void guestShareRequest(endpoint, GUEST_BOARD_EDITING_ROUTE, {
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request),
+          // Closing the editor is sent even as the page goes away.
+          keepalive: closing,
+        },
+      }).catch(() => undefined);
+    }),
+  );
+  const guests = view?.guests ?? [];
+  return {
+    me: view?.guestId ?? null,
+    nameOf: (guestId) => guests.find((guest) => guest.id === guestId)?.name ?? "Someone",
+    colorOf: (guestId) => boardCursorColor(guests, guestId),
+    stream: guestRoomStreamAtom(endpoint.shareId),
+    editing: guestRoomEditingAtom(endpoint.shareId),
+    editors: guestRoomEditorsAtom(endpoint.shareId),
+    editorsNow: () => appAtomRegistry.get(guestRoomEditorsAtom(endpoint.shareId)),
+    send,
   };
 }
 

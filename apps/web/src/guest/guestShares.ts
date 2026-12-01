@@ -15,6 +15,8 @@ import {
   type RoomCodeState,
   type RoomCursor,
   type RoomCursorsEvent,
+  type RoomEditing,
+  type RoomEditingEvent,
   type RoomPresenting,
   type RoomPresentingEvent,
   type RoomReactionEvent,
@@ -386,6 +388,14 @@ export const guestRoomPresentingAtom = Atom.family((shareId: string) =>
   ),
 );
 
+/** The id this page's stream was given, for its own presenting and editing requests. */
+export const guestRoomStreamAtom = Atom.family((shareId: string) =>
+  Atom.map(guestRoomPresentingAtom(shareId), (presenting) => presenting.stream).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-stream:${shareId}`),
+  ),
+);
+
 /** Who presents which deck, changed only when that does, for the board's notices. */
 export const guestRoomPresentersAtom = Atom.family((shareId: string) =>
   Atom.make<ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId }>>([]).pipe(
@@ -400,6 +410,43 @@ export const guestRoomReactionAtom = Atom.family((shareId: string) =>
     null,
   ).pipe(Atom.keepAlive, Atom.withLabel(`guest-room-reaction:${shareId}`)),
 );
+
+/**
+ * Everyone with a deck open in the slide editor, where and with what selected, as the deck this
+ * page edits last heard. Apart from the room, so a pointer moving renders only what draws it.
+ */
+export const guestRoomEditingAtom = Atom.family((shareId: string) =>
+  Atom.make<{ readonly deckId: string; readonly editing: ReadonlyArray<RoomEditing> } | null>(
+    null,
+  ).pipe(Atom.keepAlive, Atom.withLabel(`guest-room-editing:${shareId}`)),
+);
+
+/** Who is on which slide of that deck, changed only when that does, for the rail and top bar. */
+export const guestRoomEditorsAtom = Atom.family((shareId: string) =>
+  Atom.make<{
+    readonly deckId: string;
+    readonly editors: ReadonlyArray<{
+      readonly guestId: GuestId;
+      readonly slideId: string;
+      readonly typing: boolean;
+    }>;
+  } | null>(null).pipe(Atom.keepAlive, Atom.withLabel(`guest-room-editors:${shareId}`)),
+);
+
+function noteEditing(shareId: string, event: RoomEditingEvent) {
+  appAtomRegistry.set(guestRoomEditingAtom(shareId), event);
+  const editors = {
+    deckId: event.deckId,
+    editors: event.editing.map(({ guestId, slideId, typing }) => ({
+      guestId,
+      slideId,
+      typing: typing === true,
+    })),
+  };
+  appAtomRegistry.update(guestRoomEditorsAtom(shareId), (current) =>
+    JSON.stringify(current) === JSON.stringify(editors) ? current : editors,
+  );
+}
 
 function notePresenting(shareId: string, event: RoomPresentingEvent | RoomReactionEvent) {
   if (event.type === "reaction") {
@@ -531,10 +578,16 @@ export const layerGuestShareAccess = Layer.succeed(
     // Untraced: pointers move many times a second.
     live: Effect.fnUntraced(function* (
       shareId: string,
-      event: RoomAgentsEvent | RoomCursorsEvent | RoomPresentingEvent | RoomReactionEvent,
+      event:
+        | RoomAgentsEvent
+        | RoomCursorsEvent
+        | RoomPresentingEvent
+        | RoomReactionEvent
+        | RoomEditingEvent,
     ) {
       yield* Effect.sync(() => {
-        if (event.type === "presenting" || event.type === "reaction") {
+        if (event.type === "editing") noteEditing(shareId, event);
+        else if (event.type === "presenting" || event.type === "reaction") {
           notePresenting(shareId, event);
         } else if (event.type === "cursors") {
           appAtomRegistry.set(guestRoomCursorsAtom(shareId), event.cursors);

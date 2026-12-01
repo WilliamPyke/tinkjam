@@ -426,6 +426,116 @@ export function boardDeckMoves(
 }
 
 /**
+ * The moves that put the slides `order` names in that order, in the places they hold now: the
+ * slides trade places, so the grid stays put. Slides it leaves out, as one someone else just
+ * added, keep their places.
+ */
+export function boardDeckOrderMoves(
+  deck: BoardDeck,
+  order: ReadonlyArray<string>,
+): ReadonlyArray<BoardDeckMove> {
+  const byId = new Map(deck.slides.map((slide) => [slide.id, slide]));
+  const named = [...new Set(order)].flatMap((id) => {
+    const slide = byId.get(id);
+    return slide === undefined ? [] : [slide];
+  });
+  const listed = new Set(named.map((slide) => slide.id));
+  const slots = deck.slides.filter((slide) => listed.has(slide.id));
+  return named.flatMap((slide, index) => {
+    const slot = slots[index]!;
+    return slot.x === slide.x && slot.y === slide.y
+      ? []
+      : [{ noteId: slide.id, x: slot.x, y: slot.y }];
+  });
+}
+
+/** Where slides added together go: each as `boardDeckSpot` places it after the one before. */
+interface BoardDeckSpots {
+  readonly spots: ReadonlyArray<{
+    readonly id: string;
+    readonly x: number;
+    readonly y: number;
+    readonly size: RoomBoardSize;
+  }>;
+  /** The deck's own slides' new places. */
+  readonly moves: ReadonlyArray<BoardDeckMove>;
+  readonly grow?: { readonly sectionId: string; readonly size: RoomBoardSize } | undefined;
+}
+
+/** Where new slides named `ids` go, in that order, after `afterNoteId` in its deck. */
+export function boardDeckSpots(
+  board: RoomBoard,
+  deck: BoardDeck,
+  afterNoteId: string,
+  ids: ReadonlyArray<string>,
+): BoardDeckSpots {
+  let notes: Array<RoomBoardNote> = [...board.notes];
+  let slides: Array<RoomBoardNote> = [...deck.slides];
+  let after = afterNoteId;
+  const moved = new Map<string, BoardDeckMove>();
+  let grow: BoardDeckSpots["grow"];
+  for (const id of ids) {
+    const spot = boardDeckSpot({ ...board, notes }, { ...deck, slides }, after);
+    const to = new Map(spot.moves.map((move) => [move.noteId, move]));
+    const placed = (note: RoomBoardNote) => {
+      const move = to.get(note.id);
+      return move === undefined ? note : { ...note, x: move.x, y: move.y };
+    };
+    notes = notes.map(placed);
+    slides = slides.map(placed);
+    for (const move of spot.moves) moved.set(move.noteId, move);
+    const grown = spot.grow;
+    if (grown !== undefined) {
+      grow = grown;
+      notes = notes.map((note) =>
+        note.id === grown.sectionId ? { ...note, size: grown.size } : note,
+      );
+    }
+    const note: RoomBoardNote = {
+      id,
+      text: "",
+      x: spot.x,
+      y: spot.y,
+      kind: "artifact",
+      size: spot.size,
+    };
+    notes.push(note);
+    const at = slides.findIndex((slide) => slide.id === after);
+    slides.splice(at === -1 ? slides.length : at + 1, 0, note);
+    after = id;
+  }
+  const fresh = new Set(ids);
+  return {
+    spots: ids.flatMap((id) => {
+      const note = notes.find((candidate) => candidate.id === id);
+      return note === undefined
+        ? []
+        : [{ id, x: note.x, y: note.y, size: roomBoardNoteSize(note) }];
+    }),
+    moves: [...moved.values()].filter((move) => !fresh.has(move.noteId)),
+    ...(grow === undefined ? {} : { grow }),
+  };
+}
+
+/**
+ * How many of these slides, from the first, a board still has room for: `slotsLeft` more slides
+ * and `roomLeft` more characters of pages. `full` says which ran out first, when one did.
+ */
+export function boardSlidesThatFit(
+  lengths: ReadonlyArray<number>,
+  slotsLeft: number,
+  roomLeft: number,
+): { readonly count: number; readonly full: "slides" | "room" | null } {
+  let room = roomLeft;
+  for (const [index, length] of lengths.entries()) {
+    if (index >= slotsLeft) return { count: index, full: "slides" };
+    room -= length;
+    if (room < 0) return { count: index, full: "room" };
+  }
+  return { count: lengths.length, full: null };
+}
+
+/**
  * Where a slide dragged within its deck goes in its order: the place of the slide its middle was
  * dropped on, or null when it landed on none of them and simply moves.
  */

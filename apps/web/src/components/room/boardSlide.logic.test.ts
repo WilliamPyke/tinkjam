@@ -8,9 +8,12 @@ import {
   boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
+  boardDeckOrderMoves,
   boardDeckShrink,
   boardDeckSpot,
+  boardDeckSpots,
   boardSlideCardSize,
+  boardSlidesThatFit,
   boardSlidePage,
   boardSlideTitle,
   isBoardSlide,
@@ -251,6 +254,38 @@ describe("boardDeckSpot", () => {
     const spot = boardDeckSpot(board, boardDeckOf(board, "a"), "a");
     expect(spot).toEqual({ x: step.x * 2, y: 0, size: SLIDE, moves: [] });
   });
+
+  it("places several slides added together one after another, the later slides moving along", () => {
+    const width = 32 * 2 + SLIDE.w * 2 + gap;
+    const board = boardOf(
+      section("s", 0, 0, width, 72 + SLIDE.h + 32),
+      slide("a", 32, 72),
+      slide("b", 32 + step.x, 72),
+    );
+    const placed = boardDeckSpots(board, boardDeckOf(board, "a"), "a", ["n1", "n2"]);
+    expect(placed.spots).toEqual([
+      { id: "n1", x: 32 + step.x, y: 72, size: SLIDE },
+      { id: "n2", x: 32, y: 72 + step.y, size: SLIDE },
+    ]);
+    expect(placed.moves).toEqual([{ noteId: "b", x: 32 + step.x, y: 72 + step.y }]);
+    expect(placed.grow).toEqual({
+      sectionId: "s",
+      size: { w: width, h: 72 + SLIDE.h * 2 + gap + 32 },
+    });
+    expect(boardDeckSpots(board, boardDeckOf(board, "a"), "a", [])).toEqual({
+      spots: [],
+      moves: [],
+    });
+  });
+});
+
+describe("boardSlidesThatFit", () => {
+  it("counts the slides from the first that the board has places and room for, and says which ran out", () => {
+    expect(boardSlidesThatFit([10, 10, 10], 5, 100)).toEqual({ count: 3, full: null });
+    expect(boardSlidesThatFit([10, 10, 10], 2, 100)).toEqual({ count: 2, full: "slides" });
+    expect(boardSlidesThatFit([10, 50, 10], 5, 40)).toEqual({ count: 1, full: "room" });
+    expect(boardSlidesThatFit([10], 0, 100)).toEqual({ count: 0, full: "slides" });
+  });
 });
 
 describe("boardDeckGapMoves", () => {
@@ -346,6 +381,21 @@ describe("boardDeckMoves", () => {
     expect(boardDeckMoves(deck, "b", 1)).toEqual([]);
     expect(boardDeckMoves(deck, "d", 99)).toEqual([]);
     expect(boardDeckMoves(deck, "zzz", 0)).toEqual([]);
+  });
+
+  it("puts several slides in a new order in the places they hold, leaving the rest where they are", () => {
+    expect(boardDeckOrderMoves(deck, ["c", "a", "b", "d"])).toEqual([
+      { noteId: "c", x: 0, y: 0 },
+      { noteId: "a", x: 500, y: 0 },
+      { noteId: "b", x: 1_000, y: 0 },
+    ]);
+    // A slide someone added since, which the order leaves out, keeps its place.
+    expect(boardDeckOrderMoves(deck, ["d", "a", "c"])).toEqual([
+      { noteId: "d", x: 0, y: 0 },
+      { noteId: "a", x: 1_000, y: 0 },
+      { noteId: "c", x: 0, y: 400 },
+    ]);
+    expect(boardDeckOrderMoves(deck, ["a", "b", "zzz", "c", "d"])).toEqual([]);
   });
 });
 

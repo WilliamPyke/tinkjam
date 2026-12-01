@@ -12,6 +12,7 @@ import {
   slideImageHtml,
   slideLayersOf,
   slideMerged,
+  slideMergedKeeping,
   slideNameFollowed,
   slideNameOf,
   slideNameSet,
@@ -395,6 +396,148 @@ describe("slideMerged", () => {
     expect(slideMerged(base, mine, base)).toBe(mine);
     const both = slide([A.replace("Title", "Same"), B, C.replace("Note", "Theirs")].join("\n"));
     expect(elements(slideMerged(base, mine, both))).toEqual(elements(both));
+  });
+});
+
+describe("slideMergedKeeping", () => {
+  const slide = (children: string, section = "") =>
+    normal(
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>Plan</title></head><body><section${section}>\n${children}\n</section></body></html>`,
+    );
+  const A = '<h1 style="left:10px;top:10px">Title</h1>';
+  const B = '<p style="left:10px;top:200px">Body</p>';
+  const C = '<div style="left:10px;top:400px;background:#ffe58a">Note</div>';
+  const base = slide([A, B, C].join("\n"));
+  const merged = (mine: string, theirs: string, keep: "mine" | "theirs" = "mine") => {
+    const result = slideMergedKeeping(base, mine, theirs, keep);
+    return {
+      elements: Array.from(
+        parsed(result?.body ?? "").querySelectorAll("section > *"),
+        (el) => el.outerHTML,
+      ),
+      clashes: result?.clashes ?? null,
+    };
+  };
+
+  it("keeps both people's changes to different properties of one element", () => {
+    const mine = slide([A, B, C.replace("#ffe58a", "#aaccff")].join("\n"));
+    const theirs = slide([A, B, C.replace("left:10px", "left:500px")].join("\n"));
+    expect(merged(mine, theirs)).toEqual({
+      elements: [A, B, '<div style="left:500px;top:400px;background:#aaccff">Note</div>'],
+      clashes: 0,
+    });
+    // An attribute and a style both change, and neither is lost.
+    const named = slide([A, B, C.replace("<div ", '<div data-tj-name="Ask" ')].join("\n"));
+    expect(merged(named, theirs).elements[2]).toBe(
+      '<div data-tj-name="Ask" style="left:500px;top:400px;background:#ffe58a">Note</div>',
+    );
+  });
+
+  it("keeps whoever's change `keep` names where both changed the same property, and counts it", () => {
+    const mine = slide([A, B, C.replace("#ffe58a", "#aaccff")].join("\n"));
+    const theirs = slide(
+      [A.replace("Title", "Theirs"), B, C.replace("#ffe58a", "#ff0000")].join("\n"),
+    );
+    expect(merged(mine, theirs, "mine")).toEqual({
+      elements: [A.replace("Title", "Theirs"), B, C.replace("#ffe58a", "#aaccff")],
+      clashes: 1,
+    });
+    expect(merged(mine, theirs, "theirs")).toEqual({
+      elements: [A.replace("Title", "Theirs"), B, C.replace("#ffe58a", "#ff0000")],
+      clashes: 1,
+    });
+  });
+
+  it("keeps one person's words when both retyped the same text, and the other's move of it", () => {
+    const mine = slide([A.replace("Title", "Mine"), B, C].join("\n"));
+    const theirs = slide(
+      [A.replace("Title", "Theirs").replace("top:10px", "top:50px"), B, C].join("\n"),
+    );
+    expect(merged(mine, theirs, "mine")).toEqual({
+      elements: ['<h1 style="left:10px;top:50px">Mine</h1>', B, C],
+      clashes: 1,
+    });
+    expect(merged(mine, theirs, "theirs").elements[0]).toBe(
+      '<h1 style="left:10px;top:50px">Theirs</h1>',
+    );
+  });
+
+  it("decides an element one deleted and the other changed by `keep`, and deletes an untouched one", () => {
+    const mineDeleted = slide([A, C].join("\n"));
+    const theirsChanged = slide(
+      [A, B.replace("Body", "Theirs"), C.replace("Note", "Theirs")].join("\n"),
+    );
+    expect(merged(mineDeleted, theirsChanged, "mine")).toEqual({
+      elements: [A, C.replace("Note", "Theirs")],
+      clashes: 1,
+    });
+    expect(merged(mineDeleted, theirsChanged, "theirs")).toEqual({
+      elements: [A, B.replace("Body", "Theirs"), C.replace("Note", "Theirs")],
+      clashes: 1,
+    });
+    const mineChanged = slide([A, B.replace("Body", "Mine"), C].join("\n"));
+    const theirsDeleted = slide([A, C.replace("Note", "Theirs")].join("\n"));
+    expect(merged(mineChanged, theirsDeleted, "mine").elements).toEqual([
+      A,
+      B.replace("Body", "Mine"),
+      C.replace("Note", "Theirs"),
+    ]);
+    expect(merged(mineChanged, theirsDeleted, "theirs").elements).toEqual([
+      A,
+      C.replace("Note", "Theirs"),
+    ]);
+    // Deleted by one and left alone by the other: gone, with nothing to tell.
+    expect(merged(slide([A, B].join("\n")), slide([A, C].join("\n")))).toEqual({
+      elements: [A],
+      clashes: 0,
+    });
+  });
+
+  it("follows an element one person restacked while the other changed it", () => {
+    const mineRestacked = slide([B, C, A].join("\n"));
+    const theirs = slide(
+      [A.replace("Title", "Theirs"), B, C, '<p style="left:90px">Added</p>'].join("\n"),
+    );
+    expect(merged(mineRestacked, theirs)).toEqual({
+      elements: [B, C, '<p style="left:90px">Added</p>', A.replace("Title", "Theirs")],
+      clashes: 0,
+    });
+    // Both restacked differently: `keep`'s order, and the clash is told.
+    const theirsRestacked = slide([C, A, B].join("\n"));
+    expect(merged(mineRestacked, theirsRestacked, "mine")).toEqual({
+      elements: [B, C, A],
+      clashes: 1,
+    });
+    expect(merged(mineRestacked, theirsRestacked, "theirs")).toEqual({
+      elements: [C, A, B],
+      clashes: 1,
+    });
+    // The same restacking twice is no clash.
+    expect(merged(mineRestacked, slide([B, C, A].join("\n").replace("Body", "Theirs")))).toEqual({
+      elements: [B.replace("Body", "Theirs"), C, A],
+      clashes: 0,
+    });
+  });
+
+  it("keeps what each added, once when both added the same, and a slide setting by `keep`", () => {
+    const D = '<p style="left:90px">Same</p>';
+    const mine = slide([A, B, C, D].join("\n"), ' data-tj-skip=""');
+    const theirs = slide(
+      [A, B, C, D, '<p style="left:5px">Theirs</p>'].join("\n"),
+      ' data-tj-skip="1"',
+    );
+    const result = slideMergedKeeping(base, mine, theirs, "theirs");
+    expect(result?.clashes).toBe(1);
+    const page = parsed(result?.body ?? "");
+    expect(page.querySelector("section")?.getAttribute("data-tj-skip")).toBe("1");
+    expect(Array.from(page.querySelectorAll("section > *"), (el) => el.outerHTML)).toEqual([
+      A,
+      B,
+      C,
+      D,
+      '<p style="left:5px">Theirs</p>',
+    ]);
+    expect(slideMergedKeeping(base, mine, slide("Loose words"), "mine")).toBeNull();
   });
 });
 

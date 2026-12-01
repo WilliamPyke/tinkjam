@@ -23,6 +23,7 @@ import { toastManager } from "../ui/toast";
 import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
 import { RoomBoard, RoomCursors } from "./RoomBoard";
 import { slideLayoutPage } from "./slides/slideLayouts";
+import { textBox, xfrm, zipOf } from "./slides/slideImportTestDeck";
 import { RoomLiveContext, createRoomLiveStore } from "./roomBoardLive";
 import { rememberRoomBoardView } from "./roomBoardNavigation";
 
@@ -2120,6 +2121,65 @@ describe("RoomBoard slides", () => {
       expect.objectContaining({ type: "note.put", noteId: "b", x: 540, y: 100 }),
       expect.objectContaining({ type: "artifact.write", noteId: "b", body }),
     ]);
+  });
+
+  it("brings a PowerPoint file dropped on the board in as a new section of slides, one undo taking it all back", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const words = (text: string) =>
+      textBox(
+        2,
+        "Words",
+        xfrm(0, 0, 6_096_000, 1_000_000),
+        `<a:p><a:r><a:t>${text}</a:t></a:r></a:p>`,
+      );
+    const zip = zipOf([{ tree: words("Hello") }, { tree: words("Goodbye") }]);
+    const data = new DataTransfer();
+    data.items.add(new File([await zip.generateAsync({ type: "blob" })], "Q4 plan.pptx"));
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    for (const type of ["dragover", "drop"]) {
+      surface.dispatchEvent(
+        new DragEvent(type, {
+          dataTransfer: data,
+          bubbles: true,
+          cancelable: true,
+          clientX: 400,
+          clientY: 300,
+        }),
+      );
+    }
+    await expect
+      .element(
+        page
+          .getByRole("region", { name: "Bring in a deck" })
+          .getByText("Added 2 slides from Q4 plan"),
+      )
+      .toBeVisible();
+    const changes = onChange.mock.calls.map(([change]) => change);
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "note.put", section: true, text: "Q4 plan" }),
+        expect.objectContaining({ type: "artifact.write", body: expect.stringContaining("Hello") }),
+        expect.objectContaining({
+          type: "artifact.write",
+          body: expect.stringContaining("Goodbye"),
+        }),
+      ]),
+    );
+    const added = changes.flatMap((change) => (change.type === "note.put" ? [change.noteId] : []));
+    expect(added).toHaveLength(3);
+
+    surface.focus();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        onChange.mock.calls.flatMap(([change]) =>
+          change.type === "note.remove" ? [change.noteId] : [],
+        ),
+      ).toEqual(expect.arrayContaining(added)),
+    );
   });
 
   it("opens the layout picker beside Add slide, adding the pick at the end in the deck's theme", async () => {

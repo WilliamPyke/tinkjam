@@ -1681,6 +1681,60 @@ export const RoomReactionEvent = Schema.Struct({
 });
 export type RoomReactionEvent = typeof RoomReactionEvent.Type;
 
+const ROOM_EDITING_SELECTED_MAX = 50;
+const RoomSlideReach = Schema.Number.check(Schema.isBetween({ minimum: -20_000, maximum: 20_000 }));
+
+/**
+ * Where someone is in a deck's slide editor: the slide open, the elements they selected (as
+ * indexes among the slide's elements), where those are drawn in slide pixels, whether they are
+ * typing in one, and their pointer over the slide.
+ */
+export const RoomEditingAt = Schema.Struct({
+  deckId: RoomDeckId,
+  slideId: RoomBoardNoteId,
+  selected: Schema.optional(
+    Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9_999 }))).check(
+      Schema.isMaxLength(ROOM_EDITING_SELECTED_MAX),
+    ),
+  ),
+  box: Schema.optional(
+    Schema.Struct({
+      x: RoomSlideReach,
+      y: RoomSlideReach,
+      width: RoomSlideReach,
+      height: RoomSlideReach,
+    }),
+  ),
+  typing: Schema.optional(Schema.Literal(true)),
+  pointer: Schema.optional(RoomSlidePoint),
+});
+export type RoomEditingAt = typeof RoomEditingAt.Type;
+
+/**
+ * A cloud board's host only: where this page is in a slide editor, or null once it closed it.
+ * Live only, like presenting: never kept, and gone with the page.
+ */
+export const GuestEditingRequest = Schema.Struct({
+  stream: TrimmedNonEmptyString,
+  at: Schema.NullOr(RoomEditingAt),
+});
+export type GuestEditingRequest = typeof GuestEditingRequest.Type;
+
+/** Someone with a deck open in the slide editor, and where. */
+export const RoomEditing = Schema.Struct({ guestId: GuestId, ...RoomEditingAt.fields });
+export type RoomEditing = typeof RoomEditing.Type;
+
+/**
+ * Everyone with `deckId` open in the slide editor, the reader among them, sent to those who have
+ * it open whenever that changes.
+ */
+export const RoomEditingEvent = Schema.Struct({
+  type: Schema.Literal("editing"),
+  deckId: RoomDeckId,
+  editing: Schema.Array(RoomEditing),
+});
+export type RoomEditingEvent = typeof RoomEditingEvent.Type;
+
 /** The GitHub account a guest signed in with. The id stays the same when the login changes. */
 export const GuestAccount = Schema.Struct({ login: TrimmedNonEmptyString, id: Schema.Number });
 export type GuestAccount = typeof GuestAccount.Type;
@@ -2300,6 +2354,8 @@ export const GUEST_BOARD_CHANGES_ROUTE = `${GUEST_ROUTE_PREFIX}/board/changes`;
 export const GUEST_BOARD_CURSOR_ROUTE = `${GUEST_ROUTE_PREFIX}/board/cursor`;
 /** A cloud board's host only: presenting to the others (POST), a `GuestPresentRequest`: `?share=<id>`. */
 export const GUEST_BOARD_PRESENT_ROUTE = `${GUEST_ROUTE_PREFIX}/board/present`;
+/** A cloud board's host only: where this page is in a slide editor (POST), a `GuestEditingRequest`: `?share=<id>`. */
+export const GUEST_BOARD_EDITING_ROUTE = `${GUEST_ROUTE_PREFIX}/board/editing`;
 /**
  * One file of a code window on the room's board, a `RoomCodePatch`:
  * `?share=<id>&note=<id>&path=<path>&scope=thread|turn`.

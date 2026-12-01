@@ -2,6 +2,7 @@ import type { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
 import type { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 
 import type { slideArranged } from "./slideArrange.logic";
+import type { slideClipKit } from "./slideClipKit";
 import type { slideTextKit } from "./slideText.logic";
 import type { slideBlockFrame } from "./slideBlockFrame";
 
@@ -25,8 +26,10 @@ export function slideEditPage(
   blockFrame: typeof slideBlockFrame,
   tableKit: typeof roomSlideTableKit,
   chartKit: typeof roomSlideChartKit,
+  clipKit: typeof slideClipKit,
 ): void {
   const tools = textKit();
+  const clips = clipKit();
   const found =
     document.body.querySelector(":scope > section") ?? document.querySelector("section");
   if (!(found instanceof HTMLElement)) return;
@@ -1420,7 +1423,15 @@ export function slideEditPage(
         }
         shift(el, x - Math.round(f.x), y - Math.round(f.y));
         corners.push({ ...f, x, y });
-      } else shift(el, 24, 24);
+      }
+    }
+    // Pasted again on the same slide: down and right, past any copy already there, together.
+    const first = added[0];
+    if (place === "offset" && first !== undefined) {
+      const f = frameOf(first);
+      let step = 24;
+      while (step < 24 * 40 && taken(Math.round(f.x) + step, Math.round(f.y) + step)) step += 24;
+      for (const el of added) shift(el, step, step);
     }
     selected = added;
     commit();
@@ -1441,7 +1452,48 @@ export function slideEditPage(
     if (!(next instanceof HTMLElement) || next.tagName !== "SECTION") return;
     strip(next);
     const kept = selected.map((el) => ({ index: indexOf(el), tag: topOf(el).tagName }));
-    if (editing !== null) {
+    // Words being typed stay while the person types: their element goes into the new version in
+    // its place, taking the other person's changes to its attributes but keeping its words.
+    const typing = editing;
+    let restore: (() => void) | null = null;
+    const counterpart =
+      typing === null || typing.root.parentElement !== section
+        ? undefined
+        : next.children[indexOf(typing.root)];
+    if (
+      typing !== null &&
+      counterpart !== undefined &&
+      counterpart.tagName === typing.root.tagName &&
+      typing.block.innerHTML !== typing.html
+    ) {
+      const own = (name: string) => typing.root === typing.block && name === "contenteditable";
+      for (const name of typing.root.getAttributeNames()) {
+        if (!own(name) && !counterpart.hasAttribute(name)) typing.root.removeAttribute(name);
+      }
+      for (const name of counterpart.getAttributeNames()) {
+        if (!own(name)) typing.root.setAttribute(name, counterpart.getAttribute(name) ?? "");
+      }
+      const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : null;
+      const caret =
+        range == null
+          ? null
+          : ([
+              range.startContainer,
+              range.startOffset,
+              range.endContainer,
+              range.endOffset,
+            ] as const);
+      counterpart.replaceWith(typing.root);
+      restore = () => {
+        typing.block.focus({ preventScroll: true });
+        if (caret === null) return;
+        const again = document.createRange();
+        again.setStart(caret[0], caret[1]);
+        again.setEnd(caret[2], caret[3]);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(again);
+      };
+    } else if (editing !== null) {
       editing = null;
       window.getSelection()?.removeAllRanges();
     }
@@ -1450,6 +1502,7 @@ export function slideEditPage(
     section = next;
     scope = section;
     hovered = null;
+    restore?.();
     loadFonts();
     selected = [
       ...new Set(
@@ -1466,11 +1519,15 @@ export function slideEditPage(
   };
   // What the last copy took, for the clipboard event that follows the key.
   let copied = "";
+  let copiedItems: Array<string> = [];
   const copy = () => {
-    const html = selected.map((el) => el.outerHTML).join("");
+    copiedItems = selected.map((el) => el.outerHTML);
+    const html = copiedItems.join("");
     copied = html.length <= config.htmlMax ? html : "";
     if (copied !== "") say({ type: "copy", html });
   };
+  // Ctrl+Shift+V asks for text alone; the paste event that follows cannot say so itself.
+  let pastePlain = false;
   // A paste goes by the clipboard event, which can hold an image file; this answers for a browser
   // that sends none.
   let pasteTimer = 0;
@@ -2415,8 +2472,25 @@ export function slideEditPage(
       event.preventDefault();
       if (editing === null) {
         window.clearTimeout(pasteTimer);
-        const file = imageIn(event.clipboardData);
-        say(file === null ? { type: "paste" } : { type: "picture", file });
+        const data = event.clipboardData;
+        const file = pastePlain ? null : imageIn(data);
+        const read = (type: string) => {
+          const value = data?.getData(type) ?? "";
+          // Room for a whole deck of slides copied together.
+          return value.length <= config.htmlMax * 10 ? value : "";
+        };
+        say(
+          file === null
+            ? {
+                type: "paste",
+                custom: read(clips.MIME),
+                html: read("text/html"),
+                text: read("text/plain"),
+                plain: pastePlain,
+              }
+            : { type: "picture", file },
+        );
+        pastePlain = false;
         return;
       }
       const text = event.clipboardData?.getData("text/plain") ?? "";
@@ -2431,18 +2505,18 @@ export function slideEditPage(
         if (editing !== null || !(event instanceof ClipboardEvent)) return;
         event.preventDefault();
         if (copied === "" || event.clipboardData === null) return;
+        // So a paste anywhere next takes these, not an image copied before them.
+        const clip = clips.write({ kind: "elements", items: copiedItems });
+        event.clipboardData.setData(clips.MIME, clip.custom);
+        event.clipboardData.setData("text/html", clip.html);
+        // One table goes to a spreadsheet as its cells.
         const template = document.createElement("template");
         template.innerHTML = copied;
-        // So a paste here next takes these, not an image copied before them.
-        event.clipboardData.setData("text/html", copied);
         const only =
           template.content.children.length === 1 ? template.content.firstElementChild : null;
-        for (const style of Array.from(template.content.querySelectorAll("style"))) style.remove();
         event.clipboardData.setData(
           "text/plain",
-          (only !== null && tables.is(only) ? tables.tsv(tables.read(only)) : "") ||
-            template.content.textContent?.trim() ||
-            " ",
+          (only !== null && tables.is(only) ? tables.tsv(tables.read(only)) : "") || clip.text,
         );
       },
       true,
@@ -2504,9 +2578,25 @@ export function slideEditPage(
       }
       const mod = event.ctrlKey || event.metaKey;
       const letter = event.key.toLowerCase();
+      // Copy and paste a look: the editor keeps it.
+      if (mod && event.altKey && (event.code === "KeyC" || event.code === "KeyV")) {
+        event.preventDefault();
+        say({
+          type: "unheard",
+          key: event.code === "KeyC" ? "c" : "v",
+          shift: event.shiftKey,
+          mod: true,
+          alt: true,
+        });
+        return;
+      }
       if (mod && !event.altKey && letter === "v") {
         window.clearTimeout(pasteTimer);
-        pasteTimer = window.setTimeout(() => say({ type: "paste" }), 0);
+        pastePlain = event.shiftKey;
+        pasteTimer = window.setTimeout(() => {
+          say({ type: "paste", plain: pastePlain });
+          pastePlain = false;
+        }, 0);
         return;
       }
       if (key(event.key, event.shiftKey, mod, event.altKey)) {
@@ -2569,7 +2659,7 @@ export function slideEditPage(
     } else if (said.type === "block") {
       blocks.message(said);
     } else if (said.type === "insert" && html !== null) {
-      insert(html, said.place === "centre" ? "centre" : "offset");
+      insert(html, said.place === "centre" || said.place === "keep" ? said.place : "offset");
     } else if (said.type === "section" && html !== null) {
       replace(html);
     } else if (said.type === "order" && typeof said.to === "string") {
@@ -2630,6 +2720,24 @@ export function slideEditPage(
       );
     }
   });
+  // Where the pointer is on the slide, and the selection's box while it is moved, for the others.
+  window.addEventListener("pointermove", (event) => {
+    const at = toSlide(event);
+    const box =
+      gesture !== null && gesture.kind !== "marquee" && gesture.kind !== "pan"
+        ? unionOf(selected)
+        : null;
+    say({
+      type: "pointer",
+      x: at.x,
+      y: at.y,
+      box:
+        box === null ? null : { x: box.l, y: box.t, width: box.r - box.l, height: box.b - box.t },
+    });
+  });
+  document.documentElement.addEventListener("pointerleave", () =>
+    say({ type: "pointer", x: null, y: null, box: null }),
+  );
   document.documentElement.appendChild(host);
   loadFonts();
   say({ type: "ready" });

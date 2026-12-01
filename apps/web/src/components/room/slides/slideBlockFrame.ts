@@ -397,8 +397,13 @@ export function slideBlockFrame(
       }
       const now = current();
       if (now === null || text === "") return false;
-      // Slide elements copied in the editor go on the slide, not into the cell.
-      if ((event.clipboardData?.getData("text/html") ?? "").includes("position:absolute")) {
+      // Slide elements and slides copied in Tinkjam go on the slide or the deck, not into the cell.
+      const html = event.clipboardData?.getData("text/html") ?? "";
+      if (
+        html.includes("position:absolute") ||
+        html.includes("data-tinkjam-clip") ||
+        Array.from(event.clipboardData?.types ?? []).includes("application/x-tinkjam-slides")
+      ) {
         return false;
       }
       event.preventDefault();

@@ -43,6 +43,7 @@ import {
   GUEST_BOARD_CURSOR_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CLIENT_PARAM,
+  GUEST_BOARD_EDITING_ROUTE,
   GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_BOARD_SEQ_PARAM,
@@ -57,6 +58,7 @@ import {
   GUEST_SHARE_PARAM,
   GuestAgentActivityRequest,
   GuestCursorRequest,
+  GuestEditingRequest,
   GuestId,
   GuestPresentRequest,
   GuestRedeemRequest,
@@ -72,6 +74,7 @@ import {
 } from "@t3tools/contracts";
 import { boardOutline } from "@t3tools/shared/boardOutline";
 import { encodeBoardPreview } from "@t3tools/shared/boardPreview";
+import { EMPTY_ROOM_BOARD } from "@t3tools/shared/roomBoard";
 import { DurableObject } from "cloudflare:workers";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -211,6 +214,22 @@ import {
   type PictureType,
   type StoredPicture,
 } from "./pictures.ts";
+import { DeckHistory } from "./deckHistory.ts";
+import {
+  DECK_HISTORY_CHANGE_LIMIT,
+  DECK_HISTORY_READ_LIMIT,
+  DECK_HISTORY_ROUTES,
+  deckHistoryRoute,
+} from "./deckHistoryRoutes.ts";
+import {
+  EMPTY_EDITORS,
+  editingEventFor,
+  editingRequest,
+  editingWithoutPerson,
+  editingWithoutStream,
+  streamsEditing,
+  type RoomEditors,
+} from "./editing.ts";
 import {
   EMPTY_SHOWS,
   presentRequest,
@@ -296,6 +315,7 @@ function boardChangeFromOf(url: URL): BoardChangeFrom | null {
 }
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(GuestCursorRequest));
 const decodePresent = Schema.decodeUnknownOption(Schema.fromJsonString(GuestPresentRequest));
+const decodeEditing = Schema.decodeUnknownOption(Schema.fromJsonString(GuestEditingRequest));
 const decodeTurn = Schema.decodeUnknownOption(Schema.fromJsonString(GuestTurnRequest));
 const decodeActivity = Schema.decodeUnknownOption(Schema.fromJsonString(GuestAgentActivityRequest));
 const decodeAgentChange = Schema.decodeUnknownOption(
@@ -793,6 +813,7 @@ export class BoardRoom extends DurableObject<Env> {
   private room: CloudRoom | null = null;
   private live: RoomLive = EMPTY_LIVE;
   private shows: RoomShows = EMPTY_SHOWS;
+  private editors: RoomEditors = EMPTY_EDITORS;
   private agents: AgentsLive = EMPTY_AGENTS;
   private agentsShown = "";
   private readonly recent = new Map<string, ReadonlyArray<number>>();
@@ -807,6 +828,13 @@ export class BoardRoom extends DurableObject<Env> {
   private preview = "";
   private previewSentAt = 0;
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Each deck's saved versions, kept in this board's storage beside it. */
+  private readonly history = new DeckHistory(
+    this.ctx.storage,
+    () => crypto.randomUUID(),
+    () => !this.deleted,
+  );
+  private historyTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -856,9 +884,12 @@ export class BoardRoom extends DurableObject<Env> {
     this.room = null;
     if (this.previewTimer !== null) clearTimeout(this.previewTimer);
     this.previewTimer = null;
+    if (this.historyTimer !== null) clearTimeout(this.historyTimer);
+    this.historyTimer = null;
     for (const stream of this.streams) this.drop(stream, true, "ended");
     this.live = EMPTY_LIVE;
     this.shows = EMPTY_SHOWS;
+    this.editors = EMPTY_EDITORS;
     this.agents = EMPTY_AGENTS;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -938,6 +969,25 @@ export class BoardRoom extends DurableObject<Env> {
     }
     const refused = checkAccess(canChange(guest) ? "edit" : "view", url.pathname);
     if (refused !== null) return failureResponse(refused);
+    if (DECK_HISTORY_ROUTES.has(url.pathname)) {
+      return deckHistoryRoute(request, url, {
+        history: this.history,
+        guest,
+        room: () => this.room ?? room,
+        allow: (kind) =>
+          allowRequest(
+            this.recent,
+            `history-${kind}:${guest.id}`,
+            kind === "read" ? DECK_HISTORY_READ_LIMIT : DECK_HISTORY_CHANGE_LIMIT,
+            Date.now(),
+          ),
+        saveChange: (before, next) => this.saveChange(before, next, guest.id),
+        newId: () => crypto.randomUUID(),
+        now: () => Date.now(),
+        answer: (body) => Response.json(body, { headers: NO_STORE }),
+        refuse: failureResponse,
+      });
+    }
     switch (url.pathname) {
       case CLOUD_BOARD_ROUTE: {
         const refused = checkDelete(room, guest.id);
@@ -963,6 +1013,9 @@ export class BoardRoom extends DurableObject<Env> {
         if (next.success !== current && body.value.role === "view") {
           // Their pointer and their agent's runs go at once; their open pages stay, read-only.
           this.live = withoutPerson(this.live, body.value.guestId);
+          const left = editingWithoutPerson(this.editors, body.value.guestId);
+          this.editors = left.editors;
+          this.tellEditors(left.decks);
           this.setAgents(agentsWithoutPerson(this.agents, body.value.guestId), Date.now());
           this.sendCursors(Date.now());
         }
@@ -1093,7 +1146,7 @@ export class BoardRoom extends DurableObject<Env> {
         const next = changeBoard(before, guest.id, change.value, nowIso(), members);
         if (Result.isFailure(next)) return failureResponse(next.failure);
         if (from !== null) markBoardChange(this.marks, guest.id, from, change.value, Date.now());
-        await this.saveChange(before, next.success);
+        await this.saveChange(before, next.success, guest.id);
         return noContent();
       }
       case GUEST_BOARD_CHANGES_ROUTE: {
@@ -1113,7 +1166,7 @@ export class BoardRoom extends DurableObject<Env> {
           () => allowRequest(this.recent, `board:${guest.id}`, BOARD_CHANGE_RATE_LIMIT, Date.now()),
           members,
         );
-        await this.saveChange(before, applied.room);
+        await this.saveChange(before, applied.room, guest.id);
         return Response.json(applied.answer, { headers: NO_STORE });
       }
       case GUEST_BOARD_CURSOR_ROUTE: {
@@ -1134,6 +1187,8 @@ export class BoardRoom extends DurableObject<Env> {
           (stream) => stream.viewHash === null && stream.guestId === guest.id,
           canChange(guest),
         );
+      case GUEST_BOARD_EDITING_ROUTE:
+        return this.edit(await request.text(), guest.id);
     }
     return failureResponse(roomFailure("unavailable"));
   }
@@ -1289,7 +1344,7 @@ export class BoardRoom extends DurableObject<Env> {
           crypto.randomUUID(),
         );
         if (Result.isFailure(changed)) return failureResponse(changed.failure);
-        await this.saveChange(before, changed.success.room);
+        await this.saveChange(before, changed.success.room, guest.id);
         return Response.json(changed.success.result, { headers: NO_STORE });
       }
     }
@@ -1373,6 +1428,34 @@ export class BoardRoom extends DurableObject<Env> {
       for (const stream of this.streams) if (watching.has(stream.id)) this.send(stream, frame);
     }
     return noContent();
+  }
+
+  /** Where one open page of `guestId`'s is in a slide editor, told to the others in that deck. */
+  private edit(text: string, guestId: GuestId): Response {
+    const body = decodeEditing(text);
+    if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
+    let from: OpenStream | undefined;
+    for (const stream of this.streams) if (stream.id === body.value.stream) from = stream;
+    if (from === undefined || from.viewHash !== null || from.guestId !== guestId) {
+      return failureResponse(roomFailure("inactive"));
+    }
+    const next = editingRequest(this.editors, { stream: from.id, guestId }, body.value, Date.now());
+    if (Result.isFailure(next)) return failureResponse(next.failure);
+    this.editors = next.success.editors;
+    // The page's own moves go only to the others, but it hears who is there when it comes in.
+    this.tellEditors(next.success.decks, next.success.joined === null ? from.id : null);
+    return noContent();
+  }
+
+  /** Tells everyone with one of `decks` open in the slide editor who has it open now. */
+  private tellEditors(decks: ReadonlyArray<string>, except: string | null = null) {
+    for (const deckId of decks) {
+      const frame = sseFrame(editingEventFor(this.editors, deckId));
+      const streams = streamsEditing(this.editors, deckId);
+      for (const stream of this.streams) {
+        if (stream.id !== except && streams.has(stream.id)) this.send(stream, frame);
+      }
+    }
   }
 
   /** Everyone's pointers as each open page gets them; once for all who look on from the link. */
@@ -1656,15 +1739,45 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   /** Keeps a change someone made, once what it gives people is in their inboxes. */
-  private async saveChange(before: CloudRoom, next: CloudRoom): Promise<void> {
+  private async saveChange(before: CloudRoom, next: CloudRoom, author: GuestId): Promise<void> {
     if (next === before) return;
     const at = nowIso();
     const deliveries = inboxDeliveries(before, next, { at, newId: () => crypto.randomUUID() });
     await this.save(next);
+    await this.noteDeckChange(before, next, author);
     const told = await this.deliver(next, deliveries);
     const current = this.room ?? next;
     const kept = withNotified(withInboxAt(current, told, at), deliveries, at);
     if (kept !== current) await this.save(kept);
+  }
+
+  /** Tells the decks' history who changed them; a deck's changes are kept once they wait a step. */
+  private async noteDeckChange(before: CloudRoom, next: CloudRoom, author: GuestId) {
+    if (this.deleted || before.board === next.board) return;
+    const name = next.guests.find((guest) => guest.id === author)?.name ?? "Someone";
+    await this.history.changed(
+      before.board ?? EMPTY_ROOM_BOARD,
+      next.board ?? EMPTY_ROOM_BOARD,
+      name,
+      Date.now(),
+    );
+    if (this.historyTimer !== null) return;
+    const due = await this.history.nextDue();
+    if (due === null || this.historyTimer !== null || this.deleted) return;
+    this.historyTimer = setTimeout(
+      () => {
+        this.historyTimer = null;
+        void this.keepDeckHistory(true);
+      },
+      Math.max(1_000, due - Date.now()),
+    );
+  }
+
+  /** Keeps each deck's waiting changes as a version (`due`: those that waited a step). */
+  private async keepDeckHistory(due: boolean): Promise<void> {
+    const board = this.room?.board;
+    if (board === undefined || this.deleted) return;
+    await this.history.settle(board, Date.now(), due);
   }
 
   /**
@@ -2124,10 +2237,16 @@ export class BoardRoom extends DurableObject<Env> {
     }
     // Everyone left: the home they go back to shows the board as they left it.
     if (this.streams.size === 0 && this.previewTimer !== null) void this.sendPreview();
+    // The last person on the board left: what they changed in its decks is kept now.
+    if (![...this.streams].some((other) => other.viewHash === null))
+      void this.keepDeckHistory(false);
     // What the page presented ends with it, however it went.
     const shown = withoutStream(this.shows, stream.id);
     this.shows = shown.shows;
     if (shown.changed) this.broadcast(presentingEventFor(this.shows));
+    const edited = editingWithoutStream(this.editors, stream.id);
+    this.editors = edited.editors;
+    this.tellEditors(edited.decks);
     if (this.isOnline(stream.guestId)) return;
     this.broadcast(this.presence());
     // Someone looking on from the view link had no pointer to take away.

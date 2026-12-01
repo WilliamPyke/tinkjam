@@ -1,3 +1,5 @@
+import { GuestId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -5,6 +7,8 @@ import { render } from "../../../../test/render";
 import "../../../index.css";
 
 import { newBoardSlide } from "../boardSlide.logic";
+import type { LiveEditLink } from "./liveEditing";
+import { SLIDE_CLIP_MIME, slideClipWrite } from "./slideClipboard.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
@@ -515,6 +519,54 @@ describe("SlideEditor", () => {
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
 
+  it("keeps both people's changes to one element, and says when both changed the same thing", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    const moved = FILLED.replace("left:160px", "left:200px");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: moved, removable: true }] }),
+    );
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    const lighter = moved.replace("font:400", "font:300");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: lighter, removable: true }] }),
+    );
+    await expect
+      .element(page.getByText("Someone else also changed this. Your change was kept."))
+      .toBeVisible();
+    await done();
+    const title = lastSaved(onWrite).querySelector<HTMLElement>("section > h1");
+    expect([title?.style.left, title?.style.fontWeight]).toEqual(["200px", "700"]);
+  });
+
+  it("keeps the words being typed when someone else's change to the slide arrives", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Saving…")).not.toBeInTheDocument();
+    await userEvent.keyboard("Ours");
+    const theirs = FILLED.replace(">Subtitle<", ">Their subtitle<").replace(
+      "left:160px",
+      "left:200px",
+    );
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: theirs, removable: true }] }),
+    );
+    await userEvent.keyboard(" too{Escape}");
+    await done();
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector<HTMLElement>("section > h1");
+    expect([title?.textContent, title?.style.left]).toEqual(["Ours too", "200px"]);
+    expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
+  });
+
   it("keeps its saved change when someone else's, made at the same time, lands after it", async () => {
     const onWrite = vi.fn();
     await using _viewport = await desktop();
@@ -611,6 +663,95 @@ describe("SlideEditor", () => {
   });
 });
 
+describe("SlideEditor with others in the deck", () => {
+  const ada = GuestId.make("ada");
+  const link = (send: LiveEditLink["send"]): LiveEditLink => {
+    const editing = [
+      {
+        guestId: ada,
+        deckId: "deck",
+        slideId: "one",
+        selected: [0],
+        box: { x: 160, y: 90, width: 1600, height: 900 },
+        typing: true as const,
+        pointer: { x: 0.5, y: 0.5 },
+      },
+      { guestId: GuestId.make("me"), deckId: "deck", slideId: "two" },
+    ];
+    const editors = {
+      deckId: "deck",
+      editors: editing.map(({ guestId, slideId }) => ({
+        guestId,
+        slideId,
+        typing: guestId === ada,
+      })),
+    };
+    return {
+      me: GuestId.make("me"),
+      nameOf: (guestId) => (guestId === ada ? "Ada" : "Me"),
+      colorOf: () => "var(--person-2)",
+      stream: Atom.make<string | null>("page"),
+      editing: Atom.make<Atom.Type<LiveEditLink["editing"]>>({ deckId: "deck", editing }),
+      editors: Atom.make<Atom.Type<LiveEditLink["editors"]>>(editors),
+      editorsNow: () => editors,
+      send,
+    };
+  };
+
+  it("shows who else is in the deck and where, and tells the others where this page is", async () => {
+    const send = vi.fn<LiveEditLink["send"]>();
+    const onOpen = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onOpen, slideId: "two", live: { link: link(send), deckId: "deck" } }),
+    );
+    expect(send).toHaveBeenCalledWith({ stream: "page", at: { deckId: "deck", slideId: "two" } });
+    await expect
+      .element(page.getByRole("navigation", { name: "Slides" }).getByText("A", { exact: true }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Go to Ada on slide 1" }));
+    expect(onOpen).toHaveBeenCalledWith("one");
+  });
+
+  it("outlines what someone else selected on the open slide, and says they are typing", async () => {
+    const send = vi.fn<LiveEditLink["send"]>();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ live: { link: link(send), deckId: "deck" } }));
+    await expect.element(page.getByText("Ada is typing")).toBeVisible();
+    await selectTitle();
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          at: expect.objectContaining({ slideId: "one", selected: [0] }),
+        }),
+      ),
+    );
+  });
+
+  it("pastes rich text from another app as a text box in the slide's style, with nothing that runs", async () => {
+    const onWrite = vi.fn();
+    await using _desktop = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    const data = new DataTransfer();
+    data.setData(
+      "text/html",
+      '<p style="color:red" onclick="steal()">Pasted <b>words</b><script>steal()</script></p>',
+    );
+    data.setData("text/plain", "Pasted words");
+    document
+      .querySelector("[data-slide-canvas]")
+      ?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector("section > p:last-of-type")?.innerHTML).toBe(
+      'Pasted <span style="font-weight:700">words</span>',
+    );
+    expect(saved.querySelector("section script, [onclick]")).toBeNull();
+  });
+});
+
 describe("SlideEditor rail", () => {
   it("loads only the thumbnails near the rail's scrolled view, the open slide's always", async () => {
     await using _desktop = await desktop();
@@ -627,5 +768,88 @@ describe("SlideEditor rail", () => {
     expect(thumb("s0")?.querySelector("iframe")).toBeNull();
     expect(thumb("s0")?.querySelector("[data-frame-stand-in]")).not.toBeNull();
     expect(rail.querySelectorAll("iframe").length).toBeLessThan(30);
+  });
+
+  it("picks slides with Shift-click and deletes them as one step Undo brings back, then duplicates them", async () => {
+    const slides = [...deck, { id: "three", body: newBoardSlide("Three"), removable: true }];
+    const bringBack = vi.fn(() => true);
+    const onRemove = vi.fn((_ids: ReadonlyArray<string>) => bringBack);
+    const onAddSlides = vi.fn((_after: string, _pages: ReadonlyArray<string>) => ({
+      added: ["n1", "n2"],
+      why: null,
+    }));
+    await using _desktop = await desktop();
+    await using _screen = await render(editor({ slides, onRemove, onAddSlides }));
+    await userEvent.click(page.getByRole("button", { name: "Slide 2", exact: true }), {
+      modifiers: ["Shift"],
+    });
+    await userEvent.click(page.getByRole("button", { name: "Slide 1 actions" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Delete 2 slides" }));
+    const asked = page.getByRole("alertdialog", { name: "Delete 2 slides?" });
+    await userEvent.click(asked.getByRole("button", { name: "Delete" }));
+    expect(onRemove).toHaveBeenCalledWith(["one", "two"]);
+    await userEvent.click(page.getByRole("button", { name: "Undo", exact: true }));
+    expect(bringBack).toHaveBeenCalledOnce();
+    await userEvent.click(page.getByRole("button", { name: "Redo", exact: true }));
+    expect(onRemove).toHaveBeenCalledTimes(2);
+    await userEvent.click(page.getByRole("button", { name: "Slide 1 actions" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Duplicate 2 slides" }));
+    expect(onAddSlides).toHaveBeenCalledWith("two", [FILLED, deck[1]!.body]);
+  });
+
+  it("pastes slides copied from another deck after the open one, in this deck's theme, and says what did not fit", async () => {
+    const onAddSlides = vi.fn((_after: string, _pages: ReadonlyArray<string>) => ({
+      added: ["p1"],
+      why: "The board holds 200 slides at most.",
+    }));
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "night"), removable: true },
+      ...deck.slice(1),
+    ];
+    await using _desktop = await desktop();
+    await using _screen = await render(editor({ slides: themed, onAddSlides }));
+    const own = newBoardSlide("Own");
+    const copied = slideClipWrite({
+      kind: "slides",
+      items: [slideLayoutPage("quote", "paper"), own],
+    });
+    const data = new DataTransfer();
+    data.setData(SLIDE_CLIP_MIME, copied.custom);
+    data.setData("text/html", copied.html);
+    data.setData("text/plain", copied.text);
+    page
+      .getByRole("navigation", { name: "Slides" })
+      .element()
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    await vi.waitFor(() => expect(onAddSlides).toHaveBeenCalledOnce());
+    const [after, pages] = onAddSlides.mock.calls[0]!;
+    expect(after).toBe("one");
+    expect(slideThemeOf(pages[0] ?? "")).toBe("night");
+    // A slide made by hand keeps its own look.
+    expect(pages[1]).toBe(own);
+    await expect
+      .element(
+        page.getByText("Pasted 1 slide. 1 slide did not fit. The board holds 200 slides at most."),
+      )
+      .toBeVisible();
+  });
+
+  it("shows the deck in the slide sorter, where Ctrl+A picks every slide to skip together", async () => {
+    const onWrite = vi.fn();
+    await using _desktop = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await userEvent.click(page.getByRole("button", { name: "All slides" }));
+    const sorter = page.getByRole("region", { name: "All slides" });
+    await expect
+      .element(sorter.getByRole("button", { name: "Slide 1", exact: true }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await expect.element(sorter.getByText("2 of 2 selected")).toBeVisible();
+    await userEvent.click(sorter.getByRole("button", { name: "Skip when presenting" }));
+    expect(onWrite).toHaveBeenCalledWith("two", expect.stringContaining("data-tj-skip"));
+    await userEvent.click(sorter.getByRole("button", { name: "Back to slide" }));
+    await expect.element(sorter).not.toBeInTheDocument();
+    await done();
+    expect(lastSaved(onWrite).querySelector("section")?.hasAttribute("data-tj-skip")).toBe(true);
   });
 });

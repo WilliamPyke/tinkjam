@@ -29,6 +29,8 @@ export function useListDrag(
     let at = from;
     const style = getComputedStyle(list);
     const across = style.display.endsWith("flex") && style.flexDirection.startsWith("row");
+    // A grid reads in rows: before the first row below, or the first one to the right in its row.
+    const grid = style.display.endsWith("grid");
     const place = (x: number, y: number) => {
       const rows = Array.from(list.querySelectorAll<HTMLElement>(`[data-drag-row="${name}"]`));
       if (mode === "into") {
@@ -39,6 +41,7 @@ export function useListDrag(
       }
       const index = rows.findIndex((row) => {
         const rect = row.getBoundingClientRect();
+        if (grid) return y < rect.top || (y < rect.bottom && x < rect.left + rect.width / 2);
         return across ? x < rect.left + rect.width / 2 : y < rect.top + rect.height / 2;
       });
       return index < 0 ? rows.length : index;

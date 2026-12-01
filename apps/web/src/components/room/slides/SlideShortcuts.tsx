@@ -27,6 +27,8 @@ const GROUPS: ReadonlyArray<{
     keys: [
       ["Move a little, or further", ["Arrows", "Shift+arrows"]],
       ["Copy, cut, paste", ["Ctrl+C", "Ctrl+X", "Ctrl+V"]],
+      ["Paste text only", ["Ctrl+Shift+V"]],
+      ["Copy style, paste style", ["Ctrl+Alt+C", "Ctrl+Alt+V"]],
       ["Duplicate", ["Ctrl+D", "Alt+drag"]],
       ["Delete", ["Delete"]],
       ["Undo, redo", ["Ctrl+Z", "Ctrl+Shift+Z"]],
@@ -54,6 +56,16 @@ const GROUPS: ReadonlyArray<{
       ["Drag along one line, keep a shape", ["Shift+drag"]],
       ["Resize from the middle", ["Alt+drag"]],
       ["Move without snapping", ["Ctrl+drag"]],
+    ],
+  },
+  {
+    title: "Slides, on the left or in All slides",
+    keys: [
+      ["Pick several, or a run", ["Ctrl+click", "Shift+click"]],
+      ["Pick every slide", ["Ctrl+A"]],
+      ["Copy, cut, paste after the open slide", ["Ctrl+C", "Ctrl+X", "Ctrl+V"]],
+      ["Duplicate, delete", ["Ctrl+D", "Delete"]],
+      ["All slides", ["G"]],
     ],
   },
   {

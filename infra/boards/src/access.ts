@@ -9,8 +9,15 @@ import {
   CLOUD_BOARD_ROUTE,
   CLOUD_BOARD_SHARING_ROUTE,
   CLOUD_BOARD_TITLE_ROUTE,
+  CLOUD_DECK_COPY_ROUTE,
+  CLOUD_DECK_FORGET_ROUTE,
+  CLOUD_DECK_HISTORY_ROUTE,
+  CLOUD_DECK_RESTORE_ROUTE,
+  CLOUD_DECK_SAVE_ROUTE,
+  CLOUD_DECK_VERSION_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
+  GUEST_BOARD_EDITING_ROUTE,
   GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_HANDOFF_ROUTE,
@@ -30,6 +37,8 @@ export const STREAM_ROUTE = `${GUEST_ROUTE_PREFIX}/stream`;
 export const JSON_MAX_BODY_BYTES = 64 * 1024;
 const CURSOR_MAX_BODY_BYTES = 256;
 const PRESENT_MAX_BODY_BYTES = 512;
+// Up to 50 selected elements' indexes.
+const EDITING_MAX_BODY_BYTES = 1024;
 
 /** The routes signed by a session on one board (`?share=`), each with its method and body cap. */
 export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes: number }>> = {
@@ -48,9 +57,17 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [GUEST_BOARD_CHANGES_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [GUEST_BOARD_CURSOR_ROUTE]: { method: "POST", maxBytes: CURSOR_MAX_BODY_BYTES },
   [GUEST_BOARD_PRESENT_ROUTE]: { method: "POST", maxBytes: PRESENT_MAX_BODY_BYTES },
+  [GUEST_BOARD_EDITING_ROUTE]: { method: "POST", maxBytes: EDITING_MAX_BODY_BYTES },
   [GUEST_HANDOFF_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   // An image's own bytes, not JSON: only for someone who can change the board.
   [CLOUD_BOARD_PICTURES_ROUTE]: { method: "POST", maxBytes: CLOUD_BOARD_PICTURE_MAX_BYTES },
+  // A deck's saved versions: only for someone who can change the board.
+  [CLOUD_DECK_HISTORY_ROUTE]: { method: "GET", maxBytes: 0 },
+  [CLOUD_DECK_VERSION_ROUTE]: { method: "GET", maxBytes: 0 },
+  [CLOUD_DECK_SAVE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  [CLOUD_DECK_RESTORE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  [CLOUD_DECK_COPY_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  [CLOUD_DECK_FORGET_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
 };
 
 /**
