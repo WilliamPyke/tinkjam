@@ -35,6 +35,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "In the slide editor, press Comment or C and click a spot or a thing on the slide. Others can reply and resolve. The Comments tab lists them for the slide and for the whole deck, and each slide shows how many are open.",
       "Tap a slide to move on and swipe to go forward or back. Tap near the bottom edge to show the controls.",
       "Changing a slide's layout puts your title and text into the new layout's parts, and spreads points across columns.",
+      "Text you type on several lines keeps its lines when you click away. In a narrower window, the slide editor's tools that do not fit are under More tools. New things land in a clear part of the slide.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

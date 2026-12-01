@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { slideArranged } from "./slideArrange.logic";
+import { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 
 const box = (l: number, t: number, w: number, h: number) => ({ l, t, r: l + w, b: t + h });
 
@@ -39,5 +39,54 @@ describe("slideArranged", () => {
   it("does nothing for an unknown way or no boxes", () => {
     expect(slideArranged([box(0, 0, 10, 10)], "sideways", null)).toBeNull();
     expect(slideArranged([], "left", null)).toBeNull();
+  });
+});
+
+describe("slideFreeSpot", () => {
+  const slide = { width: 1920, height: 1080 };
+  const clear = (
+    spot: { x: number; y: number } | null,
+    size: { w: number; h: number },
+    boxes: ReadonlyArray<ReturnType<typeof box>>,
+  ) =>
+    spot !== null &&
+    spot.x >= 0 &&
+    spot.y >= 0 &&
+    spot.x + size.w <= slide.width &&
+    spot.y + size.h <= slide.height &&
+    boxes.every(
+      (other) =>
+        spot.x >= other.r ||
+        spot.x + size.w <= other.l ||
+        spot.y >= other.b ||
+        spot.y + size.h <= other.t,
+    );
+
+  it("puts a new text box clear of a blank slide's parts, and a table where there is room", () => {
+    // The Blank deck's title slide: label, dot, title, subtitle and footer.
+    const blank = [
+      box(128, 128, 1096, 34),
+      box(1728, 128, 64, 64),
+      box(128, 300, 1380, 144),
+      box(128, 628, 954, 62),
+      box(128, 872, 1664, 69),
+    ];
+    const text = { w: 720, h: 43 };
+    expect(clear(slideFreeSpot(blank, text, slide), text, blank)).toBe(true);
+    const table = { w: 900, h: 200 };
+    expect(slideFreeSpot(blank, table, slide)).toBeNull();
+    const titled = blank.slice(0, 3);
+    expect(clear(slideFreeSpot(titled, table, slide), table, titled)).toBe(true);
+  });
+
+  it("takes the middle of an empty slide, and looks past a background over all of it", () => {
+    expect(slideFreeSpot([], { w: 480, h: 320 }, slide)).toEqual({ x: 720, y: 380 });
+    const background = [box(0, 0, 1920, 1080), box(100, 60, 400, 80)];
+    const spot = slideFreeSpot(background, { w: 480, h: 320 }, slide);
+    expect(clear(spot, { w: 480, h: 320 }, background.slice(1))).toBe(true);
+  });
+
+  it("finds no spot when nothing fits clear of what is there", () => {
+    expect(slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide)).toBeNull();
   });
 });

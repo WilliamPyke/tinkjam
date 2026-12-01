@@ -136,6 +136,25 @@ describe("SlideEditor", () => {
     expect(list?.textContent).toBe("First item and more");
   });
 
+  it("keeps the lines typed with Enter after typing ends, and makes each line a bullet", async () => {
+    const typeLines = async (bullets: boolean) => {
+      const onWrite = vi.fn();
+      await using _viewport = await desktop();
+      await using _screen = await render(editor({ onWrite }));
+      await selectTitle();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("Alpha{Enter}Beta{Shift>}{Enter}{/Shift}Gamma{Escape}");
+      if (bullets) await userEvent.click(page.getByRole("button", { name: "Bullets" }));
+      await done();
+      return lastSaved(onWrite);
+    };
+    const kept = await typeLines(false);
+    expect(kept.querySelector("section > h1")?.innerHTML).toBe("Alpha<br>Beta<br>Gamma");
+    const listed = await typeLines(true);
+    const items = listed.querySelectorAll("section > ul > li");
+    expect(Array.from(items, (item) => item.textContent)).toEqual(["Alpha", "Beta", "Gamma"]);
+  });
+
   it("selects a double-clicked word while typing, and links the word at the cursor", async () => {
     const onWrite = vi.fn();
     await using _viewport = await desktop();
@@ -479,6 +498,80 @@ describe("SlideEditor", () => {
     }
   });
 
+  it("puts the tools that do not fit the top bar in More, in order, and overlaps nothing", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const tools = [
+      "Text",
+      "Note",
+      "Rectangle",
+      "Ellipse",
+      "Line",
+      "Arrow",
+      "Image",
+      "Table",
+      "Chart",
+    ];
+    for (const width of [1440, 1100, 900, 800]) {
+      await page.viewport(width, 900);
+      await using _screen = await render(
+        editor({
+          onExport: vi.fn(),
+          history: {} as SlideEditorProps["history"],
+          title: "Quarterly product review",
+        }),
+      );
+      const header = document.querySelector<HTMLElement>("[data-slide-editor] header")!;
+      const strip = header.querySelector<HTMLElement>("[data-slide-tools]")!;
+      await vi.waitFor(() => expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth));
+      const box = strip.getBoundingClientRect();
+      const inStrip = tools.filter(
+        (name) => strip.querySelector(`[aria-label="${name}"]`) !== null,
+      );
+      for (const name of inStrip) {
+        const rect = strip.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect();
+        expect(rect.left, `${width}: ${name}`).toBeGreaterThanOrEqual(box.left - 0.5);
+        expect(rect.right, `${width}: ${name}`).toBeLessThanOrEqual(box.right + 0.5);
+      }
+      // Kept in order: those in the bar come first.
+      expect(inStrip, `${width}`).toEqual(tools.slice(0, inStrip.length));
+      if (inStrip.length < tools.length) {
+        await userEvent.click(page.getByRole("button", { name: "More tools" }));
+        const more = document.querySelector("[data-slide-tools-overflow]")!;
+        for (const name of tools.slice(inStrip.length)) {
+          expect(more.querySelector(`[aria-label="${name}"]`), `${width}: ${name}`).not.toBeNull();
+        }
+        await userEvent.keyboard("{Escape}");
+        await vi.waitFor(() =>
+          expect(document.querySelector("[data-slide-tools-overflow]")).toBeNull(),
+        );
+      }
+      if (width >= 1440) expect(inStrip, `${width}`).toEqual(tools);
+      expect(inStrip.length, `${width}`).toBeGreaterThan(0);
+      for (const name of ["Back to board", "Present", "Done", "Download"]) {
+        await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
+      }
+      expect(header.querySelector("h2")?.getBoundingClientRect().width ?? 0).toBeGreaterThan(40);
+      const shown = [...header.querySelectorAll<HTMLElement>("button, h2, [role='status']")]
+        .map((el) => ({ name: el.ariaLabel ?? el.textContent, rect: el.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.width > 1 && rect.height > 1);
+      for (const a of shown) {
+        expect(a.rect.right, `${width}: ${a.name}`).toBeLessThanOrEqual(width);
+        for (const b of shown) {
+          if (a === b) continue;
+          const over =
+            a.rect.left < b.rect.right - 0.5 &&
+            a.rect.right > b.rect.left + 0.5 &&
+            a.rect.top < b.rect.bottom &&
+            a.rect.bottom > b.rect.top;
+          expect(over, `${width}: ${a.name} on ${b.name}`).toBe(false);
+        }
+      }
+    }
+  });
+
   it("reorders the deck by dragging a slide in the rail", async () => {
     const onMove = vi.fn();
     await using _viewport = await desktop();
@@ -723,6 +816,72 @@ describe("SlideEditor", () => {
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
+  it("fits every part of the side panel in its width, and keeps a table's controls above Layers", async () => {
+    await using _viewport = await desktop();
+    const crowded = FILLED.replace(
+      "</section>",
+      `${Array.from(
+        { length: 10 },
+        (_, index) =>
+          `<p style="position:absolute;left:${40 + index * 180}px;top:1010px;width:160px;margin:0;font:400 20px Arial,sans-serif">Part ${index + 1}</p>`,
+      ).join("")}</section>`,
+    );
+    await using _screen = await render(
+      editor({ slides: [{ id: "one", body: crowded, removable: true }] }),
+    );
+    // Each part stays inside its section's padding: a scrollbar that takes room, as on Windows,
+    // would otherwise cut it off.
+    const outside = (what: string) => {
+      const panel = document.querySelector<HTMLElement>("#slide-tab-panel")!;
+      const out = [...panel.querySelectorAll<HTMLElement>("section *")]
+        .filter(
+          (el) => el.getClientRects().length > 0 && el.closest("[aria-hidden='true']") === null,
+        )
+        .filter((el) => {
+          const section = el.closest("section")!;
+          const style = getComputedStyle(section);
+          const box = section.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          return (
+            rect.width > 0 &&
+            (rect.right > box.right - parseFloat(style.paddingRight) + 0.5 ||
+              rect.left < box.left + parseFloat(style.paddingLeft) - 0.5)
+          );
+        })
+        .map((el) => `${what}: ${el.getAttribute("aria-label") ?? el.textContent?.slice(0, 30)}`);
+      expect(out).toEqual([]);
+    };
+    await expect.element(page.getByText("On every slide")).toBeVisible();
+    outside("slide");
+    await selectTitle();
+    outside("text");
+    for (const [tool, add, what] of [
+      ["Table", "Add table", "table"],
+      ["Chart", "Bar chart", "chart"],
+    ] as const) {
+      await userEvent.click(page.getByRole("button", { name: tool, exact: true }));
+      await userEvent.click(
+        page.getByRole(what === "table" ? "button" : "menuitem", { name: add }),
+      );
+      await expect
+        .element(
+          what === "table" ? page.getByText("Header row") : page.getByLabelText("Chart type"),
+        )
+        .toBeVisible();
+      outside(what);
+      if (what === "table") {
+        const panel = document.querySelector("#slide-tab-panel")!.getBoundingClientRect();
+        const align = page.getByRole("button", { name: "Align column left" }).element();
+        expect(align.getBoundingClientRect().bottom).toBeLessThanOrEqual(panel.bottom);
+        const layers = page.getByRole("region", { name: "Layers" }).element();
+        expect(layers.getBoundingClientRect().height).toBeGreaterThan(36);
+      }
+    }
+    await userEvent.click(page.getByRole("button", { name: "Rectangle", exact: true }));
+    await expect.element(page.getByRole("heading", { name: "Fill", exact: true })).toBeVisible();
+    outside("shape");
+  });
+
   it("adds a table, types into its cells with Tab between them, and grows it from the panel", async () => {
     const small = newBoardSlide()
       .replace(/<link rel="stylesheet"[^>]*>/, "")
@@ -742,8 +901,9 @@ describe("SlideEditor", () => {
     await userEvent.click(page.getByRole("button", { name: "Table", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Add table" }));
     await expect.element(page.getByText("Header row")).toBeVisible();
-    // A 3 by 3 table is 900 wide, placed in the middle: its first cell is near (660, 470).
-    await userEvent.click(slideFrame(), { position: onFrame(660, 470) });
+    // A 3 by 3 table is 900 by 200, placed in the middle of the clear room under the title: its
+    // first cell is near (660, 520).
+    await userEvent.click(slideFrame(), { position: onFrame(660, 520) });
     await expect.element(page.getByText(/Type to replace the cell/)).toBeVisible();
     await userEvent.keyboard("Plan{Tab}Cost{Escape}");
     await userEvent.click(page.getByRole("button", { name: "Row below" }));

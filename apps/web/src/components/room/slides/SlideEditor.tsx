@@ -145,6 +145,7 @@ import {
   slideThemeOf,
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
+import { SlideToolStrip } from "./SlideToolStrip";
 import { SlideHistoryButton } from "./SlideHistory";
 import {
   SlideCommentLayer,
@@ -1304,120 +1305,121 @@ export function SlideEditor({
                 <span className="max-lg:sr-only">{saving ? "Saving…" : "Saved"}</span>
               </span>
             </div>
-            <div
-              data-slide-tools
-              className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1"
-            >
-              <Tip label="Undo  Ctrl+Z">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Undo"
-                  disabled={!canUndo}
-                  onClick={undo}
-                >
-                  <Undo2Icon />
-                </Button>
-              </Tip>
-              <Tip label="Redo  Ctrl+Shift+Z">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Redo"
-                  disabled={!canRedo}
-                  onClick={redo}
-                >
-                  <Redo2Icon />
-                </Button>
-              </Tip>
-              {deckHistory === undefined ? null : (
-                <SlideHistoryButton
-                  history={deckHistory}
-                  slides={slides}
-                  onBefore={flush}
-                  onRestored={() => {
-                    deckChanged();
-                    setThemeStepTo(null);
-                    historyRef.current = new Map();
-                    setHistory(historyRef.current);
-                  }}
-                  notify={notify}
-                />
-              )}
-              <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
-              <Tip label="Text">
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-label="Text"
-                  onClick={() => insert("text")}
-                  data-slide-insert="text"
-                >
-                  <TypeIcon />
-                  <span className="max-lg:hidden">Text</span>
-                </Button>
-              </Tip>
-              <Tip label="Note">
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-label="Note"
-                  onClick={() => insert("note")}
-                  data-slide-insert="note"
-                >
-                  <StickyNoteIcon />
-                  <span className="max-lg:hidden">Note</span>
-                </Button>
-              </Tip>
-              <Tip label="Rectangle">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Rectangle"
-                  onClick={() => insert("rectangle")}
-                >
-                  <SquareIcon />
-                </Button>
-              </Tip>
-              <Tip label="Ellipse">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Ellipse"
-                  onClick={() => insert("ellipse")}
-                >
-                  <CircleIcon />
-                </Button>
-              </Tip>
-              <Tip label="Line">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Line"
-                  onClick={() => insert("line")}
-                  data-slide-insert="line"
-                >
-                  <SlashIcon />
-                </Button>
-              </Tip>
-              <Tip label="Arrow">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Arrow"
-                  onClick={() => insert("arrow")}
-                >
-                  <ArrowUpRightIcon />
-                </Button>
-              </Tip>
-              <SlideImageTool
-                onInsert={insertImage}
-                onUpload={uploadPicture === undefined ? undefined : (file) => void addPicture(file)}
-              />
-              <SlideTableTool onInsert={insertImage} />
-              <SlideChartTool onInsert={insertImage} />
-              <SlideCommentTool commenting={commenting} />
-            </div>
+            <SlideToolStrip
+              className="flex min-w-0 items-center gap-0.5 overflow-hidden max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1"
+              fixed={
+                <>
+                  <Tip label="Undo  Ctrl+Z">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Undo"
+                      disabled={!canUndo}
+                      onClick={undo}
+                    >
+                      <Undo2Icon />
+                    </Button>
+                  </Tip>
+                  <Tip label="Redo  Ctrl+Shift+Z">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Redo"
+                      disabled={!canRedo}
+                      onClick={redo}
+                    >
+                      <Redo2Icon />
+                    </Button>
+                  </Tip>
+                  {deckHistory === undefined ? null : (
+                    <SlideHistoryButton
+                      history={deckHistory}
+                      slides={slides}
+                      onBefore={flush}
+                      onRestored={() => {
+                        deckChanged();
+                        setThemeStepTo(null);
+                        historyRef.current = new Map();
+                        setHistory(historyRef.current);
+                      }}
+                      notify={notify}
+                    />
+                  )}
+                  <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
+                </>
+              }
+              tools={[
+                ...SLIDE_SHAPE_TOOLS.map((tool) => ({
+                  key: tool.kind,
+                  render: (done: () => void) => (
+                    <Tip label={tool.label}>
+                      <Button
+                        size={tool.named ? "compact" : "icon-sm"}
+                        variant="ghost"
+                        aria-label={tool.label}
+                        onClick={() => {
+                          insert(tool.kind);
+                          done();
+                        }}
+                        data-slide-insert={tool.kind}
+                      >
+                        <tool.Icon />
+                        {tool.named ? <span className="max-lg:hidden">{tool.label}</span> : null}
+                      </Button>
+                    </Tip>
+                  ),
+                })),
+                {
+                  key: "image",
+                  render: (done: () => void) => (
+                    <SlideImageTool
+                      onInsert={(html) => {
+                        insertImage(html);
+                        done();
+                      }}
+                      onUpload={
+                        uploadPicture === undefined
+                          ? undefined
+                          : (file) => {
+                              void addPicture(file);
+                              done();
+                            }
+                      }
+                    />
+                  ),
+                },
+                {
+                  key: "table",
+                  render: (done: () => void) => (
+                    <SlideTableTool
+                      onInsert={(html) => {
+                        insertImage(html);
+                        done();
+                      }}
+                    />
+                  ),
+                },
+                {
+                  key: "chart",
+                  render: (done: () => void) => (
+                    <SlideChartTool
+                      onInsert={(html) => {
+                        insertImage(html);
+                        done();
+                      }}
+                    />
+                  ),
+                },
+                ...(commenting.link === undefined
+                  ? []
+                  : [
+                      {
+                        key: "comment",
+                        render: () => <SlideCommentTool commenting={commenting} />,
+                      },
+                    ]),
+              ]}
+            />
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
               <EditorPeople live={live} slides={slides} onOpen={open} />
               <SlideThemeMenu
@@ -2024,6 +2026,21 @@ function SlideFrame({
     />
   );
 }
+
+/** The top bar's insert tools before Image, in order; named ones show their name on wide screens. */
+const SLIDE_SHAPE_TOOLS: ReadonlyArray<{
+  readonly kind: SlideInsertKind;
+  readonly label: string;
+  readonly Icon: typeof TypeIcon;
+  readonly named: boolean;
+}> = [
+  { kind: "text", label: "Text", Icon: TypeIcon, named: true },
+  { kind: "note", label: "Note", Icon: StickyNoteIcon, named: true },
+  { kind: "rectangle", label: "Rectangle", Icon: SquareIcon, named: false },
+  { kind: "ellipse", label: "Ellipse", Icon: CircleIcon, named: false },
+  { kind: "line", label: "Line", Icon: SlashIcon, named: false },
+  { kind: "arrow", label: "Arrow", Icon: ArrowUpRightIcon, named: false },
+];
 
 /**
  * Image: a file from this computer, where the board keeps files, or an `https://` address, which

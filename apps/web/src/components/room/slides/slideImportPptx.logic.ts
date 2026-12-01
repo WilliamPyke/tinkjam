@@ -1504,7 +1504,7 @@ function textHtml(text: TextBody, w: Writer): { css: string; html: string } {
       counters.length = Math.min(counters.length, p.level - 1);
       closeList();
       if (style.marL !== undefined && style.marL > 0) css.push(`margin-left:${w.px(style.marL)}px`);
-      blocks.push(`<p style="${attr(css.join(";") + emptyCss)}">${content}</p>`);
+      blocks.push(`<p style="${attr(["margin:0", ...css].join(";") + emptyCss)}">${content}</p>`);
       continue;
     }
     let marker: string;

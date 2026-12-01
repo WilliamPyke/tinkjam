@@ -4,11 +4,12 @@ import { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
 import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 
 import { boardSlideTitle } from "../boardSlide.logic";
-import { slideArranged } from "./slideArrange.logic";
+import { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideEditPage } from "./slideEditFrame";
+import { slideTypedLines } from "./slideLines";
 import { type SlideKeep, slideElementsMerged } from "./slideMerge.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
@@ -138,7 +139,10 @@ function quietHead(doc: Document, policy: string, style: string) {
 export function slideEditDocument(body: string, nonce: string): string {
   const doc = parse(body);
   const section = sectionOf(doc);
-  if (section !== null) editableSection(section);
+  if (section !== null) {
+    slideTypedLines(section);
+    editableSection(section);
+  }
   disarm(doc.documentElement);
   quietHead(
     doc,
@@ -153,7 +157,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -162,6 +166,7 @@ export function slideEditDocument(body: string, nonce: string): string {
 export function slideEditSection(body: string): string {
   const section = sectionOf(parse(body));
   if (section === null) return "";
+  slideTypedLines(section);
   editableSection(section);
   disarm(section);
   return section.outerHTML;
@@ -185,6 +190,8 @@ export function slideFrame(body: string): string {
 /** A slide's page with no script at all and nothing able to run one, for a still picture of it. */
 export function slideStillDocument(body: string): string {
   const doc = parse(body);
+  const section = sectionOf(doc);
+  if (section !== null) slideTypedLines(section);
   disarm(doc.documentElement);
   // After the slide, a slow font sheet holds back nothing that is drawn.
   for (const sheet of Array.from(
@@ -202,6 +209,8 @@ export function slideStillDocument(body: string): string {
  */
 export function slidePreviewDocument(body: string, nonce: string): string {
   const doc = parse(body);
+  const section = sectionOf(doc);
+  if (section !== null) slideTypedLines(section);
   disarm(doc.documentElement);
   quietHead(
     doc,

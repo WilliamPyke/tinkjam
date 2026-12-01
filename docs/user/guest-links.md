@@ -394,8 +394,12 @@ after they are made:
   of the new layout. Slides not made from a layout do not have it.
 - Double-click text to retype it; a whole list is retyped at once. Double-click a rectangle or
   ellipse to type in it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
-  word the cursor is in. In a list, Tab and Shift+Tab move an item a step in or out, and Enter on
+  word the cursor is in. In a text box, Enter starts a new line, and **Bullets** or **Numbers**
+  make each line an item. In a list, Tab and Shift+Tab move an item a step in or out, and Enter on
   an empty item ends the list.
+- Something new from the top bar goes in the largest clear part of the slide, or in the middle
+  when nowhere is clear. Tools that do not fit a narrow window are under **More** at the end of
+  the top bar.
 - **Design** sets the font (the theme's two fonts first: text in them changes with the theme),
   weight, alignment, where text sits in its box, and the space between list items. **Link**
   (Ctrl+K) links the selected words, the word the cursor is in, or the whole text, to a web or

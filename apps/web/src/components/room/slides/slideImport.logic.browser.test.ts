@@ -58,6 +58,47 @@ describe("pptxSlidePage", () => {
     expect(fonts.get("Calibri")).toBe("Inter");
   });
 
+  it("sets text in its box as PowerPoint does: no stray paragraph margins, the file's anchor and insets", async () => {
+    const title = (anchor: string) =>
+      textBox(
+        2,
+        "Title",
+        xfrm(0, 0, 6_096_000, 1_000_000),
+        `<a:p><a:r><a:rPr lang="en-US" sz="4400"/><a:t>Quarterly plan</a:t></a:r></a:p>`,
+      ).replace(
+        "<a:bodyPr/>",
+        `<a:bodyPr anchor="${anchor}" lIns="0" tIns="91440" rIns="0" bIns="182880"/>`,
+      );
+    for (const [anchor, place] of [
+      ["t", "flex-start"],
+      ["ctr", "center"],
+      ["b", "flex-end"],
+    ] as const) {
+      const { doc, section, named } = await pageOf({ tree: title(anchor) });
+      const box = named("Title");
+      expect(box.style.justifyContent).toBe(place);
+      expect(box.style.padding).toBe("14.4px 0px 28.8px");
+      // Drawn on a slide-sized page, the text stays inside its box.
+      const shown = document.createElement("div");
+      shown.innerHTML = `${doc.head.querySelector("style")?.outerHTML ?? ""}${section.outerHTML}`;
+      document.body.append(shown);
+      try {
+        const drawn = shown.querySelector<HTMLElement>('[data-tj-name="Title"]');
+        const words = drawn?.querySelector("p");
+        if (drawn === null || words === null || words === undefined) throw new Error("No title");
+        expect(getComputedStyle(words).marginTop).toBe("0px");
+        expect(getComputedStyle(words).marginBottom).toBe("0px");
+        expect(drawn.scrollHeight).toBeLessThanOrEqual(drawn.clientHeight);
+        const inner = drawn.getBoundingClientRect();
+        const text = words.getBoundingClientRect();
+        if (anchor === "t") expect(text.top - inner.top).toBeCloseTo(14.4, 0);
+        if (anchor === "b") expect(inner.bottom - text.bottom).toBeCloseTo(28.8, 0);
+      } finally {
+        shown.remove();
+      }
+    }
+  });
+
   it("keeps runs' bold, italic, underline and colour, bullet levels, numbering, and safe links only", async () => {
     const { named } = await pageOf({
       rels: [

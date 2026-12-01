@@ -2121,6 +2121,56 @@ describe("RoomBoard slides", () => {
       expect.objectContaining({ type: "note.put", noteId: "b", x: 540, y: 100 }),
       expect.objectContaining({ type: "artifact.write", noteId: "b", body }),
     ]);
+
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(7));
+    expect(onChange.mock.calls.at(-2)?.[0]).toEqual({ type: "note.remove", noteId: "b" });
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({ type: "artifact.write", noteId: "b", body }),
+      ),
+    );
+  });
+
+  it("leaves a paste or copy in the slide editor to the editor, not the board behind it", async () => {
+    await using _viewport = await boardSizedViewport(1_600, 900);
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_600, h: 420 } },
+      slide("a", "Launch", 32),
+      slide("b", "Plan", 540),
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.dblClick(screen.getByRole("group", { name: "Slide 2", exact: true }));
+    const doneButton = page.getByRole("button", { name: "Done" });
+    await expect.element(doneButton).toBeVisible();
+    const inEditor = doneButton.element();
+    const copied = new DataTransfer();
+    inEditor.dispatchEvent(
+      new ClipboardEvent("copy", { clipboardData: copied, bubbles: true, cancelable: true }),
+    );
+    expect(copied.getData("text/plain")).toBe("");
+    const words = new DataTransfer();
+    words.setData("text/plain", "Words from the slide");
+    inEditor.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: words, bubbles: true, cancelable: true }),
+    );
+    await userEvent.click(doneButton);
+    await expect.element(doneButton).not.toBeInTheDocument();
+
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    const later = new DataTransfer();
+    later.setData("text/plain", "On the board");
+    surface.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: later, bubbles: true, cancelable: true }),
+    );
+    const notes = () =>
+      onChange.mock.calls.flatMap(([change]) =>
+        change.type === "note.put" && change.kind === undefined ? [change.text] : [],
+      );
+    await vi.waitFor(() => expect(notes()).toHaveLength(1));
+    expect(notes()).toEqual(["On the board"]);
   });
 
   it("brings a PowerPoint file dropped on the board in as a new section of slides, one undo taking it all back", async () => {
@@ -2180,6 +2230,28 @@ describe("RoomBoard slides", () => {
         ),
       ).toEqual(expect.arrayContaining(added)),
     );
+
+    const undone = onChange.mock.calls.length;
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => {
+      const redone = onChange.mock.calls.slice(undone).map(([change]) => change);
+      expect(redone).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: "note.put", section: true, text: "Q4 plan" }),
+          expect.objectContaining({
+            type: "artifact.write",
+            body: expect.stringContaining("Hello"),
+          }),
+          expect.objectContaining({
+            type: "artifact.write",
+            body: expect.stringContaining("Goodbye"),
+          }),
+        ]),
+      );
+      expect(
+        redone.filter((change) => change.type === "note.put" && change.slide === true),
+      ).toHaveLength(2);
+    });
   });
 
   it("opens the layout picker beside Add slide, adding the pick at the end in the deck's theme", async () => {

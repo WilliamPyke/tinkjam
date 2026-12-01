@@ -50,6 +50,27 @@ describe("slide layouts", () => {
     }
   });
 
+  it("open every starter deck with a first slide of its own kind of deck", () => {
+    const opening: Record<string, RegExp> = {
+      blank: /^Label$/,
+      review: /^Product review/,
+      workshop: /^Workshop/,
+      pitch: /^Seed round/,
+      roadmap: /^Q3 plan/,
+      kickoff: /^Kickoff/,
+      research: /^Research readout/,
+      update: /^All-hands/,
+      launch: /^Launch plan/,
+    };
+    expect(Object.keys(opening).toSorted()).toEqual(SLIDE_STARTERS.map((one) => one.id).toSorted());
+    for (const starter of SLIDE_STARTERS) {
+      const doc = new DOMParser().parseFromString(starter.cover(), "text/html");
+      const label = doc.querySelector('[data-tj-name="Label"]')?.textContent ?? "";
+      expect(label, starter.id).toMatch(opening[starter.id]!);
+      if (starter.id !== "review") expect(starter.cover(), starter.id).not.toMatch(/six weeks in/i);
+    }
+  });
+
   it("build every starter deck as slides the editor takes, in every theme, in its own words", () => {
     expect(SLIDE_STARTERS).toHaveLength(9);
     expect(new Set(SLIDE_STARTERS.map((starter) => starter.id)).size).toBe(9);

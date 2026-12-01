@@ -85,7 +85,11 @@ export function SlideLayers({
   return (
     <section
       aria-label="Layers"
-      className={cn("flex shrink-0 flex-col border-t border-border", open && "max-h-[36%] min-h-0")}
+      // The selection's controls get the room first; open Layers gives way down to a few rows.
+      className={cn(
+        "flex flex-col border-t border-border",
+        open ? "max-h-[36%] min-h-24 shrink-[1000]" : "shrink-0",
+      )}
     >
       <button
         type="button"

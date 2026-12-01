@@ -62,3 +62,46 @@ export function slideArranged(
     dy: Math.round(down(box) ?? 0),
   }));
 }
+
+/**
+ * Where a new box `w` by `h` goes on a `width` by `height` slide: in the middle of the largest
+ * area clear of `boxes` that holds it, with room around; null when none does. Boxes over nearly
+ * all of the slide are its background. Stringified into the slide editor's frame.
+ */
+export function slideFreeSpot(
+  boxes: ReadonlyArray<SlideArrangeBox>,
+  size: { readonly w: number; readonly h: number },
+  slide: { readonly width: number; readonly height: number },
+): { x: number; y: number } | null {
+  const edge = 64;
+  const gap = 32;
+  const solid = boxes
+    .filter((box) => !(box.r - box.l >= slide.width * 0.9 && box.b - box.t >= slide.height * 0.9))
+    .map((box) => ({ l: box.l - gap, t: box.t - gap, r: box.r + gap, b: box.b + gap }));
+  const lefts = [edge, ...solid.map((box) => box.r)].filter((x) => x >= edge);
+  const rights = [slide.width - edge, ...solid.map((box) => box.l)].filter(
+    (x) => x <= slide.width - edge,
+  );
+  let best: { l: number; t: number; r: number; b: number; area: number } | null = null;
+  for (const l of lefts) {
+    for (const r of rights) {
+      if (r - l < size.w) continue;
+      const across = solid.filter((box) => box.l < r && box.r > l).toSorted((a, b) => a.t - b.t);
+      let top = edge;
+      const stops = [...across, { l, r, t: slide.height - edge, b: slide.height - edge }];
+      for (const box of stops) {
+        const bottom = Math.min(box.t, slide.height - edge);
+        const area = (r - l) * (bottom - top);
+        if (bottom - top >= size.h && (best === null || area > best.area)) {
+          best = { l, t: top, r, b: bottom, area };
+        }
+        top = Math.max(top, box.b);
+      }
+    }
+  }
+  if (best === null) return null;
+  return {
+    x: Math.round(best.l + (best.r - best.l - size.w) / 2),
+    y: Math.round(best.t + (best.b - best.t - size.h) / 2),
+  };
+}

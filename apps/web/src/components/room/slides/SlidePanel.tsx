@@ -77,7 +77,7 @@ export function SlidePanel(props: SlidePanelProps) {
         id="slide-tab-panel"
         role="tabpanel"
         aria-labelledby={`slide-tab-${shown}`}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-[1_1_auto] overflow-y-auto"
       >
         {shown === "comments" ? (
           comments?.content

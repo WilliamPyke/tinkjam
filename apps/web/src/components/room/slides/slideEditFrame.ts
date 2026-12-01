@@ -1,8 +1,9 @@
 import type { roomSlideChartKit } from "@t3tools/shared/roomSlideChart";
 import type { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 
-import type { slideArranged } from "./slideArrange.logic";
+import type { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 import type { slideClipKit } from "./slideClipKit";
+import type { slideTypedLines } from "./slideLines";
 import type { slideTextKit } from "./slideText.logic";
 import type { slideBlockFrame } from "./slideBlockFrame";
 
@@ -27,6 +28,8 @@ export function slideEditPage(
   tableKit: typeof roomSlideTableKit,
   chartKit: typeof roomSlideChartKit,
   clipKit: typeof slideClipKit,
+  typedLines: typeof slideTypedLines,
+  freeSpot: typeof slideFreeSpot,
 ): void {
   const tools = textKit();
   const clips = clipKit();
@@ -521,6 +524,7 @@ export function slideEditPage(
       if (node !== undefined) {
         if (editing.before === null) node.removeAttribute("contenteditable");
         else node.setAttribute("contenteditable", editing.before);
+        typedLines(node);
       }
     }
     return copy.outerHTML;
@@ -1100,6 +1104,7 @@ export function slideEditPage(
     else block.setAttribute("contenteditable", before);
     block.blur();
     window.getSelection()?.removeAllRanges();
+    typedLines(block);
     if (shape !== null && block.innerText.trim() === "") {
       block.remove();
       if (shape.before === null) host.removeAttribute("style");
@@ -1406,7 +1411,8 @@ export function slideEditPage(
       strip(el);
       scope.appendChild(el);
     }
-    // Each new thing in the middle steps down and right off one already there, so none hides another.
+    // A new thing goes in the largest clear part of the slide that holds it; else in the middle,
+    // stepping down and right off one already there, so none hides another.
     const corners = items()
       .filter((el) => !added.includes(el))
       .map((el) => frameOf(el));
@@ -1415,11 +1421,18 @@ export function slideEditPage(
     for (const el of added) {
       const f = frameOf(el);
       if (place === "centre") {
-        let x = Math.round((W - f.w) / 2);
-        let y = Math.round((H - f.h) / 2);
-        for (let step = 0; step < 40 && taken(x, y); step++) {
-          x += 32;
-          y += 32;
+        const clear = freeSpot(
+          corners.map((one) => ({ l: one.x, t: one.y, r: one.x + one.w, b: one.y + one.h })),
+          { w: f.w, h: f.h },
+          { width: W, height: H },
+        );
+        let x = clear?.x ?? Math.round((W - f.w) / 2);
+        let y = clear?.y ?? Math.round((H - f.h) / 2);
+        if (clear === null) {
+          for (let step = 0; step < 40 && taken(x, y); step++) {
+            x += 32;
+            y += 32;
+          }
         }
         shift(el, x - Math.round(f.x), y - Math.round(f.y));
         corners.push({ ...f, x, y });

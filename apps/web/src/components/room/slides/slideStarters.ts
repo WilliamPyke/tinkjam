@@ -2,7 +2,12 @@ import type { RoomChart } from "@t3tools/shared/roomSlideChart";
 import type { RoomTable } from "@t3tools/shared/roomSlideTable";
 
 import { slideCharts, slideTables } from "./slideBlocks.logic";
-import { SLIDE_STARTER_DECKS, slideLayoutPage, slideStarterPages } from "./slideLayouts";
+import {
+  SLIDE_STARTER_DECKS,
+  type SlideStarterDeck,
+  slideLayoutPage,
+  slideStarterPages,
+} from "./slideLayouts";
 
 /** A deck a new set of slides can start from. */
 export interface SlideStarter {
@@ -679,14 +684,33 @@ const starter = (
   cover: (themeId) => pageOf(slides[0]!, themeId),
 });
 
+/** An original deck's own first slide, where the layout's sample words tell another deck's story. */
+const OPENINGS: Readonly<Record<string, SlideText>> = {
+  workshop: {
+    Label: "Workshop · April",
+    Title: "Where should invites go?",
+    Subtitle: "Read what new teams told us, sort the ideas together, then choose one way forward.",
+    Footer: ["Maya Chen, Facilitator", "Onboarding team"],
+  },
+};
+
+const opened = (deck: SlideStarterDeck, page: string) => {
+  const text = OPENINGS[deck.id];
+  return text === undefined ? page : slideWithText(page, { layout: deck.layouts[0] ?? "", text });
+};
+
 /** Every starter, the original three first. Each is built only from layouts, so themes restyle it. */
 export const SLIDE_STARTERS: ReadonlyArray<SlideStarter> = [
   ...SLIDE_STARTER_DECKS.map((deck) => ({
     id: deck.id,
     name: deck.name,
     description: deck.description,
-    pages: (themeId?: string) => slideStarterPages(deck, themeId),
-    cover: (themeId?: string) => slideLayoutPage(deck.layouts[0] ?? "title", themeId, deck.copy),
+    pages: (themeId?: string) =>
+      slideStarterPages(deck, themeId).map((page, index) =>
+        index === 0 ? opened(deck, page) : page,
+      ),
+    cover: (themeId?: string) =>
+      opened(deck, slideLayoutPage(deck.layouts[0] ?? "title", themeId, deck.copy)),
   })),
   starter("pitch", "Pitch deck", "Nine slides: problem, product, market, traction, ask", PITCH),
   starter("roadmap", "Quarterly plan", "Seven slides: goals, a roadmap table, risks", ROADMAP),

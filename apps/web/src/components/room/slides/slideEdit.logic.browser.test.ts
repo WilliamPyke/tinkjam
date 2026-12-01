@@ -22,6 +22,7 @@ import {
   slideStillDocument,
 } from "./slideEdit.logic";
 import { boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
+import { slideTypedLines } from "./slideLines";
 import { slideSkipped } from "./slidePresent.logic";
 import { slideFontsUsed, slideLinkAddress, slideTextKit } from "./slideText.logic";
 
@@ -149,6 +150,48 @@ describe("slideEditDocument", () => {
     expect(doc.scripts).toHaveLength(0);
     expect(doc.querySelector("[onclick]")).toBeNull();
     expect(doc.head.firstElementChild?.getAttribute("content")).toContain("script-src 'none'");
+  });
+
+  it("shows the lines of a text box saved before they were kept as line breaks", () => {
+    const old = newBoardSlide().replace(
+      "</section>",
+      '<p style="position:absolute;left:0px;top:0px;width:720px;margin:0">Alpha\nBeta\nGamma\nDelta</p></section>',
+    );
+    const box = (html: string) => parsed(html).querySelector("section > p:last-child")?.innerHTML;
+    expect(box(`<section>${slideEditSection(old)}</section>`)).toBe(
+      "Alpha<br>Beta<br>Gamma<br>Delta",
+    );
+    expect(box(slideStillDocument(old))).toBe("Alpha<br>Beta<br>Gamma<br>Delta");
+  });
+});
+
+describe("slideTypedLines", () => {
+  const lines = (html: string) => {
+    const root = document.createElement("section");
+    root.innerHTML = html;
+    slideTypedLines(root);
+    return root.innerHTML;
+  };
+
+  it("makes each typed line a line break, blank lines and lines after bold words too", () => {
+    expect(lines("<p>Alpha\nBeta\n\nGamma</p>")).toBe("<p>Alpha<br>Beta<br><br>Gamma</p>");
+    expect(lines("<p><b>Alpha</b>\nBeta</p>")).toBe("<p><b>Alpha</b><br>Beta</p>");
+  });
+
+  it("leaves the page's own layout of its markup alone", () => {
+    for (const html of [
+      "<p>\n  Hello\n  world\n</p>",
+      "<div>\n<p>A</p>\n<p>B</p>\n</div>",
+      "<p>One<br>\nTwo</p>",
+      "<p>One\n<br>Two</p>",
+      "<style>a{color:red}\nb{color:blue}</style>",
+      "<pre>a\nb</pre>",
+      "<svg><text>a\nb</text></svg>",
+    ]) {
+      const root = document.createElement("section");
+      root.innerHTML = html;
+      expect(slideTypedLines(root)).toBe(0);
+    }
   });
 });
 

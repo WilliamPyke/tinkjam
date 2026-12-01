@@ -60,7 +60,7 @@ export function SlideTableDesign({
           onCheckedChange={(on) => onTable({ op: "header", on })}
         />
       </label>
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         Header fill
         <ToggleGroup
           variant="segmented"

@@ -2768,31 +2768,26 @@ export function RoomBoard({
       });
       return;
     }
-    if (direction === "redo") {
-      for (const { target, after } of steps) {
-        if (target.kind !== "note" || after !== null) continue;
-        const note = shown.notes.find((candidate) => candidate.id === target.id);
-        const body = slideDrafts.get(target.id)?.body ?? note?.artifact?.body;
-        if (body !== undefined && isBoardSlide(body)) {
-          deletedSlideBodies.current.set(target.id, body);
-        }
+    // A slide card taken off keeps its page here, so the step taken back the other way can
+    // write it again: a card put back on the board comes without its page.
+    const travelled = steps.map((step) => ({
+      target: step.target,
+      from: direction === "undo" ? step.after : step.before,
+      to: direction === "undo" ? step.before : step.after,
+    }));
+    for (const { target, from, to } of travelled) {
+      if (target.kind !== "note" || from === null || to !== null) continue;
+      const note = shown.notes.find((candidate) => candidate.id === target.id);
+      const body = slideDrafts.get(target.id)?.body ?? note?.artifact?.body;
+      if (body !== undefined && isBoardSlide(body)) {
+        deletedSlideBodies.current.set(target.id, body);
       }
     }
-    const restoredSlides =
-      direction === "undo"
-        ? steps.flatMap(({ target, before, after }) => {
-            if (
-              target.kind !== "note" ||
-              after !== null ||
-              before === null ||
-              !("text" in before)
-            ) {
-              return [];
-            }
-            const body = deletedSlideBodies.current.get(target.id) ?? before.artifact?.body;
-            return body !== undefined && isBoardSlide(body) ? [{ id: target.id, body }] : [];
-          })
-        : [];
+    const restoredSlides = travelled.flatMap(({ target, from, to }) => {
+      if (target.kind !== "note" || from !== null || to === null || !("text" in to)) return [];
+      const body = deletedSlideBodies.current.get(target.id) ?? to.artifact?.body;
+      return body !== undefined && isBoardSlide(body) ? [{ id: target.id, body }] : [];
+    });
     const queues = boardHistoryQueues(changes);
     withFlag(unrecorded, () => {
       changes.forEach(({ target, value }, index) => send(target, value, queues[index]));
@@ -8567,55 +8562,6 @@ export function RoomBoard({
               ) : null}
             </SelectionBar>
           )}
-          {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
-            <SlideEditor
-              slides={deckSlides(slideEditorDeck)}
-              slideId={slideEditor.slideId}
-              title={slideEditorDeck.title}
-              onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
-              onWrite={(slideId, body) => {
-                const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
-                const before = slide === undefined ? undefined : slideBodyOf(slide);
-                if (before !== undefined) editorComments?.follow(slideId, before, body);
-                writeSlide(slideId, body);
-              }}
-              comments={editorComments}
-              onAdd={(afterSlideId, body) => {
-                const id = addSlideAfter(afterSlideId, body);
-                if (id !== null)
-                  setSlideEditor({ slideId: id, sectionId: slideEditorDeck.sectionId });
-              }}
-              onRemove={(slideIds) => {
-                const deck = slideEditorDeck.slides;
-                const at = deck.findIndex((slide) => slideIds.includes(slide.id));
-                const left = deck.filter((slide) => !slideIds.includes(slide.id));
-                const next = left.find((slide) => deck.indexOf(slide) > at) ?? left.at(-1);
-                // The editor's Undo brings them back, so the board's deleting toast does not offer it.
-                const steps = removeNotes(slideIds, "quietly");
-                if (next === undefined) setSlideEditor(null);
-                else if (slideIds.includes(slideEditor.slideId)) {
-                  setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
-                }
-                return steps === undefined ? undefined : () => undoDeletion(steps);
-              }}
-              onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
-              onArrange={(order) => moveNotesTo(boardDeckOrderMoves(slideEditorDeck, order))}
-              onAddSlides={addSlidesAfter}
-              onPresent={(slideId) => presentSlides(slideId, true)}
-              uploadPicture={uploadSlidePicture}
-              history={slideHistory?.(deckIdOf(slideEditorDeck))}
-              live={
-                liveEdit === undefined
-                  ? undefined
-                  : { link: liveEdit, deckId: deckIdOf(slideEditorDeck) }
-              }
-              onExport={(kind) =>
-                slideExport.start(kind, slideEditorDeck.title, deckSlides(slideEditorDeck))
-              }
-              exportPanel={slideExport.panel}
-              onClose={() => setSlideEditor(null)}
-            />
-          )}
           {slideEditor !== null && slideEditorDeck !== undefined && canEdit
             ? null
             : slideExport.panel}
@@ -8632,36 +8578,6 @@ export function RoomBoard({
               if (file !== undefined) importDeck(file);
             }}
           />
-          {presenting === null || presentedDeck === undefined ? null : (
-            <LiveSlidePresent
-              link={livePresent}
-              deckId={deckIdOf(presentedDeck)}
-              follow={presenting.follow === true}
-              slides={slideDeckNumbered(deckSlides(presentedDeck))}
-              slideId={presenting.slideId}
-              title={presentedDeck.title}
-              linkTo={(slideId) =>
-                presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })
-              }
-              onShow={(slideId) =>
-                setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
-              }
-              onClose={() => {
-                const shownId =
-                  presentedDeck.slides.find((slide) => slide.id === presenting.slideId)?.id ??
-                  presentedDeck.slides[0]?.id;
-                if (presenting.fromEditor && canEdit && shownId !== undefined) {
-                  setSlideEditor({ slideId: shownId, sectionId: presentedDeck.sectionId });
-                }
-                if (presenting.fromLink === true) {
-                  presentAskCleared();
-                  const deckCard = presentedDeck.sectionId ?? shownId;
-                  if (deckCard !== undefined) showCards([deckCard]);
-                }
-                setPresenting(null);
-              }}
-            />
-          )}
           {pickingBox === null ? null : (
             <BoardBoxPicker
               boxes={pickingBox.ids.map((id) => {
@@ -8864,6 +8780,87 @@ export function RoomBoard({
             </p>
           ) : null}
         </div>
+        {/* The slide editor and Present float over the board in portals; outside the surface, no
+            key, paste or copy meant for them reaches the board behind. */}
+        {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
+          <SlideEditor
+            slides={deckSlides(slideEditorDeck)}
+            slideId={slideEditor.slideId}
+            title={slideEditorDeck.title}
+            onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
+            onWrite={(slideId, body) => {
+              const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
+              const before = slide === undefined ? undefined : slideBodyOf(slide);
+              if (before !== undefined) editorComments?.follow(slideId, before, body);
+              writeSlide(slideId, body);
+            }}
+            comments={editorComments}
+            onAdd={(afterSlideId, body) => {
+              const id = addSlideAfter(afterSlideId, body);
+              if (id !== null)
+                setSlideEditor({ slideId: id, sectionId: slideEditorDeck.sectionId });
+            }}
+            onRemove={(slideIds) => {
+              const deck = slideEditorDeck.slides;
+              const at = deck.findIndex((slide) => slideIds.includes(slide.id));
+              const left = deck.filter((slide) => !slideIds.includes(slide.id));
+              const next = left.find((slide) => deck.indexOf(slide) > at) ?? left.at(-1);
+              // The editor's Undo brings them back, so the board's deleting toast does not offer it.
+              const steps = removeNotes(slideIds, "quietly");
+              if (next === undefined) setSlideEditor(null);
+              else if (slideIds.includes(slideEditor.slideId)) {
+                setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
+              }
+              return steps === undefined ? undefined : () => undoDeletion(steps);
+            }}
+            onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
+            onArrange={(order) => moveNotesTo(boardDeckOrderMoves(slideEditorDeck, order))}
+            onAddSlides={addSlidesAfter}
+            onPresent={(slideId) => presentSlides(slideId, true)}
+            uploadPicture={uploadSlidePicture}
+            history={slideHistory?.(deckIdOf(slideEditorDeck))}
+            live={
+              liveEdit === undefined
+                ? undefined
+                : { link: liveEdit, deckId: deckIdOf(slideEditorDeck) }
+            }
+            onExport={(kind) =>
+              slideExport.start(kind, slideEditorDeck.title, deckSlides(slideEditorDeck))
+            }
+            exportPanel={slideExport.panel}
+            onClose={() => setSlideEditor(null)}
+          />
+        )}
+        {presenting === null || presentedDeck === undefined ? null : (
+          <LiveSlidePresent
+            link={livePresent}
+            deckId={deckIdOf(presentedDeck)}
+            follow={presenting.follow === true}
+            slides={slideDeckNumbered(deckSlides(presentedDeck))}
+            slideId={presenting.slideId}
+            title={presentedDeck.title}
+            linkTo={(slideId) =>
+              presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })
+            }
+            onShow={(slideId) =>
+              setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
+            }
+            onClose={() => {
+              const shownId =
+                presentedDeck.slides.find((slide) => slide.id === presenting.slideId)?.id ??
+                presentedDeck.slides[0]?.id;
+              if (presenting.fromEditor && canEdit && shownId !== undefined) {
+                setSlideEditor({ slideId: shownId, sectionId: presentedDeck.sectionId });
+              }
+              if (presenting.fromLink === true) {
+                presentAskCleared();
+                const deckCard = presentedDeck.sectionId ?? shownId;
+                if (deckCard !== undefined) showCards([deckCard]);
+              }
+              setPresenting(null);
+            }}
+          />
+        )}
         {planColumns === null || planAttachments === null ? null : (
           <BoardPlan
             layout={pickedView === "list" ? "list" : "columns"}
