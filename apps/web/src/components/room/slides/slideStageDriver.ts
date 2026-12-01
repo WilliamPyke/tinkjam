@@ -55,6 +55,7 @@ const BOXES_WAIT_MS = 400;
  */
 export class SlideStageDriver {
   private readonly frames = new Map<string, StageFrame>();
+  private readonly seen = new WeakMap<HTMLIFrameElement, StageFrame>();
   private deck: ReadonlyArray<PresentSlide> = [];
   private wanted: PresentAt | null = null;
   private shown: PresentAt | null = null;
@@ -90,14 +91,18 @@ export class SlideStageDriver {
     element.style.visibility = shown ? "visible" : "hidden";
     element.inert = !shown;
     element.tabIndex = shown ? 0 : -1;
-    this.frames.set(slideId, {
+    // The same frame handed over again has already loaded and answered, and will not do so twice.
+    const before = this.seen.get(element);
+    const frame: StageFrame = {
       element,
-      ready: false,
-      loaded: false,
+      ready: before?.ready ?? false,
+      loaded: before?.loaded ?? false,
       waiting: [],
       step: shown ? (this.shown?.step ?? 0) : this.parkedStep(slideId),
       stepped: false,
-    });
+    };
+    this.frames.set(slideId, frame);
+    this.seen.set(element, frame);
     return () => {
       if (this.frames.get(slideId)?.element === element) this.frames.delete(slideId);
     };
@@ -283,7 +288,7 @@ export class SlideStageDriver {
     if (incoming.step !== move.step) this.send(move.to, { type: "goto", step: move.step });
     if (!incoming.ready || !incoming.loaded) {
       // A page whose fonts never finish, or whose own scripts broke ours, is shown anyway.
-      if ((incoming.ready || incoming.loaded) && this.loadWait === null) {
+      if (this.loadWait === null) {
         this.loadWait = setTimeout(() => {
           this.loadWait = null;
           incoming.loaded = true;

@@ -57,18 +57,35 @@ function boardSlideFit(config: {
       el.style.setProperty("background", "#000", "important");
     }
   }
+  // A frame made before it is laid out has no size yet, and may hear no resize when it gets one:
+  // a slide scaled to nothing then stays blank. So it is fitted again whenever its size is known.
   const fit = () => {
-    const scale = Math.min(window.innerWidth / config.width, window.innerHeight / config.height);
-    const left = (window.innerWidth - config.width * scale) / 2;
-    const top = (window.innerHeight - config.height * scale) / 2;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (!(width > 0) || !(height > 0)) return false;
+    const scale = Math.min(width / config.width, height / config.height);
+    const left = (width - config.width * scale) / 2;
+    const top = (height - config.height * scale) / 2;
     slide.style.setProperty(
       "transform",
       "translate(" + left + "px," + top + "px) scale(" + scale + ")",
       "important",
     );
+    return true;
   };
-  fit();
   window.addEventListener("resize", fit);
+  window.addEventListener("load", fit);
+  window.addEventListener("pageshow", fit);
+  document.addEventListener("visibilitychange", fit);
+  if (typeof ResizeObserver === "function") {
+    // oxlint-disable-next-line t3code/no-raw-resize-observer -- this runs as text inside the slide's own frame, where nothing can be imported
+    new ResizeObserver(fit).observe(document.documentElement);
+  }
+  let tries = 0;
+  const again = () => {
+    if (!fit() && tries++ < 600) requestAnimationFrame(again);
+  };
+  again();
 }
 
 const slideFitParts = (black: boolean) =>
