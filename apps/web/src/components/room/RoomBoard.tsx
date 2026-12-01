@@ -274,6 +274,8 @@ import {
   boardThreadBoxes,
   BOARD_COMMENT_ASK_TEXT,
   BOARD_PAGE_TO_ARTIFACT_TEXT,
+  BOARD_MAX_ZOOM,
+  BOARD_MIN_ZOOM,
   boardCommentAskBoxes,
   boardCommentPromptCard,
   boardEmbedOf,
@@ -310,6 +312,7 @@ import {
   visibleBoardRect,
   wheelZoomFactor,
   zoomBoardAt,
+  zoomBoardStep,
 } from "./roomBoard.logic";
 import {
   forgetRoomBoardFitOnOpen,
@@ -3155,7 +3158,9 @@ export function RoomBoard({
     const area = boardAreaOf(surfaceRef.current);
     const center = { x: (area?.width ?? 0) / 2, y: (area?.height ?? 0) / 2 };
     setFollowing(null);
-    setView((current) => zoomBoardAt(current, center, factor));
+    setView((current) =>
+      zoomBoardAt(current, center, zoomBoardStep(current.zoom, factor) / current.zoom),
+    );
   };
   const usage = roomBoardUsage(shown);
   const full = usage.cards >= ROOM_BOARD_MAX_NOTES;
@@ -3565,8 +3570,8 @@ export function RoomBoard({
     }
     const base = roomSlideBodyOf(source.id);
     setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base }));
-    void write(body).then((taken) => {
-      if (taken) return;
+    return write(body).then((taken) => {
+      if (taken) return taken;
       setSlideDrafts((drafts) => {
         if (drafts.get(source.id)?.body !== body) return drafts;
         const kept = new Map(drafts);
@@ -3574,6 +3579,7 @@ export function RoomBoard({
         return kept;
       });
       toastManager.add({ type: "error", title: "Could not save the slide. Try again." });
+      return taken;
     });
   };
   // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
@@ -7337,6 +7343,7 @@ export function RoomBoard({
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Zoom out"
+                disabled={view.zoom <= BOARD_MIN_ZOOM}
                 onClick={() => thenBoard(() => zoomBy(1 / 1.2))}
               >
                 <MinusIcon />
@@ -7349,6 +7356,7 @@ export function RoomBoard({
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Zoom in"
+                disabled={view.zoom >= BOARD_MAX_ZOOM}
                 onClick={() => thenBoard(() => zoomBy(1.2))}
               >
                 <PlusIcon />
@@ -8792,7 +8800,7 @@ export function RoomBoard({
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
               const before = slide === undefined ? undefined : slideBodyOf(slide);
               if (before !== undefined) editorComments?.follow(slideId, before, body);
-              writeSlide(slideId, body);
+              return writeSlide(slideId, body);
             }}
             comments={editorComments}
             onAdd={(afterSlideId, body) => {

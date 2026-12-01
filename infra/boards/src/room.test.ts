@@ -56,6 +56,7 @@ import {
   isViewLink,
   joinRoom,
   linkSharingOf,
+  markBoardChange,
   managesBoard,
   moveCursor,
   openingEvents,
@@ -234,6 +235,12 @@ describe("cloud room", () => {
     expect(late(2, notePut("note-1"), "page-1", GuestId.make("guest-two"))).toBe(false);
     expect(late(2, notePut("note-3"))).toBe(false);
     expect(late(2, { type: "card.move", cardId: "note:note-1", x: 0, y: 0 })).toBe(false);
+    // A slide's page sent again as the page closed lands once, never over a newer one.
+    const page = (body: string): RoomBoardChange => ({ type: "artifact.write", noteId: "s", body });
+    markBoardChange(marks, maker, { client: "page-1", seq: 9 }, page("<p>New</p>"), at.nowMs);
+    expect(late(8, page("<p>Old</p>"))).toBe(true);
+    expect(late(9, page("<p>New</p>"))).toBe(true);
+    expect(late(10, page("<p>Newer</p>"))).toBe(false);
   });
 
   it("answers each change past the rate limit as too fast", () => {

@@ -22,6 +22,7 @@ import {
   slideStillDocument,
 } from "./slideEdit.logic";
 import { boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
+import { slideDefaultPage } from "./slideLayouts";
 import { slideTypedLines } from "./slideLines";
 import { slideSkipped } from "./slidePresent.logic";
 import { slideFontsUsed, slideLinkAddress, slideTextKit } from "./slideText.logic";
@@ -163,6 +164,36 @@ describe("slideEditDocument", () => {
     );
     expect(box(slideStillDocument(old))).toBe("Alpha<br>Beta<br>Gamma<br>Delta");
   });
+
+  it("shows a layout's placeholders in the editor only, and words typed over one everywhere", () => {
+    const plain = slideDefaultPage(1, undefined);
+    const prompts = (doc: Document) => [
+      ...doc.querySelectorAll<HTMLElement>("section [data-tj-prompt]"),
+    ];
+    const doc = parsed(plain);
+    expect(prompts(doc).map((el) => el.textContent)).toEqual([
+      "Label",
+      "Title",
+      "First point",
+      "Second point",
+      "Third point",
+    ]);
+    prompts(doc)[0]!.textContent = "Why now";
+    doc.querySelector("section h1")!.textContent = "Our plan";
+    const typed = `<!doctype html>
+${doc.documentElement.outerHTML}`;
+    const still = parsed(slideStillDocument(typed));
+    expect(prompts(still).map((el) => [el.textContent, el.style.visibility])).toEqual([
+      ["Why now", ""],
+      ["Our plan", ""],
+      ["First point", "hidden"],
+      ["Second point", "hidden"],
+      ["Third point", "hidden"],
+    ]);
+    expect(prompts(parsed(slideEditDocument(typed, "n"))).map((el) => el.style.visibility)).toEqual(
+      ["", "", "", "", ""],
+    );
+  });
 });
 
 describe("slideTypedLines", () => {
@@ -255,6 +286,7 @@ describe("slideFrameMessage", () => {
         count: 1,
         kind: "text",
         editing: false,
+        typed: false,
         inGroup: false,
         indexes: [],
         box: { x: 10, y: 20, width: 300, height: 40 },
@@ -588,7 +620,7 @@ describe("slideLayersOf and the slide's own settings", () => {
   it("names each element from its name, its words or its kind, top-most last", () => {
     const page = newBoardSlide().replace(
       "</section>",
-      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><script>1</script></section>',
+      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><p data-tj-name="Body">First item and more</p><p data-tj-name="Key point" data-tj-named="">Typed</p><script>1</script></section>',
     );
     expect(
       slideLayersOf(page).map(({ index, label, kind, locked, hidden }) => [
@@ -606,6 +638,9 @@ describe("slideLayersOf and the slide's own settings", () => {
       [4, "Group", "group", false, true],
       [5, "Rectangle", "shape", false, false],
       [6, "Ellipse", "shape", false, false],
+      // A name the layout gave gives way to the words; one the person typed stays.
+      [7, "First item and more", "text", false, false],
+      [8, "Key point", "text", false, false],
     ]);
   });
 

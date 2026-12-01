@@ -173,8 +173,8 @@ export interface SlideEditorProps {
   /** The deck's name (its section's title), shown in the top bar. */
   readonly title: string;
   readonly onOpen: (slideId: string) => void;
-  /** Saves a slide's page to the board. */
-  readonly onWrite: (slideId: string, body: string) => void;
+  /** Saves a slide's page to the board; what it answers settles once the board took it or not. */
+  readonly onWrite: (slideId: string, body: string) => Promise<unknown> | void;
   /** Adds a new slide with this page after `afterSlideId`; the board answers by adding it to `slides`. */
   readonly onAdd: (afterSlideId: string, body: string) => void;
   /** Deletes slides together; answers a way to bring them back, true when it could. */
@@ -359,6 +359,8 @@ export function SlideEditor({
   const lastTagRef = useRef<{ tag: string; at: number; slideId: string } | null>(null);
   const timerRef = useRef(0);
   const [saving, setSaving] = useState(false);
+  // Saves sent and not yet answered.
+  const [sending, setSending] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef(0);
   const [selection, setSelection] = useState<SlideSelection | null>(null);
@@ -460,13 +462,18 @@ export function SlideEditor({
     owedRef.current = null;
     setSaving(false);
     sentRef.current = [...sentRef.current, owed.body].slice(-SENT_KEPT);
-    onWrite(owed.slideId, owed.body);
+    const sent = onWrite(owed.slideId, owed.body);
+    if (sent === undefined) return;
+    setSending((count) => count + 1);
+    const answered = () => setSending((count) => count - 1);
+    void sent.then(answered, answered);
   });
   const owe = (id: string, next: string) => {
     owedRef.current = { slideId: id, body: next };
     setSaving(true);
     window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(flush, SAVE_DELAY);
+    if (document.visibilityState === "hidden") flush();
+    else timerRef.current = window.setTimeout(flush, SAVE_DELAY);
   };
   const setDeckStepTo = (next: DeckStep | null) => {
     deckStepRef.current = next;
@@ -923,7 +930,10 @@ export function SlideEditor({
     const known = mine ?? shown().base;
     const base = baseRef.current?.slideId === id ? baseRef.current.body : null;
     baseRef.current = { slideId: id, body: remote };
-    if (sentRef.current.includes(remote)) {
+    const sent = sentRef.current.indexOf(remote);
+    if (sent !== -1) {
+      // Taken, as were those sent before it: a page like one of them that comes again is not this.
+      sentRef.current = sentRef.current.slice(sent + 1);
       echoRef.current = { slideId: id, body: remote, from: base, at: Date.now() };
       // It gave way to someone else's save that the board then took this one over.
       if (mine === null && owedRef.current === null && remote !== known) show(remote);
@@ -939,13 +949,16 @@ export function SlideEditor({
       show(remote);
       return;
     }
-    // Someone else saved this slide while this person has changes of their own.
+    // Someone else saved this slide while this person has changes of their own. The very page
+    // this person's last save was made from puts that save back, as a restore does: it was not
+    // made without it.
     const echo = echoRef.current;
     const from =
       echo !== null &&
       echo.slideId === id &&
       echo.body === base &&
       echo.from !== null &&
+      echo.from !== remote &&
       Date.now() - echo.at < CONCURRENT_MS
         ? echo.from
         : base;
@@ -965,6 +978,19 @@ export function SlideEditor({
     if (owedRef.current?.slideId === id) return;
     setWorkingBody(null);
     show(remote);
+  });
+  // A restored version wins: nothing of this person's from before it stays, or comes back as theirs.
+  const restored = useStableCallback(() => {
+    deckChanged();
+    setThemeStepTo(null);
+    historyRef.current = new Map();
+    setHistory(historyRef.current);
+    sentRef.current = [];
+    echoRef.current = null;
+    baseRef.current = null;
+    if (owedRef.current !== null) return;
+    setWorkingBody(null);
+    if (storedNow() !== shown().base) show(storedNow());
   });
   const hear = useStableCallback((message: SlideFrameMessage) => {
     if (message.type === "ready") {
@@ -1052,25 +1078,33 @@ export function SlideEditor({
   }, [stored, slides, onOpen, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed when the editor goes away
   useEffect(() => () => flush(), [flush]);
+  const typed = selection?.typed === true;
+  const unsaved = saving || sending > 0 || typed;
+  const endTyping = useStableCallback(() => {
+    if (typed) post({ type: "key", key: "Escape" });
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed as the page is hidden or closed, and asks the browser to warn while it still is
   useEffect(() => {
-    if (!saving) return;
+    if (!unsaved) return;
     const hidden = () => {
-      if (document.visibilityState === "hidden") flush();
+      if (document.visibilityState !== "hidden") return;
+      endTyping();
+      flush();
     };
     const warn = (event: BeforeUnloadEvent) => {
       flush();
       event.preventDefault();
     };
-    document.addEventListener("visibilitychange", hidden);
-    window.addEventListener("pagehide", flush);
+    // In the capture phase, ahead of the board, which sends what is queued as the page goes.
+    document.addEventListener("visibilitychange", hidden, true);
+    window.addEventListener("pagehide", flush, true);
     window.addEventListener("beforeunload", warn);
     return () => {
-      document.removeEventListener("visibilitychange", hidden);
-      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden, true);
+      window.removeEventListener("pagehide", flush, true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [saving, flush]);
+  }, [unsaved, flush, endTyping]);
 
   const focusFrame = () => frameRef.current?.focus();
   const insert = (kind: SlideInsertKind) => {
@@ -1297,12 +1331,12 @@ export function SlideEditor({
                 className="flex shrink-0 text-xs text-muted-foreground lg:min-w-12"
                 data-slide-saved
               >
-                {saving ? (
+                {unsaved ? (
                   <CloudUploadIcon aria-hidden className="size-4 lg:hidden" />
                 ) : (
                   <CloudCheckIcon aria-hidden className="size-4 lg:hidden" />
                 )}
-                <span className="max-lg:sr-only">{saving ? "Saving…" : "Saved"}</span>
+                <span className="max-lg:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
               </span>
             </div>
             <SlideToolStrip
@@ -1336,12 +1370,7 @@ export function SlideEditor({
                       history={deckHistory}
                       slides={slides}
                       onBefore={flush}
-                      onRestored={() => {
-                        deckChanged();
-                        setThemeStepTo(null);
-                        historyRef.current = new Map();
-                        setHistory(historyRef.current);
-                      }}
+                      onRestored={restored}
                       notify={notify}
                     />
                   )}

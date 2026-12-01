@@ -9,7 +9,7 @@ import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBl
 import { slideBlockFrame } from "./slideBlockFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideEditPage } from "./slideEditFrame";
-import { slideTypedLines } from "./slideLines";
+import { slidePromptsHidden, slideTypedLines } from "./slideLines";
 import { type SlideKeep, slideElementsMerged } from "./slideMerge.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
@@ -120,7 +120,8 @@ body>section{position:relative;width:${SLIDE_WIDTH}px;height:${SLIDE_HEIGHT}px;o
 const EDIT_STYLE = `html{color-scheme:light!important;background:transparent!important}
 body{-webkit-user-select:none;user-select:none;background:transparent!important;padding:${SLIDE_EDIT_MARGIN}px!important}
 section,section *{cursor:inherit!important;pointer-events:auto!important}
-[contenteditable]{-webkit-user-select:text!important;user-select:text!important;cursor:text!important;outline:none!important}`;
+[contenteditable]{-webkit-user-select:text!important;user-select:text!important;cursor:text!important;outline:none!important}
+[data-tj-prompt]:not(:focus-within){opacity:.45}`;
 
 function quietHead(doc: Document, policy: string, style: string) {
   for (const meta of Array.from(doc.querySelectorAll("meta[http-equiv], base"))) meta.remove();
@@ -191,7 +192,10 @@ export function slideFrame(body: string): string {
 export function slideStillDocument(body: string): string {
   const doc = parse(body);
   const section = sectionOf(doc);
-  if (section !== null) slideTypedLines(section);
+  if (section !== null) {
+    slideTypedLines(section);
+    slidePromptsHidden(section);
+  }
   disarm(doc.documentElement);
   // After the slide, a slow font sheet holds back nothing that is drawn.
   for (const sheet of Array.from(
@@ -210,7 +214,10 @@ export function slideStillDocument(body: string): string {
 export function slidePreviewDocument(body: string, nonce: string): string {
   const doc = parse(body);
   const section = sectionOf(doc);
-  if (section !== null) slideTypedLines(section);
+  if (section !== null) {
+    slideTypedLines(section);
+    slidePromptsHidden(section);
+  }
   disarm(doc.documentElement);
   quietHead(
     doc,
@@ -349,6 +356,8 @@ export interface SlideSelection {
   readonly count: number;
   readonly kind: SlideElementKind | null;
   readonly editing: boolean;
+  /** Whether words typed in the text being edited are not on the slide yet. */
+  readonly typed: boolean;
   /** Whether a group is open for editing what is inside it. */
   readonly inGroup: boolean;
   /** The selected elements as indexes among the section's children (a group's, inside one). */
@@ -509,6 +518,7 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     count: Math.round(count),
     kind: count === 0 ? null : kind,
     editing: said.editing === true,
+    typed: said.typed === true,
     inGroup: said.inGroup === true,
     indexes,
     box:
@@ -727,11 +737,14 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
                 : /^50%/.test((el as HTMLElement).style.borderRadius)
                   ? "Ellipse"
                   : "Rectangle";
+    // Text a layout, agent or import named follows its words; a name the person typed stays.
+    const shownName =
+      name !== "" && (kind !== "text" || el.hasAttribute("data-tj-named")) ? name : "";
     return [
       {
         index,
-        label: name === "" ? fallback : name.slice(0, 60),
-        named: name !== "",
+        label: shownName === "" ? fallback : shownName.slice(0, 60),
+        named: shownName !== "",
         kind,
         locked: el.hasAttribute("data-tj-lock"),
         hidden: el.hasAttribute("data-tj-hide"),

@@ -12,10 +12,14 @@ export interface SlideLayout {
   readonly make: (themeId: string | undefined, copy?: SlideLayoutCopy) => string;
 }
 
+/** Plain copy, marked as a placeholder: shown in the editor until typed over, and nowhere else. */
+const prompt = (text: string) => `<span data-tj-prompt="${text}">${text}</span>`;
+const PROMPT = /^<span data-tj-prompt="([^"]*)">([^<]*)<\/span>$/;
+
 const words =
   (copy: SlideLayoutCopy | undefined) =>
   (sample: string, plain: string): string =>
-    copy === "plain" ? plain : sample;
+    copy === "plain" ? prompt(plain) : sample;
 
 const SHARED = [
   "body{margin:0}",
@@ -59,8 +63,10 @@ interface Box {
 const at = ({ x, y, w, h }: Box, style = "") =>
   `position:absolute;left:${x}px;top:${y}px;width:${w}px${h === undefined ? "" : `;height:${h}px`}${style ? `;${style}` : ""}`;
 
-const el = (tag: string, name: string, className: string, box: Box, inner: string, style = "") =>
-  `<${tag} data-tj-name="${name}"${className ? ` class="${className}"` : ""} style="${at(box, style)}">${inner}</${tag}>`;
+const el = (tag: string, name: string, className: string, box: Box, inner: string, style = "") => {
+  const whole = PROMPT.exec(inner);
+  return `<${tag} data-tj-name="${name}"${whole === null ? "" : ` data-tj-prompt="${whole[1]}"`}${className ? ` class="${className}"` : ""} style="${at(box, style)}">${whole === null ? inner : whole[2]}</${tag}>`;
+};
 
 const picture = (name: string, box: Box, style = "") =>
   el("div", name, "tj-p", box, PICTURE, style);
@@ -71,7 +77,7 @@ const page = (title: string, themeId: string | undefined, elements: readonly str
 <head>
 <meta charset="utf-8">
 <meta name="tinkjam" content="slide">
-<title>${title}</title>
+<title>${title.replace(/<[^>]*>/g, "")}</title>
 ${slideThemeHead(themeId)}
 <style data-tj-layout>
 ${SHARED}${css ? `\n${css}` : ""}
@@ -110,7 +116,14 @@ const column = (name: string, box: Box, label: string, heading: string, text: st
   );
 
 const list = (items: readonly string[]) =>
-  `<ul class="tj-list">${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
+  `<ul class="tj-list">${items
+    .map((item) => {
+      const whole = PROMPT.exec(item);
+      return whole === null
+        ? `<li>${item}</li>`
+        : `<li data-tj-prompt="${whole[1]}">${whole[2]}</li>`;
+    })
+    .join("")}</ul>`;
 
 const BARS = [
   ["Week 1", 41],
@@ -275,7 +288,7 @@ const LAYOUTS: readonly SlideLayout[] = [
           { x: col(0), y: 452, w: span(8) },
           list(
             copy === "plain"
-              ? ["First point", "Second point", "Third point"]
+              ? ["First point", "Second point", "Third point"].map(prompt)
               : [
                   "Setup asked eleven questions before showing anything.",
                   "Half of new teams stopped at the invite step.",
@@ -466,9 +479,10 @@ const LAYOUTS: readonly SlideLayout[] = [
       const say = words(copy);
       const numbers =
         copy === "plain"
-          ? (Array.from({ length: 3 }, () => ["00", "What the number counts"]) as ReadonlyArray<
-              readonly [string, string]
-            >)
+          ? (Array.from({ length: 3 }, () => [
+              prompt("00"),
+              prompt("What the number counts"),
+            ]) as ReadonlyArray<readonly [string, string]>)
           : ([
               ["4 min", "to finish setup, down from 19"],
               ["68%", "of teams finish setup on day one, up from 41%"],
@@ -605,7 +619,7 @@ const LAYOUTS: readonly SlideLayout[] = [
     group: "People and things",
     make: (themeId, copy) => {
       const say = words(copy);
-      const points = ["First point", "Second point", "Third point"];
+      const points = ["First point", "Second point", "Third point"].map(prompt);
       return page(say("Where should invites go?", "Title"), themeId, [
         kicker(say("Decision needed", "Label")),
         title(say("Where should invites go?", "Title")),

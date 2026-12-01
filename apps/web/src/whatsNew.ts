@@ -36,6 +36,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Tap a slide to move on and swipe to go forward or back. Tap near the bottom edge to show the controls.",
       "Changing a slide's layout puts your title and text into the new layout's parts, and spreads points across columns.",
       "Text you type on several lines keeps its lines when you click away. In a narrower window, the slide editor's tools that do not fit are under More tools. New things land in a clear part of the slide.",
+      "Restoring a version in History puts the deck back even when it matches something you made earlier. The slide editor says Saving until your change is kept, and keeps it when you close the tab. Words like Title that you have not typed over show faded in the editor and stay off the slide when you present.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

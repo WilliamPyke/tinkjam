@@ -61,13 +61,13 @@ export const slideOpenCounts = (
     }),
   );
 
-/** The number each of a slide's spot comments goes by, from 1, oldest first. */
+/** The number each of a slide's open spot comments goes by, from 1, oldest first. */
 export const slideSpotNumbers = (
   threads: ReadonlyArray<SlideThread>,
 ): ReadonlyMap<string, number> =>
   new Map(
     threads
-      .filter((thread) => thread.note.anchor !== undefined)
+      .filter((thread) => thread.note.anchor !== undefined && isOpen(thread))
       .map((thread, index) => [thread.note.id, index + 1] as const),
   );
 

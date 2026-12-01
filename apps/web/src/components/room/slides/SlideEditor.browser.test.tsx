@@ -725,6 +725,13 @@ describe("SlideEditor", () => {
       "New onboarding, six weeks in",
     );
     expect(saved.querySelector('[data-tj-name="Panel"]')).not.toBeNull();
+    // The title took the slide's words; the parts that took none stay placeholders.
+    expect(saved.querySelector('[data-tj-name="Title"]')?.hasAttribute("data-tj-prompt")).toBe(
+      false,
+    );
+    expect(saved.querySelector('[data-tj-name="Number"]')?.getAttribute("data-tj-prompt")).toBe(
+      "01",
+    );
     expect(saved.querySelector("style[data-tj-furniture][data-tj-numbers]")).not.toBeNull();
   });
 
@@ -816,6 +823,106 @@ describe("SlideEditor", () => {
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
   });
+  it("shows a restored version that is the slide before this person's last change, and saves nothing over it", async () => {
+    const at = "2026-11-30T09:00:00.000Z";
+    const onWrite = vi.fn();
+    const versionOf = () => String(onWrite.mock.calls[0]?.[1]);
+    const showing = (body: string) => [{ id: "one", body, removable: true }, deck[1]!];
+    let restore = async () => {};
+    const history = {
+      list: async () => ({
+        value: { versions: [{ id: "v1", at, name: "Wide", by: [], slides: 2 }] },
+      }),
+      version: async () => ({
+        value: { id: "v1", at, slides: [{ id: "one", body: versionOf() }, deck[1]!] },
+      }),
+      save: async () => ({ problem: "Not here" }),
+      // The board brings the restored deck before the restore's own answer.
+      restore: async () => {
+        await restore();
+        return { value: { changed: 1, added: 0, removed: 0, kept: 0 } };
+      },
+      copy: async () => ({ problem: "Not here" }),
+      forget: async () => ({ problem: "Not here" }),
+    } as unknown as SlideEditorProps["history"];
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite, history }));
+    restore = () => screen.rerender(editor({ onWrite, history, slides: showing(versionOf()) }));
+    const x = page.getByRole("textbox", { name: "X" });
+    const moveTo = async (value: string) => {
+      await userEvent.fill(x, value);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(x).toHaveValue(value);
+      await done();
+      const saved = String(onWrite.mock.calls.at(-1)?.[1]);
+      await screen.rerender(editor({ onWrite, history, slides: showing(saved) }));
+    };
+    await selectTitle();
+    await moveTo("700");
+    await moveTo("300");
+    const writes = onWrite.mock.calls.length;
+    await userEvent.click(page.getByRole("button", { name: "History" }));
+    (page.getByRole("button", { name: /^Wide/ }).element() as HTMLButtonElement).click();
+    await userEvent.click(page.getByRole("button", { name: "Restore this version" }));
+    await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }));
+    await expect.element(page.getByText(/^Restored\./)).toBeVisible();
+    await selectTitle();
+    await expect.element(x).toHaveValue("700");
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    await done();
+    expect(onWrite.mock.calls.length).toBe(writes);
+  });
+
+  it("says Saving while typed words wait, sends them as the page is hidden, and says Saved once taken", async () => {
+    let answer = (_taken: boolean) => {};
+    const onWrite = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    await userEvent.keyboard("More");
+    await expect.element(page.getByText("Saving…")).toBeInTheDocument();
+    {
+      using _hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.waitFor(() => expect(onWrite).toHaveBeenCalledOnce());
+    }
+    expect(lastSaved(onWrite).querySelector("section > h1")?.textContent).toBe("More");
+    await expect.element(page.getByText("Saving…")).toBeInTheDocument();
+    answer(true);
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+  });
+
+  it("takes someone else's change to what this person changed once this person's is saved", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    const x = page.getByRole("textbox", { name: "X" });
+    await selectTitle();
+    await userEvent.fill(x, "300");
+    await userEvent.keyboard("{Enter}");
+    await done();
+    const mine = String(onWrite.mock.calls.at(-1)?.[1]);
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: mine, removable: true }] }),
+    );
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    const writes = onWrite.mock.calls.length;
+    // They put it back where it was.
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: FILLED, removable: true }] }),
+    );
+    await expect.element(x).toHaveValue("160");
+    await done();
+    expect(onWrite.mock.calls.length).toBe(writes);
+  });
+
   it("fits every part of the side panel in its width, and keeps a table's controls above Layers", async () => {
     await using _viewport = await desktop();
     const crowded = FILLED.replace(

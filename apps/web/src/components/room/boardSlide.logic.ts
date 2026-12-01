@@ -1,6 +1,6 @@
 import { BOARD_SLIDE_HEIGHT, BOARD_SLIDE_WIDTH } from "@t3tools/shared/roomSlides";
 
-import { slideTypedLines } from "./slides/slideLines";
+import { slidePromptsHidden, slideTypedLines } from "./slides/slideLines";
 
 export {
   BOARD_SLIDE_CARD_SIZE,
@@ -72,7 +72,7 @@ function boardSlideFit(config: {
 
 const slideFitParts = (black: boolean) =>
   `<style>${black ? "" : ":where(html){background:#e4e4e7}"}html,body{margin:0!important;width:100%!important;height:100%!important;overflow:hidden!important}body>section{width:${BOARD_SLIDE_WIDTH}px;height:${BOARD_SLIDE_HEIGHT}px;overflow:hidden;position:absolute!important;left:0!important;top:0!important;margin:0!important;transform-origin:0 0!important}</style>` +
-  `<script>try{const s=document.body&&document.body.querySelector(":scope > section");if(s)(${slideTypedLines.toString()})(s)}catch(error){}try{(${boardSlideFit.toString()})(${JSON.stringify(
+  `<script>try{const s=document.body&&document.body.querySelector(":scope > section");if(s){(${slideTypedLines.toString()})(s);(${slidePromptsHidden.toString()})(s)}}catch(error){}try{(${boardSlideFit.toString()})(${JSON.stringify(
     {
       width: BOARD_SLIDE_WIDTH,
       height: BOARD_SLIDE_HEIGHT,

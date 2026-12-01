@@ -61,3 +61,18 @@ export function slideTypedLines(root: Element): number {
   }
   return changed;
 }
+
+/**
+ * A layout's placeholder ("Title", "Heading") that nobody typed over shows only in the editor: hidden,
+ * keeping its room, everywhere else. Stringified into slide frames.
+ */
+export function slidePromptsHidden(root: Element): void {
+  for (const el of Array.from(root.querySelectorAll("[data-tj-prompt]"))) {
+    if (
+      el instanceof HTMLElement &&
+      (el.textContent ?? "").trim() === el.getAttribute("data-tj-prompt")
+    ) {
+      el.style.setProperty("visibility", "hidden", "important");
+    }
+  }
+}

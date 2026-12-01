@@ -451,6 +451,46 @@ describe("deck history", () => {
     const edited = await history.version("plan", list.versions[1]!.id);
     expect(edited?.slides[0]?.body).toBe(page("A edited"));
   });
+
+  it("restores a named version that is how the deck was before its last change", async () => {
+    const { history } = historyOn();
+    let room = deckRoom();
+    let at = T0;
+    const change = async (title: string) => {
+      const before = room;
+      room = apply(room, maker, [write("a", title)]);
+      at += MINUTE;
+      await history.changed(boardOf(before), boardOf(room), "Ada", at);
+    };
+    const host: DeckHistoryHost = {
+      history,
+      guest: { id: maker, name: "Ada", joinedAt: NOW, sessionHash: "maker-session" },
+      room: () => room,
+      allow: () => true,
+      saveChange: async (_before, next) => {
+        room = next;
+      },
+      newId: () => "new-id",
+      now: () => at,
+      answer: (body) => Response.json(body),
+      refuse: (failure) => Response.json(failure, { status: failure.status }),
+    };
+    const ask = (route: string, body: unknown) =>
+      deckHistoryRoute(
+        new Request(`https://boards${route}`, { method: "POST", body: JSON.stringify(body) }),
+        new URL(`https://boards${route}`),
+        host,
+      );
+    await change("A at 700");
+    const saved = (await (
+      await ask(CLOUD_DECK_SAVE_ROUTE, { deck: "plan", name: "Wide" })
+    ).json()) as CloudDeckHistory;
+    const named = saved.versions.find((version) => version.name === "Wide");
+    await change("A at 300");
+    const response = await ask(CLOUD_DECK_RESTORE_ROUTE, { deck: "plan", version: named?.id });
+    expect(((await response.json()) as CloudDeckRestoreResult).changed).toBe(1);
+    expect(bodyOf(room, "a")).toBe(page("A at 700"));
+  });
 });
 
 function deckSlidesOf(room: CloudRoom) {

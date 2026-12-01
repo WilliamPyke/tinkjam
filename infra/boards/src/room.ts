@@ -564,6 +564,8 @@ function boardChangeSlot(change: RoomBoardChange): string | null {
       return `shape:${change.edgeId}`;
     case "edge.pin":
       return `pin:${change.edgeId}`;
+    case "artifact.write":
+      return `page:${change.noteId}`;
     default:
       return null;
   }

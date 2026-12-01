@@ -213,6 +213,7 @@ const BOARD_CHANGES_SENT_AGAIN: ReadonlySet<RoomBoardChange["type"]> = new Set<
   "edge.remove",
   "edge.shape",
   "edge.pin",
+  "artifact.write",
 ]);
 // Keepalive requests share 64 KiB of body; the rest is left for the pointer leaving the board.
 const BOARD_CLOSE_MAX_BYTES = 60 * 1024;
@@ -265,22 +266,23 @@ export async function sendBoardChangesAsPageCloses(
     );
   }
   const fresh = changes.map((change) => ({ seq: nextBoardSeq(), change }));
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  let room = BOARD_CLOSE_MAX_BYTES - bytes({ client: BOARD_CLIENT, changes: fresh });
+  // Newest first, as the oldest most likely arrived already; one too big to go along is skipped.
   const again = [...(unansweredBoardChanges.get(endpoint.shareId) ?? [])]
     .filter(([, sent]) => !sent.resent)
-    .toSorted(([a], [b]) => a - b);
-  const requestOf = () => ({
+    .toSorted(([a], [b]) => b - a)
+    .filter(([seq, { change }]) => {
+      const size = bytes({ seq, change }) + 1;
+      if (size > room) return false;
+      room -= size;
+      return true;
+    })
+    .toReversed();
+  const request: RoomBoardChangesRequest = {
     client: BOARD_CLIENT,
     changes: [...again.map(([seq, { change }]) => ({ seq, change })), ...fresh],
-  });
-  let request: RoomBoardChangesRequest = requestOf();
-  // Past the limit, the oldest sent before goes first: it most likely arrived already.
-  while (
-    again.length > 0 &&
-    new TextEncoder().encode(JSON.stringify(request)).byteLength > BOARD_CLOSE_MAX_BYTES
-  ) {
-    again.shift();
-    request = requestOf();
-  }
+  };
   if (request.changes.length === 0) return [];
   for (const [, sent] of again) sent.resent = true;
   try {

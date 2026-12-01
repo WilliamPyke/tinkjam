@@ -6,6 +6,7 @@ import {
   slideAnchorAt,
   slideAnchorFollowed,
   slideOpenCounts,
+  slideSpotNumbers,
   slideThreadsOf,
 } from "./slideComments.logic";
 
@@ -101,6 +102,16 @@ describe("comment threads on a deck's slides", () => {
       new Map([
         ["one", 1],
         ["two", 1],
+      ]),
+    );
+    // Only open spots are numbered, oldest first; one resolved gives its number to those after it.
+    expect(slideSpotNumbers(threads.get("one") ?? [])).toEqual(new Map([["spot", 1]]));
+    const later = comment("later", { anchor: { slide: "one", x: 9, y: 9 } });
+    const more = slideThreadsOf({ ...board, notes: [...board.notes, later] }, ["one"]);
+    expect(slideSpotNumbers(more.get("one") ?? [])).toEqual(
+      new Map([
+        ["spot", 1],
+        ["later", 2],
       ]),
     );
   });

@@ -316,7 +316,9 @@ describe("postBoardChange", () => {
       sends.push({ url: String(input), body: String(init?.body) });
       if (String(input).includes("/board/changes")) {
         return Promise.resolve(
-          Response.json({ results: [{ status: 204 }, { status: 204 }, { status: 409 }] }),
+          Response.json({
+            results: [{ status: 204 }, { status: 204 }, { status: 204 }, { status: 409 }],
+          }),
         );
       }
       // The host has not answered, as when the request has not left the browser yet.
@@ -324,9 +326,14 @@ describe("postBoardChange", () => {
     });
     const moved = { type: "card.move", cardId: "c", x: 1, y: 2 } as const;
     const reacted = { type: "note.react", noteId: "n", emoji: "👍" } as const;
+    const slide = { type: "artifact.write", noteId: "s", body: "<p>Typed</p>" } as const;
+    // Too big to go as the page closes: it is left to its own request, and holds back no other.
+    const bigSlide = { type: "artifact.write", noteId: "b", body: "x".repeat(70_000) } as const;
     void postBoardChange(endpoint, moved);
     void postBoardChange(endpoint, reacted);
-    await vi.waitFor(() => expect(sends).toHaveLength(2));
+    void postBoardChange(endpoint, slide);
+    void postBoardChange(endpoint, bigSlide);
+    await vi.waitFor(() => expect(sends).toHaveLength(4));
     const movedSeq = Number(new URL(sends[0]!.url).searchParams.get("seq"));
     const put = { type: "note.put", noteId: "n", text: "Typed", x: 0, y: 0 } as const;
     const remove = { type: "note.remove", noteId: "m" } as const;
@@ -337,18 +344,19 @@ describe("postBoardChange", () => {
     ]);
     // The move goes again under its own place in the page's order, so whichever copy arrives
     // second changes nothing. A reaction sent twice would undo itself, so it does not.
-    const request = JSON.parse(sends[2]!.body);
+    const request = JSON.parse(sends[4]!.body);
     expect(request.changes.map((sent: { change: unknown }) => sent.change)).toEqual([
       moved,
+      slide,
       put,
       remove,
     ]);
     expect(request.changes[0].seq).toBe(movedSeq);
-    expect(request.changes[1].seq).toBeGreaterThan(movedSeq);
     expect(request.changes[2].seq).toBeGreaterThan(request.changes[1].seq);
+    expect(request.changes[3].seq).toBeGreaterThan(request.changes[2].seq);
     // Sent once: hiding the page and then closing it does not send the move a third time.
     await expect(sendBoardChangesAsPageCloses(endpoint, [], true)).resolves.toEqual([]);
-    expect(sends).toHaveLength(3);
+    expect(sends).toHaveLength(5);
     stopBoardChangeRetries(SHARE_ID);
   });
 

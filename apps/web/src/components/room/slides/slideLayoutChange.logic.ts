@@ -559,6 +559,12 @@ export const slideWithLayout = (body: string, layoutPage: string): string | null
     .split("\n")
     .filter((rule) => rule.trim() !== "" && !nextRules.includes(rule));
   block.textContent = [...nextRules, ...extra].join("\n");
+  // A placeholder given the person's words is theirs; the rest stay placeholders.
+  for (const el of Array.from(section.querySelectorAll("[data-tj-prompt]"))) {
+    if ((el.textContent ?? "").trim() !== el.getAttribute("data-tj-prompt")) {
+      el.removeAttribute("data-tj-prompt");
+    }
+  }
   return serialize(doc);
 };
 

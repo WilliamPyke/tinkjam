@@ -243,13 +243,13 @@ export function SlideCommentLayer({
         if (thread.anchor === undefined) return null;
         if (thread.resolved === true && thread.id !== openId) return null;
         const at = shownAt(thread.anchor);
-        const number = numbers.get(thread.id) ?? 0;
+        const number = numbers.get(thread.id);
         const replies = thread.replies?.length ?? 0;
         return (
           <button
             key={thread.id}
             type="button"
-            aria-label={`Comment ${number} from ${boardPersonName(people, thread.guestId)}${
+            aria-label={`Comment${number === undefined ? "" : ` ${number}`} from ${boardPersonName(people, thread.guestId)}${
               replies === 0 ? "" : `, ${replies} ${replies === 1 ? "reply" : "replies"}`
             }${thread.resolved === true ? ", resolved" : ""}`}
             aria-expanded={openId === thread.id}
@@ -267,7 +267,7 @@ export function SlideCommentLayer({
             onClick={() => commenting.open(openId === thread.id ? null : thread.id)}
             data-slide-comment-pin={thread.id}
           >
-            {number}
+            {number ?? <MessageCircleIcon className="size-3" />}
           </button>
         );
       })}

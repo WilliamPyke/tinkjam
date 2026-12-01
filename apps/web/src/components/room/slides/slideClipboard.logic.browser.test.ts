@@ -241,6 +241,7 @@ const SELECTED: SlideSelection = {
   count: 1,
   kind: "note",
   editing: false,
+  typed: false,
   inGroup: false,
   indexes: [0],
   box: null,

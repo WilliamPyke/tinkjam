@@ -190,6 +190,7 @@ import {
   selectionBarSpot,
   wheelZoomFactor,
   zoomBoardAt,
+  zoomBoardStep,
 } from "./roomBoard.logic";
 
 describe("zoomBoardAt", () => {
@@ -204,6 +205,20 @@ describe("zoomBoardAt", () => {
 
     expect(zoomBoardAt(INITIAL_BOARD_VIEW, anchor, 100).zoom).toBe(BOARD_MAX_ZOOM);
     expect(zoomBoardAt(INITIAL_BOARD_VIEW, anchor, 0.001).zoom).toBe(BOARD_MIN_ZOOM);
+  });
+
+  it("steps the zoom buttons through 100% on the way, and stops at the limits", () => {
+    const steps = (zoom: number, factor: number, count: number) =>
+      Array.from({ length: count }).reduce<Array<number>>(
+        (seen) => [...seen, zoomBoardStep(seen.at(-1) ?? zoom, factor)],
+        [],
+      );
+    const up = steps(BOARD_MIN_ZOOM, 1.2, 14).map((zoom) => Math.round(zoom * 100));
+    expect(up.slice(6, 10)).toEqual([72, 86, 100, 120]);
+    expect(up.at(-1)).toBe(BOARD_MAX_ZOOM * 100);
+    const down = steps(1.44, 1 / 1.2, 3).map((zoom) => Math.round(zoom * 100));
+    expect(down).toEqual([120, 100, 83]);
+    expect(zoomBoardStep(BOARD_MIN_ZOOM, 1 / 1.2)).toBe(BOARD_MIN_ZOOM);
   });
 
   it("pinches: zooms by the fingers' spread and keeps the point between them under them", () => {

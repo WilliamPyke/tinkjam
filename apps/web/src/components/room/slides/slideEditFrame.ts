@@ -680,6 +680,7 @@ export function slideEditPage(
       count: selected.length,
       kind,
       editing: editing !== null,
+      typed: editing !== null && editing.block.innerHTML !== editing.html,
       inGroup: scope !== section,
       indexes: [...new Set(selected.map(indexOf))],
       box:
@@ -765,6 +766,12 @@ export function slideEditPage(
   };
   const commit = () => {
     loadFonts();
+    // A placeholder typed over is the person's own words from then on.
+    for (const el of Array.from(section.querySelectorAll("[data-tj-prompt]"))) {
+      if ((el.textContent ?? "").trim() !== el.getAttribute("data-tj-prompt")) {
+        el.removeAttribute("data-tj-prompt");
+      }
+    }
     const html = serialize();
     const tag = pendingTag;
     pendingTag = null;
@@ -1377,6 +1384,7 @@ export function slideEditPage(
       .trim();
     if (clean === "") el.removeAttribute("data-tj-name");
     else el.setAttribute("data-tj-name", clean);
+    el.toggleAttribute("data-tj-named", clean !== "");
     commit();
   };
   const walk = (back: boolean) => {

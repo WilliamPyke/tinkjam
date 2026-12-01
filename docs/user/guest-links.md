@@ -392,6 +392,9 @@ after they are made:
   sides or steps, the body's points are shared out in order, one each and the rest in the last;
   going back to one body, they join in order. Words with no place stay on the slide, moved clear
   of the new layout. Slides not made from a layout do not have it.
+- A layout's placeholder words, such as Title or Heading, show faded in the editor until you
+  type over them. Left as they are, they do not show in Present, on the board, in the slides down
+  the side or in downloads.
 - Double-click text to retype it; a whole list is retyped at once. Double-click a rectangle or
   ellipse to type in it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
   word the cursor is in. In a text box, Enter starts a new line, and **Bullets** or **Numbers**
@@ -452,11 +455,12 @@ the side. On your open slide, what they selected is outlined in their colour wit
 says "is typing" while they type in it, and their pointer moves as on the board.
 
 To comment on part of a slide, choose **Comment** in the editor's top bar (or press C), click a
-spot or something on the slide, write, and press Enter. A numbered pin in your colour marks it. It
-moves with what you clicked on, and stays where it was if that is deleted. Choose a pin to read
-its thread, reply, resolve it, or delete your own. Pins are never part of the slide: they do not
-show in Present, to people following, or in downloads. **Comments** in the side panel lists the
-open slide's comments, with resolved ones under **Resolved** and comment threads that have a line
+spot or something on the slide, write, and press Enter. A numbered pin in your colour marks it: a
+slide's open comments are numbered 1, 2, 3 in the order they were made, and resolving one numbers
+the ones after it down. It moves with what you clicked on, and stays where it was if that is
+deleted. Choose a pin to read its thread, reply, resolve it, or delete your own. Pins are never
+part of the slide: they do not show in Present, to people following, or in downloads.
+**Comments** in the side panel lists the open slide's comments, with resolved ones under **Resolved** and comment threads that have a line
 to the slide's card as comments on the whole slide; **All slides** lists the deck's open comments
 with their slide numbers. Notes made with **Mark up** on the slide's card show there under
 **Marks**, to read. The slides down the side, **All slides** and the slide's tile on the board
