@@ -26,6 +26,7 @@ import { Button } from "../../ui/button";
 import { Kbd } from "../../ui/kbd";
 import { Switch } from "../../ui/switch";
 import { toastManager } from "../../ui/toast";
+import { type PresentLink, presentLinkNote } from "./presentLink";
 import { openAudienceWindow } from "./presentWindow";
 import { SlideOverview } from "./SlideOverview";
 import {
@@ -120,7 +121,8 @@ export interface SlidePresentLive {
   ) => Promise<"ok" | "taken" | "failed">;
   readonly stop: () => void;
   readonly following: (on: boolean) => void;
-  readonly react: (reaction: RoomPresentReaction) => void;
+  /** Sends a reaction if the board takes one now; how long until the next may go, in ms. */
+  readonly react: (reaction: RoomPresentReaction) => number;
 }
 
 /**
@@ -146,7 +148,7 @@ export function SlidePresent({
   /** Multiplies every motion's duration, and the wait before a slide moves on by itself. */
   readonly timeScale?: number;
   /** A link that opens this presentation at a slide, for anyone who can open the board. */
-  readonly linkTo?: ((slideId: string) => string | null) | undefined;
+  readonly linkTo?: ((slideId: string) => PresentLink | null) | undefined;
   readonly live?: SlidePresentLive | undefined;
   readonly onShow: (slideId: string) => void;
   readonly onClose: () => void;
@@ -214,6 +216,14 @@ export function SlidePresent({
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   // Whether the board showed this page presenting yet: until then, another presenter is old news.
   const [claimed, setClaimed] = useState(false);
+  // The reaction buttons rest while the board would refuse another.
+  const [reactionsRest, setReactionsRest] = useState(false);
+  const react = (reaction: RoomPresentReaction) => {
+    const wait = live?.react(reaction) ?? 0;
+    if (wait <= 0) return;
+    setReactionsRest(true);
+    setTimeout(() => setReactionsRest(false), wait);
+  };
   const nameOf = (guestId: GuestId) => live?.nameOf(guestId) ?? "Someone";
   if (mode === "presenting" && !claimed && show !== null && show.guestId === live?.me) {
     setClaimed(true);
@@ -322,12 +332,12 @@ export function SlidePresent({
     const current = here();
     const link = current === null ? null : (linkTo?.(current.slideId) ?? null);
     if (link === null) return;
-    void navigator.clipboard.writeText(link).then(
+    void navigator.clipboard.writeText(link.url).then(
       () =>
         toastManager.add({
           type: "success",
           title: "Link copied",
-          description: "It opens these slides at this slide, for anyone who can open the board.",
+          description: presentLinkNote(link),
         }),
       () => toastManager.add({ type: "error", title: "Could not copy the link" }),
     );
@@ -791,7 +801,8 @@ export function SlidePresent({
                       size="icon-xs"
                       variant="overlay"
                       aria-label={`React ${reaction}`}
-                      onClick={() => live?.react(reaction)}
+                      disabled={reactionsRest}
+                      onClick={() => react(reaction)}
                     >
                       {reaction}
                     </Button>

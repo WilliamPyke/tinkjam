@@ -1,5 +1,17 @@
 import { roomSlideTableKit } from "./roomSlideTable.ts";
 
+// The parts of a page's element read and written here, named because hosts with no DOM load this file too.
+interface ChartEl {
+  hasAttribute(name: string): boolean;
+  getAttribute(name: string): string | null;
+}
+interface ChartBox extends ChartEl {
+  setAttribute(name: string, value: string): void;
+  innerHTML: string;
+  readonly offsetWidth: number;
+  readonly offsetHeight: number;
+}
+
 export type RoomChartType = "bar" | "hbar" | "line" | "pie" | "donut";
 
 export interface RoomChartSeries {
@@ -388,12 +400,12 @@ export function roomSlideChartKit() {
       return null;
     }
   };
-  const is = (el: Element) => el.hasAttribute("data-tj-chart");
+  const is = (el: ChartEl) => el.hasAttribute("data-tj-chart");
   /** A chart element's data; a DOM is needed. */
-  const read = (el: Element): RoomChart =>
+  const read = (el: ChartEl): RoomChart =>
     fromText(el.getAttribute("data-tj-chart")) ?? blank("bar");
   /** Puts a chart's data on its element and draws it for the element's size. */
-  const write = (el: HTMLElement, chart: RoomChart) => {
+  const write = (el: ChartBox, chart: RoomChart) => {
     el.setAttribute("data-tj-chart", attr(chart));
     el.innerHTML = svg(chart, el.offsetWidth || WIDTH, el.offsetHeight || HEIGHT);
   };

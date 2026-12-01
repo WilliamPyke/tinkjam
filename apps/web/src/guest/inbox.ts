@@ -305,6 +305,20 @@ export async function takeGrantedAccess(shareId: string): Promise<string | null>
   return null;
 }
 
+/**
+ * On a board opened from its view link: opens it as the seat or workspace access the account
+ * already has, without reloading the page. Null, or what went wrong.
+ */
+export async function takeAccountSeat(way: {
+  readonly shareId: string;
+  readonly workspaceId: string | null;
+}): Promise<string | null> {
+  const opened = await openListedBoard(way);
+  if (typeof opened === "string") return opened;
+  reopenGuestShare(opened);
+  return null;
+}
+
 /** Every task given to the account across its boards, or what went wrong. */
 export async function loadMyTasks(): Promise<ReadonlyArray<CloudMyTask> | string> {
   const user = userNow();

@@ -849,7 +849,7 @@ export function SlideEditor({
   };
   const focusFrame = () => frameRef.current?.focus();
   const insert = (kind: SlideInsertKind) => {
-    post({ type: "insert", html: slideInsertHtml(kind), place: "centre" });
+    post({ type: "insert", html: slideInsertHtml(kind, openTheme !== undefined), place: "centre" });
     focusFrame();
   };
   const insertImage = (html: string) => {
@@ -1013,7 +1013,7 @@ export function SlideEditor({
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 max-md:h-auto max-md:flex-wrap max-md:px-2 max-md:pt-1.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-24">
+            <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-64">
               <Button
                 size="sm"
                 variant="ghost-muted"
@@ -1036,7 +1036,7 @@ export function SlideEditor({
                 {saving ? "Saving…" : "Saved"}
               </span>
             </div>
-            <div className="flex items-center gap-0.5 max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:overflow-x-auto max-md:border-t max-md:border-border max-md:px-2 max-md:py-1">
+            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1">
               <Tip label="Undo  Ctrl+Z">
                 <Button
                   size="icon-sm"

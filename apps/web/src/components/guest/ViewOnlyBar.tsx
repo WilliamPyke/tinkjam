@@ -1,15 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
 import { CLOUD_ACCESS_MESSAGE_MAX_LENGTH } from "@t3tools/contracts";
 import { CopyIcon, EyeIcon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
+import { accountBoardsAtom } from "~/guest/guestShares";
 import {
   askEditAccess,
   forgetAskedAccess,
   loadAskedAccess,
+  takeAccountSeat,
   takeGrantedAccess,
   useAskedAccess,
 } from "~/guest/inbox";
+import { useWorkspaces } from "~/guest/workspaces";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
@@ -17,6 +21,7 @@ import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { viewingLabel } from "./cloudBoardSharing.logic";
+import { accountWayInto } from "./guestStream.logic";
 
 /**
  * What someone who can only look sees in place of the board's sharing: that it is view only, how
@@ -57,6 +62,17 @@ export function ViewOnlyBar({
     });
   }, [approved, shareId, viewCredential]);
   const signedIn = account.status === "signed-in";
+  const way = accountWayInto(
+    signedIn && viewCredential !== undefined ? shareId : null,
+    useAtomValue(accountBoardsAtom),
+    useWorkspaces(),
+  );
+  const wayWorkspace = way?.workspaceId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a view link never stands in for the seat the account has: the board host opens that seat in its place
+  useEffect(() => {
+    if (wayWorkspace === undefined) return;
+    void takeAccountSeat({ shareId, workspaceId: wayWorkspace });
+  }, [shareId, wayWorkspace]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request asked before this page loaded is on the board host; the bar says Asked while it is open
   useEffect(() => {
     if (signedIn) void loadAskedAccess(shareId);

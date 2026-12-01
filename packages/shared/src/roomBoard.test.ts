@@ -1823,6 +1823,14 @@ describe("roomArtifactRequestOf", () => {
         shareId,
       ),
     ).toEqual({ noteId: "note:plan", boxId: "box:1" });
+    // A deck's request names the slides it showed, in order.
+    const deck = [
+      { id: "slide:b", body: "B" },
+      { id: "slide:a", body: "A" },
+    ];
+    expect(
+      roomArtifactRequestOf([message({ records: [{ ...record(shareId), deck }] })], shareId),
+    ).toEqual({ noteId: "note:plan", shown: ["slide:b", "slide:a"] });
     // The comment thread a message asked its agent to answer, of this share only.
     const comment = (share: string) => ({
       version: 1,

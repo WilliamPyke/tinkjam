@@ -24,6 +24,7 @@ import {
   roomTurnPostWithin,
 } from "./roomSlides.ts";
 import { roomBoardUsage } from "./roomBoard.ts";
+import { slideFurnitureOf, slideWithFurniture } from "./roomSlideFurniture.ts";
 import { roomAfterGuestTurn, guestTurnFromRequest } from "./guestRoom.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
@@ -171,7 +172,14 @@ describe("roomBoardWithSlides", () => {
     const board = roomBoardWithSlides(
       deckBoard(),
       "deck",
-      reply({ id: "c", body: page("C2") }, { body: page("New") }, { id: "a", body: page("A2") }),
+      {
+        ...reply(
+          { id: "c", body: page("C2") },
+          { body: page("New") },
+          { id: "a", body: page("A2") },
+        ),
+        slidesShown: ["a", "b", "c"],
+      },
       fill,
     );
     expect(board.notes.some((n) => n.id === "b")).toBe(false);
@@ -185,11 +193,54 @@ describe("roomBoardWithSlides", () => {
     const board = roomBoardWithSlides(
       deckBoard(),
       "deck",
-      reply({ body: page("One") }, { body: page("Two") }),
+      { ...reply({ body: page("One") }, { body: page("Two") }), slidesShown: ["a", "b", "c"] },
       fill,
     );
     expect(titles(board, ["a", "b"])).toEqual(["One", "Two"]);
     expect(board.notes.some((n) => n.id === "c")).toBe(false);
+  });
+
+  it("leaves the slides the agent was not shown, and keeps deleted a shown slide deleted since", () => {
+    // Asked about a, b and c; since then b was deleted and d added.
+    const since = boardOf(
+      ...deckBoard().notes.filter((n) => n.id !== "b"),
+      slide("d", 32, 72 + BOARD_SLIDE_CARD_SIZE.h + 24),
+    );
+    const board = roomBoardWithSlides(
+      since,
+      "deck",
+      {
+        ...reply({ id: "a", body: page("A2") }, { id: "b", body: page("B2") }),
+        slidesShown: ["a", "b", "c"],
+      },
+      fill,
+    );
+    expect(
+      titles(
+        board,
+        boardSectionDeck(board, "deck")!.slides.map((n) => n.id),
+      ),
+    ).toEqual(["A2", "d"]);
+    expect(board.notes.find((n) => n.id === "d")?.artifact).toEqual(slide("d", 0, 0).artifact);
+    // By place: the reply's second slide was b, so it stays deleted and d is not written over.
+    const byPlace = roomBoardWithSlides(
+      since,
+      "deck",
+      {
+        ...reply({ body: page("One") }, { body: page("Two") }, { body: page("Three") }),
+        slidesShown: ["a", "b", "c"],
+      },
+      fill,
+    );
+    expect(
+      titles(
+        byPlace,
+        boardSectionDeck(byPlace, "deck")!.slides.map((n) => n.id),
+      ),
+    ).toEqual(["One", "Three", "d"]);
+    // Without the slides it was shown, a reply removes none.
+    const unknown = roomBoardWithSlides(since, "deck", reply({ id: "a", body: page("A2") }), fill);
+    expect(boardSectionDeck(unknown, "deck")!.slides.map((n) => n.id)).toEqual(["a", "c", "d"]);
   });
 
   it("removes nothing when the reply was cut short, nor a slide this person may not remove", () => {
@@ -205,7 +256,7 @@ describe("roomBoardWithSlides", () => {
     const theirs = roomBoardWithSlides(
       boardOf(...deckBoard().notes, slide("mine", 32, 400, guest)),
       "deck",
-      reply({ id: "a", body: page("A2") }),
+      { ...reply({ id: "a", body: page("A2") }), slidesShown: ["a", "b", "c", "mine"] },
       { ...fill, guestId: guest },
     );
     expect(theirs.notes.map((n) => n.id)).toEqual(["deck", "a", "b", "c"]);
@@ -304,6 +355,51 @@ describe("roomBoardWithSlides", () => {
     expect(board.notes.filter((n) => n.kind === "artifact")).toHaveLength(3);
   });
 
+  it("gives new and rewritten slides the deck's footer, logo and numbers, unless they carry their own", () => {
+    const furniture = { numbers: true, footer: "Acme · Q3", logo: "https://example.com/logo.png" };
+    const themed = (title: string) =>
+      page(title).replace("</title>", '</title><style data-tj-theme="clean">:root{}</style>');
+    const first = slideWithFurniture(themed("a"), furniture) as string;
+    const furnished: RoomBoard = {
+      ...deckBoard(),
+      notes: deckBoard().notes.map((n) =>
+        n.id === "a" ? { ...n, artifact: { body: first, turnId: "old", updatedAt: AT } } : n,
+      ),
+    };
+    const own = slideWithFurniture(themed("C2"), { ...furniture, footer: "Mine" }) as string;
+    const board = roomBoardWithSlides(
+      furnished,
+      "deck",
+      {
+        ...reply(
+          { id: "a", body: themed("A2") },
+          { id: "b", body: page("B2") },
+          { body: themed("New") },
+          { id: "c", body: own },
+        ),
+        slidesShown: ["a", "b", "c"],
+      },
+      fill,
+    );
+    const shown = boardSectionDeck(board, "deck")!.slides.map((n) => n.artifact?.body ?? "");
+    expect(shown.map((body) => slideFurnitureOf(body))).toEqual([
+      furniture,
+      furniture,
+      furniture,
+      { ...furniture, footer: "Mine" },
+    ]);
+    // Asked about one slide: the slides after it get the deck's too.
+    const one = roomBoardWithSlides(
+      furnished,
+      "b",
+      reply({ body: page("B3") }, { body: page("After") }),
+      fill,
+    );
+    expect(
+      boardDeckOf(one, "b").slides.map((n) => slideFurnitureOf(n.artifact?.body ?? "")),
+    ).toEqual([furniture, furniture, furniture, slideFurnitureOf(page("c"))]);
+  });
+
   it("changes nothing for the same turn again", () => {
     const once = roomBoardWithSlides(
       deckBoard(),
@@ -330,9 +426,11 @@ describe("a guest's posted slides", () => {
           { id: "a", body: page("A2") },
           { body: "<!doctype html><html><body>not a slide</body></html>" },
         ],
+        slidesShown: ["a", "b", "c"],
       },
     });
     expect(request?.artifact?.slides).toEqual([{ id: "a", body: page("A2") }]);
+    expect(request?.artifact?.slidesShown).toEqual(["a", "b", "c"]);
     const after = roomAfterGuestTurn(room, guest, request!, AT);
     // The guest added none of the deck's slides, so the ones the reply left out stay.
     expect(titles(after.board!, ["a", "b", "c"])).toEqual(["A2", "b", "c"]);

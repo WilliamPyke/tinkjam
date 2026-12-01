@@ -33,6 +33,7 @@ import {
 } from "./roomBoard.ts";
 import { roomSlideBlocksFilled } from "./roomSlideChart.ts";
 import { isBoardSlide } from "./roomSlideFormat.ts";
+import { headSpans, slideFurnished } from "./roomSlideFurniture.ts";
 
 export { isBoardSlide };
 
@@ -624,8 +625,9 @@ const SECTION_COLUMNS = 3;
 
 /**
  * The board once a reply of slides is written into the artifact asked about (others go after it
- * in its deck), or into a section's deck (by id, else by place; slides left out are removed where
- * this person may). Slides with no room are counted on the first written; a turn applies once.
+ * in its deck), or into a section's deck (by id, else by place; slides it was shown and left out
+ * are removed where this person may). Slides with no room are counted on the first written; a
+ * turn applies once.
  */
 export function roomBoardWithSlides(
   board: RoomBoard,
@@ -633,6 +635,7 @@ export function roomBoardWithSlides(
   reply: {
     readonly slides: ReadonlyArray<RoomArtifactSlide>;
     readonly slidesLeftOut?: number | undefined;
+    readonly slidesShown?: ReadonlyArray<string> | undefined;
   },
   fill: SlideFill,
 ): RoomBoard {
@@ -652,24 +655,28 @@ export function roomBoardWithSlides(
   if (deck === undefined && target === undefined) return board;
   // The card each reply slide writes, by the card on the board; undefined: a new card.
   const claims: Array<string | undefined> = slides.map(() => undefined);
+  // Reply slides that rewrite a slide the agent was shown and someone deleted or moved away since.
+  const gone = new Set<number>();
   let removed: ReadonlyArray<string> = [];
   if (deck !== undefined) {
     const ids = deck.slides.map((slide) => slide.id);
-    const named = slides.some((slide) => slide.id !== undefined && ids.includes(slide.id));
+    // Only the slides the agent was shown are the reply's: any added since stay as they are.
+    const asked = reply.slidesShown ?? ids;
+    const shown = new Set(asked);
+    const named = slides.some((slide) => slide.id !== undefined && shown.has(slide.id));
     const taken = new Set<string>();
     slides.forEach((slide, index) => {
-      const id = named ? slide.id : ids[index];
-      if (id === undefined || !ids.includes(id) || taken.has(id)) return;
-      claims[index] = id;
+      const id = named ? slide.id : asked[index];
+      if (id === undefined || !shown.has(id) || taken.has(id)) return;
       taken.add(id);
+      if (ids.includes(id)) claims[index] = id;
+      else gone.add(index);
     });
-    // A reply cut short may have lost slides it meant to keep, and an agent cannot have meant to
-    // drop slides a deck too long to ask about kept from it, so neither removes any.
-    const shownWhole = roomDeckAskFits(
-      deck.slides.map((slide) => ({ body: boardSlideBody(board, slide) ?? "" })),
-    );
+    // A reply cut short may have lost slides it meant to keep, so it removes none.
     removed =
-      (reply.slidesLeftOut ?? 0) > 0 || !shownWhole ? [] : ids.filter((id) => !taken.has(id));
+      reply.slidesShown === undefined || (reply.slidesLeftOut ?? 0) > 0
+        ? []
+        : ids.filter((id) => shown.has(id) && !taken.has(id));
   } else if (target !== undefined) {
     const own = slides.findIndex((slide) => slide.id === target.id || slide.id === asked.id);
     claims[own === -1 ? 0 : own] = asked.id;
@@ -698,14 +705,26 @@ export function roomBoardWithSlides(
     target !== undefined &&
     asked.viewOf === undefined &&
     !isBoardSlide(target.artifact?.body ?? "");
-  const fresh = claims.filter((claim) => claim === undefined).length;
+  const fresh = claims.filter((claim, index) => claim === undefined && !gone.has(index)).length;
   const wrap = becomesSlide && fresh > 0 && sectionOf(board, asked) === undefined;
   // Slides the board has no room for, counted on the first slide written.
   let leftOut = reply.slidesLeftOut ?? 0;
   const written: Array<string> = [];
+  // The deck's footer, logo and numbers, as the app gives a slide it makes, on each slide written
+  // that does not carry its own. A loose artifact's slides start a deck of their own.
+  const deckBodies = wrap
+    ? []
+    : (deck ?? boardDeckOf(board, asked.id)).slides.flatMap(
+        (slide) => boardSlideBody(board, slide) ?? [],
+      );
+  const furnished = (body: string) => {
+    if (headSpans(body).furniture.length > 0) return body;
+    const placed = slideFurnished(body, deckBodies);
+    return placed.length > ROOM_SLIDE_MAX_LENGTH ? body : placed;
+  };
   const contentOf = (slide: RoomArtifactSlide): RoomArtifactContent => ({
     ...fill,
-    body: slide.body,
+    body: furnished(slide.body),
     ...(slide.truncated === true ? { truncated: true } : {}),
   });
   slides.forEach((slide, index) => {
@@ -777,6 +796,7 @@ export function roomBoardWithSlides(
   let full = wrap && !wrapped;
   slides.forEach((slide, index) => {
     const claim = claims[index];
+    if (gone.has(index)) return;
     if (claim !== undefined) {
       if (next.notes.some((note) => note.id === claim)) before = claim;
       return;

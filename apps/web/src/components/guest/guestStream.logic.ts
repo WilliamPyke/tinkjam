@@ -134,6 +134,28 @@ export function guestEntryStep<
 }
 
 /**
+ * How the signed-in account opens a board it has more than a view link to: its own seat, or a
+ * workspace that lists the board. Null when it has neither, or before its lists arrive.
+ */
+export function accountWayInto(
+  shareId: string | null,
+  accountBoards: ReadonlyArray<{ readonly shareId: string }> | null,
+  workspaces: ReadonlyArray<{
+    readonly id: string;
+    readonly boards: ReadonlyArray<{ readonly shareId: string }>;
+  }> | null,
+): { readonly shareId: string; readonly workspaceId: string | null } | null {
+  if (shareId === null) return null;
+  if (accountBoards?.some((board) => board.shareId === shareId)) {
+    return { shareId, workspaceId: null };
+  }
+  const workspace = workspaces?.find((one) =>
+    one.boards.some((board) => board.shareId === shareId),
+  );
+  return workspace === undefined ? null : { shareId, workspaceId: workspace.id };
+}
+
+/**
  * What a board's plain address (no invite in it) shows on a browser with no session for it: the
  * board once a session is here; for a cloud board, the signed-in account opening it as its own
  * seat or workspace access, which bookmarks and pasted links need on a new device; and only when

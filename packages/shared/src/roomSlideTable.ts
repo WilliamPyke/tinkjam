@@ -1,3 +1,31 @@
+// The parts of a page's elements read and written here, named because hosts with no DOM load this file too.
+interface TableClasses {
+  contains(name: string): boolean;
+  add(name: string): void;
+  remove(name: string): void;
+}
+interface TableCellEl {
+  readonly innerHTML: string;
+  readonly tagName: string;
+  readonly classList: TableClasses;
+}
+interface TableRowEl {
+  readonly cells: ArrayLike<TableCellEl>;
+  readonly parentElement: unknown;
+  closest(selector: string): unknown;
+}
+interface TableEl {
+  readonly tagName: string;
+  readonly classList: TableClasses;
+  readonly rows?: ArrayLike<TableRowEl>;
+  readonly tHead?: unknown;
+  readonly style?: { fontSize: string };
+  innerHTML: string;
+  querySelectorAll(
+    selector: string,
+  ): ArrayLike<{ readonly tagName: string; readonly style?: { readonly width: string } }>;
+}
+
 export type RoomTableAlign = "left" | "center" | "right";
 export type RoomTableFill = "none" | "surface" | "accent";
 
@@ -298,23 +326,17 @@ export function roomSlideTableKit() {
   };
 
   /** A table element as a model; a DOM is needed. */
-  const read = (el: Element): RoomTable => {
-    const rows =
-      el instanceof HTMLTableElement
-        ? Array.from(el.rows).filter((row) => row.closest("table") === el)
-        : [];
+  const read = (el: TableEl): RoomTable => {
+    const rows = Array.from(el.rows ?? []).filter((row) => row.closest("table") === el);
     const cells = rows.map((row) => Array.from(row.cells, (cell) => cell.innerHTML));
     const first = rows[0];
     const header =
-      el instanceof HTMLTableElement &&
       first !== undefined &&
       (first.parentElement === el.tHead ||
         (first.cells.length > 0 && Array.from(first.cells).every((cell) => cell.tagName === "TH")));
     const cols = Array.from(el.querySelectorAll(":scope > colgroup > col"));
     const widths = cols.map((col) =>
-      col instanceof HTMLElement && col.style.width.endsWith("%")
-        ? parseFloat(col.style.width)
-        : NaN,
+      col.style !== undefined && col.style.width.endsWith("%") ? parseFloat(col.style.width) : NaN,
     );
     const aligns = Array.from(first?.cells ?? [], (cell): RoomTableAlign =>
       cell.classList.contains("tj-ac")
@@ -323,7 +345,10 @@ export function roomSlideTableKit() {
           ? "right"
           : "left",
     );
-    const own = el instanceof HTMLElement ? parseFloat(el.style.fontSize) : NaN;
+    const own = el.style === undefined ? NaN : parseFloat(el.style.fontSize);
+    const computed = (
+      globalThis as { getComputedStyle?: (el: unknown) => { readonly fontSize: string } }
+    ).getComputedStyle;
     return tidy({
       cells: cells.length === 0 ? [[""]] : cells,
       header,
@@ -334,13 +359,13 @@ export function roomSlideTableKit() {
           : "none",
       stripes: el.classList.contains("tj-st"),
       lines: el.classList.contains("tj-ln"),
-      size: Number.isFinite(own) ? own : parseFloat(getComputedStyle(el).fontSize) || SIZE,
+      size: Number.isFinite(own) ? own : parseFloat(computed?.(el).fontSize ?? "") || SIZE,
       widths: widths.length > 0 && widths.every(Number.isFinite) ? widths : null,
       aligns,
     });
   };
   /** Puts a model into a table element, keeping the element's other classes and styles. */
-  const write = (el: HTMLElement, table: RoomTable) => {
+  const write = (el: TableEl & { readonly style: { fontSize: string } }, table: RoomTable) => {
     const fixed = tidy(table);
     for (const name of OWN) el.classList.remove(name);
     for (const name of classes(fixed).split(" ")) el.classList.add(name);
@@ -348,7 +373,8 @@ export function roomSlideTableKit() {
     el.innerHTML = inner(fixed);
   };
   /** Whether an element is one of our tables. */
-  const is = (el: Element) => el.tagName === "TABLE" && el.classList.contains("tj-tb");
+  const is = (el: Pick<TableEl, "tagName" | "classList">) =>
+    el.tagName === "TABLE" && el.classList.contains("tj-tb");
 
   return {
     ROWS_MAX,

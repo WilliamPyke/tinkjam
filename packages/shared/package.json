@@ -255,6 +255,10 @@
       "types": "./src/roomSlideChart.ts",
       "import": "./src/roomSlideChart.ts"
     },
+    "./roomSlideFurniture": {
+      "types": "./src/roomSlideFurniture.ts",
+      "import": "./src/roomSlideFurniture.ts"
+    },
     "./boardOutline": {
       "types": "./src/boardOutline.ts",
       "import": "./src/boardOutline.ts"

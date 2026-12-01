@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import {
+  accountWayInto,
   boardChangeFailureIsTemporary,
   boardChangeRetryDelayMs,
   guestBoardOpenStep,
@@ -255,6 +256,24 @@ describe("guestEntryStep", () => {
     expect(guestEntryStep(looking, { credential: "board-3.v.secret", shareId: "board-3" })).toEqual(
       { step: "join" },
     );
+  });
+});
+
+describe("accountWayInto", () => {
+  it("opens a board as the account's seat or workspace before any view link, once the lists say", () => {
+    const own = [{ shareId: "board-1" }];
+    const workspaces = [{ id: "team", boards: [{ shareId: "board-2" }] }];
+    expect(accountWayInto("board-1", own, workspaces)).toEqual({
+      shareId: "board-1",
+      workspaceId: null,
+    });
+    expect(accountWayInto("board-2", own, workspaces)).toEqual({
+      shareId: "board-2",
+      workspaceId: "team",
+    });
+    expect(accountWayInto("board-3", own, workspaces)).toBeNull();
+    expect(accountWayInto("board-1", null, null)).toBeNull();
+    expect(accountWayInto(null, own, workspaces)).toBeNull();
   });
 });
 

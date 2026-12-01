@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 
 import {
+  accountBoardsAtom,
   endedShareNoticesAtom,
   forgetGuestShare,
   guestLinkHost,
@@ -36,6 +37,7 @@ import {
   type RefusalNotice,
 } from "~/guest/linkRefusal.logic";
 import { redeemInvite } from "~/guest/redeemInvite";
+import { openListedBoard, useWorkspaces } from "~/guest/workspaces";
 import { AccountCorner } from "../boards/BoardsAccount";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { BoardBackdrop } from "../room/BoardChrome";
@@ -47,8 +49,10 @@ import { presentAskedInAddress } from "../room/slides/presentLink";
 import { useAccountBoardOpen } from "./useAccountBoardOpen";
 import { GoToTinkjam, GuestNotice, noteGuestSignInFailure } from "./GuestNotice";
 import {
+  accountWayInto,
   guestEntryStep,
   guestLinkInvite,
+  inviteShareId,
   inviteJoinStep,
   type KeptInvite,
 } from "./guestStream.logic";
@@ -335,11 +339,21 @@ function JoinAsAccount({
   return <TinkjamLoading cover label="Opening the board" />;
 }
 
-/** A view link opens the board at once: no name, no sign-in, and nobody's seat. */
+/**
+ * A view link opens the board at once: no name, no sign-in, and nobody's seat. An account that
+ * already has a seat on the board, or a workspace that lists it, opens it that way instead.
+ */
 function ViewStep({ credential, host, onJoined }: JoinProps) {
   const [failed, setFailed] = useState<
     { readonly message: string } | { readonly temporary: true } | null
   >(null);
+  const signedIn = useBoardAccount().status === "signed-in";
+  const way = accountWayInto(
+    signedIn ? inviteShareId(credential) : null,
+    useAtomValue(accountBoardsAtom),
+    useWorkspaces(),
+  );
+  const wayWorkspace = way?.workspaceId;
   const settle = useEffectEvent(
     (opened: JoinedGuestShare | string | { readonly temporary: true }) => {
       if (typeof opened === "string") setFailed({ message: opened });
@@ -351,13 +365,22 @@ function ViewStep({ credential, host, onJoined }: JoinProps) {
   useEffect(() => {
     if (failed !== null) return;
     let stopped = false;
-    void openViewLink({ credential, host }).then((opened) => {
-      if (!stopped) settle(opened);
-    });
+    const shareId = inviteShareId(credential);
+    const asAccount =
+      wayWorkspace === undefined || shareId === null
+        ? Promise.resolve(null)
+        : openListedBoard({ shareId, workspaceId: wayWorkspace }).then((opened) =>
+            typeof opened === "string" ? null : opened,
+          );
+    void asAccount
+      .then((opened) => opened ?? openViewLink({ credential, host }))
+      .then((opened) => {
+        if (!stopped) settle(opened);
+      });
     return () => {
       stopped = true;
     };
-  }, [credential, host, failed]);
+  }, [credential, host, failed, wayWorkspace]);
   if (failed === null) return <TinkjamLoading cover label="Opening the board" />;
   if ("temporary" in failed) {
     return (

@@ -1,9 +1,10 @@
-import type {
-  GuestId,
-  GuestPresentRequest,
-  RoomPresenting,
-  RoomPresentingEvent,
-  RoomReactionEvent,
+import {
+  type GuestId,
+  type GuestPresentRequest,
+  ROOM_PRESENT_REACT_LIMIT,
+  type RoomPresenting,
+  type RoomPresentingEvent,
+  type RoomReactionEvent,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
@@ -51,7 +52,7 @@ export const EMPTY_SHOWS: RoomShows = { shows: new Map(), follows: new Map(), se
 const MOVE_LIMIT = { count: 20, windowMs: 1_000 };
 const FOLLOW_LIMIT = { count: 10, windowMs: 1_000 };
 // A few reactions from each page, and a deck's audience together never floods it.
-const REACT_LIMIT = { count: 4, windowMs: 2_000 };
+const REACT_LIMIT = ROOM_PRESENT_REACT_LIMIT;
 const DECK_REACT_LIMIT = { count: 20, windowMs: 1_000 };
 
 export const PRESENTING_TAKEN_DETAIL = "presenting";

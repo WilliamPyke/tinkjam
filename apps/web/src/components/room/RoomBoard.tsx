@@ -67,6 +67,7 @@ import {
   MessagesSquareIcon,
   MinusIcon,
   MousePointer2Icon,
+  PencilIcon,
   PlayIcon,
   PlusIcon,
   PresentationIcon,
@@ -556,7 +557,7 @@ import {
   slideFurnished,
   slideWithNumber,
 } from "./slides/slideFurniture.logic";
-import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
+import { presentAskCleared, presentAskedInAddress, presentLinkFor } from "./slides/presentLink";
 import {
   LiveSlidePresent,
   type LivePresentLink,
@@ -1287,7 +1288,7 @@ export function RoomBoard({
   onViewChange,
   onToggleChat,
   viewOnly = false,
-  viewLink,
+  presentLinks,
   marksStart,
   uploadSlidePicture,
 }: {
@@ -1459,8 +1460,13 @@ export function RoomBoard({
   readonly onToggleChat?: (() => void) | undefined;
   /** The viewer can only look: the tools to add, undo and redo are not shown at all. */
   readonly viewOnly?: boolean | undefined;
-  /** The view link this viewer opened the board with, which a link to present then is. */
-  readonly viewLink?: string | undefined;
+  /**
+   * On a cloud board: its view link where it is on and this person may hand it on, which a link to
+   * present then is, and whether this person turns the board's links on.
+   */
+  readonly presentLinks?:
+    | { readonly viewLink: string | undefined; readonly manage: boolean }
+    | undefined;
   /**
    * The viewer says where new visitors start: a cloud board's maker. Absent: the room's owner
    * (no `viewer`) does.
@@ -4116,6 +4122,11 @@ export function RoomBoard({
   const sortSectionByVotes = (section: RoomBoardNote) => tidySection(section, true);
   const soleSection =
     selected.size === 1 ? selectedNotes.find((note) => note.section === true) : undefined;
+  // A slide's own bar is drawn at the board's zoom, too small to use when zoomed far out.
+  const farSlide =
+    selected.size === 1 && view.zoom < BOARD_EMBED_MIN_ZOOM
+      ? selectedNotes.find((note) => slideBodyOf(note) !== undefined)?.id
+      : undefined;
   const groupInSection = () => {
     const rects = [...selected].flatMap((ref) => {
       const element = drawnItem(ref);
@@ -8326,6 +8337,18 @@ export function RoomBoard({
               onDelete={() => thenBoard(deleteSelection)}
               onClear={() => thenBoard(() => setSelection(NO_SELECTION))}
               actions={[
+                ...(farSlide === undefined || !canEdit || onChange === undefined
+                  ? []
+                  : [
+                      {
+                        label: "Edit slide",
+                        icon: <PencilIcon />,
+                        run: () => openSlideEditor(farSlide),
+                      },
+                    ]),
+                ...(farSlide === undefined
+                  ? []
+                  : [{ label: "Present", icon: <PlayIcon />, run: () => presentSlides(farSlide) }]),
                 ...(canAsk ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk }] : []),
                 ...(selectionRun.tasks.length > 0
                   ? [
@@ -8433,7 +8456,9 @@ export function RoomBoard({
               slides={slideDeckNumbered(deckSlides(presentedDeck))}
               slideId={presenting.slideId}
               title={presentedDeck.title}
-              linkTo={(slideId) => presentLinkOf(slideId, window.location.href, viewLink)}
+              linkTo={(slideId) =>
+                presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })
+              }
               onShow={(slideId) =>
                 setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
               }

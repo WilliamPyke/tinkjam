@@ -259,10 +259,17 @@ export const slideFits = (body: string) => body.length <= ROOM_SLIDE_MAX_LENGTH;
 const escapeAttribute = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// Longhands, since a shorthand with var() in it loses its parts when one is changed alone.
+const THEMED_BOX_FONT =
+  "font-weight:500;font-size:34px;line-height:1.28;font-family:var(--tj-body)";
+
 export type SlideInsertKind = "text" | "note" | "rectangle" | "ellipse" | "line" | "arrow";
 
-/** A new element for a slide, with inline styles only; the frame puts it in the middle. */
-export function slideInsertHtml(kind: SlideInsertKind): string {
+/**
+ * A new element for a slide, with inline styles only; the frame puts it in the middle. A note in a
+ * themed slide takes the theme's body font, so a change of theme restyles it.
+ */
+export function slideInsertHtml(kind: SlideInsertKind, themed = false): string {
   if (kind === "line" || kind === "arrow") {
     const tip =
       kind === "arrow"
@@ -275,7 +282,7 @@ export function slideInsertHtml(kind: SlideInsertKind): string {
     return `<p style="position:absolute;left:0px;top:0px;width:720px;margin:0;font:400 32px/1.35 'Instrument Sans',Arial,sans-serif;color:#17141c">Text</p>`;
   }
   if (kind === "note") {
-    return `<div style="position:absolute;left:0px;top:0px;box-sizing:border-box;width:380px;padding:32px;margin:0;border-radius:8px;background:#ffe58a;box-shadow:0 2px 4px rgba(0,0,0,0.06),0 10px 22px -8px rgba(0,0,0,0.18);color:#1f1d1a;font:500 34px/1.28 'Instrument Sans',Arial,sans-serif">Note</div>`;
+    return `<div style="position:absolute;left:0px;top:0px;box-sizing:border-box;width:380px;padding:32px;margin:0;border-radius:8px;background:#ffe58a;box-shadow:0 2px 4px rgba(0,0,0,0.06),0 10px 22px -8px rgba(0,0,0,0.18);color:#1f1d1a;${themed ? THEMED_BOX_FONT : "font:500 34px/1.28 'Instrument Sans',Arial,sans-serif"}">Note</div>`;
   }
   return `<div style="position:absolute;left:0px;top:0px;width:${kind === "ellipse" ? 320 : 480}px;height:320px;margin:0;border-radius:${kind === "ellipse" ? "50%" : "24px"};background:#bfdfff"></div>`;
 }

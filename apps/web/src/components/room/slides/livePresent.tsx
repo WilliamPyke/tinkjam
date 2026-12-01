@@ -2,6 +2,7 @@ import {
   type GuestId,
   type GuestPresentRequest,
   ROOM_LOOSE_DECK,
+  ROOM_PRESENT_REACT_LIMIT,
   type RoomPresentReaction,
   type RoomPresenting,
 } from "@t3tools/contracts";
@@ -42,6 +43,8 @@ export interface LivePresentLink {
     readonly count: number;
   } | null>;
   readonly send: (request: GuestPresentRequest) => Promise<PresentAnswer>;
+  /** One per page, as the board host counts this page's reactions. */
+  readonly takeReaction: ReturnType<typeof reactionLimiter>;
 }
 
 export const deckIdOf = (deck: { readonly sectionId: string | undefined }) =>
@@ -91,6 +94,31 @@ export function presentSender(
       });
     }, wait);
     return new Promise((resolve) => queued.answers.push(resolve));
+  };
+}
+
+// Requests reach the host a little apart from when they left, so the browser waits a bit longer.
+const REACT_MARGIN_MS = 250;
+
+/**
+ * Holds this page's reactions to what the board host takes, so none is sent to be refused: each
+ * says whether it may go now, and how long until the next one may.
+ */
+export function reactionLimiter() {
+  const windowMs = ROOM_PRESENT_REACT_LIMIT.windowMs + REACT_MARGIN_MS;
+  let sent: ReadonlyArray<number> = [];
+  return (now: number): { readonly taken: boolean; readonly wait: number } => {
+    sent = sent.filter((at) => now - at < windowMs);
+    const taken = sent.length < ROOM_PRESENT_REACT_LIMIT.count;
+    if (taken) sent = [...sent, now];
+    const first = sent[0];
+    return {
+      taken,
+      wait:
+        sent.length < ROOM_PRESENT_REACT_LIMIT.count || first === undefined
+          ? 0
+          : first + windowMs - now,
+    };
   };
 }
 
@@ -148,7 +176,11 @@ function LinkedSlidePresent({
           }),
         stop: () => void send({ type: "stop", deckId }),
         following: (on: boolean) => void send({ type: "follow", deckId: on ? deckId : null }),
-        react: (sent: RoomPresentReaction) => void send({ type: "react", deckId, reaction: sent }),
+        react: (sent: RoomPresentReaction) => {
+          const turn = link.takeReaction(Date.now());
+          if (turn.taken) void send({ type: "react", deckId, reaction: sent });
+          return turn.wait;
+        },
       }}
     />
   );

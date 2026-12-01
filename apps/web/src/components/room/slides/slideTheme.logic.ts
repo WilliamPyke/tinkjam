@@ -1,4 +1,5 @@
 import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
+import { headSpans, splice } from "@t3tools/shared/roomSlideFurniture";
 
 type ThemeVariable =
   | "--tj-bg"
@@ -571,46 +572,6 @@ export const slideThemeApplies = (body: string): boolean => {
     )
   );
 };
-
-interface Span {
-  readonly start: number;
-  readonly end: number;
-}
-
-/**
- * Finds our theme, fonts and furniture blocks and where the head ends, in the page's own text. Comments
- * and the text inside scripts, styles and titles are stepped over, so a look-alike there is kept.
- */
-export const headSpans = (body: string) => {
-  const themes: Span[] = [];
-  const fonts: Span[] = [];
-  const furniture: Span[] = [];
-  let headEnd = -1;
-  const tokens =
-    /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<link\b[^>]*>|<\/head\s*>|<body\b/gi;
-  for (const match of body.matchAll(tokens)) {
-    const text = match[0];
-    const span = { start: match.index, end: match.index + text.length };
-    const opening = text.slice(0, text.indexOf(">") + 1);
-    if (/^<\/head|^<body/i.test(text)) {
-      headEnd = match.index;
-      break;
-    }
-    if (/^<style\b/i.test(text) && /\sdata-tj-theme\b/i.test(opening)) themes.push(span);
-    else if (/^<style\b/i.test(text) && /\sdata-tj-furniture\b/i.test(opening)) {
-      furniture.push(span);
-    } else if (/^<link\b/i.test(text) && /\sdata-tj-fonts\b/i.test(opening)) fonts.push(span);
-  }
-  return { themes, fonts, furniture, headEnd };
-};
-
-export const splice = (
-  body: string,
-  edits: readonly (Span & { readonly text: string })[],
-): string =>
-  [...edits]
-    .toSorted((a, b) => b.start - a.start)
-    .reduce((page, edit) => page.slice(0, edit.start) + edit.text + page.slice(edit.end), body);
 
 /**
  * The slide in another theme: its theme block and fonts link are replaced, or added to the head,

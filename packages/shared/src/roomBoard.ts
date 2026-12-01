@@ -1315,6 +1315,8 @@ export function roomArtifactRequestOf(
       readonly noteId: string;
       readonly guestMessageId?: GuestMessageId;
       readonly boxId?: string;
+      /** For a deck: the slides the message showed the agent, in order. */
+      readonly shown?: ReadonlyArray<string>;
     }
   | undefined {
   for (const item of items) {
@@ -1326,6 +1328,7 @@ export function roomArtifactRequestOf(
         noteId: record.noteId,
         ...(guestMessageId === undefined ? {} : { guestMessageId }),
         ...(record.boxId === undefined ? {} : { boxId: record.boxId }),
+        ...(record.deck === undefined ? {} : { shown: record.deck.map((slide) => slide.id) }),
       };
     }
   }

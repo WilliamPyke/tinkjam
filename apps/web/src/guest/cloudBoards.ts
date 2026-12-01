@@ -22,6 +22,7 @@ import {
   type CloudBoardLinkKind,
   type CloudBoardLinkSharing,
   type CloudBoardRole,
+  type GuestShareView,
   type RoomBoardChange,
 } from "@t3tools/contracts";
 import { buildGuestLink } from "@t3tools/shared/guestLinks";
@@ -50,6 +51,7 @@ import {
   type JoinedGuestShare,
   guestShareEndpointOf,
   guestShareOrigin,
+  guestViewLinkOf,
   isCloudShare,
   rememberGuestShare,
 } from "./guestShares";
@@ -398,6 +400,20 @@ export function cloudBoardLink(share: JoinedGuestShare, credential: string): str
     credential,
     hostedAppUrl: isElectron ? configuredHostedAppUrl() : window.location.origin,
   });
+}
+
+/**
+ * The board's view link this person may hand on, while it is on. A host that names no links leaves
+ * the view link this browser opened the board with, if it did.
+ */
+export function boardViewLinkOf(
+  share: JoinedGuestShare,
+  view: Pick<GuestShareView, "links">,
+): string | undefined {
+  if (view.links === undefined) return share.viewOnly === true ? guestViewLinkOf(share) : undefined;
+  return view.links.view === undefined
+    ? undefined
+    : (cloudBoardLink(share, view.links.view) ?? undefined);
 }
 
 /**

@@ -636,10 +636,22 @@ export function slideEditPage(
       if (one === null || text === null) return null;
       if (one.tagName === "UL") return "bullets";
       if (one.tagName === "OL") return "numbers";
-      return /^(P|H[1-6]|DIV|SPAN|BLOCKQUOTE)$/.test(one.tagName) && one.children.length === 0
+      // Text set to the middle or bottom of its box, or typed in a shape, sits in one block.
+      const only = one.children.length === 1 ? one.children[0] : undefined;
+      const lines =
+        only instanceof HTMLElement &&
+        /^(SPAN|DIV)$/.test(only.tagName) &&
+        own?.display.includes("flex") === true &&
+        Array.from(one.childNodes).every(
+          (node) =>
+            node === only || (node instanceof Text && (node.textContent ?? "").trim() === ""),
+        )
+          ? only
+          : one;
+      return /^(P|H[1-6]|DIV|SPAN|BLOCKQUOTE)$/.test(one.tagName) && lines.children.length === 0
         ? "none"
         : /^(P|H[1-6]|DIV)$/.test(one.tagName) &&
-            Array.from(one.children).every((child) => child.tagName === "BR")
+            Array.from(lines.children).every((child) => child.tagName === "BR")
           ? "none"
           : null;
     })();
@@ -1112,7 +1124,13 @@ export function slideEditPage(
     el.style.padding = "24px";
     el.style.textAlign = "center";
     el.style.color = "#17141c";
-    el.style.font = "500 34px/1.28 'Instrument Sans',Arial,sans-serif";
+    // In a themed slide the words take the theme's body font, so a change of theme restyles them.
+    if (getComputedStyle(document.documentElement).getPropertyValue("--tj-body").trim() !== "") {
+      el.style.fontWeight = "500";
+      el.style.fontSize = "34px";
+      el.style.lineHeight = "1.28";
+      el.style.fontFamily = "var(--tj-body)";
+    } else el.style.font = "500 34px/1.28 'Instrument Sans',Arial,sans-serif";
     const inner = document.createElement("div");
     inner.appendChild(document.createElement("br"));
     el.appendChild(inner);
@@ -2032,9 +2050,15 @@ export function slideEditPage(
           continue;
         }
         if (tag === "p") {
+          // Text set to the middle or bottom goes in one block, as that setting puts it.
+          const into = next.style.display === "flex" ? document.createElement("span") : next;
+          if (into !== next) {
+            into.style.display = "block";
+            next.appendChild(into);
+          }
           lines.forEach((line, index) => {
-            if (index > 0) next.appendChild(document.createElement("br"));
-            next.appendChild(document.createTextNode(line));
+            if (index > 0) into.appendChild(document.createElement("br"));
+            into.appendChild(document.createTextNode(line));
           });
           next.style.removeProperty("padding-left");
         } else {

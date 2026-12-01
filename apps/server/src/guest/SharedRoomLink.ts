@@ -247,19 +247,22 @@ function roomTaskOfRun(
 
 /** What a finished run puts in the artifact card it was asked to fill, from its whole reply. */
 function artifactOfRun(
-  noteId: string | undefined,
+  request: { readonly noteId: string; readonly shown?: ReadonlyArray<string> } | undefined,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
 ): NonNullable<GuestTurnRequest["artifact"]> | undefined {
-  const reply = noteId === undefined ? "" : roomRunReplyText(items);
-  if (noteId === undefined || reply === "") return undefined;
+  const reply = request === undefined ? "" : roomRunReplyText(items);
+  if (request === undefined || reply === "") return undefined;
   const { body, truncated } = roomArtifactBody(reply);
   const { slides, leftOut } = roomReplySlides(reply);
   return {
-    noteId,
+    noteId: request.noteId,
     body,
     ...(truncated ? { truncated } : {}),
     ...(slides.length === 0 ? {} : { slides }),
     ...(leftOut === 0 ? {} : { slidesLeftOut: leftOut }),
+    ...(slides.length === 0 || request.shown === undefined
+      ? {}
+      : { slidesShown: [...request.shown] }),
   };
 }
 
@@ -946,10 +949,9 @@ const make = Effect.gen(function* () {
       runs.find((run) => run.id === runId),
     );
     const code = yield* codeOf(thread);
-    const artifactId =
-      link.shareId === undefined
-        ? undefined
-        : roomArtifactRequestOf(turnItems, link.shareId)?.noteId;
+    const artifactRequest =
+      link.shareId === undefined ? undefined : roomArtifactRequestOf(turnItems, link.shareId);
+    const artifactId = artifactRequest?.noteId;
     const commentId =
       link.shareId === undefined ? undefined : roomCommentRequestOf(turnItems, link.shareId);
     const run = runs.find((candidate) => candidate.id === runId);
@@ -961,6 +963,7 @@ const make = Effect.gen(function* () {
         : RoomBoxes.roomBoxModelName(run.modelSelection, yield* providerRegistry.getProviders);
     return {
       turnItems,
+      artifactRequest,
       artifactId,
       about: {
         ...(taskId === undefined ? {} : { taskId }),
@@ -1015,10 +1018,10 @@ const make = Effect.gen(function* () {
       const pastEnd = now >= Date.parse(link.expiresAt);
       if (url === null || Option.isNone(token)) return yield* disconnect(threadId);
       const facts = yield* runFacts(threadId, thread, link, runId);
-      const { turnItems, about, artifactId } = facts;
+      const { turnItems, about, artifactRequest } = facts;
       const turn = guestTurnOf(runId, turnItems);
       if (turn === null) return;
-      const artifact = artifactOfRun(artifactId, turnItems);
+      const artifact = artifactOfRun(artifactRequest, turnItems);
       const { prompt: asked, commentId, ...shown } = facts.box ?? { prompt: turn.prompt };
       const comment = commentOfRun(commentId, turnItems);
       const request: GuestTurnRequest = roomTurnPostWithin({
@@ -1228,7 +1231,7 @@ const make = Effect.gen(function* () {
       }
       yield* answerComment(threadId, share.id, runId, ROOM_BOARD_ROOM_BOX, turnItems, run);
       const request = roomArtifactRequestOf(turnItems, share.id);
-      const artifact = artifactOfRun(request?.noteId, turnItems);
+      const artifact = artifactOfRun(request, turnItems);
       if (request === undefined || artifact === undefined) return;
       const asked =
         request.guestMessageId === undefined
@@ -1342,7 +1345,7 @@ const make = Effect.gen(function* () {
       },
     });
     yield* answerComment(roomThreadId, share.id, runId, box.boxId, turnItems, run);
-    const artifact = artifactOfRun(roomArtifactRequestOf(turnItems, share.id)?.noteId, turnItems);
+    const artifact = artifactOfRun(roomArtifactRequestOf(turnItems, share.id), turnItems);
     if (artifact === undefined) return;
     yield* orchestrator.dispatch({
       type: "thread.room-artifact.fill",

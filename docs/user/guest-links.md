@@ -430,15 +430,18 @@ gets a section around its new deck. Ask about one slide ("tighten this slide") a
 replaces that slide; any extra slides in the reply go after it. To change a whole deck, select its
 section, or two or more of its slides, and ask ("make the whole deck shorter"): each slide is
 rewritten in place, new slides go where the reply puts them, and slides the reply leaves out are
-removed (only those you could remove yourself). A deck whose slides hold more than 150,000
+removed (only those you could remove yourself). Slides added to the deck after you asked, which
+the agent never saw, stay as they are, and a slide someone deleted meanwhile stays deleted. A deck
+whose slides hold more than 150,000
 characters is too long to ask about whole: ask about one slide at a time, or move some slides into
-a section of their own. Slides agents write use the deck's theme and open in the slide editor like
-any other. A slide cut short, or slides the board had no room for, are named on the slide.
+a section of their own. Slides agents write use the deck's theme, get its footer, logo and slide
+numbers, and open in the slide editor like any other. A slide cut short, or slides the board had no room for, are named on the slide.
 
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
 it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. **Copy
-link to present** gives a link that opens straight into Present; copied by someone who opened the
-board from its view link, it lets anyone it is sent to watch. A slide holds up to 100,000
+link to present** gives a link that opens straight into Present. On a board in the cloud with its
+view link on, it is the view link, so anyone it is sent to can watch; with the view link off, it
+opens only for people already on the board. A slide holds up to 100,000
 characters, and a page's own scripts run only while presenting, never in the editor. A board holds
 up to 200 slides, apart from its other cards, and its pages and slides together hold up to
 1,000,000 characters.

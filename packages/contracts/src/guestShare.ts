@@ -506,6 +506,13 @@ export const RoomArtifactSlidesFields = {
     Schema.Array(RoomArtifactSlide).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
   slidesLeftOut: RoomArtifactVersionFields.slidesLeftOut,
+  /**
+   * For a deck: the slides the ask showed the agent, in order. Only these may the reply rewrite
+   * or remove. Absent: the reply removes none.
+   */
+  slidesShown: Schema.optional(
+    Schema.Array(RoomBoardNoteId).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
 };
 
 export const ROOM_BOARD_MAX_CODE_WINDOWS = 6;
@@ -1590,6 +1597,8 @@ export type GuestCursorRequest = typeof GuestCursorRequest.Type;
 /** The reactions someone following a presentation can send. */
 export const ROOM_PRESENT_REACTIONS = ["👏", "❤️", "😂", "😮", "🎉", "👍"] as const;
 export const RoomPresentReaction = Schema.Literals(ROOM_PRESENT_REACTIONS);
+/** How many reactions the board takes from one page in a while: more are refused. */
+export const ROOM_PRESENT_REACT_LIMIT = { count: 4, windowMs: 2_000 } as const;
 export type RoomPresentReaction = typeof RoomPresentReaction.Type;
 
 /** A deck on the board: its section's id, or `ROOM_LOOSE_DECK` for the slides outside them. */

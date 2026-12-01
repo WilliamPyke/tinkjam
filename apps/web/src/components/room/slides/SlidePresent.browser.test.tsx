@@ -97,7 +97,7 @@ function liveWith(
     stream: "page",
     reaction: null,
     stop: () => {},
-    react: () => {},
+    react: () => 0,
     ...calls,
   } satisfies SlidePresentLive;
 }

@@ -54,7 +54,6 @@ import {
   guestShareEndpointOf,
   guestShareLocation,
   guestSharesAtom,
-  guestViewLinkOf,
   isCloudShare,
   type JoinedGuestShare,
   markGuestShareOpened,
@@ -64,7 +63,12 @@ import { CLOUD_BOARD_PATH } from "~/guest/boardAddress";
 import { boardLinksOf } from "~/guest/boardLinks.logic";
 import { boardAccountsEnabled, useBoardAccount } from "~/guest/boardAccount";
 import { cloudBoardsHost } from "~/guest/cloudBoardsHost";
-import { copyCloudBoard, renameCloudBoard, uploadCloudBoardPicture } from "~/guest/cloudBoards";
+import {
+  boardViewLinkOf,
+  copyCloudBoard,
+  renameCloudBoard,
+  uploadCloudBoardPicture,
+} from "~/guest/cloudBoards";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
 import { endBoardLanding, isLandingOnBoard } from "~/guestPage";
@@ -96,7 +100,7 @@ import {
 import { markBoardGuideStep } from "../room/boardGuideState";
 import { BoardChatPanel, BoardChatPanelNote } from "../room/BoardChatPanel";
 import { BoardMentionsProvider } from "../room/BoardMentions";
-import { type LivePresentLink, presentSender } from "../room/slides/livePresent";
+import { type LivePresentLink, presentSender, reactionLimiter } from "../room/slides/livePresent";
 import { BoardSplit } from "../room/BoardSplit";
 import { BoardThreadPicker } from "../room/BoardThreadPicker";
 import { RoomBoard, RoomCursors } from "../room/RoomBoard";
@@ -1198,7 +1202,14 @@ function GuestThreadSession({
               uploadSlidePicture={
                 cloud && !viewOnly ? (image) => uploadCloudBoardPicture(share, image) : undefined
               }
-              viewLink={viewOnly && share.viewOnly === true ? guestViewLinkOf(share) : undefined}
+              presentLinks={
+                cloud
+                  ? {
+                      viewLink: boardViewLinkOf(share, view),
+                      manage: view.manage === true,
+                    }
+                  : undefined
+              }
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
               ownerName={view.ownerName}
@@ -1375,6 +1386,7 @@ function useCloudLivePresent(
   endpoint: GuestShareEndpoint,
   view: Pick<GuestShareView, "guests" | "guestId" | "viewOnly"> | null,
 ): LivePresentLink {
+  const [takeReaction] = useState(reactionLimiter);
   // One sender for the page, which spaces out a laser's moves.
   const [send] = useState(() =>
     presentSender((request) =>
@@ -1397,6 +1409,7 @@ function useCloudLivePresent(
     presenters: guestRoomPresentersAtom(endpoint.shareId),
     reaction: guestRoomReactionAtom(endpoint.shareId),
     send,
+    takeReaction,
   };
 }
 

@@ -713,7 +713,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const shareId = GuestShareId.make("share:mine");
-      const fills = (share: string, guest?: object) => ({
+      const fills = (share: string, guest?: object, deck?: ReadonlyArray<object>) => ({
         version: 1,
         ...(guest === undefined ? {} : { guest }),
         records: [
@@ -725,6 +725,7 @@ it.effect(
             shareId: share,
             noteId: "note:plan",
             title: "Plan",
+            ...(deck === undefined ? {} : { deck }),
           },
         ],
       });
@@ -744,6 +745,12 @@ it.effect(
         ],
       });
       const page = "<!doctype html><html><body>Plan</body></html>";
+      const slidePage = (title: string) =>
+        `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section></section></body></html>`;
+      const shownDeck = [
+        { id: "slide:a", body: slidePage("A") },
+        { id: "slide:b", body: slidePage("B") },
+      ];
       const turn = (context: object, reply: string) => [
         item(1, { type: "user_message", text: "Draw the plan", context }),
         item(2, { type: "assistant_message", text: "Working on it." }),
@@ -757,6 +764,10 @@ it.effect(
         "run:guest": turn(fills(shareId, guest), "# Sam's plan"),
         "run:old-share": turn(fills("share:old"), "Old room."),
         "run:artifact": turn(fills(shareId), ["Here it is:", "```html", page, "```"].join("\n")),
+        "run:deck": turn(
+          fills(shareId, undefined, shownDeck),
+          ["```html slide=slide:a", slidePage("A2"), "```"].join("\n"),
+        ),
         "run:comment-failed": turn(asks(shareId), "Broke."),
         "run:comment": turn(asks(shareId), "## Yes\n\nIt is **fixed** now."),
       };
@@ -784,6 +795,7 @@ it.effect(
           settled("run:guest", "completed"),
           settled("run:old-share", "completed"),
           settled("run:artifact", "completed"),
+          settled("run:deck", "completed"),
           settled("run:comment-failed", "failed"),
           settled("run:comment", "completed"),
         ],
@@ -816,6 +828,12 @@ it.effect(
           prompt: "Draw the plan",
           model: "GPT-5.1 Codex",
           boxId: "thread",
+        } as never);
+        // A deck's fill names the slides the agent was shown, which alone it may remove.
+        assert.deepInclude(yield* Queue.take(answers), {
+          turnId: "run:deck",
+          slides: [{ id: "slide:a", body: slidePage("A2") }],
+          slidesShown: ["slide:a", "slide:b"],
         } as never);
         // A run asked from a comment thread posts its markdown there, once it finished.
         assert.deepEqual(yield* Queue.take(answers), {

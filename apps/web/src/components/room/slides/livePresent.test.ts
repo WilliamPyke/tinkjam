@@ -1,7 +1,7 @@
 import type { GuestPresentRequest } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { presentSender } from "./livePresent";
+import { presentSender, reactionLimiter } from "./livePresent";
 
 const presentAt = (step: number): GuestPresentRequest => ({
   type: "present",
@@ -35,5 +35,17 @@ describe("presentSender", () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await send(presentAt(9))).toBe("taken");
+  });
+});
+
+describe("reactionLimiter", () => {
+  it("takes as many reactions as the board does in a while, and says how long the rest wait", () => {
+    const take = reactionLimiter();
+    const taken = [0, 100, 200, 300].map((at) => take(at));
+    expect(taken.map((turn) => turn.taken)).toEqual([true, true, true, true]);
+    // The fourth fills the while: the buttons rest until the first is far enough back.
+    expect(taken.at(-1)!.wait).toBeGreaterThan(1_700);
+    expect(take(400).taken).toBe(false);
+    expect(take(2_500)).toEqual({ taken: true, wait: 0 });
   });
 });

@@ -831,7 +831,11 @@ export function decideGuestShareCommand(input: {
             ? roomBoardWithSlides(
                 board,
                 command.noteId,
-                { slides, slidesLeftOut: command.slidesLeftOut },
+                {
+                  slides,
+                  slidesLeftOut: command.slidesLeftOut,
+                  slidesShown: command.slidesShown,
+                },
                 fill,
               )
             : roomBoardWithArtifactFilled(board, command.noteId, {

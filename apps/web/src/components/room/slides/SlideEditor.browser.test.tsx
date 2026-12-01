@@ -98,6 +98,22 @@ describe("SlideEditor", () => {
     expect(String(body)).not.toContain("contenteditable");
   });
 
+  it("makes a list of text set to the middle of its box, and keeps it there", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("button", { name: "Text in the middle" }));
+    await userEvent.click(page.getByRole("button", { name: "Bullets" }));
+    await expect
+      .element(page.getByRole("button", { name: "Bullets" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await done();
+    const list = lastSaved(onWrite).querySelector<HTMLElement>("section > ul");
+    expect(list?.textContent).toBe("Big title");
+    expect(list?.style.justifyContent).toBe("center");
+  });
+
   it("treats a shape over the whole slide as its background, and styles all of a note's lines", async () => {
     // A note in the middle with a name line under it, over a frame that covers nearly all of it.
     const layered = newBoardSlide()

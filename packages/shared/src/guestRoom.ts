@@ -480,6 +480,7 @@ export function guestTurnFromRequest(
           ...(posted.truncated === true || filled.truncated ? { truncated: true } : {}),
           ...(slides === undefined || slides.length === 0 ? {} : { slides }),
           ...(posted.slidesLeftOut === undefined ? {} : { slidesLeftOut: posted.slidesLeftOut }),
+          ...(posted.slidesShown === undefined ? {} : { slidesShown: posted.slidesShown }),
         };
   // Like an artifact's, the answer is taken from the text again, and only from the guest's own
   // box, as their agent's; the board takes it only in a comment thread.
