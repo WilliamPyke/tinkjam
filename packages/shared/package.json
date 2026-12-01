@@ -255,6 +255,10 @@
       "types": "./src/roomSlideChart.ts",
       "import": "./src/roomSlideChart.ts"
     },
+    "./roomSlideVideo": {
+      "types": "./src/roomSlideVideo.ts",
+      "import": "./src/roomSlideVideo.ts"
+    },
     "./roomSlideFurniture": {
       "types": "./src/roomSlideFurniture.ts",
       "import": "./src/roomSlideFurniture.ts"

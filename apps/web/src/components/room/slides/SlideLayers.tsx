@@ -6,6 +6,8 @@ import {
   ImageIcon,
   LockIcon,
   MinusIcon,
+  PlayIcon,
+  SmileIcon,
   SquareIcon,
   TypeIcon,
   UnlockIcon,
@@ -26,6 +28,8 @@ const KIND_ICONS = {
   line: MinusIcon,
   group: BoxesIcon,
   shape: SquareIcon,
+  icon: SmileIcon,
+  video: PlayIcon,
 } as const;
 
 const OPEN_KEY = "tinkjam:slide-layers-open";

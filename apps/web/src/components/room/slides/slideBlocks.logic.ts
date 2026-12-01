@@ -20,6 +20,9 @@ export interface SlideTableState {
   /** The selected cell's column's alignment, or the first column's. */
   readonly align: RoomTableAlign;
   readonly cell: { readonly row: number; readonly col: number } | null;
+  /** Empty for none. */
+  readonly caption: string;
+  readonly captionShown: boolean;
 }
 
 /** A change the Design panel asks of the selected table. */
@@ -36,6 +39,7 @@ export type SlideTableChange =
   | { readonly op: "header" | "stripes" | "lines"; readonly on: boolean }
   | { readonly op: "fill"; readonly to: RoomTableFill }
   | { readonly op: "size"; readonly to: number }
+  | { readonly op: "caption"; readonly text: string; readonly shown: boolean }
   | { readonly op: "align"; readonly to: RoomTableAlign };
 
 const count = (value: unknown, most: number): number | null =>
@@ -64,6 +68,8 @@ export function slideTableStateOf(value: unknown): SlideTableState | null {
     size: Math.min(200, Math.max(1, Math.round(size))),
     align: said.align === "center" || said.align === "right" ? said.align : "left",
     cell: row === null || col === null ? null : { row, col },
+    caption: typeof said.caption === "string" ? said.caption.slice(0, 300) : "",
+    captionShown: said.captionShown !== false,
   };
 }
 

@@ -321,6 +321,7 @@ describe("slideFrameMessage", () => {
         background: "#ffffff",
         table: null,
         chart: null,
+        media: null,
       },
     });
     const odd = selection({
@@ -338,6 +339,7 @@ describe("slideFrameMessage", () => {
       background: 12,
       indexes: [2, -1, 1.5, "3", 4],
       image: { fit: "stretch", src: "javascript:alert(1)" },
+      media: { alt: 5, crop: { zoom: 99, can: "yes" }, shape: "star", video: { address: 7 } },
     });
     expect(odd?.type === "selection" && odd.selection).toMatchObject({
       kind: null,
@@ -353,6 +355,12 @@ describe("slideFrameMessage", () => {
       background: "",
       indexes: [2, 4],
       image: { fit: "cover", src: "" },
+      media: {
+        alt: "",
+        crop: { can: false, cropped: false, cropping: false, zoom: 5 },
+        shape: null,
+        video: null,
+      },
     });
   });
 

@@ -228,7 +228,7 @@ describe("pptxSlidePage", () => {
         tree: [
           `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Chart 3"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="3429000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId8"/></a:graphicData></a:graphic></p:graphicFrame>`,
           `<p:sp><p:nvSpPr><p:cNvPr id="5" name="Star"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(6_096_000, 0, 1_000_000, 1_000_000)}<a:prstGeom prst="star5"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="00B0F0"/></a:solidFill></p:spPr></p:sp>`,
-          `<p:pic><p:nvPicPr><p:cNvPr id="6" name="Photo" descr="Team photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId7"/></p:blipFill><p:spPr>${xfrm(0, 3_429_000, 3_048_000, 1_714_500)}</p:spPr></p:pic>`,
+          `<p:pic><p:nvPicPr><p:cNvPr id="6" name="Photo" descr="Team photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId7"/><a:srcRect l="25000" r="25000"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm(0, 3_429_000, 3_048_000, 1_714_500)}</p:spPr></p:pic>`,
           `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="7" name="Arrow"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm(6_096_000, 3_429_000, 3_048_000, 0)}<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln w="38100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>`,
         ].join(""),
       },
@@ -242,6 +242,10 @@ describe("pptxSlidePage", () => {
     const picture = section.querySelector("img");
     expect(picture?.getAttribute("src")).toBe("https://boards.tinkjam.com/api/boards/pictures/s/p");
     expect(picture?.getAttribute("alt")).toBe("Team photo");
+    // Cropped in the file: the whole picture in a box the editor can crop again.
+    expect(picture?.parentElement?.getAttribute("data-tj-crop")).toBe("0.25 0 0.5 1");
+    expect(picture?.style.left).toBe("-50%");
+    expect(picture?.style.width).toBe("200%");
     // The editor sees every part as one it can select and change, the master's bar first.
     expect(slideLayersOf(body).map((layer) => layer.kind)).toEqual([
       "shape",

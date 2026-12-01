@@ -513,6 +513,8 @@ describe("SlideEditor", () => {
       "Image",
       "Table",
       "Chart",
+      "Icon",
+      "Video",
     ];
     for (const width of [1440, 1100, 900, 800]) {
       await page.viewport(width, 900);
@@ -1279,5 +1281,102 @@ describe("SlideEditor rail", () => {
     await expect.element(sorter).not.toBeInTheDocument();
     await done();
     expect(lastSaved(onWrite).querySelector("section")?.hasAttribute("data-tj-skip")).toBe(true);
+  });
+
+  it("crops an image without losing the picture, describes it, rounds it, and resets the crop", async () => {
+    // A 2:1 picture filling a box wider than tall shows the middle of it.
+    const picture = `data:image/svg+xml,${encodeURIComponent(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='#2f5bea'/></svg>",
+    )}`;
+    const body = FILLED.replace(
+      /<h1 style="[^"]*">Big title<\/h1>/,
+      `<img src="${picture}" alt="" style="position:absolute;left:160px;top:90px;width:1600px;height:900px;margin:0;object-fit:cover">`,
+    );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    const crop = page.getByRole("button", { name: "Crop", exact: true });
+    const pick = () =>
+      vi.waitFor(async () => {
+        await userEvent.click(slideFrame());
+        await expect.element(crop).toBeVisible();
+      });
+    {
+      await using _screen = await render(
+        editor({ slides: [{ id: "one", body, removable: true }], onWrite }),
+      );
+      await pick();
+      await userEvent.click(crop);
+      const zoom = page.getByRole("slider", { name: "Zoom" });
+      await expect.element(zoom).toBeVisible();
+      await userEvent.click(zoom);
+      await userEvent.click(page.getByRole("button", { name: "Done cropping" }));
+      await expect.element(page.getByRole("button", { name: "Reset crop" })).toBeVisible();
+      await userEvent.fill(
+        page.getByRole("textbox", { name: "Describe this image" }),
+        "Our team at the launch",
+      );
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(page.getByRole("button", { name: "Circle", exact: true }));
+      await expect
+        .element(page.getByRole("button", { name: "Circle", exact: true }))
+        .toHaveAttribute("aria-pressed", "true");
+      await done();
+    }
+    const cropped = lastSaved(onWrite).querySelector<HTMLElement>("section > div[data-tj-crop]");
+    const [x = 0, , w = 1, h = 1] = (cropped?.getAttribute("data-tj-crop") ?? "")
+      .split(" ")
+      .map(Number);
+    // Zoomed in from the middle it showed: less of the picture, about the same middle.
+    expect(w).toBeLessThan(0.88);
+    expect(h).toBeLessThan(1);
+    expect(x + w / 2).toBeCloseTo(0.5, 1);
+    const inside = cropped?.querySelector("img");
+    expect(inside?.getAttribute("src")).toBe(picture);
+    expect(inside?.getAttribute("alt")).toBe("Our team at the launch");
+    expect(inside?.style.width.endsWith("%")).toBe(true);
+    expect(cropped?.style.borderRadius).toBe("50%");
+    expect(cropped?.style.width).toBe(cropped?.style.height);
+
+    const saved = String(onWrite.mock.calls.at(-1)?.[1]);
+    {
+      await using _screen = await render(
+        editor({ slides: [{ id: "one", body: saved, removable: true }], onWrite }),
+      );
+      await pick();
+      await userEvent.click(page.getByRole("button", { name: "Reset crop" }));
+      await expect
+        .element(page.getByRole("button", { name: "Reset crop" }))
+        .not.toBeInTheDocument();
+      await done();
+    }
+    const plain = lastSaved(onWrite).querySelector<HTMLImageElement>("section > img");
+    expect(lastSaved(onWrite).querySelector("[data-tj-crop]")).toBeNull();
+    expect(plain?.getAttribute("alt")).toBe("Our team at the launch");
+    expect(plain?.getAttribute("src")).toBe(picture);
+  });
+
+  it("adds an icon from the picker and a video from its link, with the video's settings", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await userEvent.click(page.getByRole("button", { name: "Icon", exact: true }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Search icons" }), "launch");
+    await userEvent.click(page.getByRole("button", { name: "rocket", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Video", exact: true }));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Video link" }),
+      "https://youtu.be/dQw4w9WgXcQ",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
+    await userEvent.click(page.getByRole("switch", { name: "Play when the slide appears" }));
+    await done();
+    const saved = lastSaved(onWrite);
+    const icon = saved.querySelector("section > svg[data-tj-icon='rocket']");
+    expect(icon?.getAttribute("stroke")).toBe("currentColor");
+    expect(icon?.querySelector("path")).not.toBeNull();
+    const video = saved.querySelector("section > [data-tj-video]");
+    expect(video?.getAttribute("data-tj-video")).toBe("youtube:dQw4w9WgXcQ");
+    expect(video?.hasAttribute("data-tj-autoplay")).toBe(true);
+    expect(saved.querySelector("iframe")).toBeNull();
   });
 });

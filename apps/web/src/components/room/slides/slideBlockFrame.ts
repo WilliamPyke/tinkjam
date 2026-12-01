@@ -211,6 +211,8 @@ export function slideBlockFrame(
           size: model.size,
           align: model.aligns[now?.col ?? 0] ?? "left",
           cell: now === null ? null : { row: now.row, col: now.col },
+          caption: model.caption ?? "",
+          captionShown: model.captionShown !== false,
         },
         chart: null,
       };
@@ -492,6 +494,13 @@ export function slideBlockFrame(
         (op.to === "none" || op.to === "surface" || op.to === "accent")
       ) {
         next = { ...model, fill: op.to };
+      } else if (
+        op.op === "caption" &&
+        typeof op.text === "string" &&
+        op.text.length <= 1000 &&
+        typeof op.shown === "boolean"
+      ) {
+        next = { ...model, caption: op.text, captionShown: op.shown };
       } else if (op.op === "size" && typeof op.to === "number" && Number.isFinite(op.to)) {
         next = { ...model, size: op.to };
       } else if (

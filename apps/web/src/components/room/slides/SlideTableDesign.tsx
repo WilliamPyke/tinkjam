@@ -1,6 +1,8 @@
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import type { SlideTableChange, SlideTableState } from "./slideBlocks.logic";
@@ -8,6 +10,21 @@ import { NumberField, PanelSection } from "./SlideFields";
 
 /** The Design tab's part for a selected table. */
 export function SlideTableDesign({
+  table,
+  onTable,
+}: {
+  readonly table: SlideTableState;
+  readonly onTable: (change: SlideTableChange) => void;
+}) {
+  return (
+    <>
+      <TableSettings table={table} onTable={onTable} />
+      <TableCaption table={table} onTable={onTable} />
+    </>
+  );
+}
+
+function TableSettings({
   table,
   onTable,
 }: {
@@ -123,6 +140,50 @@ export function SlideTableDesign({
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
+    </PanelSection>
+  );
+}
+
+/** A caption above the table, which also names it for screen readers, or read out only. */
+function TableCaption({
+  table,
+  onTable,
+}: {
+  readonly table: SlideTableState;
+  readonly onTable: (change: SlideTableChange) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft !== null && draft.trim() !== table.caption) {
+      onTable({ op: "caption", text: draft.trim(), shown: table.captionShown });
+    }
+    setDraft(null);
+  };
+  return (
+    <PanelSection title="Caption">
+      <Input
+        nativeInput
+        size="compact"
+        aria-label="Table caption"
+        placeholder="What this table shows"
+        maxLength={300}
+        value={draft ?? table.caption}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+      />
+      <label className="flex items-center justify-between gap-2 text-xs">
+        Show on the slide
+        <Switch
+          size="sm"
+          checked={table.captionShown}
+          disabled={table.caption === ""}
+          onCheckedChange={(shown) => onTable({ op: "caption", text: table.caption, shown })}
+        />
+      </label>
+      <p className="text-xs text-muted-foreground">Screen readers read it out, shown or not.</p>
     </PanelSection>
   );
 }

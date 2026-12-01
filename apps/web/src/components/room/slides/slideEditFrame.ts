@@ -6,6 +6,8 @@ import type { slideClipKit } from "./slideClipKit";
 import type { slideTypedLines } from "./slideLines";
 import type { slideTextKit } from "./slideText.logic";
 import type { slideBlockFrame } from "./slideBlockFrame";
+import type { slideCropKit } from "./slideCrop.logic";
+import type { slideMediaFrame } from "./slideMediaFrame";
 
 /**
  * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
@@ -30,6 +32,8 @@ export function slideEditPage(
   clipKit: typeof slideClipKit,
   typedLines: typeof slideTypedLines,
   freeSpot: typeof slideFreeSpot,
+  mediaFrame: typeof slideMediaFrame,
+  cropKit: typeof slideCropKit,
 ): void {
   const tools = textKit();
   const clips = clipKit();
@@ -135,6 +139,26 @@ export function slideEditPage(
     },
     tables,
     chartKit(),
+  );
+  const media = mediaFrame(
+    {
+      selected: () => selected,
+      select: (els) => select(els),
+      kindOf: (el) => kindOf(el),
+      isLocked: (el) => isLocked(topOf(el)),
+      pin: (el) => pin(el),
+      frameOf: (el) => frameOf(el),
+      point: (f, x, y) => point(f, x, y),
+      origin: () => origin(),
+      toSlide: (event) => toSlide(event),
+      commit: () => commit(),
+      report: () => report(),
+      draw: () => draw(),
+      scale: () => scale,
+      color: () => color,
+      setCursor: (cursor) => setCursor(cursor),
+    },
+    cropKit(),
   );
 
   const isLocked = (el: Element) => el.hasAttribute(LOCK);
@@ -334,6 +358,8 @@ export function slideEditPage(
     const tag = el.tagName.toLowerCase();
     if (el.hasAttribute(GROUP)) return "group";
     if (isLine(el)) return "line";
+    if (el.hasAttribute("data-tj-video")) return "video";
+    if (tag === "svg" && el.hasAttribute("data-tj-icon")) return "icon";
     if (tag === "img" || tag === "picture" || tag === "video") return "image";
     if (tag === "svg") return "other";
     if (el.children.length === 1 && el.firstElementChild?.tagName === "IMG" && !hasText(el)) {
@@ -399,7 +425,14 @@ export function slideEditPage(
     const one = selected.length === 1 ? selected[0] : undefined;
     if (one === undefined || isLine(one) || one.hasAttribute(GROUP)) return null;
     const kind = kindOf(one);
-    if (kind === "chart" || kind === "table" || kind === "poll") return null;
+    if (
+      kind === "chart" ||
+      kind === "table" ||
+      kind === "poll" ||
+      kind === "video" ||
+      kind === "icon"
+    )
+      return null;
     return textTarget(one);
   };
   /** Whether text is drawn with a line, its own or from the elements around it. */
@@ -718,23 +751,27 @@ export function slideEditPage(
       fill:
         own !== null && (kind === "note" || kind === "shape")
           ? hex(own.backgroundColor)
-          : kind === "line" && stroke !== null
-            ? hex(getComputedStyle(stroke).stroke)
-            : null,
+          : own !== null && kind === "icon"
+            ? hex(own.color)
+            : kind === "line" && stroke !== null
+              ? hex(getComputedStyle(stroke).stroke)
+              : null,
       border:
-        own !== null && (kind === "note" || kind === "shape" || kind === "image")
+        own !== null &&
+        (kind === "note" || kind === "shape" || kind === "image" || kind === "video")
           ? {
               color: hex(own.borderTopColor),
               width: own.borderTopStyle === "none" ? 0 : parseFloat(own.borderTopWidth) || 0,
             }
           : null,
       shadow:
-        own !== null && (kind === "note" || kind === "shape" || kind === "image")
+        own !== null &&
+        (kind === "note" || kind === "shape" || kind === "image" || kind === "video")
           ? own.boxShadow !== "none"
           : null,
       radius:
         own !== null &&
-        (kind === "shape" || kind === "note" || kind === "image") &&
+        (kind === "shape" || kind === "note" || kind === "image" || kind === "video") &&
         !radius.includes("%")
           ? parseFloat(radius) || 0
           : null,
@@ -762,6 +799,7 @@ export function slideEditPage(
       hidden: one !== null && topOf(one).hasAttribute(HIDE),
       background: hex(getComputedStyle(section).backgroundColor),
       ...blocks.report(),
+      ...media.report(),
     });
   };
   const commit = () => {
@@ -827,6 +865,7 @@ export function slideEditPage(
       div.style.height = size + "px";
       div.style.border = px + "px solid " + color;
     };
+    if (media.draw(layer, px)) return;
     if (scope !== section && scope.isConnected) outline(scope, 1, true);
     if (
       hovered !== null &&
@@ -1535,6 +1574,7 @@ export function slideEditPage(
       ),
     ];
     blocks.replaced();
+    media.replaced();
     report();
     draw();
   };
@@ -1726,6 +1766,7 @@ export function slideEditPage(
 
   /** A key pressed in the frame, or in the editor around it; true when it was ours. */
   const key = (name: string, shift: boolean, mod: boolean, alt: boolean): boolean => {
+    if (media.key(name, shift, mod)) return true;
     if (blocks.key(name, shift, mod, alt)) return true;
     const letter = name.length === 1 ? name.toLowerCase() : name;
     if (mod && !alt && textKey(name, shift)) return true;
@@ -1781,6 +1822,7 @@ export function slideEditPage(
   };
 
   const applyStyle = (change: Readonly<Record<string, unknown>>) => {
+    if (media.style(change)) return;
     const text = (name: string, test: (value: unknown) => boolean) =>
       test(change[name]) ? change[name] : undefined;
     const isColor = (value: unknown) =>
@@ -1973,6 +2015,7 @@ export function slideEditPage(
         if (typeof w === "number") style.width = Math.round(w) + "px";
         if (typeof h === "number") style.height = Math.round(h) + "px";
         blocks.resized(el);
+        media.relayout(el);
       }
     }
     for (const el of selected) {
@@ -2022,10 +2065,16 @@ export function slideEditPage(
       if (typeof fill === "string" && (kind === "note" || kind === "shape")) {
         style.background = fill;
       }
-      if (typeof radius === "number" && (kind === "shape" || kind === "note" || kind === "image")) {
+      if (typeof fill === "string" && kind === "icon") style.color = fill;
+      if (
+        typeof radius === "number" &&
+        (kind === "shape" || kind === "note" || kind === "image" || kind === "video")
+      ) {
         style.borderRadius = Math.round(radius) + "px";
         const image = imageOf(el);
-        if (image !== null && image !== el) image.style.borderRadius = Math.round(radius) + "px";
+        if (image !== null && image !== el && !media.isCropped(el)) {
+          image.style.borderRadius = Math.round(radius) + "px";
+        }
       }
       if (typeof borderWidth === "number" || typeof borderColor === "string") {
         const computed = getComputedStyle(el);
@@ -2063,6 +2112,7 @@ export function slideEditPage(
       if (image !== null) {
         if (typeof fit === "string") image.style.objectFit = fit;
         if (typeof src === "string") image.setAttribute("src", src);
+        media.relayout(el);
       }
       if (typeof link === "string" && el instanceof HTMLElement && holders.length > 0) {
         if (link === "") {
@@ -2214,6 +2264,7 @@ export function slideEditPage(
       }
       if (event.button !== 0) return;
       stopEditing();
+      if (media.down(event)) return;
       if (blocks.down(event)) return;
       const at = toSlide(event);
       const handle = handleAt(at);
@@ -2253,7 +2304,7 @@ export function slideEditPage(
           h: parseFloat(computed.height) || f.h,
           frame: f,
           textual: textual && one.style.height === "",
-          image: kind === "image",
+          image: kind === "image" || kind === "icon" || kind === "video",
         };
         document.documentElement.setPointerCapture(event.pointerId);
         return;
@@ -2302,6 +2353,7 @@ export function slideEditPage(
     "pointermove",
     (event) => {
       if (blocks.move(event)) return;
+      if (media.move(event)) return;
       const at = toSlide(event);
       if (gesture === null) {
         if (editing !== null) return;
@@ -2422,6 +2474,7 @@ export function slideEditPage(
         const now = anchorOf(f);
         style.left = Math.round(g.left + anchor.x - now.x) + "px";
         style.top = Math.round(g.top + anchor.y - now.y) + "px";
+        media.relayout(g.el);
         draw();
       } else {
         const marquee = gesture;
@@ -2444,6 +2497,7 @@ export function slideEditPage(
   );
   const finish = () => {
     if (blocks.up()) return;
+    if (media.up()) return;
     const done = gesture;
     gesture = null;
     guides = [];
@@ -2469,6 +2523,7 @@ export function slideEditPage(
       event.preventDefault();
       const el = hitAt(event.clientX, event.clientY) ?? hitAt(event.clientX, event.clientY, true);
       if (el === null) return;
+      if (media.dblclick(el)) return;
       if (el.hasAttribute(GROUP)) {
         enterGroup(el, event);
         return;

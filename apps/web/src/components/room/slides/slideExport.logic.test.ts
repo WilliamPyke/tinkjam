@@ -54,6 +54,21 @@ describe("slideExportText", () => {
   it("reads only the body's words, not its scripts or styles", () => {
     expect(slideExportText(page("", "<h1>Hi</h1>\n<p>there</p>"))).toBe("Hi there");
   });
+
+  it("reads what pictures show, in their place among the words", () => {
+    const children = [
+      "<h1>Team</h1>",
+      '<div data-tj-crop="0 0 1 1"><img src="https://a.example/p.png" alt="Five people &amp; a dog"></div>',
+      '<img src="https://a.example/line.png" alt="">',
+      '<svg data-tj-icon="rocket" role="img" aria-label="Launch"><path d="M1 1"/></svg>',
+      '<svg data-tj-icon="check" aria-hidden="true"><path d="M1 1"/></svg>',
+      '<div data-tj-video="youtube:dQw4w9WgXcQ" role="img" aria-label="Video"></div>',
+      '<div data-tj-chart="{}"><svg role="img" aria-label="Sales doubled in Q4"></svg></div>',
+    ].join("");
+    expect(slideExportText(page("", children))).toBe(
+      "Team Five people & a dog Launch Sales doubled in Q4",
+    );
+  });
 });
 
 describe("slideExportMessage", () => {

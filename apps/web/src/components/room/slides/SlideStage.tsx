@@ -10,6 +10,7 @@ import {
   slidePresentPage,
 } from "./slidePresent.logic";
 import { SlideStageDriver } from "./slideStageDriver";
+import { SlideVideoLayer } from "./SlideVideoLayer";
 
 /** A point on the slide, each from 0 to 1. */
 export interface SlidePoint {
@@ -40,6 +41,7 @@ export function SlideStage({
   laser = null,
   cover = null,
   progress = null,
+  videos = false,
   onSettled,
   onFrame,
   onPointer,
@@ -59,6 +61,8 @@ export function SlideStage({
   readonly cover?: "black" | "white" | null;
   /** How far through the deck, from 0 to 1, for the bar along the bottom; null hides it. */
   readonly progress?: number | null;
+  /** Plays the shown slide's videos: on for the stage the audience watches, and no other. */
+  readonly videos?: boolean;
   readonly onSettled?: ((at: PresentAt) => void) | undefined;
   readonly onFrame?: (message: SlidePresentFrameMessage) => void;
   /** With this, the stage takes the pointer itself (for the laser) and says where it is. */
@@ -137,6 +141,14 @@ export function SlideStage({
           />
         ) : null,
       )}
+      {videos && at !== null && shownId === at.slideId ? (
+        <SlideVideoLayer
+          key={at.slideId}
+          body={slides.find((slide) => slide.id === at.slideId)?.body ?? ""}
+          step={at.step}
+          style={SLIDE_BOX}
+        />
+      ) : null}
       <div
         ref={boxRef}
         aria-hidden

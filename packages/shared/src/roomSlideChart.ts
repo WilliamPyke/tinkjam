@@ -1,4 +1,5 @@
 import { roomSlideTableKit } from "./roomSlideTable.ts";
+import { roomSlideVideoOf, roomSlideVideoStill } from "./roomSlideVideo.ts";
 
 // The parts of a page's element read and written here, named because hosts with no DOM load this file too.
 interface ChartEl {
@@ -28,6 +29,8 @@ export interface RoomChart {
   readonly series: ReadonlyArray<RoomChartSeries>;
   readonly legend: boolean;
   readonly values: boolean;
+  /** A description for screen readers; the title stands in without one. */
+  readonly alt?: string;
 }
 
 /**
@@ -39,6 +42,7 @@ export function roomSlideChartKit() {
   const LABELS_MAX = 40;
   const SERIES_MAX = 8;
   const TEXT_MAX = 80;
+  const ALT_MAX = 500;
   const TYPES: ReadonlyArray<RoomChartType> = ["bar", "hbar", "line", "pie", "donut"];
   const WIDTH = 960;
   const HEIGHT = 600;
@@ -92,6 +96,13 @@ export function roomSlideChartKit() {
           },
         ];
       });
+    const alt =
+      typeof said.alt === "string"
+        ? said.alt
+            .replace(/[\p{Cc}]+/gu, " ")
+            .trim()
+            .slice(0, ALT_MAX)
+        : "";
     return {
       type,
       title: text(said.title),
@@ -99,6 +110,7 @@ export function roomSlideChartKit() {
       series,
       legend: said.legend !== false,
       values: said.values === true,
+      ...(alt === "" ? {} : { alt }),
     };
   };
 
@@ -382,7 +394,7 @@ export function roomSlideChartKit() {
         parts.push(`<g style="fill:var(--tj-ink)" text-anchor="middle">${valueText.join("")}</g>`);
       }
     }
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" role="img" aria-label="${escape(chart.title || "Chart")}" style="display:block;overflow:visible;font:400 ${size}px var(--tj-body)">${parts.join("")}</svg>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" role="img" aria-label="${escape(chart.alt || chart.title || "Chart")}" style="display:block;overflow:visible;font:400 ${size}px var(--tj-body)">${parts.join("")}</svg>`;
   };
 
   /** A new chart for a slide; the editor places it. */
@@ -442,12 +454,15 @@ const ENTITIES: Readonly<Record<string, string>> = {
 };
 const CHART_EMPTY =
   /<(div|figure)\b([^>]*?\sdata-tj-chart\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>\s*<\/\1\s*>/gi;
+const VIDEO_EMPTY =
+  /<div\b([^>]*?\sdata-tj-video\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>\s*<\/div\s*>/gi;
 const TABLE_OPEN =
   /<table\b[^>]*\bclass\s*=\s*(?:"[^"]*\btj-tb\b[^"]*"|'[^']*\btj-tb\b[^']*')[^>]*>(?!\s*<style)/gi;
 
 /**
  * A slide page as an agent wrote it, with what the editor would draw put in: each empty chart
- * element drawn from its `data-tj-chart` data, and each `tj-tb` table given its style block.
+ * element drawn from its `data-tj-chart` data, each `tj-tb` table given its style block, and each
+ * empty video element its still.
  */
 export function roomSlideBlocksFilled(page: string): string {
   const charts = roomSlideChartKit();
@@ -466,5 +481,9 @@ export function roomSlideBlocksFilled(page: string): string {
       };
       return `<${tag}${attrs}>${charts.svg(chart, size("width") ?? 960, size("height") ?? 600)}</${tag}>`;
     })
-    .replace(TABLE_OPEN, (open) => `${open}<style>${tables.css}</style>`);
+    .replace(TABLE_OPEN, (open) => `${open}<style>${tables.css}</style>`)
+    .replace(VIDEO_EMPTY, (whole, attrs: string, double?: string, single?: string) => {
+      const video = roomSlideVideoOf(double ?? single ?? null);
+      return video === null ? whole : `<div${attrs}>${roomSlideVideoStill(video)}</div>`;
+    });
 }

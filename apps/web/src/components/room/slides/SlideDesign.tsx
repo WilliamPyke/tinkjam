@@ -65,7 +65,7 @@ import {
 } from "./slideEdit.logic";
 import type { RoomChart } from "@t3tools/shared/roomSlideChart";
 
-import type { SlideTableChange } from "./slideBlocks.logic";
+import { type SlideTableChange, slideCharts } from "./slideBlocks.logic";
 import { SlideChartDesign } from "./SlideChartDesign";
 import type { SlidePoll } from "./slidePoll.logic";
 import { SlidePollDesign } from "./SlidePollDesign";
@@ -87,6 +87,7 @@ import {
   PanelSection,
   Tip,
 } from "./SlideFields";
+import { DescribeField, SlideMediaDesign } from "./SlideMediaDesign";
 import { SlideTableDesign } from "./SlideTableDesign";
 
 /** A change the panel asks the frame to make to what is selected, or to the slide. */
@@ -128,6 +129,15 @@ export interface SlideStyleChange {
   readonly strokeWidth?: number;
   readonly arrow?: boolean;
   readonly background?: string;
+  /** Crop mode for the selected image: in, out keeping or dropping the crop, or the whole picture. */
+  readonly crop?: "start" | "done" | "cancel" | "reset";
+  /** How far in the picture is while cropping: 1 just covers the frame. */
+  readonly cropZoom?: number;
+  readonly shape?: "rectangle" | "rounded" | "circle";
+  /** A description for screen readers; empty marks an image or icon as decoration. */
+  readonly alt?: string;
+  /** Whether a video plays by itself when its slide appears in Present. */
+  readonly autoplay?: boolean;
 }
 
 export type SlideArrangeHow =
@@ -200,6 +210,8 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
   table: "Table",
   chart: "Chart",
   poll: "Poll",
+  icon: "Icon",
+  video: "Video",
   other: "Element",
 };
 
@@ -601,6 +613,17 @@ function SelectionSettings({
       {one && selection.poll != null && onPoll !== undefined ? (
         <SlidePollDesign poll={selection.poll} onPoll={onPoll} />
       ) : null}
+      {one && selection.chart !== null && onChart !== undefined ? (
+        <DescribeField
+          label="Describe this chart"
+          decorative={false}
+          value={selection.chart.alt ?? ""}
+          onDescribe={(alt) => {
+            const chart = selection.chart;
+            if (chart !== null) onChart(slideCharts.parse({ ...chart, alt }) ?? chart);
+          }}
+        />
+      ) : null}
       {text !== null && one ? (
         <TextSettings
           text={text}
@@ -638,7 +661,7 @@ function SelectionSettings({
           </label>
         </PanelSection>
       ) : null}
-      {one && selection.fill !== null && kind !== "line" ? (
+      {one && selection.fill !== null && kind !== "line" && kind !== "icon" ? (
         <PanelSection title="Fill">
           <ColorField
             wide
@@ -683,6 +706,16 @@ function SelectionSettings({
           image={selection.image}
           onStyle={onStyle}
           onReplacePicture={onReplacePicture}
+        />
+      ) : null}
+      {one &&
+      selection.media !== null &&
+      (kind === "image" || kind === "icon" || kind === "video") ? (
+        <SlideMediaDesign
+          kind={kind}
+          media={selection.media}
+          fill={selection.fill}
+          onStyle={onStyle}
         />
       ) : null}
     </>

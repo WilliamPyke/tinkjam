@@ -127,6 +127,7 @@ const browserTestProject = {
       "dompurify",
       "heic-to/next",
       "jszip",
+      "lucide-react/dist/esm/icons/*.js",
       "pdfjs-dist",
       "sql.js",
       "tiff",

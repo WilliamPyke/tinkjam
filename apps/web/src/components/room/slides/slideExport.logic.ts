@@ -31,11 +31,20 @@ const ENTITIES: Readonly<Record<string, string>> = {
   nbsp: " ",
 };
 
-/** The words on a slide's page, without its head, scripts or styles. */
+/** What an opening tag says a picture shows: an image's alt, or a described drawing's label. */
+const describedBy = (tag: string): string | undefined => {
+  if (/^<img\b/i.test(tag)) return /\salt\s*=\s*"([^"]*)"/i.exec(tag)?.[1];
+  if (!/\srole\s*=\s*"img"/i.test(tag)) return undefined;
+  const label = /\saria-label\s*=\s*"([^"]*)"/i.exec(tag)?.[1];
+  return label === "Chart" || label === "Video" ? undefined : label;
+};
+
+/** The words on a slide's page and what its pictures show, without its head, scripts or styles. */
 export function slideExportText(body: string): string {
   const start = body.search(/<body[\s>]/i);
   return (start === -1 ? body : body.slice(start))
     .replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[a-z][^>]*>/gi, (tag) => ` ${describedBy(tag) ?? ""} `)
     .replace(/<[^>]*>/g, " ")
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")
     .replace(/\s+/g, " ")

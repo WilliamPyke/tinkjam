@@ -4,9 +4,15 @@ import { roomSlideBlocksFilled } from "@t3tools/shared/roomSlideChart";
 import { isBoardSlide } from "../boardSlide.logic";
 import { slideTables } from "./slideBlocks.logic";
 import { slideClipKit } from "./slideClipKit";
+import { slideCropKit } from "./slideCrop.logic";
 import type { SlideStyleChange } from "./SlideDesign";
 import type { SlideSelection } from "./slideEdit.logic";
 import { type SlideWeight, slideLinkAddress } from "./slideText.logic";
+import {
+  ROOM_SLIDE_VIDEO_ATTR,
+  ROOM_SLIDE_VIDEO_AUTOPLAY_ATTR,
+  roomSlideVideoOf,
+} from "@t3tools/shared/roomSlideVideo";
 
 const KIT = slideClipKit();
 export const SLIDE_CLIP_MIME = KIT.MIME;
@@ -31,6 +37,61 @@ const ELEMENTS_MAX_LENGTH = ROOM_SLIDE_MAX_LENGTH * 2;
 const UNSAFE =
   /^(SCRIPT|STYLE|TEMPLATE|IFRAME|FRAME|FRAMESET|OBJECT|EMBED|APPLET|LINK|META|BASE|TITLE|NOSCRIPT|FORM|PORTAL)$/;
 const SCRIPT_ADDRESS = /^[\s\u0000-\u001f]*(javascript|vbscript|data\s*:\s*text\/html)/i;
+/** What inline SVG in a pasted element may hold: drawing alone, nothing that loads, animates or holds a page. */
+const SVG_DRAWING = new Set([
+  "svg",
+  "g",
+  "path",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "rect",
+  "text",
+  "tspan",
+  "title",
+  "desc",
+  "defs",
+  "lineargradient",
+  "radialgradient",
+  "stop",
+  "clippath",
+  "mask",
+  "pattern",
+  "marker",
+  "symbol",
+  "use",
+]);
+const CROPS = slideCropKit();
+
+/** Inline SVG kept to drawing and references to its own parts; our media attributes checked. */
+function mediaChecked(el: Element) {
+  for (const node of [el, ...Array.from(el.querySelectorAll("*"))]) {
+    const drawn = node.closest("svg") !== null;
+    if (drawn && !SVG_DRAWING.has(node.tagName.toLowerCase())) {
+      node.remove();
+      continue;
+    }
+    for (const name of drawn ? node.getAttributeNames() : []) {
+      if (/^(xlink:)?href$/i.test(name) && !(node.getAttribute(name) ?? "").startsWith("#")) {
+        node.removeAttribute(name);
+      }
+    }
+    if (drawn && node.tagName.toLowerCase() === "use" && !node.hasAttribute("href")) {
+      if (!node.hasAttribute("xlink:href")) node.remove();
+    }
+    if (node.hasAttribute(ROOM_SLIDE_VIDEO_ATTR)) {
+      if (roomSlideVideoOf(node.getAttribute(ROOM_SLIDE_VIDEO_ATTR)) === null) {
+        node.removeAttribute(ROOM_SLIDE_VIDEO_ATTR);
+        node.removeAttribute(ROOM_SLIDE_VIDEO_AUTOPLAY_ATTR);
+      }
+    }
+    if (node.hasAttribute(CROPS.ATTR) && CROPS.parse(node.getAttribute(CROPS.ATTR)) === null) {
+      node.removeAttribute(CROPS.ATTR);
+    }
+  }
+}
 
 /**
  * A clip's elements, each one element with nothing that could run or reach beyond the slide.
@@ -54,6 +115,7 @@ function slideClipElements(items: ReadonlyArray<string>): Array<string> {
           }
         }
       }
+      mediaChecked(el);
       for (const chart of [el, ...Array.from(el.querySelectorAll("[data-tj-chart]"))]) {
         if (chart.hasAttribute("data-tj-chart")) chart.replaceChildren();
       }

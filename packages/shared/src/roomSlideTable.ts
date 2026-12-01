@@ -21,9 +21,12 @@ interface TableEl {
   readonly tHead?: unknown;
   readonly style?: { fontSize: string };
   innerHTML: string;
-  querySelectorAll(
-    selector: string,
-  ): ArrayLike<{ readonly tagName: string; readonly style?: { readonly width: string } }>;
+  querySelectorAll(selector: string): ArrayLike<{
+    readonly tagName: string;
+    readonly style?: { readonly width: string };
+    readonly textContent?: string | null;
+    readonly classList?: TableClasses;
+  }>;
 }
 
 export type RoomTableAlign = "left" | "center" | "right";
@@ -41,6 +44,10 @@ export interface RoomTable {
   /** Each column's share of the width in percent, or null for equal columns. */
   readonly widths: ReadonlyArray<number> | null;
   readonly aligns: ReadonlyArray<RoomTableAlign>;
+  /** What the table shows; it names the table for screen readers too. Empty for none. */
+  readonly caption?: string;
+  /** Whether the caption is shown on the slide, or only read out. */
+  readonly captionShown?: boolean;
 }
 
 /**
@@ -62,6 +69,11 @@ export function roomSlideTableKit() {
     `.tj-hs thead tr{background:var(--tj-surface)}.tj-hs thead th,.tj-ha thead th{border-color:transparent}` +
     `.tj-ha thead tr{background:var(--tj-accent);color:var(--tj-accent-ink)}` +
     `${T} .tj-ac{text-align:center}${T} .tj-ar{text-align:right}`;
+  const CAPTION_MAX = 300;
+  // Inline, so a table with no caption carries none of this.
+  const CAPTION_SHOWN = "text-align:left;padding:0 0 .5em;color:var(--tj-muted);font-size:.85em";
+  const CAPTION_READ_ONLY =
+    "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
   const OWN = ["tj-tb", "tj-ha", "tj-hs", "tj-st", "tj-ln"];
 
   const clampSize = (size: number) =>
@@ -136,7 +148,17 @@ export function roomSlideTableKit() {
         : `<colgroup>${fixed.widths.map((width) => `<col style="width:${width}%">`).join("")}</colgroup>`;
     const head = fixed.header ? `<thead>${row(first, "th")}</thead>` : "";
     const body = (fixed.header ? rest : fixed.cells).map((cells) => row(cells, "td")).join("");
-    return `<style>${css}</style>${cols}${head}<tbody>${body}</tbody>`;
+    const words = (fixed.caption ?? "")
+      .replace(/[\p{Cc}]+/gu, " ")
+      .trim()
+      .slice(0, CAPTION_MAX);
+    const caption =
+      words === ""
+        ? ""
+        : fixed.captionShown === false
+          ? `<caption class="tj-sr" style="${CAPTION_READ_ONLY}">${escape(words)}</caption>`
+          : `<caption style="${CAPTION_SHOWN}">${escape(words)}</caption>`;
+    return `${caption}<style>${css}</style>${cols}${head}<tbody>${body}</tbody>`;
   };
 
   /** A new table for a slide, about as wide as its columns need; the editor places it. */
@@ -345,6 +367,7 @@ export function roomSlideTableKit() {
           ? "right"
           : "left",
     );
+    const caption = Array.from(el.querySelectorAll(":scope > caption"))[0];
     const own = el.style === undefined ? NaN : parseFloat(el.style.fontSize);
     const computed = (
       globalThis as { getComputedStyle?: (el: unknown) => { readonly fontSize: string } }
@@ -362,6 +385,12 @@ export function roomSlideTableKit() {
       size: Number.isFinite(own) ? own : parseFloat(computed?.(el).fontSize ?? "") || SIZE,
       widths: widths.length > 0 && widths.every(Number.isFinite) ? widths : null,
       aligns,
+      ...(caption === undefined || (caption.textContent ?? "").trim() === ""
+        ? {}
+        : {
+            caption: (caption.textContent ?? "").trim().slice(0, CAPTION_MAX),
+            captionShown: caption.classList?.contains("tj-sr") !== true,
+          }),
     });
   };
   /** Puts a model into a table element, keeping the element's other classes and styles. */

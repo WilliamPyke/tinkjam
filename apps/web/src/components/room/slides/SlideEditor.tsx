@@ -59,6 +59,8 @@ import {
 } from "./slideAnimate.logic";
 import { SlideChartTool, SlideTableTool } from "./SlideBlockTools";
 import { SlidePollTool, slidePollChange } from "./SlidePollDesign";
+import { SlideIconTool } from "./SlideIconTool";
+import { SlideVideoTool } from "./SlideVideoTool";
 import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
 import {
   SLIDE_EDIT_MARGIN,
@@ -1458,6 +1460,28 @@ export function SlideEditor({
                       },
                     ]
                   : []),
+                {
+                  key: "icon",
+                  render: (done: () => void) => (
+                    <SlideIconTool
+                      onInsert={(html) => {
+                        insertImage(html);
+                        done();
+                      }}
+                    />
+                  ),
+                },
+                {
+                  key: "video",
+                  render: (done: () => void) => (
+                    <SlideVideoTool
+                      onInsert={(html) => {
+                        insertImage(html);
+                        done();
+                      }}
+                    />
+                  ),
+                },
                 ...(commenting.link === undefined
                   ? []
                   : [

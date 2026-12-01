@@ -80,6 +80,13 @@ describe("roomSlideTableKit", () => {
     );
     expect(inner).not.toContain("<colgroup>");
     expect(kit.inner({ ...table, header: false })).not.toContain("<th");
+    expect(kit.inner({ ...table, caption: " Costs <2024>\n", captionShown: true })).toMatch(
+      /^<caption style="[^"]*">Costs &lt;2024&gt;<\/caption><style>/,
+    );
+    expect(kit.inner({ ...table, caption: "Costs", captionShown: false })).toMatch(
+      /^<caption class="tj-sr" style="position:absolute;[^"]*">Costs<\/caption>/,
+    );
+    expect(kit.inner({ ...table, caption: "  ", captionShown: true })).not.toContain("<caption");
     expect(kit.tsv(table)).toBe("Name\tCost\nTea & cake\t4");
     expect(kit.html(table)).toMatch(
       /^<table data-tj-name="Table" class="tj-tb tj-ln" style="position:absolute;/,

@@ -101,11 +101,25 @@ describe("the slide clipboard", () => {
       items: [
         "<script>alert(1)</script>",
         '<div onclick="steal()" style="left:0"><iframe src="https://evil.example"></iframe><a href=" javascript:alert(1)">a</a><style>body{display:none}</style>ok</div>',
+        '<svg data-tj-icon="check" viewBox="0 0 24 24"><path d="M1 1"/><foreignObject><div>x</div></foreignObject><animate attributeName="href" to="javascript:alert(1)"/><set attributeName="onclick" to="alert(1)"/><use href="https://evil.example/x.svg#a"/><use href="#a"/><image href="https://evil.example/x.png"/><a href="https://evil.example"><path d="M2 2"/></a></svg>',
+        '<div data-tj-video="iframe:https://evil.example" data-tj-autoplay=""><img src="https://i.ytimg.com/vi/x/hqdefault.jpg" alt=""></div>',
+        '<div data-tj-video="youtube:dQw4w9WgXcQ" data-tj-autoplay="" role="img" aria-label="Launch film"></div>',
+        '<div data-tj-crop="0 0 9 9"><img src="https://a.example/p.png" alt="Team"></div>',
+        '<div data-tj-crop="0.1 0 0.5 1"><img src="https://a.example/p.png" alt="Team"></div>',
       ],
     });
     expect(slideClipRead({ custom: hostile, html: "" })).toEqual({
       kind: "elements",
-      items: ['<div style="left:0"><a>a</a>ok</div>'],
+      items: [
+        '<div style="left:0"><a>a</a>ok</div>',
+        '<svg data-tj-icon="check" viewBox="0 0 24 24"><path d="M1 1"></path><use href="#a"></use></svg>',
+        '<div><img src="https://i.ytimg.com/vi/x/hqdefault.jpg" alt=""></div>',
+        expect.stringMatching(
+          /^<div data-tj-video="youtube:dQw4w9WgXcQ" data-tj-autoplay="" role="img" aria-label="Launch film"><div style=[^>]*><\/div><img src="https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/hqdefault\.jpg"/,
+        ),
+        '<div><img src="https://a.example/p.png" alt="Team"></div>',
+        '<div data-tj-crop="0.1 0 0.5 1"><img src="https://a.example/p.png" alt="Team"></div>',
+      ],
     });
     const notSlides = JSON.stringify({ tinkjam: 1, kind: "slides", items: ["<p>Hi</p>"] });
     expect(slideClipRead({ custom: notSlides, html: "" })).toBeNull();
@@ -273,6 +287,7 @@ const SELECTED: SlideSelection = {
   line: null,
   table: null,
   chart: null,
+  media: null,
   locked: false,
   hidden: false,
   background: "",

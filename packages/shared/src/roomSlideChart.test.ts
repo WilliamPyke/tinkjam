@@ -52,12 +52,19 @@ describe("roomSlideChartKit", () => {
     expect(read?.values).toBe(false);
     expect(kit.fromText("{nope")).toBeNull();
     expect(kit.fromText(kit.attr(chart({ title: "T" })))).toEqual(chart({ title: "T" }));
+    expect(kit.parse({ ...chart({}), alt: "  " })).not.toHaveProperty("alt");
+    expect(kit.parse({ ...chart({}), alt: 7 })).not.toHaveProperty("alt");
+    expect(kit.parse({ ...chart({}), alt: "x".repeat(900) })?.alt).toHaveLength(500);
   });
 
   it("draws a bar for each value, in theme colours, with its text escaped", () => {
     const svg = kit.svg(chart({ title: 'Sales & "costs"', values: true }), 960, 600);
     expect(svg.match(/<rect x=/g)).toHaveLength(8 + 2);
     expect(svg).toContain("Sales &amp; &quot;costs&quot;");
+    expect(svg).toContain('aria-label="Sales &amp; &quot;costs&quot;"');
+    expect(kit.svg(chart({ title: "Sales", alt: "Sales <doubled>" }), 960, 600)).toContain(
+      'aria-label="Sales &lt;doubled&gt;"',
+    );
     expect(svg).toContain("fill:var(--tj-accent)");
     expect(svg).toContain("oklch(from var(--tj-accent)");
     expect(svg).not.toMatch(/#[0-9a-f]{6}/i);
@@ -102,13 +109,17 @@ describe("roomSlideChartKit", () => {
     expect(html.length).toBeLessThan(9_000);
   });
 
-  it("draws an agent's empty charts and styles its tables on the way in, once", () => {
+  it("draws an agent's empty charts and videos and styles its tables on the way in, once", () => {
     const data = kit.attr(kit.blank("line"));
-    const page = `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section><div data-tj-name="Chart" data-tj-chart='${data}' style="position:absolute;left:128px;top:300px;width:800px;height:500px"></div><table class="tj-tb tj-ln" style="position:absolute"><tr><td>a</td></tr></table><div data-tj-chart="{nope}"></div></section></body></html>`;
+    const page = `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section><div data-tj-name="Chart" data-tj-chart='${data}' style="position:absolute;left:128px;top:300px;width:800px;height:500px"></div><table class="tj-tb tj-ln" style="position:absolute"><tr><td>a</td></tr></table><div data-tj-chart="{nope}"></div><div data-tj-video="youtube:dQw4w9WgXcQ" style="position:absolute;width:960px;height:540px"></div><div data-tj-video="iframe:https://evil.example"></div></section></body></html>`;
     const filled = roomSlideBlocksFilled(page);
     expect(filled).toContain('<svg viewBox="0 0 800 500"');
     expect(filled).toContain('style="position:absolute"><style>.tj-tb{');
     expect(filled).toContain('<div data-tj-chart="{nope}"></div>');
+    expect(filled).toContain(
+      'height:540px"><div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div><img src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"',
+    );
+    expect(filled).toContain('<div data-tj-video="iframe:https://evil.example"></div>');
     expect(roomSlideBlocksFilled(filled)).toBe(filled);
     expect(roomReplySlide(page)?.body).toBe(filled);
   });

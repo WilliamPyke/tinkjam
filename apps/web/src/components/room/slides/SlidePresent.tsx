@@ -807,6 +807,7 @@ export function SlidePresent({
       laser={laserOn ? laser : followedLaser}
       cover={cover}
       progress={progressOn && place !== null ? place.progress : null}
+      videos
       onSettled={primary ? settled : undefined}
       onFrame={(message) => {
         if (primary || message.type === "key") framed(message, doc());

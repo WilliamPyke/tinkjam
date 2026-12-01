@@ -2,6 +2,7 @@ import type JSZip from "jszip";
 import { roomSlideTableKit, type RoomTableAlign } from "@t3tools/shared/roomSlideTable";
 import { BOARD_SLIDE_HEIGHT, BOARD_SLIDE_WIDTH } from "@t3tools/shared/roomSlides";
 
+import { type SlideCrop, slideCropKit } from "./slideCrop.logic";
 import { slideImageAddress } from "./slideEdit.logic";
 import { SLIDE_FONTS, SLIDE_FONT_LINKS, slideLinkAddress } from "./slideText.logic";
 import { slideThemeHead } from "./slideTheme.logic";
@@ -9,6 +10,8 @@ import { SLIDE_NOTES_MAX_LENGTH } from "./slideMotion.logic";
 
 // Everything here reads an untrusted file: text is escaped, colours are rebuilt from hex digits,
 // numbers are parsed, fonts come from our own list and links pass `slideLinkAddress`.
+
+const CROPS = slideCropKit();
 
 /** What could not come in as it was, said once per kind with the slides it was on. */
 export type PptxSimplified =
@@ -110,6 +113,8 @@ type PptxPart =
       readonly media: string;
       readonly alt: string;
       readonly crop: { readonly x: number; readonly y: number } | null;
+      /** The part of the picture the file shows, each 0 to 1, when it is cropped. */
+      readonly cut?: SlideCrop;
       readonly locked?: boolean;
     }
   | {
@@ -1186,6 +1191,16 @@ function readPic(
       l + t + r + b === 0
         ? null
         : { x: l + r === 0 ? 50 : (l / (l + r)) * 100, y: t + b === 0 ? 50 : (t / (t + b)) * 100 },
+    ...(l + t + r + b === 0
+      ? {}
+      : {
+          cut: {
+            x: l / 100_000,
+            y: t / 100_000,
+            w: 1 - (l + r) / 100_000,
+            h: 1 - (t + b) / 100_000,
+          },
+        }),
   });
 }
 
@@ -1570,7 +1585,18 @@ function partHtml(part: PptxPart, w: Writer, pictures: ReadonlyMap<string, strin
           : `object-fit:cover;object-position:${round(part.crop.x)}% ${round(part.crop.y)}%`,
         ...(transforms.length > 0 ? [`transform:${transforms.join(" ")}`] : []),
       ];
-      return `<img data-tj-name="${name}"${part.locked === true ? " data-tj-lock" : ""} src="${attr(src)}" alt="${attr(part.alt)}" style="${attr(css.join(";"))}">`;
+      const lock = part.locked === true ? " data-tj-lock" : "";
+      const cut = CROPS.parse(part.cut === undefined ? null : CROPS.attr(part.cut));
+      if (cut !== null) {
+        // The crop as the editor keeps it: the whole picture in a box, stretched as the file has it.
+        const inside = CROPS.imageStyle(
+          { x: -cut.x / cut.w, y: -cut.y / cut.h, w: 1 / cut.w, h: 1 / cut.h },
+          { w: 1, h: 1 },
+        );
+        const box = [placeCss(w, part.box), "margin:0", "overflow:hidden", ...css.slice(3)];
+        return `<div data-tj-name="${name}"${lock} ${CROPS.ATTR}="${CROPS.attr(cut)}" style="${attr(box.join(";"))}"><img src="${attr(src)}" alt="${attr(part.alt)}" style="position:absolute;left:${inside.left};top:${inside.top};width:${inside.width};height:${inside.height};max-width:none;max-height:none;margin:0;object-fit:fill"></div>`;
+      }
+      return `<img data-tj-name="${name}"${lock} src="${attr(src)}" alt="${attr(part.alt)}" style="${attr(css.join(";"))}">`;
     }
     case "line": {
       const stroke = Math.max(1, w.px(part.line.width));

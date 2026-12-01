@@ -9,8 +9,10 @@ import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBl
 import { type SlidePoll, slidePollFromText } from "./slidePoll.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
 import { slideClipKit } from "./slideClipKit";
+import { slideCropKit } from "./slideCrop.logic";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePromptsHidden, slideTypedLines } from "./slideLines";
+import { slideMediaFrame } from "./slideMediaFrame";
 import { type SlideKeep, slideElementsMerged } from "./slideMerge.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
@@ -159,7 +161,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -346,6 +348,8 @@ export type SlideElementKind =
   | "table"
   | "chart"
   | "poll"
+  | "icon"
+  | "video"
   | "other"
   | "many";
 export type SlideAlign = "left" | "center" | "right" | "justify";
@@ -410,6 +414,24 @@ export interface SlideSelection {
   readonly table: SlideTableState | null;
   readonly chart: RoomChart | null;
   readonly poll?: SlidePoll | null;
+  /** About a selected image, icon or video; null for anything else. */
+  readonly media: SlideMediaState | null;
+}
+
+/** What the Design panel shows of a selected image, icon or video. */
+export interface SlideMediaState {
+  /** Its description for screen readers; empty when it has none. */
+  readonly alt: string;
+  /** An image's crop: whether it can be cropped, is, and whether crop mode is on and how far in. */
+  readonly crop: {
+    readonly can: boolean;
+    readonly cropped: boolean;
+    readonly cropping: boolean;
+    readonly zoom: number;
+  } | null;
+  readonly shape: "rectangle" | "rounded" | "circle" | null;
+  /** A video's stored address (`roomSlideVideoOf` reads it) and whether it plays by itself. */
+  readonly video: { readonly address: string; readonly autoplay: boolean } | null;
 }
 
 export type SlideFrameMessage =
@@ -468,6 +490,8 @@ const KINDS: ReadonlyArray<SlideElementKind> = [
   "table",
   "chart",
   "poll",
+  "icon",
+  "video",
   "other",
   "many",
 ];
@@ -584,6 +608,31 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     table: slideTableStateOf(said.table),
     chart: slideChartOf(said.chart),
     ...(poll === null ? {} : { poll }),
+    media: mediaOf(said.media),
+  };
+}
+
+function mediaOf(value: unknown): SlideMediaState | null {
+  const said = recordOf(value);
+  if (said === null) return null;
+  const crop = recordOf(said.crop);
+  const video = recordOf(said.video);
+  return {
+    alt: typeof said.alt === "string" ? said.alt.slice(0, 1_000) : "",
+    crop:
+      crop === null
+        ? null
+        : {
+            can: crop.can === true,
+            cropped: crop.cropped === true,
+            cropping: crop.cropping === true,
+            zoom: numberIn(crop.zoom, 1, 5) ?? 1,
+          },
+    shape: oneOf(["rectangle", "rounded", "circle"] as const, said.shape),
+    video:
+      video === null || typeof video.address !== "string"
+        ? null
+        : { address: video.address.slice(0, 2_100), autoplay: video.autoplay === true },
   };
 }
 
@@ -692,7 +741,7 @@ export interface SlideLayer {
   readonly label: string;
   /** Whether `label` is a name someone gave it. */
   readonly named: boolean;
-  readonly kind: "text" | "image" | "line" | "group" | "shape";
+  readonly kind: "text" | "image" | "icon" | "video" | "line" | "group" | "shape";
   readonly locked: boolean;
   readonly hidden: boolean;
 }
@@ -720,11 +769,18 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
       ? "group"
       : el.hasAttribute("data-tj-line")
         ? "line"
-        : tag === "img" || tag === "picture" || tag === "video" || el.querySelector("img") !== null
-          ? "image"
-          : words !== "" && tag !== "svg"
-            ? "text"
-            : "shape";
+        : el.hasAttribute("data-tj-video")
+          ? "video"
+          : tag === "svg" && el.hasAttribute("data-tj-icon")
+            ? "icon"
+            : tag === "img" ||
+                tag === "picture" ||
+                tag === "video" ||
+                el.querySelector("img") !== null
+              ? "image"
+              : words !== "" && tag !== "svg"
+                ? "text"
+                : "shape";
     const fallback =
       kind === "group"
         ? "Group"
@@ -734,15 +790,19 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
             : "Arrow"
           : kind === "image"
             ? "Image"
-            : kind === "text"
-              ? words.length > LABEL_MAX_LENGTH
-                ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
-                : words
-              : tag === "svg"
-                ? "Shape"
-                : /^50%/.test((el as HTMLElement).style.borderRadius)
-                  ? "Ellipse"
-                  : "Rectangle";
+            : kind === "icon"
+              ? "Icon"
+              : kind === "video"
+                ? "Video"
+                : kind === "text"
+                  ? words.length > LABEL_MAX_LENGTH
+                    ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
+                    : words
+                  : tag === "svg"
+                    ? "Shape"
+                    : /^50%/.test((el as HTMLElement).style.borderRadius)
+                      ? "Ellipse"
+                      : "Rectangle";
     // Text a layout, agent or import named follows its words; a name the person typed stays.
     const shownName =
       name !== "" && (kind !== "text" || el.hasAttribute("data-tj-named")) ? name : "";

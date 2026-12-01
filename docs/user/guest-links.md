@@ -414,6 +414,22 @@ after they are made:
   board on Tinkjam: anyone who can open the board sees them, a copy of the board gets its own,
   and they are deleted with the board. On a board hosted on someone's computer, add images by
   their `https://` address instead.
+- To crop an image, double-click it or choose **Crop** in **Design**. Drag the picture to move it
+  under the frame, drag the frame's handles to change what shows, and use **Zoom** to go in.
+  Enter or **Done** keeps the crop, Esc drops it. The whole picture is kept, so you can crop again
+  later; **Reset crop** shows all of it. **Design** also gives a picture square corners, rounded
+  ones or a circle.
+- **Description** in **Design** says what an image, icon, chart or video shows, for people using a
+  screen reader; it also goes into PowerPoint downloads. Leave it empty for an image that is only
+  decoration. A table's **Caption** names it, shown above the table or only read out.
+- **Icon** adds a line icon: search by name or by what it shows. Icons take the slide's text
+  colour, or the one you pick in **Design**, and stay sharp at any size.
+- **Video** adds a YouTube, Vimeo or Loom video from its link, or a video file from its `.mp4` or
+  `.webm` address. On the board, in the editor and in downloads it shows as a picture; it plays
+  only in Present, where you click it to play, or turn on **Play when the slide appears** in
+  **Design**. It stops when the slide changes. People following a presentation each play the video
+  on their own screen, not in step with you. After playing a video, click the slide outside it
+  before using the arrow keys again.
 - **Table** adds a table of the rows and columns you pick. Click it, then click a cell: type to
   replace the cell, double-click or press Enter to edit it, Tab moves to the next cell (and adds a
   row after the last), and the arrow keys move between cells. Paste cells copied from Excel or
