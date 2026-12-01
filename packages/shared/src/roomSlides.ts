@@ -14,6 +14,7 @@ import {
   type RoomBoard,
   type RoomBoardNote,
   type RoomBoardSize,
+  type RoomSlideOutline,
   type RoomSlideStamps,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
@@ -590,30 +591,73 @@ export function boardSectionDeck(board: RoomBoard, sectionId: string): BoardDeck
   };
 }
 
+interface DeckPage {
+  readonly id: string;
+  readonly body: string;
+}
+
+/** What an ask about a deck shows its agent: some slides' pages, and every slide as a line. */
+interface RoomDeckAsk {
+  readonly title: string;
+  /** The pages shown, in deck order: the only slides the reply may change or remove. */
+  readonly slides: ReadonlyArray<DeckPage>;
+  /** Every slide in order as a line, when `slides` leaves some out; else empty. */
+  readonly outline: ReadonlyArray<RoomSlideOutline>;
+}
+
+/** A slide as one line of a deck's outline. */
+const roomSlideOutlineOf = (slide: DeckPage): RoomSlideOutline => ({
+  id: slide.id,
+  name: boardSlideTitle(slide.body).slice(0, 120),
+  words: plainText(/<body\b[^>]*>([\s\S]*)<\/body>/i.exec(slide.body)?.[1] ?? slide.body).slice(
+    0,
+    160,
+  ),
+});
+
 /**
- * A section asked about as a deck: its title and all its slides' pages in order, which the reply
- * rewrites. Undefined unless it is a section holding a slide. Never cut: an ask too long for
- * `roomDeckAskFits` is refused, since the reply removes the slides it leaves out.
+ * Which of a deck's pages an ask shows: those `focus` names when it names any in the deck, else
+ * all; in deck order, as many as one ask carries. When some are left out, every slide goes as a
+ * line too, so the agent knows the deck it changes part of.
+ */
+export function roomDeckAskOf(
+  slides: ReadonlyArray<DeckPage>,
+  focus?: ReadonlyArray<string>,
+): Pick<RoomDeckAsk, "slides" | "outline"> {
+  const wanted = new Set(focus ?? []);
+  const named = slides.filter((slide) => wanted.has(slide.id));
+  const asked = named.length > 0 ? named : slides;
+  const shown: Array<DeckPage> = [];
+  let total = 0;
+  for (const slide of asked) {
+    total += slide.body.length;
+    if (total > ROOM_DECK_ASK_MAX_LENGTH && shown.length > 0) break;
+    shown.push(slide);
+  }
+  return {
+    slides: shown,
+    outline: shown.length === slides.length ? [] : slides.map(roomSlideOutlineOf),
+  };
+}
+
+/**
+ * A section asked about as a deck: its title, the pages of the slides the ask is about (`focus`,
+ * else all of them, as many as fit) and the rest as lines. Undefined unless it is a section
+ * holding a slide.
  */
 export function roomDeckAsk(
   board: RoomBoard | undefined,
   noteId: string | undefined,
-):
-  | {
-      readonly title: string;
-      readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
-    }
-  | undefined {
+  focus?: ReadonlyArray<string>,
+): RoomDeckAsk | undefined {
   if (board === undefined || noteId === undefined) return undefined;
   const deck = boardSectionDeck(board, noteId);
   if (deck === undefined || deck.slides.length === 0) return undefined;
-  return {
-    title: deck.title,
-    slides: deck.slides.flatMap((slide) => {
-      const body = boardSlideBody(board, slide);
-      return body === undefined ? [] : [{ id: slide.id, body }];
-    }),
-  };
+  const pages = deck.slides.flatMap((slide) => {
+    const body = boardSlideBody(board, slide);
+    return body === undefined ? [] : [{ id: slide.id, body }];
+  });
+  return { title: deck.title, ...roomDeckAskOf(pages, focus) };
 }
 
 /** Whether a deck's slides fit in one ask, which shows the agent every one of them. */
@@ -633,19 +677,25 @@ export function roomReplySlide(page: string, id?: string): RoomArtifactSlide | u
 
 const SLIDE_FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})[ \t]*html(?:[ \t]+(.*))?$/i;
 const SLIDE_ID = /(?:^|\s)slide\s*=\s*["']?([^\s"']{1,64})/i;
+const SLIDE_AFTER = /(?:^|\s)after\s*=\s*["']?([^\s"']{1,64})/i;
+const SLIDE_REMOVE = /(?:^|\s)remove(?:\s|$)/i;
+/** A new slide's `after=` that puts it first in its deck. */
+const ROOM_SLIDE_FIRST = "start";
 
 /**
- * The slides a reply holds, in order: each ```html block holding a whole slide page, whose fence
- * line names the card it rewrites as `slide=<id>`; or the reply itself when it is one slide page.
- * Blocks that are not slide pages are left out. At most as many as a board holds slides, the rest
- * counted in `leftOut`. None: the reply fills an artifact as any other reply does.
+ * The slides a reply holds, in order: each ```html block of a whole slide page, its fence naming
+ * the card it rewrites (`slide=<id>`) or a new slide's place (`after=<id>`); else the reply itself
+ * when it is one page. `slide=<id> remove` lists the card in `removed`. At most a board's slides,
+ * the rest counted in `leftOut`. None: the reply fills an artifact as any other reply does.
  */
 export function roomReplySlides(reply: string): {
   readonly slides: ReadonlyArray<RoomArtifactSlide>;
   readonly leftOut: number;
+  readonly removed: ReadonlyArray<string>;
 } {
   const lines = reply.split(/\r?\n/);
   const slides: Array<RoomArtifactSlide> = [];
+  const removed: Array<string> = [];
   for (let start = 0; start < lines.length; start++) {
     const open = SLIDE_FENCE_OPEN.exec(lines[start] ?? "");
     const fence = open?.[1];
@@ -653,20 +703,75 @@ export function roomReplySlides(reply: string): {
     const close = new RegExp(`^ {0,3}\\${fence[0]}{${fence.length},}[ \t]*$`);
     let end = start + 1;
     while (end < lines.length && !close.test(lines[end] ?? "")) end++;
-    const slide = roomReplySlide(
-      lines.slice(start + 1, end).join("\n"),
-      SLIDE_ID.exec(open[2] ?? "")?.[1],
-    );
-    if (slide !== undefined) slides.push(slide);
+    const info = open[2] ?? "";
+    const id = SLIDE_ID.exec(info)?.[1];
+    const after = SLIDE_AFTER.exec(info)?.[1];
+    if (id !== undefined && SLIDE_REMOVE.test(info)) {
+      if (!removed.includes(id)) removed.push(id);
+    } else {
+      const slide = roomReplySlide(lines.slice(start + 1, end).join("\n"), id);
+      if (slide !== undefined) {
+        slides.push(id === undefined && after !== undefined ? { ...slide, after } : slide);
+      }
+    }
     start = end;
   }
-  if (slides.length === 0) {
+  if (slides.length === 0 && removed.length === 0) {
     const whole = roomReplySlide(reply);
     if (whole !== undefined) slides.push(whole);
   }
   return {
     slides: slides.slice(0, ROOM_BOARD_MAX_SLIDES),
     leftOut: Math.max(0, slides.length - ROOM_BOARD_MAX_SLIDES),
+    removed,
+  };
+}
+
+/**
+ * The slides of a finished reply as its turn posts them, for the ask that showed the agent
+ * `shown` with stamps `restored`. An ask for changes (`changes`) names in `slidesShown` only the
+ * slides the reply rewrites or removes, so the rest stay, on a board that knows the partial form
+ * or not; its stamps are those slides' alone.
+ */
+export function roomReplySlidesPosted(
+  reply: string,
+  ask: {
+    readonly shown?: ReadonlyArray<string> | undefined;
+    readonly restored?: RoomSlideStamps | undefined;
+    readonly changes?: boolean | undefined;
+  },
+): {
+  readonly slides?: ReadonlyArray<RoomArtifactSlide>;
+  readonly slidesLeftOut?: number;
+  readonly slidesShown?: ReadonlyArray<string>;
+  readonly slidesRestored?: RoomSlideStamps;
+  readonly slidesPartial?: true;
+} {
+  const { slides, leftOut, removed } = roomReplySlides(reply);
+  const shown = ask.shown;
+  const partial = ask.changes === true && shown !== undefined;
+  const asked = new Set(shown);
+  const touched = partial
+    ? [
+        ...new Set([
+          ...slides.flatMap((slide) =>
+            slide.id !== undefined && asked.has(slide.id) ? [slide.id] : [],
+          ),
+          ...removed.filter((id) => asked.has(id)),
+        ]),
+      ]
+    : shown;
+  const kept = new Set(touched);
+  const restored = partial ? ask.restored?.filter((stamp) => kept.has(stamp.id)) : ask.restored;
+  if (slides.length === 0 && !(partial && kept.size > 0)) {
+    return restored === undefined ? {} : { slidesRestored: restored };
+  }
+  return {
+    slides,
+    ...(leftOut === 0 ? {} : { slidesLeftOut: leftOut }),
+    ...(touched === undefined ? {} : { slidesShown: touched }),
+    ...(restored === undefined ? {} : { slidesRestored: restored }),
+    ...(partial ? { slidesPartial: true as const } : {}),
   };
 }
 
@@ -714,24 +819,44 @@ function roomSlideRestoredN(board: RoomBoard | undefined, id: string): number {
   return Math.max(note?.restored?.n ?? 0, roomArtifactSource(board, id)?.restored?.n ?? 0);
 }
 
-/** Cards `ids` with their restore stamps now, as an ask records the slides it showed. */
+/** A short hash of a slide's page, as an ask records the page it showed. */
+export const roomSlidePageHash = (body: string): string =>
+  `${hashOf(body, 0x811c9dc5)}${hashOf(body, 0x2f5bea)}`;
+
+/** Cards `ids` with their restore stamps and pages now, as an ask records the slides it showed. */
 export const roomSlideStamps = (
   board: RoomBoard | undefined,
   ids: ReadonlyArray<string>,
-): RoomSlideStamps => ids.map((id) => ({ id, n: roomSlideRestoredN(board, id) }));
+): RoomSlideStamps =>
+  ids.map((id) => {
+    const body = roomArtifactSource(board, id)?.artifact?.body;
+    return {
+      id,
+      n: roomSlideRestoredN(board, id),
+      ...(body === undefined ? {} : { h: roomSlidePageHash(body) }),
+    };
+  });
 
-/** Of the slides an ask showed, those restored since. None for a reply without stamps. */
-export const roomSlidesRestoredSince = (
+/**
+ * Of the slides an ask showed, those restored or changed since: a reply written against the
+ * slides as they were is set aside rather than written over either. None for a reply without
+ * stamps; a stamp without a page's hash, from an older ask, notices only restores.
+ */
+export const roomSlidesChangedSince = (
   board: RoomBoard,
   stamps: RoomSlideStamps | undefined,
 ): ReadonlyArray<string> =>
-  (stamps ?? []).flatMap((stamp) =>
-    roomSlideRestoredN(board, stamp.id) > stamp.n ? [stamp.id] : [],
-  );
+  (stamps ?? []).flatMap((stamp) => {
+    const body = roomArtifactSource(board, stamp.id)?.artifact?.body;
+    const restored = roomSlideRestoredN(board, stamp.id) > stamp.n;
+    const changed =
+      stamp.h !== undefined && body !== undefined && roomSlidePageHash(body) !== stamp.h;
+    return restored || changed ? [stamp.id] : [];
+  });
 
 /**
- * The board with cards `ids` saying that a reply was set aside because a restore came after the
- * agent was shown them; the same board when they say so already.
+ * The board with cards `ids` saying that a reply was set aside because a restore or someone's
+ * change came after the agent was shown them; the same board when they say so already.
  */
 export function roomBoardWithReplySetAside(
   board: RoomBoard,
@@ -812,20 +937,23 @@ export function roomBoardWithSlides(
     readonly slidesLeftOut?: number | undefined;
     readonly slidesShown?: ReadonlyArray<string> | undefined;
     readonly slidesRestored?: RoomSlideStamps | undefined;
+    readonly slidesPartial?: true | undefined;
   },
   fill: SlideFill,
 ): RoomBoard {
   const slides = reply.slides;
+  // A reply of changes to a deck names the slides it removes, so it may write none.
+  const partial = reply.slidesPartial === true && reply.slidesShown !== undefined;
   const sameTurn = (version: Pick<RoomArtifactContent, "turnId" | "guestId"> | undefined) =>
     version?.turnId === fill.turnId && version.guestId === fill.guestId;
   if (
-    slides.length === 0 ||
+    (slides.length === 0 && !(partial && (reply.slidesShown?.length ?? 0) > 0)) ||
     board.notes.some((note) => sameTurn(note.artifact) || sameTurn(note.artifact?.previous))
   ) {
     return board;
   }
-  const restored = roomSlidesRestoredSince(board, reply.slidesRestored);
-  if (restored.length > 0) return roomBoardWithReplySetAside(board, restored, fill);
+  const changed = roomSlidesChangedSince(board, reply.slidesRestored);
+  if (changed.length > 0) return roomBoardWithReplySetAside(board, changed, fill);
   const asked = board.notes.find((note) => note.id === noteId);
   if (asked === undefined) return board;
   const deck = asked.section === true ? boardSectionDeck(board, asked.id) : undefined;
@@ -833,7 +961,8 @@ export function roomBoardWithSlides(
   if (deck === undefined && target === undefined) return board;
   // The card each reply slide writes, by the card on the board; undefined: a new card.
   const claims: Array<string | undefined> = slides.map(() => undefined);
-  // Reply slides that rewrite a slide the agent was shown and someone deleted or moved away since.
+  // Reply slides that rewrite a slide the agent was shown and someone deleted or moved away since,
+  // or, in a reply of changes, one it was not shown.
   const gone = new Set<number>();
   let removed: ReadonlyArray<string> = [];
   if (deck !== undefined) {
@@ -841,10 +970,11 @@ export function roomBoardWithSlides(
     // Only the slides the agent was shown are the reply's: any added since stay as they are.
     const asked = reply.slidesShown ?? ids;
     const shown = new Set(asked);
-    const named = slides.some((slide) => slide.id !== undefined && shown.has(slide.id));
+    const named = partial || slides.some((slide) => slide.id !== undefined && shown.has(slide.id));
     const taken = new Set<string>();
     slides.forEach((slide, index) => {
       const id = named ? slide.id : asked[index];
+      if (partial && id !== undefined && !shown.has(id)) gone.add(index);
       if (id === undefined || !shown.has(id) || taken.has(id)) return;
       taken.add(id);
       if (ids.includes(id)) claims[index] = id;
@@ -972,6 +1102,14 @@ export function roomBoardWithSlides(
   let made = 0;
   // Once one new slide has no room, those after it stay out too, so the deck keeps its order.
   let full = wrap && !wrapped;
+  // In a reply of changes, a new slide goes where its `after=` says, else after the block before
+  // it, else at the deck's end.
+  const placedAfter = (slide: RoomArtifactSlide): string | undefined => {
+    if (!partial || slide.after === undefined || deck?.sectionId === undefined) return undefined;
+    const now = boardSectionDeck(next, deck.sectionId)?.slides ?? [];
+    if (slide.after === ROOM_SLIDE_FIRST) return now[0]?.id;
+    return now.some((one) => one.id === slide.after) ? slide.after : undefined;
+  };
   slides.forEach((slide, index) => {
     const claim = claims[index];
     if (gone.has(index)) return;
@@ -979,7 +1117,8 @@ export function roomBoardWithSlides(
       if (next.notes.some((note) => note.id === claim)) before = claim;
       return;
     }
-    const anchor = before ?? anchorOf();
+    const after = placedAfter(slide);
+    const anchor = after ?? before ?? (partial ? undefined : anchorOf());
     const into =
       anchor !== undefined
         ? boardDeckOf(next, anchor)
@@ -1010,8 +1149,10 @@ export function roomBoardWithSlides(
       return;
     }
     next = withSectionSize(withMoves(added, spot.moves), spot.grow);
-    // A slide before every slide the reply kept goes before the first of them.
-    if (before === undefined && anchor !== undefined) {
+    // A slide before every slide the reply kept goes before the first of them; one placed first
+    // goes before the deck's first.
+    const first = slide.after === ROOM_SLIDE_FIRST && after !== undefined;
+    if (first || (after === undefined && before === undefined && anchor !== undefined)) {
       const now = boardDeckOf(next, id);
       next = withMoves(
         next,
@@ -1029,9 +1170,10 @@ export function roomBoardWithSlides(
   if (wrapped && made === 0) {
     next = { ...next, notes: next.notes.filter((note) => note.id !== sectionId) };
   }
-  // Nothing fit: the board stays as it was, as an artifact's reply with no room leaves it.
+  // Nothing fit: the board stays as it was, as an artifact's reply with no room leaves it; a reply
+  // of changes still removes the slides it names.
   const first = written[0];
-  if (first === undefined) return board;
+  if (first === undefined) return partial && removed.length > 0 ? next : board;
   if (leftOut === 0) return next;
   return {
     ...next,
@@ -1077,6 +1219,7 @@ function withSlideWritten(
 export function roomArtifactRead(
   board: RoomBoard | undefined,
   noteId: string,
+  focus?: ReadonlyArray<string>,
 ): RoomArtifactRead | undefined {
   const note = roomArtifactSource(board, noteId);
   if (note !== undefined) {
@@ -1086,7 +1229,7 @@ export function roomArtifactRead(
       slidesRestored: roomSlideStamps(board, [noteId]),
     };
   }
-  const deck = roomDeckAsk(board, noteId);
+  const deck = roomDeckAsk(board, noteId, focus);
   return deck === undefined
     ? undefined
     : {
@@ -1096,5 +1239,14 @@ export function roomArtifactRead(
           board,
           deck.slides.map((slide) => slide.id),
         ),
+        ...(deck.outline.length === 0 ? {} : { outline: deck.outline }),
       };
 }
+
+/** The ids an ask's `slides` address parameter names, as a board host reads them. */
+export const roomAskSlidesParam = (param: string | null | undefined): ReadonlyArray<string> =>
+  (param ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "" && id.length <= 64)
+    .slice(0, ROOM_BOARD_MAX_SLIDES);

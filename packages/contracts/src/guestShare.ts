@@ -382,7 +382,12 @@ export const ROOM_BOARD_MAX_SLIDES = 200;
  * comes back after one of them was restored is set aside instead of written over the restore.
  */
 export const RoomSlideStamps = Schema.Array(
-  Schema.Struct({ id: RoomBoardNoteId, n: NonNegativeInt }),
+  Schema.Struct({
+    id: RoomBoardNoteId,
+    n: NonNegativeInt,
+    /** A hash of the page shown: a reply that would write over a later page is set aside too. */
+    h: Schema.optional(Schema.String.check(Schema.isMaxLength(32))),
+  }),
 ).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES));
 export type RoomSlideStamps = typeof RoomSlideStamps.Type;
 /**
@@ -403,6 +408,30 @@ export const ROOM_TURN_POST_MAX_BYTES = 256 * 1024 + ROOM_SLIDE_MAX_LENGTH * 6;
 export const ROOM_DECK_ASK_MAX_LENGTH = 150_000;
 export const ROOM_DECK_TOO_LONG =
   "This deck is too long for an agent to rewrite at once. Ask about one slide at a time, or move some slides into a section of their own.";
+
+/** A slide an ask shows only as a line, its page left out: its id, its name and its first words. */
+export const RoomSlideOutline = Schema.Struct({
+  id: RoomBoardNoteId,
+  name: Schema.String.check(Schema.isMaxLength(120)),
+  words: Schema.String.check(Schema.isMaxLength(160)),
+});
+export type RoomSlideOutline = typeof RoomSlideOutline.Type;
+export const ROOM_SLIDE_PART_MAX_LENGTH = 80;
+/**
+ * What an ask about slides is about, from what the person had in front of them: some of a deck's
+ * slides, or some parts of one slide, named as the slide names them.
+ */
+export const RoomAskFocus = Schema.Struct({
+  slides: Schema.optional(
+    Schema.Array(RoomBoardNoteId).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
+  parts: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(ROOM_SLIDE_PART_MAX_LENGTH))).check(
+      Schema.isMaxLength(20),
+    ),
+  ),
+});
+export type RoomAskFocus = typeof RoomAskFocus.Type;
 
 const ROOM_SLIDE_META = /<meta\b[^>]*>/gi;
 const roomHtmlAttribute = (tag: string, name: string): string | undefined => {
@@ -538,6 +567,8 @@ export const RoomArtifactSlide = Schema.Struct({
   id: Schema.optional(RoomBoardNoteId),
   body: RoomArtifactContent.fields.body,
   truncated: Schema.optional(Schema.Literal(true)),
+  /** A new slide of a reply that changes part of a deck: the slide it goes after. */
+  after: Schema.optional(RoomBoardNoteId),
 });
 export type RoomArtifactSlide = typeof RoomArtifactSlide.Type;
 
@@ -556,6 +587,11 @@ export const RoomArtifactSlidesFields = {
   ),
   /** The slides the ask showed, with their restore stamps then. Absent: an older helper's reply. */
   slidesRestored: Schema.optional(RoomSlideStamps),
+  /**
+   * The reply changes part of a deck: `slidesShown` names only the slides it rewrites or removes,
+   * and the deck's others stay. Absent: an older helper's reply.
+   */
+  slidesPartial: Schema.optional(Schema.Literal(true)),
 };
 
 export const ROOM_BOARD_MAX_CODE_WINDOWS = 6;
@@ -865,7 +901,8 @@ export const RoomBoardNote = Schema.Struct({
   restored: Schema.optional(RoomSlideRestore),
   /**
    * An agent's reply to an ask about this slide or its deck, not written because the slide was
-   * restored after the agent was shown it. No board change sets it; a later version outdates it.
+   * restored or changed after the agent was shown it. No board change sets it; a later version
+   * outdates it.
    */
   replySetAside: Schema.optional(
     Schema.Struct({
@@ -2556,6 +2593,10 @@ export const RoomArtifactRead = Schema.Struct({
   ),
   /** The slides read, with their restore stamps. Absent from an older board. */
   slidesRestored: Schema.optional(RoomSlideStamps),
+  /** The deck's other slides, whose pages `deck` leaves out, in order. */
+  outline: Schema.optional(
+    Schema.Array(RoomSlideOutline).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
 });
 export type RoomArtifactRead = typeof RoomArtifactRead.Type;
 

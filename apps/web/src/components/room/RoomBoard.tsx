@@ -385,7 +385,7 @@ import {
   BOARD_ASK_NEW_BOX,
   boardAskCards,
   boardAskDeck,
-  boardAskDeckRefusal,
+  boardAskDeckNote,
   boardAskDefaultTarget,
   boardAskLines,
   boardAskSuggestions,
@@ -571,6 +571,7 @@ import {
   isBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
+import type { SlideAskAbout } from "./slides/slideAsk.logic";
 import { SlideCommentCount } from "./slides/SlideComments";
 import {
   boardWithSlideCommentSpots,
@@ -605,7 +606,12 @@ import { useSlideExport } from "./slides/SlideExport";
 import { useSlideImport } from "./slides/SlideImport";
 import { SLIDE_IMPORT_ACCEPT, deckFileOf, draggingDeck } from "./slides/slideImport.logic";
 import type { SlideExportKind } from "./slides/slideExport.logic";
-import { isOwnReplySetAside, RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
+import {
+  isOwnReplySetAside,
+  RoomSlideLive,
+  RoomSlideMeta,
+  SLIDE_REPLY_SET_ASIDE,
+} from "./RoomBoardArtifact";
 import { useBoardLiveFrames } from "./LiveFrames";
 
 const guestCardId = (guest: ThreadGuest) => roomBoardGuestCard(guest.id);
@@ -3982,11 +3988,32 @@ export function RoomBoard({
     moveNotesTo(boardDeckMoves(deck, slideId, toIndex));
   const slideEditorDeck = slideEditor === null ? undefined : deckOfOpen(slideEditor);
   const presentedDeck = presenting === null ? undefined : deckOfOpen(presenting);
+  // What the editor says of an agent on a slide: this person's reply set aside, or the latest
+  // version an agent's reply wrote over another, which one step takes back.
+  const slideAgentOf = (slide: RoomBoardNote): Pick<SlideEditorSlide, "agent" | "setAside"> => {
+    const source = roomArtifactSource(shown, slide.id) ?? slide;
+    const artifact = source.artifact;
+    if (isOwnReplySetAside(source.replySetAside, viewer, artifact?.updatedAt)) {
+      return { setAside: SLIDE_REPLY_SET_ASIDE };
+    }
+    if (artifact === undefined || artifact.byHand === true || artifact.previous === undefined) {
+      return {};
+    }
+    const who = boardAgentName(people, artifact.guestId);
+    return {
+      agent: {
+        who: who.charAt(0).toUpperCase() + who.slice(1),
+        before: artifact.previous.body,
+        undo: restoreOf(source),
+      },
+    };
+  };
   const deckSlides = (deck: BoardDeck): Array<SlideEditorSlide> =>
     deck.slides.map((slide) => ({
       id: slide.id,
       body: slideBodyOf(slide) ?? "",
       removable: isRoomCardOwnedBy(slide, viewer),
+      ...slideAgentOf(slide),
       ...(slide.restored === undefined
         ? {}
         : {
@@ -4759,6 +4786,9 @@ export function RoomBoard({
   const canAsk =
     (askCards.cards.length > 0 || askCards.artifact !== null || askDeck !== null) &&
     askTargets.length > 0;
+  // Whose agents are writing a slide, or its deck, now: as the slide's card says it.
+  const slideWriting = (noteId: string) =>
+    boardArtifactWriting(noteId, running, hasProgress ? null : ownerWritingArtifactId, people);
   // An ask whose cards went, or that this person may no longer send, closes and stays closed.
   if (asking !== null && !canAsk) setAsking(null);
   // With no agent of this person's here, Ask brings one first, with or without a selection.
@@ -4804,6 +4834,8 @@ export function RoomBoard({
     target: string,
     text: string,
     ask: Pick<BoardAsking, "refs" | "newBoxId">,
+    // An ask from the slide editor: the slide or deck it edits, not the board's selection.
+    about?: SlideAskAbout,
   ): Promise<boolean> => {
     if (onPromptBox === undefined || onChange === undefined) return false;
     const made = target === BOARD_ASK_NEW_BOX;
@@ -4811,10 +4843,14 @@ export function RoomBoard({
     const boxRef = boardBoxRef(boxId);
     // The box, its lines and then the prompt go in this order.
     const queue = made ? noteRef(boxId) : `ask:${boxId}`;
-    const edited = askCards.artifact;
+    const going = about === undefined ? askCards.cards : [];
+    const edited =
+      about === undefined
+        ? askCards.artifact
+        : (shown.notes.find((note) => note.id === about.artifactId) ?? null);
     const plan = boardAskLines(
       edges,
-      askCards.cards.map((card) => card.ref),
+      going.map((card) => card.ref),
       boxRef,
       ROOM_BOARD_MAX_EDGES,
       edited === null ? null : noteRef(edited.id),
@@ -4848,13 +4884,14 @@ export function RoomBoard({
       for (const line of lines) send({ kind: "edge", id: line.id }, line, queue);
     });
     await queueChange(queue, () => Promise.resolve(true));
-    const going = new Set(plan.going);
+    const lined = new Set(plan.going);
     // Else, as from the box's own prompt, the artifact the box already rewrites.
     const artifact = edited ?? (made ? null : (contexts.get(boxId)?.artifact ?? null));
     const sent = await onPromptBox(boxId, {
       text,
-      cards: askCards.cards.filter((card) => going.has(card.ref)),
-      artifactId: askDeck?.sectionId ?? artifact?.id ?? null,
+      cards: going.filter((card) => lined.has(card.ref)),
+      artifactId: about?.artifactId ?? askDeck?.sectionId ?? artifact?.id ?? null,
+      ...(about?.focus === undefined ? {} : { focus: about.focus }),
     }).catch(() => false);
     if (!sent) {
       withFlag(unrecorded, () => {
@@ -9160,6 +9197,32 @@ export function RoomBoard({
             }
             exportPanel={slideExport.panel}
             agents={agentsAtWork ? agentActivity.store : undefined}
+            ask={
+              askTargets.length === 0
+                ? undefined
+                : {
+                    targets: askTargets,
+                    initialTarget: boardAskDefaultTarget(askTargets, {
+                      selectedBoxes: [],
+                      lastUsed: lastBoardAskTarget(askKey),
+                    }),
+                    renderModel: renderBoxModel,
+                    sectionId: slideEditorDeck.sectionId,
+                    deckNote: boardAskDeckNote(shown, slideEditorDeck),
+                    send: (target, text, about, newBoxId) =>
+                      askAgent(
+                        target,
+                        text,
+                        { refs: new Set([noteRef(about.artifactId)]), newBoxId },
+                        about,
+                      ),
+                    writing: (slideId) =>
+                      slideWriting(slideId) ??
+                      (slideEditorDeck.sectionId === undefined
+                        ? null
+                        : slideWriting(slideEditorDeck.sectionId)),
+                  }
+            }
             onClose={() => setSlideEditor(null)}
           />
         )}
@@ -9274,7 +9337,7 @@ export function RoomBoard({
             left={askCards.left}
             artifactTitle={askDeck?.title ?? askCards.artifact?.text.trim() ?? null}
             deckSlides={askDeck?.slides.length}
-            refusal={boardAskDeckRefusal(shown, askDeck)}
+            note={boardAskDeckNote(shown, askDeck)}
             suggestions={boardAskSuggestions(
               askNotes.filter((note) =>
                 askCards.cards.some((card) => card.ref === noteRef(note.id)),

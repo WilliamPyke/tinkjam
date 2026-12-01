@@ -16,6 +16,7 @@ import {
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
   roomArtifactContextRecord,
+  roomArtifactInstruction,
   roomCardsContextRecord,
   roomCommentContextRecord,
   roomUpdatesContextRecord,
@@ -26,6 +27,7 @@ import {
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "./composerContextReferences.ts";
+import { roomReplySlides } from "./roomSlides.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
 
@@ -482,6 +484,59 @@ describe("provider projection", () => {
     expect(asked).toContain("a few sentences of plain prose");
     expect(asked).toContain("Only the first 1200 characters are posted.");
     expect(asked).not.toContain("share-1");
+  });
+
+  it("asks a deck for its changes alone, in the forms its reply is read in, pages only where shown", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    const deck = roomArtifactContextRecord({
+      batch: "ask-2",
+      shareId: GuestShareId.make("share-1"),
+      noteId: "deck-1",
+      title: "Q3",
+      current: undefined,
+      deck: [{ id: "b", body: page("Two") }],
+      outline: [
+        { id: "a", name: "One", words: "One" },
+        { id: "b", name: "Two", words: "Two" },
+      ],
+    });
+    expect([deck.changes, deck.label]).toEqual([true, 'Deck "Q3" (1 of 2 slides)']);
+    const told = roomArtifactInstruction(deck);
+    expect(told).toContain('Slide 1, id a, line only: "One" One');
+    expect(told).toContain(`Slide 2, id b:\n  ${page("Two")}`);
+    // Each form the instruction names is one the reply is read in.
+    const fences = [...told.matchAll(/opened (```html [^.(]+?)\s*[.(]/g)].map((m) =>
+      m[1]!.replace(/<[^>]+>/g, "b"),
+    );
+    expect(fences).toEqual(["```html slide=b", "```html after=b", "```html slide=b remove"]);
+    const reply = fences.flatMap((fence) => [fence, page("Two, shorter"), "```"]).join("\n");
+    expect(roomReplySlides(reply)).toMatchObject({
+      slides: [{ id: "b" }, { after: "b" }],
+      removed: ["b"],
+    });
+    // A slide asked about in part names the parts; a deck never carries them.
+    const slide = roomArtifactContextRecord({
+      batch: "ask-3",
+      shareId: GuestShareId.make("share-1"),
+      noteId: "b",
+      title: "",
+      current: page("Two"),
+      parts: ["Title", "Chart"],
+    });
+    expect(roomArtifactInstruction(slide)).toContain(
+      'parts of the slide, named by data-tj-name or by their words: "Title", "Chart". Change only those',
+    );
+    const both = roomArtifactContextRecord({
+      batch: "ask-4",
+      shareId: GuestShareId.make("share-1"),
+      noteId: "deck-1",
+      title: "Q3",
+      current: undefined,
+      deck: [{ id: "b", body: page("Two") }],
+      parts: ["Title"],
+    });
+    expect([both.parts, both.outline]).toEqual([undefined, undefined]);
   });
 
   it("marks duplicate identities unavailable instead of choosing one payload", () => {

@@ -567,20 +567,34 @@ Your agent can make and change slides. Choose **Ask an agent** on an artifact an
 ("make a 6-slide deck about our Q3 launch"), or pick **Make slides**. The first slide fills the
 artifact and the rest become slide cards after it, in order; an artifact outside every section
 gets a section around its new deck. Ask about one slide ("tighten this slide") and the reply
-replaces that slide; any extra slides in the reply go after it. To change a whole deck, select its
-section, or two or more of its slides, and ask ("make the whole deck shorter"): each slide is
-rewritten in place, new slides go where the reply puts them, and slides the reply leaves out are
-removed (only those you could remove yourself). Slides added to the deck after you asked, which
-the agent never saw, stay as they are, and a slide someone deleted meanwhile stays deleted. If
-someone restores an earlier version of the deck while your agent is working, its reply is not
-applied: for a deck, none of it when any slide it was shown was restored; for one slide, when that
-slide was. The slide and your agent box say so, and the reply stays readable in the box: ask again
-to apply it to the restored deck. A deck
-whose slides hold more than 150,000
-characters is too long to ask about whole: ask about one slide at a time, or move some slides into
-a section of their own. Slides agents write use the deck's theme, get its footer, logo and slide
-numbers, and open in the slide editor like any other, with any charts, tables, polls and videos
-they add. A slide cut short, or slides the board had no room for, are named on the slide.
+replaces that slide; any extra slides in the reply go after it. To change a deck, select its
+section, or two or more of its slides, and ask ("make the whole deck shorter"): the agent sends
+back only the slides it changes, adds or removes. Changed slides are rewritten in place, new
+slides go where it says, and the rest stay as they are. It can remove only slides it was shown,
+and only ones you could remove yourself. A deck whose slides hold more than 150,000 characters is
+shown to the agent as its first slides in full and every slide as one line; to change later
+slides, pick them and ask about those.
+
+You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
+what the ask is about: **This part** (what you have selected on the slide), **This slide**,
+**These slides** (the slides picked down the side or in **All slides**) or **Whole deck**. Write
+what you want, or pick a suggestion such as **Animate this slide** or **Make it interactive** to
+fill it in, choose which of your agent boxes takes it, and press Send. Nothing goes until you do.
+Your changes are saved first, so the agent sees the slide as you do. Agents can write everything
+the editor makes: speaker notes, builds, emphases and exits, transitions, Smart move, tables,
+charts, icons, videos, shapes, lines joining two things, backgrounds, polls and interactive
+pieces. They never see or write comments.
+
+While your agent works on a slide, the editor says so under it. If you or anyone else changes a
+slide the agent was shown before its reply lands, or restores an earlier version of the deck, the
+reply is not applied, so nothing you did is written over. The slide and your agent box say so, and
+the reply stays readable in the box: ask again to start from the slides as they are now. A slide
+someone deleted meanwhile stays deleted, and slides added after you asked stay as they are. When a
+reply has changed the slide you have open, the editor names what changed and offers **Undo
+agent's change**, which puts back the slide as it was before the reply, as **Restore previous**
+does on the board. Slides agents write use the deck's theme, get its footer, logo and slide
+numbers, and open in the slide editor like any other. A slide cut short, or slides the board had
+no room for, are named on the slide.
 
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
 it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. On a

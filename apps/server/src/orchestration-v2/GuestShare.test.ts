@@ -1356,7 +1356,7 @@ it.effect("sends a guest's message for an artifact with the card as this board h
     const plain = yield* sentOf("send-later");
     assert.deepEqual(plain?.context?.records, []);
 
-    // A deck is sent whole or not at all: one longer than an ask takes is refused, asked or sent.
+    // A deck longer than an ask takes goes with the pages that fit and every slide as a line.
     const slidePage = (fill: string) =>
       `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section>${fill}</section></body></html>`;
     const size = { w: 480, h: 305 };
@@ -1369,11 +1369,20 @@ it.effect("sends a guest's message for an artifact with the card as this board h
     yield* submit(deckAsk, "deck");
     const long = slidePage("x".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
     for (const id of ["s1", "s2"]) yield* board({ type: "artifact.write", noteId: id, body: long });
-    const send = yield* Effect.exit(sendGuestMessage(orchestrator, "send-deck", deckAsk));
-    assert.isTrue(Exit.isFailure(send));
-    assert.isUndefined(yield* sentOf("send-deck"));
-    const asked = yield* Effect.exit(submit(GuestMessageId.make("m:deck-long"), "deck"));
-    assert.isTrue(Exit.isFailure(asked));
+    yield* sendGuestMessage(orchestrator, "send-deck", deckAsk);
+    const deckRecord = (yield* sentOf("send-deck"))?.context?.records[0];
+    assert.equal(deckRecord?.kind, "room-artifact");
+    if (deckRecord?.kind === "room-artifact" && "deck" in deckRecord) {
+      assert.deepEqual(
+        deckRecord.deck?.map((slide) => slide.id),
+        ["s1"],
+      );
+      assert.deepEqual(
+        deckRecord.outline?.map((line) => line.id),
+        ["s1", "s2"],
+      );
+      assert.isTrue(deckRecord.changes);
+    }
     assert.equal(plain?.text, "Message from guest Sam, sent by the owner:\n\nMake it blue");
   }).pipe(Effect.provide(layerTest)),
 );

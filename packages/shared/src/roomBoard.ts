@@ -1348,6 +1348,8 @@ export function roomArtifactRequestOf(
       readonly shown?: ReadonlyArray<string>;
       /** The slides it showed, with their restore stamps then. Absent from an older client. */
       readonly restored?: NonNullable<RoomArtifactContextRecord["slidesRestored"]>;
+      /** The reply gives only the slides it changes. Absent from an older client. */
+      readonly changes?: true;
     }
   | undefined {
   for (const item of items) {
@@ -1361,6 +1363,7 @@ export function roomArtifactRequestOf(
         ...(record.boxId === undefined ? {} : { boxId: record.boxId }),
         ...(record.deck === undefined ? {} : { shown: record.deck.map((slide) => slide.id) }),
         ...(record.slidesRestored === undefined ? {} : { restored: record.slidesRestored }),
+        ...(record.deck !== undefined && record.changes === true ? { changes: true as const } : {}),
       };
     }
   }

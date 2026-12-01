@@ -78,6 +78,7 @@ import {
 import { boardOutline } from "@t3tools/shared/boardOutline";
 import { encodeBoardPreview } from "@t3tools/shared/boardPreview";
 import { EMPTY_ROOM_BOARD } from "@t3tools/shared/roomBoard";
+import { roomAskSlidesParam } from "@t3tools/shared/roomSlides";
 import { DurableObject } from "cloudflare:workers";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -1375,7 +1376,11 @@ export class BoardRoom extends DurableObject<Env> {
         const noteId = url.searchParams.get("note");
         if (!noteId) return failureResponse(roomFailure("bad_request"));
         if (!allow("read", UPDATES_RATE_LIMIT)) return tooFast();
-        const artifact = artifactFor(room, noteId);
+        const artifact = artifactFor(
+          room,
+          noteId,
+          roomAskSlidesParam(url.searchParams.get("slides")),
+        );
         return Result.isFailure(artifact)
           ? failureResponse(artifact.failure)
           : Response.json(artifact.success, { headers: NO_STORE });

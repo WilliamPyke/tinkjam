@@ -1,8 +1,11 @@
 import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { ROOM_SLIDE_LAYOUT_CSS, ROOM_SLIDE_THEME_HEAD } from "@t3tools/shared/roomSlideFormat";
+import { roomReplySlide } from "@t3tools/shared/roomSlides";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   SLIDE_EDIT_SOURCE,
+  type SlideElementKind,
   slideEditDocument,
   slideEditSection,
   slideFits,
@@ -885,5 +888,135 @@ describe("slideTextKit", () => {
     const last = kit.splitItem(next, kit.rangeAt(root, 15, 15));
     expect(kit.ownText(last)).toBe("");
     expect(last.querySelector("br")).not.toBeNull();
+  });
+});
+
+describe("a slide an agent writes as the format says", () => {
+  const at = (left: number, top: number, width: number, height?: number) =>
+    `position:absolute;left:${left}px;top:${top}px;width:${width}px${height === undefined ? "" : `;height:${height}px`}`;
+  const PARTS: ReadonlyArray<readonly [name: string, kind: SlideElementKind, html: string]> = [
+    [
+      "Title",
+      "text",
+      `<h1 data-tj-name="Title" class="tj-t" data-tj-build="rise" data-tj-step="1" data-tj-delay="200" style="${at(128, 96, 1200)}">Q3 launch</h1>`,
+    ],
+    [
+      "Points",
+      "text",
+      `<ul data-tj-name="Points" class="tj-list" data-tj-build="fade" data-tj-step="2" data-tj-exit="fade" data-tj-exit-step="4" style="${at(128, 260, 700)}"><li>Ship</li><li>Learn</li></ul>`,
+    ],
+    [
+      "Chart",
+      "chart",
+      `<div data-tj-name="Chart" data-tj-chart='{"type":"bar","labels":["Q1","Q2"],"series":[{"name":"Sales","values":[12,19]}]}' style="${at(900, 260, 600, 360)}"></div>`,
+    ],
+    [
+      "Table",
+      "table",
+      `<table data-tj-name="Table" class="tj-tb tj-ln tj-st" style="${at(128, 560, 600)};font-size:28px"><thead><tr><th>Team</th><th class="tj-ar">Score</th></tr></thead><tbody><tr><td>A</td><td class="tj-ar">3</td></tr></tbody></table>`,
+    ],
+    [
+      "Poll",
+      "poll",
+      `<div data-tj-name="Poll" data-tj-poll='{"id":"p1","question":"Lunch?","options":["Pizza","Soup"]}' style="${at(1520, 96, 320, 300)}"></div>`,
+    ],
+    [
+      "Video",
+      "video",
+      `<div data-tj-name="Video" data-tj-video="youtube:dQw4w9WgXcQ" style="${at(1520, 420, 320, 180)}"></div>`,
+    ],
+    [
+      "Star",
+      "icon",
+      `<svg data-tj-name="Star" data-tj-icon="star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="${at(1520, 640, 96, 96)};color:var(--tj-accent)"><path d="M12 2l3 7h7l-6 4 2 7-6-4-6 4 2-7-6-4h7z"/></svg>`,
+    ],
+    [
+      "Photo",
+      "image",
+      `<img data-tj-name="Photo" alt="The team" src="https://example.com/team.png" style="${at(760, 560, 240, 160)}">`,
+    ],
+    [
+      "Start",
+      "note",
+      `<div data-tj-name="Start" data-tj-id="start1" data-tj-shape="rounded" data-tj-emph="pulse" data-tj-emph-step="3" style="${at(1040, 560, 200, 120)};border-radius:24px;background:var(--tj-note-2)">Start</div>`,
+    ],
+    [
+      "Dot",
+      "shape",
+      `<div data-tj-name="Dot" data-tj-id="dot1" data-tj-shape="ellipse" style="${at(1300, 580, 80, 80)};border-radius:50%;background:var(--tj-accent)"></div>`,
+    ],
+    [
+      "Flow",
+      "line",
+      `<svg data-tj-line data-tj-name="Flow" data-tj-from="start1:right" data-tj-to="dot1:left" data-tj-head-b="arrow"></svg>`,
+    ],
+    [
+      "Acme",
+      "play",
+      `<div data-tj-name="Acme" data-tj-id="acme1" data-tj-play="connect" data-tj-label="Acme" data-tj-before="Drag the dot to us." data-tj-after="Connected." data-tj-port="right" style="${at(128, 800, 360)}"></div>`,
+    ],
+    [
+      "Total",
+      "play",
+      `<p data-tj-name="Total" data-tj-id="total1" data-tj-play="count" class="tj-n" data-tj-count-from="0" data-tj-count-to="1200" data-tj-prefix="$" style="${at(560, 820, 400)}"></p>`,
+    ],
+    [
+      "Next",
+      "text",
+      `<p data-tj-name="Next" class="tj-s" data-tj-do="show dot1 zoom; next" style="${at(1500, 960, 300)}">Next</p>`,
+    ],
+  ];
+  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="tinkjam" content="slide"><title data-tj-named>Everything</title><meta name="tinkjam-notes" content="Say hello.">${ROOM_SLIDE_THEME_HEAD}<style data-tj-layout>${ROOM_SLIDE_LAYOUT_CSS}</style></head><body><section data-tj-transition="smart" data-tj-advance="5000" style="background:linear-gradient(135deg,var(--tj-paper),var(--tj-note-3))">${PARTS.map(([, , html]) => html).join("")}</section></body></html>`;
+
+  const frameOf = (doc: string) => {
+    const frame = document.createElement("iframe");
+    frame.sandbox.add("allow-scripts");
+    frame.style.cssText = "width:960px;height:540px";
+    const heard: Array<NonNullable<ReturnType<typeof slideFrameMessage>>> = [];
+    const hear = (event: MessageEvent) => {
+      if (event.source !== frame.contentWindow) return;
+      const message = slideFrameMessage(event.data);
+      if (message !== null) heard.push(message);
+    };
+    window.addEventListener("message", hear);
+    const loaded = new Promise<void>((done) =>
+      frame.addEventListener("load", () => done(), { once: true }),
+    );
+    frame.srcdoc = doc;
+    document.body.append(frame);
+    return {
+      heard,
+      loaded,
+      say: (message: Record<string, unknown>) =>
+        frame.contentWindow?.postMessage({ source: SLIDE_EDIT_SOURCE, ...message }, "*"),
+      [Symbol.dispose]: () => {
+        window.removeEventListener("message", hear);
+        frame.remove();
+      },
+    };
+  };
+
+  it("keeps everything as it comes in, and the editor knows each part for what it is", async () => {
+    const slide = roomReplySlide(page);
+    expect(slide?.truncated).toBeUndefined();
+    const body = slide?.body ?? "";
+    expect(slideNameOf(body)).toBe("Everything");
+    expect(slideSkipped(body)).toBe(false);
+    expect(PARTS.filter(([name]) => !body.includes(`data-tj-name="${name}"`))).toEqual([]);
+    using frame = frameOf(slideEditDocument(body, "agentformat"));
+    await frame.loaded;
+    await vi.waitFor(() => expect(frame.heard.some((one) => one.type === "ready")).toBe(true));
+    const kinds: Array<string | null> = [];
+    for (const index of PARTS.keys()) {
+      frame.say({ type: "select", indexes: [index] });
+      const selection = await vi.waitFor(() => {
+        const last = frame.heard.findLast((one) => one.type === "selection");
+        const picked = last?.type === "selection" ? last.selection : null;
+        expect(picked?.indexes).toEqual([index]);
+        return picked;
+      });
+      kinds.push(selection?.kind ?? null);
+    }
+    expect(kinds).toEqual(PARTS.map(([, kind]) => kind));
   });
 });

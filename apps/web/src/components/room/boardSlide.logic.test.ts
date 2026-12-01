@@ -4,6 +4,7 @@ import {
   ROOM_SLIDE_LAYOUT_CSS,
   ROOM_SLIDE_THEME_HEAD,
 } from "@t3tools/shared/roomSlideFormat";
+import { roomSlidePlayKit } from "@t3tools/shared/roomSlidePlay";
 import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -27,7 +28,14 @@ import {
   slideWithoutFrames,
 } from "./boardSlide.logic";
 import { SLIDE_LAYOUTS, slideLayoutPage } from "./slides/slideLayouts";
-import { SLIDE_BUILDS, SLIDE_TRANSITIONS } from "./slides/slideMotion.logic";
+import { slideConnectorKit } from "./slides/slideConnector.logic";
+import {
+  SLIDE_BUILDS,
+  SLIDE_EMPHASES,
+  SLIDE_EXITS,
+  SLIDE_TRANSITIONS,
+} from "./slides/slideMotion.logic";
+import { slideShapeKit } from "./slides/slideShapes.logic";
 import { slideThemeHead } from "./slides/slideTheme.logic";
 
 const SLIDE = BOARD_SLIDE_CARD_SIZE;
@@ -444,10 +452,53 @@ describe("the slide format agents are given", () => {
       const found = new RegExp(`${attr}="([a-z-]+)" \\(or ([a-z, -]+)\\)`).exec(ROOM_SLIDE_FORMAT);
       return [found?.[1] ?? "", ...(found?.[2]?.split(", ") ?? [])];
     };
-    const builds: ReadonlyArray<string> = SLIDE_BUILDS.map((build) => build.value);
-    const transitions: ReadonlyArray<string> = SLIDE_TRANSITIONS.map((one) => one.value);
-    expect(listed("data-tj-build").filter((one) => !builds.includes(one))).toEqual([]);
-    expect(listed("data-tj-transition").filter((one) => !transitions.includes(one))).toEqual([]);
+    const values = (list: ReadonlyArray<{ readonly value: string }>) =>
+      list.map((one) => one.value);
+    const shapes = Object.keys(slideShapeKit().NAMES);
+    const plays: ReadonlyArray<string> = roomSlidePlayKit().KINDS;
+    for (const [attr, known] of [
+      ["data-tj-build", values(SLIDE_BUILDS)],
+      ["data-tj-emph", values(SLIDE_EMPHASES)],
+      ["data-tj-exit", values(SLIDE_EXITS)],
+      ["data-tj-transition", values(SLIDE_TRANSITIONS)],
+      ["data-tj-shape", shapes],
+    ] as const) {
+      expect(listed(attr), attr).not.toEqual([""]);
+      expect(
+        listed(attr).filter((one) => !known.includes(one)),
+        attr,
+      ).toEqual([]);
+    }
+    const lines = slideConnectorKit();
+    const words = (pattern: RegExp) => pattern.exec(ROOM_SLIDE_FORMAT)?.[1]?.split(/, | or /) ?? [];
+    expect(words(/sides ([a-z, ]+);/)).toEqual([...lines.SIDES]);
+    expect(words(/route ([a-z, ]+?);/)).toEqual([...lines.ROUTES]);
+    const heads: ReadonlyArray<string> = lines.HEADS;
+    expect(words(/-b ([a-z, ]+?);/).filter((one) => !heads.includes(one))).toEqual([]);
+    for (const [, kind] of ROOM_SLIDE_FORMAT.matchAll(/data-tj-play="([a-z]+)"/g)) {
+      expect(plays, kind).toContain(kind);
+    }
+    for (const [, kind] of ROOM_SLIDE_FORMAT.matchAll(/data-tj-dash="([a-z]+)"/g)) {
+      expect(lines.DASHES, kind).toContain(kind);
+    }
+  });
+
+  it("names only attributes the slide editor, Present or the board reads", () => {
+    const code = Object.values(
+      import.meta.glob(
+        [
+          "./slides/*.{ts,tsx}",
+          "!./slides/*.test.{ts,tsx}",
+          "../../../../../packages/shared/src/roomSlide*.ts",
+          "!../../../../../packages/shared/src/roomSlideFormat.ts",
+          "!../../../../../packages/shared/src/*.test.ts",
+        ],
+        { query: "?raw", import: "default", eager: true },
+      ),
+    ).join(" ");
+    const named = new Set(ROOM_SLIDE_FORMAT.match(/data-tj-[a-z]+(?:-[a-z]+)*/g) ?? []);
+    expect(named.size).toBeGreaterThan(40);
+    expect([...named].filter((name) => !code.includes(name))).toEqual([]);
   });
 });
 

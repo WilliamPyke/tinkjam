@@ -20,6 +20,7 @@ import {
   type RoomBoardNote,
 } from "@t3tools/contracts";
 import { roomBoardUsage } from "@t3tools/shared/roomBoard";
+import { roomSlidePageHash } from "@t3tools/shared/roomSlides";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -370,7 +371,7 @@ describe("a person's own machine on a cloud board", () => {
       body: page("One"),
     });
     const read = Result.getOrThrow(artifactFor(written, "s1"));
-    expect(read.slidesRestored).toEqual([{ id: "s1", n: 0 }]);
+    expect(read.slidesRestored).toEqual([{ id: "s1", n: 0, h: roomSlidePageHash(page("One")) }]);
     const ask = turn("run-4", {
       boxId: "box-ada",
       artifact: {

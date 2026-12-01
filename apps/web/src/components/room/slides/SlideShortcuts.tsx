@@ -33,6 +33,7 @@ const GROUPS: ReadonlyArray<{
       ["Delete", ["Delete"]],
       ["Undo, redo", ["Ctrl+Z", "Ctrl+Shift+Z"]],
       ["Group, ungroup", ["Ctrl+G", "Ctrl+Shift+G"]],
+      ["Ask an agent about it", ["A"]],
       ["Lock, hide", ["Ctrl+Shift+L", "Ctrl+Shift+H"]],
       ["Bring forward, send backward", ["Ctrl+]", "Ctrl+["]],
       ["Bring to front, send to back", ["Ctrl+Shift+]", "Ctrl+Shift+["]],

@@ -2,7 +2,12 @@ import * as Schema from "effect/Schema";
 
 import { GuestMessageId, ThreadId } from "./baseSchemas.ts";
 import { RoomBoardContextCard } from "./composerContext.ts";
-import { GUEST_MESSAGE_MAX_LENGTH, ROOM_DECK_TOO_LONG, RoomBoardNote } from "./guestShare.ts";
+import {
+  GUEST_MESSAGE_MAX_LENGTH,
+  ROOM_DECK_TOO_LONG,
+  RoomAskFocus,
+  RoomBoardNote,
+} from "./guestShare.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 /**
@@ -26,6 +31,8 @@ export const RoomBoxPromptInput = Schema.Struct({
   artifactUpdatedAt: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)))),
   /** The comment thread the reply is posted in. One not on the board is left out. */
   commentId: Schema.optional(RoomBoardNote.fields.id),
+  /** The slides of the deck, or the parts of the slide, the ask is about. */
+  focus: Schema.optional(RoomAskFocus),
   /** Absent: the box thread's own model, or the room thread's for a box prompted first. */
   modelSelection: Schema.optional(ModelSelection),
 });

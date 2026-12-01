@@ -381,6 +381,7 @@ export function ThreadRoomBoard({
           ? {}
           : { artifactUpdatedAt: artifact.artifact?.updatedAt ?? null }),
         ...(prompt.commentId === undefined ? {} : { commentId: prompt.commentId }),
+        ...(prompt.focus === undefined ? {} : { focus: prompt.focus }),
         ...(turn.modelSelection === undefined ? {} : { modelSelection: turn.modelSelection }),
       },
     });

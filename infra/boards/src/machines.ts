@@ -188,9 +188,10 @@ export const updatesFor = (room: CloudRoom, guestId: GuestId, after: string | nu
 export function artifactFor(
   room: CloudRoom,
   noteId: string,
+  slides?: ReadonlyArray<string>,
 ): Result.Result<RoomArtifactRead, RoomFailure> {
-  // An artifact, or a section of slides read as a deck.
-  const read = roomArtifactRead(room.board, noteId);
+  // An artifact, or a section of slides read as a deck: the slides asked about, or all that fit.
+  const read = roomArtifactRead(room.board, noteId, slides);
   return read === undefined ? Result.fail(roomFailure("artifact_gone")) : Result.succeed(read);
 }
 

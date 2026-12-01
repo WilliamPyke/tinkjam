@@ -49,7 +49,6 @@ import {
   roomArtifactRead,
   roomBoardWithSlides,
   roomDeckAsk,
-  roomDeckAskFits,
   roomSlideStamps,
 } from "@t3tools/shared/roomSlides";
 import {
@@ -521,7 +520,6 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.artifactGone);
       }
-      if (deckTooLong(share, command.artifactId)) return Result.fail(GUEST_FAILURE.deckTooLong);
       // The room thread's card is the owner's and takes guests' messages as it always has.
       if (command.boxId !== undefined && command.boxId !== ROOM_BOARD_ROOM_BOX) {
         const box = roomBoxOn(share, command.boxId);
@@ -837,6 +835,7 @@ export function decideGuestShareCommand(input: {
                   slidesLeftOut: command.slidesLeftOut,
                   slidesShown: command.slidesShown,
                   slidesRestored: command.slidesRestored,
+                  slidesPartial: command.slidesPartial,
                 },
                 fill,
               )
@@ -884,13 +883,6 @@ export function decideGuestShareCommand(input: {
   }
 }
 
-/** Whether `noteId` is a section whose slides are more than one ask gives an agent. */
-export const deckTooLong = (share: ThreadGuestShare, noteId: string | undefined): boolean => {
-  if (noteId === undefined || artifactOn(share, noteId) !== undefined) return false;
-  const deck = roomDeckAsk(share.board, noteId);
-  return deck !== undefined && !roomDeckAskFits(deck.slides);
-};
-
 /**
  * Marks a guest message sent. `text` names the guest, and whether the owner read it, so the agent
  * neither mistakes it for the owner's words nor runs a guest's slash command. `guest` lets clients
@@ -913,8 +905,6 @@ export function decideGuestMessageSend(input: {
   const share = input.thread.guestShare ?? null;
   if (share === null) return Result.fail("This thread has no guest link.");
   const message = share.messages.find((candidate) => candidate.id === input.guestMessageId);
-  // The deck may have grown since the guest asked; it is never sent cut short.
-  if (deckTooLong(share, message?.artifactId)) return Result.fail(GUEST_FAILURE.deckTooLong);
   const built = guestMessageForAgent(share, input.thread.id, input.guestMessageId, message);
   return Result.map(resolveMessage(share, input.guestMessageId, "sent"), (next) => ({
     thread: {
@@ -972,6 +962,7 @@ export function guestMessageForAgent(
               title: deck.title,
               current: undefined,
               deck: deck.slides,
+              outline: deck.outline,
               slidesRestored: roomSlideStamps(
                 share.board,
                 deck.slides.map((slide) => slide.id),

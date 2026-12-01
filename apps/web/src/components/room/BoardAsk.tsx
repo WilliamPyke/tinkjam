@@ -77,6 +77,7 @@ export function BoardAskPopover({
   artifactTitle,
   deckSlides,
   refusal = null,
+  note = null,
   suggestions,
   targets,
   initialTarget,
@@ -101,6 +102,8 @@ export function BoardAskPopover({
   readonly deckSlides?: number | undefined;
   /** Why this ask cannot be sent, said in it; nothing goes while it is set. */
   readonly refusal?: string | null;
+  /** What the agent will not be shown of it, said in it. */
+  readonly note?: string | null;
   readonly suggestions: ReadonlyArray<BoardAskSuggestion>;
   readonly targets: ReadonlyArray<BoardAskTarget>;
   readonly initialTarget: string;
@@ -211,6 +214,7 @@ export function BoardAskPopover({
               <ArrowUpIcon />
             </Button>
           </div>
+          {note === null ? null : <p className="text-2xs text-muted-foreground">{note}</p>}
           {refusal === null ? null : (
             <p role="alert" className="text-2xs text-error-foreground">
               {refusal}

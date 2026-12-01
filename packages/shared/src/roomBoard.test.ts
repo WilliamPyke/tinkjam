@@ -1880,6 +1880,13 @@ describe("roomArtifactRequestOf", () => {
     expect(
       roomArtifactRequestOf([message({ records: [{ ...record(shareId), deck }] })], shareId),
     ).toEqual({ noteId: "note:plan", shown: ["slide:b", "slide:a"] });
+    // An ask for a deck's changes says so, and its reply is read in that form.
+    expect(
+      roomArtifactRequestOf(
+        [message({ records: [{ ...record(shareId), deck, changes: true }] })],
+        shareId,
+      ),
+    ).toEqual({ noteId: "note:plan", shown: ["slide:b", "slide:a"], changes: true });
     // The comment thread a message asked its agent to answer, of this share only.
     const comment = (share: string) => ({
       version: 1,

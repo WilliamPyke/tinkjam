@@ -90,6 +90,80 @@ const addShape = async (name: string) => {
 };
 
 describe("SlideEditor", () => {
+  it("asks this person's agent about the part they picked only when they press Send, saved first", async () => {
+    const order: Array<string> = [];
+    const onWrite = vi.fn(() => {
+      order.push("saved");
+      return Promise.resolve(true);
+    });
+    const send = vi.fn(() => {
+      order.push("sent");
+      return Promise.resolve(true);
+    });
+    const ask = {
+      targets: [{ id: "box-1", label: "My agent" }],
+      initialTarget: "box-1",
+      renderModel: undefined,
+      sectionId: "deck",
+      deckNote: null,
+      send,
+      writing: () => null,
+    };
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, ask }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Ask an agent" }));
+    await expect
+      .element(page.getByRole("button", { name: "This part" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(page.getByRole("button", { name: "Tighten the words" }));
+    await expect
+      .element(page.getByRole("textbox", { name: "What to ask" }))
+      .toHaveValue("Tighten the words on the parts I picked, keeping what matters.");
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.slice(0, 3)).toEqual([
+      "box-1",
+      "Tighten the words on the parts I picked, keeping what matters.",
+      { artifactId: "one", slides: ["one"], focus: { parts: ["Big title"] } },
+    ]);
+    expect(order).toEqual(["saved", "sent"]);
+  });
+
+  it("says an agent is writing the slide, and takes an agent's change back in one press", async () => {
+    const undo = vi.fn();
+    const ask = {
+      targets: [{ id: "box-1", label: "My agent" }],
+      initialTarget: "box-1",
+      renderModel: undefined,
+      sectionId: "deck",
+      deckNote: null,
+      send: vi.fn(() => Promise.resolve(true)),
+      writing: (slideId: string) => (slideId === "one" ? "Your agent is writing…" : null),
+    };
+    const changed = [
+      { id: "one", body: FILLED, removable: true },
+      {
+        id: "two",
+        body: FILLED,
+        removable: true,
+        agent: { who: "Your agent", before: newBoardSlide(), undo },
+      },
+    ];
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ ask, slides: changed }));
+    await expect
+      .element(page.getByText(/^Your agent is writing… If you change this slide/))
+      .toBeVisible();
+    await screen.rerender(editor({ ask, slides: changed, slideId: "two" }));
+    await expect.element(page.getByText("Your agent changed “Big title”.")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Undo agent's change" }));
+    expect(undo).toHaveBeenCalledOnce();
+  });
+
   it("saves the slide with a Design change made to what was clicked", async () => {
     const onWrite = vi.fn();
     const onClose = vi.fn();

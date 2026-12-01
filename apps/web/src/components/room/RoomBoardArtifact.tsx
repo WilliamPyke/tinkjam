@@ -786,7 +786,7 @@ export function RoomSlideLive({
 }
 
 export const SLIDE_REPLY_SET_ASIDE =
-  "This deck was restored to an earlier version while your agent was working, so its reply was not applied.";
+  "These slides changed while your agent was working, so its reply was not applied. Ask again to start from them as they are now.";
 
 /**
  * Whether a reply set aside by a restore is `viewer`'s to hear about: their agent wrote it, or

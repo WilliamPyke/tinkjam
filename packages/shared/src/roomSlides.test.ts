@@ -20,8 +20,10 @@ import {
   roomArtifactRead,
   roomBoardWithSlides,
   roomDeckAsk,
-  roomDeckAskFits,
   roomReplySlides,
+  roomReplySlidesPosted,
+  roomSlidePageHash,
+  roomSlideStamps,
   roomTurnPostWithin,
 } from "./roomSlides.ts";
 import { roomBoardUsage } from "./roomBoard.ts";
@@ -91,17 +93,26 @@ describe("roomReplySlides", () => {
       "~~~~ HTML slide='b'",
       page("Two"),
       "~~~~",
-      "```html",
+      "```html after=b",
       page("Three"),
+      "```",
+      "```html slide=c remove",
       "```",
     ].join("\n");
     expect(roomReplySlides(text)).toEqual({
       slides: [
         { id: "a", body: page("One") },
         { id: "b", body: page("Two") },
-        { body: page("Three") },
+        { body: page("Three"), after: "b" },
       ],
       leftOut: 0,
+      removed: ["c"],
+    });
+    // A reply that only removes is not taken as a page of its own.
+    expect(roomReplySlides("```html slide=a remove\n```")).toEqual({
+      slides: [],
+      leftOut: 0,
+      removed: ["a"],
     });
   });
 
@@ -341,23 +352,108 @@ describe("roomBoardWithSlides", () => {
     expect(deckOrder(board)).toHaveLength(3);
   });
 
-  it("asks about a whole deck, and removes nothing from one too long to have been asked about", () => {
-    const long = page("Long", "l".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
+  it("shows a deck's pages that fit and every slide as a line, or the slides the ask is about", () => {
+    const whole = roomDeckAsk(deckBoard(), "deck");
+    expect(whole?.slides.map((s) => s.id)).toEqual(["a", "b", "c"]);
+    expect(whole?.outline).toEqual([]);
+    const long = (id: string) => page(id, "l".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
     const longDeck: RoomBoard = {
       ...deckBoard(),
       notes: deckBoard().notes.map((n) =>
         n.kind === "artifact"
-          ? { ...n, artifact: { body: long, turnId: "old", updatedAt: AT } }
+          ? { ...n, artifact: { body: long(n.id), turnId: "old", updatedAt: AT } }
           : n,
       ),
     };
     const asked = roomDeckAsk(longDeck, "deck");
-    expect(asked?.slides).toHaveLength(3);
-    expect(roomDeckAskFits(asked!.slides)).toBe(false);
-    expect(roomDeckAskFits(roomDeckAsk(deckBoard(), "deck")!.slides)).toBe(true);
+    expect(asked?.slides.map((s) => s.id)).toEqual(["a"]);
+    expect(asked?.outline.map((line) => [line.id, line.name])).toEqual([
+      ["a", "a"],
+      ["b", "b"],
+      ["c", "c"],
+    ]);
+    expect(asked?.outline[1]?.words.startsWith("b l")).toBe(true);
+    expect(asked?.outline[1]?.words.length).toBe(160);
+    // The slides the ask is about, as many as fit; unknown ids are no focus at all.
+    expect(roomDeckAsk(longDeck, "deck", ["c", "b"])?.slides.map((s) => s.id)).toEqual(["b"]);
+    expect(roomDeckAsk(deckBoard(), "deck", ["c"])?.slides.map((s) => s.id)).toEqual(["c"]);
+    expect(roomDeckAsk(deckBoard(), "deck", ["c"])?.outline).toHaveLength(3);
+    expect(roomDeckAsk(deckBoard(), "deck", ["gone"])?.outline).toEqual([]);
+    const read = roomArtifactRead(deckBoard(), "deck", ["b"]);
+    expect(read?.deck?.map((s) => s.id)).toEqual(["b"]);
+    expect(read?.slidesRestored?.map((stamp) => stamp.id)).toEqual(["b"]);
+    expect(read?.outline).toHaveLength(3);
+    // A reply that does not say which slides it was shown removes none.
     const board = roomBoardWithSlides(longDeck, "deck", reply({ id: "a", body: page("A2") }), fill);
     expect(titles(board, ["a"])).toEqual(["A2"]);
     expect(board.notes.filter((n) => n.kind === "artifact")).toHaveLength(3);
+  });
+
+  it("changes part of a deck: only the slides a reply of changes names, new ones where it says", () => {
+    // Asked about b and c of a, b, c and d; the reply rewrites c, removes b, adds two.
+    const board4 = boardOf(...deckBoard().notes, slide("d", 32, 72 + BOARD_SLIDE_CARD_SIZE.h + 24));
+    const text = [
+      "```html slide=c",
+      page("C2"),
+      "```",
+      "```html slide=b remove",
+      "```",
+      "```html after=a",
+      page("New after a"),
+      "```",
+      "```html after=start",
+      page("First"),
+      "```",
+      // It was not shown a's page, so it may not rewrite a.
+      "```html slide=a",
+      page("A2"),
+      "```",
+    ].join("\n");
+    const posted = roomReplySlidesPosted(text, {
+      shown: ["b", "c"],
+      restored: roomSlideStamps(board4, ["b", "c"]),
+      changes: true,
+    });
+    expect(posted.slidesShown).toEqual(["c", "b"]);
+    expect(posted.slidesPartial).toBe(true);
+    expect(posted.slidesRestored?.map((stamp) => stamp.id)).toEqual(["b", "c"]);
+    const board = roomBoardWithSlides(
+      board4,
+      "deck",
+      { slides: posted.slides ?? [], ...posted },
+      fill,
+    );
+    const order = boardSectionDeck(board, "deck")!.slides.map((n) => n.id);
+    expect(titles(board, order)).toEqual(["First", "a", "New after a", "C2", "d"]);
+    // A board that predates the partial form reads it as a reply shown only c and b.
+    const { slidesPartial: _, ...older } = posted;
+    const oldBoard = roomBoardWithSlides(
+      board4,
+      "deck",
+      { slides: older.slides ?? [], ...older },
+      fill,
+    );
+    const oldOrder = boardSectionDeck(oldBoard, "deck")!.slides.map((n) => n.id);
+    expect(
+      titles(
+        oldBoard,
+        oldOrder.filter((id) => ["a", "c", "d"].includes(id)),
+      ),
+    ).toEqual(["a", "C2", "d"]);
+    // Only removing still removes; one that changes nothing writes nothing.
+    const removing = roomReplySlidesPosted("```html slide=c remove\n```", {
+      shown: ["b", "c"],
+      changes: true,
+    });
+    const removed = roomBoardWithSlides(board4, "deck", { slides: [], ...removing }, fill);
+    expect(boardSectionDeck(removed, "deck")!.slides.map((n) => n.id)).toEqual(["a", "b", "d"]);
+    expect(roomReplySlidesPosted("Nothing to change.", { shown: ["b"], changes: true })).toEqual(
+      {},
+    );
+    // An ask from before the partial form keeps today's meaning: what is left out goes.
+    expect(
+      roomReplySlidesPosted(`\`\`\`html slide=c\n${page("C2")}\n\`\`\``, { shown: ["b", "c"] }),
+    ).toMatchObject({ slidesShown: ["b", "c"] });
   });
 
   it("gives new and rewritten slides the deck's footer, logo and numbers, unless they carry their own", () => {
@@ -516,9 +612,51 @@ describe("a reply after a restore", () => {
     ).toEqual(["B2"]);
   });
 
+  it("sets a reply aside when a slide it was shown changed since, and only one it touches", () => {
+    const shown = roomSlideStamps(deckBoard(), ["a", "b", "c"]);
+    // Someone edited b after the ask.
+    const edited: RoomBoard = {
+      ...deckBoard(),
+      notes: deckBoard().notes.map((n) =>
+        n.id === "b"
+          ? { ...n, artifact: { body: page("b edited"), turnId: "t", updatedAt: AT } }
+          : n,
+      ),
+    };
+    const content = { body: page("B2"), turnId: "turn-1", updatedAt: AT };
+    const one = roomBoardWithArtifactFilled(edited, "b", content, shown.slice(1, 2));
+    expect(titles(one, ["b"])).toEqual(["b edited"]);
+    expect(one.notes.find((n) => n.id === "b")?.replySetAside).toEqual({
+      turnId: "turn-1",
+      at: AT,
+    });
+    expect(
+      titles(roomBoardWithArtifactFilled(edited, "a", content, shown.slice(0, 1)), ["a"]),
+    ).toEqual(["B2"]);
+    // A reply of changes is judged by the slides it rewrites or removes.
+    const changes = (text: string) => {
+      const posted = roomReplySlidesPosted(text, {
+        shown: ["a", "b", "c"],
+        restored: shown,
+        changes: true,
+      });
+      return roomBoardWithSlides(edited, "deck", { slides: posted.slides ?? [], ...posted }, fill);
+    };
+    expect(
+      titles(changes(["```html slide=c", page("C2"), "```"].join("\n")), ["a", "b", "c"]),
+    ).toEqual(["a", "b edited", "C2"]);
+    const touching = changes("```html slide=b remove\n```");
+    expect(touching.notes.some((n) => n.id === "b")).toBe(true);
+    expect(touching.notes.find((n) => n.id === "b")?.replySetAside?.turnId).toBe("turn-1");
+  });
+
   it("reads each slide's stamp with the deck, and keeps them through a guest's post", () => {
-    expect(roomArtifactRead(asked, "deck")?.slidesRestored).toEqual(shownAt1);
-    expect(roomArtifactRead(deckBoard(), "a")?.slidesRestored).toEqual([{ id: "a", n: 0 }]);
+    expect(roomArtifactRead(asked, "deck")?.slidesRestored).toEqual(
+      shownAt1.map((stamp) => ({ ...stamp, h: roomSlidePageHash(page(stamp.id)) })),
+    );
+    expect(roomArtifactRead(deckBoard(), "a")?.slidesRestored).toEqual([
+      { id: "a", n: 0, h: roomSlidePageHash(page("a")) },
+    ]);
     const guest = GuestId.make("guest-1");
     const room = { guests: [], board: restoredAt(asked, ["a", "b", "c"]) };
     const request = guestTurnFromRequest(room, guest, {

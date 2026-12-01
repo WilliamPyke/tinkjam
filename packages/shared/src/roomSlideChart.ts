@@ -1,3 +1,4 @@
+import { roomSlideLinesFilled } from "./roomSlideLines.ts";
 import { roomSlidePlayFilled } from "./roomSlidePlay.ts";
 import { roomSlidePollKit, roomSlidePollOf } from "./roomSlidePoll.ts";
 import { roomSlideTableKit } from "./roomSlideTable.ts";
@@ -500,5 +501,5 @@ export function roomSlideBlocksFilled(page: string): string {
       const video = roomSlideVideoOf(double ?? single ?? null);
       return video === null ? whole : `<div${attrs}>${roomSlideVideoStill(video)}</div>`;
     });
-  return roomSlidePlayFilled(filled);
+  return roomSlideLinesFilled(roomSlidePlayFilled(filled));
 }

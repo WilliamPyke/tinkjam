@@ -19,6 +19,7 @@ import {
   roomBoardNoteRef,
   type RoomAgentActivity,
   type RoomArtifactContent,
+  type RoomAskFocus,
   type RoomBoard,
   type RoomBoardAgentTurn,
   type RoomBoardChange,
@@ -2343,6 +2344,8 @@ export interface BoardPrompt {
   readonly commentId?: string | undefined;
   /** The box whose model pick it runs on, when not its own: new boxes made together share one. */
   readonly modelOf?: string | undefined;
+  /** The slides of the deck, or the parts of the slide, an ask from the slide editor is about. */
+  readonly focus?: RoomAskFocus | undefined;
 }
 
 /** A note added to a composer's draft as a paragraph of its own. */

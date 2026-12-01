@@ -56,7 +56,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
-import { roomDeckAsk, roomDeckAskFits, roomSlideStamps } from "@t3tools/shared/roomSlides";
+import { roomDeckAsk, roomSlideStamps } from "@t3tools/shared/roomSlides";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -68,7 +68,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
-  deckTooLong,
   guestMessageForAgent,
   roomBoxContextRecord,
   roomPersonName,
@@ -498,10 +497,11 @@ const make = Effect.gen(function* () {
     ) {
       return yield* fail("artifact_changed");
     }
-    // A section of slides asked about is a deck: the reply rewrites its slides.
-    const deck = artifact === undefined ? roomDeckAsk(share.board, input.artifactId) : undefined;
-    // The reply removes the slides it leaves out, so the agent sees the whole deck or nothing.
-    if (deck !== undefined && !roomDeckAskFits(deck.slides)) return yield* fail("deck_too_long");
+    // A section of slides asked about is a deck: the reply changes the slides it was shown.
+    const deck =
+      artifact === undefined
+        ? roomDeckAsk(share.board, input.artifactId, input.focus?.slides)
+        : undefined;
     const comment = share.board?.notes.find(
       (note) => note.id === input.commentId && note.kind === "comment",
     );
@@ -518,6 +518,7 @@ const make = Effect.gen(function* () {
               title: deck.title,
               current: undefined,
               deck: deck.slides,
+              outline: deck.outline,
               slidesRestored: roomSlideStamps(
                 share.board,
                 deck.slides.map((slide) => slide.id),
@@ -536,6 +537,7 @@ const make = Effect.gen(function* () {
               title: artifact.text,
               current: artifact.artifact?.body,
               slidesRestored: roomSlideStamps(share.board, [artifact.id]),
+              ...(input.focus?.parts === undefined ? {} : { parts: input.focus.parts }),
               writer: yield* artifactWriter(share, artifact),
               threadId: room.id,
               boxId: input.boxId,
@@ -756,8 +758,6 @@ const make = Effect.gen(function* () {
       }
     }
     const attachments = message.attachments ?? [];
-    // The deck may have grown since the guest asked; it is never sent cut short.
-    if (deckTooLong(share, message.artifactId)) return yield* fail("deck_too_long");
     const box = guestBoxOf(share, message);
     if (box === undefined) return yield* sendInRoom(room.id, input, attachments, creationSource);
     const built = guestMessageForAgent(share, room.id, message.id, message, box.id);

@@ -880,6 +880,7 @@ function GuestThreadSession({
         cards: boardContextCards(view.board, view.guests, prompt.cards, view.ownerName),
         ...(prompt.artifactId === null ? {} : { artifactId: prompt.artifactId }),
         ...(prompt.commentId === undefined ? {} : { commentId: prompt.commentId }),
+        ...(prompt.focus === undefined ? {} : { focus: prompt.focus }),
         ...(turn.modelSelection === undefined ? {} : { modelSelection: turn.modelSelection }),
       },
     });

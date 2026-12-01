@@ -131,4 +131,23 @@ describe("roomSlideChartKit", () => {
     expect(roomSlideBlocksFilled(filled)).toBe(filled);
     expect(roomReplySlide(page)?.body).toBe(filled);
   });
+
+  it("draws an agent's empty line between the sides of the items it names, once", () => {
+    const box = (id: string, left: number) =>
+      `<div data-tj-id="${id}" style="position:absolute;left:${left}px;top:200px;width:300px;height:200px;background:var(--tj-note-1)">${id}</div>`;
+    const line = (from: string) =>
+      `<svg data-tj-line data-tj-name="Flow" data-tj-from="${from}:right" data-tj-to="beta2:left" data-tj-route="elbow" data-tj-head-b="arrow" data-tj-dash="dashed"></svg>`;
+    const page = `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section>${box("alpha1", 100)}${box("beta2", 800)}${line("alpha1")}${line("gone1")}</section></body></html>`;
+    const filled = roomSlideBlocksFilled(page);
+    // From alpha1's right side (400, 300) to beta2's left (800, 300), boxed with 24px around it.
+    expect(filled).toContain(
+      '<svg data-tj-line="" data-tj-name="Flow" data-tj-from="alpha1:right" data-tj-to="beta2:left" data-tj-route="elbow" data-tj-head-b="arrow" data-tj-dash="dashed" data-tj-ends="24 24 424 24" width="448" height="48" viewBox="0 0 448 48" style="position:absolute;left:376px;top:276px;width:448px;height:48px;overflow:visible">',
+    );
+    expect(filled).toContain('data-tj-stroke="" d="M24 24L224 24L224 24L409.6 24"');
+    expect(filled).toContain("stroke-dasharray:18 12");
+    expect(filled).toContain('<path data-tj-head="b" d="M424 24L400 34.8L400 13.2Z"');
+    // One naming an item that is not there stays as written, for the editor to deal with.
+    expect(filled).toContain(`${line("gone1")}</section>`);
+    expect(roomSlideBlocksFilled(filled)).toBe(filled);
+  });
 });

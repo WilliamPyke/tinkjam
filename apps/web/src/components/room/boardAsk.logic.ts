@@ -1,5 +1,4 @@
 import {
-  ROOM_DECK_TOO_LONG,
   type RoomBoard,
   type RoomBoardAgentTurn,
   type RoomBoardEdge,
@@ -75,12 +74,15 @@ export function boardAskDeck(
   return sections.size === 1 ? sectionDeck([...sections][0]) : null;
 }
 
-/** Why an ask cannot rewrite `deck`: its slides are more than one ask gives an agent. */
-export const boardAskDeckRefusal = (board: RoomBoard, deck: BoardDeck | null): string | null =>
+const BOARD_ASK_DECK_LONG =
+  "This deck is long, so the agent gets its first slides in full and the rest as one line each. To change later slides, pick them in the slide editor and ask about those.";
+
+/** What an ask about `deck` says when its slides are more than one ask shows an agent whole. */
+export const boardAskDeckNote = (board: RoomBoard, deck: BoardDeck | null): string | null =>
   deck === null ||
   roomDeckAskFits(deck.slides.map((slide) => ({ body: boardSlideBody(board, slide) ?? "" })))
     ? null
-    : ROOM_DECK_TOO_LONG;
+    : BOARD_ASK_DECK_LONG;
 
 export interface BoardAskSuggestion {
   readonly label: string;

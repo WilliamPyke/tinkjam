@@ -453,6 +453,8 @@ export class GuestShareService extends Context.Service<
     readonly roomArtifact: (
       roomToken: string,
       noteId: string,
+      /** For a deck: the slides an ask is about, whose pages it reads. */
+      slides?: ReadonlyArray<string>,
     ) => Effect.Effect<GuestSafe<RoomArtifactRead>, GuestShareAccessError>;
     /**
      * The board as the agent of the guest's own box `boxId` sees it, for their own machine.
@@ -1964,6 +1966,7 @@ const make = Effect.gen(function* () {
   const roomArtifact = Effect.fn("GuestShareService.roomArtifact")(function* (
     token: string,
     noteId: string,
+    slides?: ReadonlyArray<string>,
   ) {
     const { thread, share, guestId } = yield* authorize(token, "room");
     if (guestId === undefined) return yield* new GuestShareAccessError({ reason: "ended" });
@@ -1971,7 +1974,7 @@ const make = Effect.gen(function* () {
       return yield* new GuestShareAccessError({ reason: "too_fast" });
     }
     // An artifact, or a section of slides read as a deck.
-    const read = roomArtifactRead(share.board, noteId);
+    const read = roomArtifactRead(share.board, noteId, slides);
     if (read === undefined) return yield* new GuestShareAccessError({ reason: "artifact_gone" });
     const { redactor } = yield* redactorFor(thread);
     // The same cards the guest's board shows them.

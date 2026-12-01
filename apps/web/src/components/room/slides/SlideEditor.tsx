@@ -127,6 +127,8 @@ import {
   useEditPresence,
 } from "./liveEditing";
 import { EditorAgents, SlideAgentLayer, type SlideAgentsLink } from "./SlideAgents";
+import { SlideAgentStrip, SlideAskButton, type SlideAskLink } from "./SlideAsk";
+import { slideAskParts } from "./slideAsk.logic";
 import { slideClashNotice, slideElementContentChanged } from "./slideMerge.logic";
 import { slideClipboardOf, slideLookKept } from "./slideClipboard";
 import { SlideRail, type SlideRailSet } from "./SlideRail";
@@ -198,6 +200,12 @@ export interface SlideEditorSlide {
    * name of who restored (null: this person). A later one than the editor saw wins over its changes.
    */
   readonly restored?: { readonly n: number; readonly by: string | null } | undefined;
+  /** The page an agent's reply wrote over, while that reply is the slide's latest version. */
+  readonly agent?:
+    | { readonly who: string; readonly before: string; readonly undo: (() => void) | undefined }
+    | undefined;
+  /** Why this person's ask about the slide was not applied, while that is news. */
+  readonly setAside?: string | undefined;
 }
 
 export interface SlideEditorProps {
@@ -248,6 +256,8 @@ export interface SlideEditorProps {
   readonly draftsFor?: string | undefined;
   /** Agents' replies as they land on the deck's slides, where the board shows agents at work. */
   readonly agents?: SlideAgentsLink | undefined;
+  /** Asking this person's own agent about the slide or the deck. Absent where they cannot. */
+  readonly ask?: (SlideAskLink & { readonly sectionId: string | undefined }) | undefined;
 }
 
 const DRAFT_OFFER = "You had changes on this slide that were not saved. Restore them?";
@@ -386,6 +396,7 @@ export function SlideEditor({
   polls = false,
   draftsFor,
   agents,
+  ask,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Hears where the ghost for "move it here" was dragged, once.
@@ -414,6 +425,9 @@ export function SlideEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef(0);
   const [selection, setSelection] = useState<SlideSelection | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  // The agent note under the slide this person closed, by slide and the page it was about.
+  const [stripHidden, setStripHidden] = useState<string | null>(null);
   // The slides there were when this person asked for a new one, until the board adds it.
   const addingRef = useRef<ReadonlyArray<string> | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -454,7 +468,9 @@ export function SlideEditor({
     plan: SlidePreviewPlan;
   } | null>(null);
 
-  const stored = slides.find((slide) => slide.id === slideId)?.body;
+  const openSlide = slides.find((slide) => slide.id === slideId);
+  const stored = openSlide?.body;
+  const stripKey = `${slideId}|${stored?.length ?? 0}|${openSlide?.setAside ?? ""}`;
   const body = working?.slideId === slideId ? working.body : (stored ?? "");
   const restoreOf = (id: string) =>
     restoresRef.current?.get(id) ?? slides.find((slide) => slide.id === id)?.restored?.n ?? 0;
@@ -1023,6 +1039,7 @@ export function SlideEditor({
     else if (!mod && shift && (key === "R" || key === "r")) changeView({ rulers: !view.rulers });
     else if (mod && key === "'") changeView({ grid: view.grid === 0 ? 40 : 0 });
     else if (!mod && (key === "g" || key === "G")) slideSet.setSorting(!slideSet.sorting);
+    else if (!mod && (key === "a" || key === "A") && ask !== undefined) setAskOpen(true);
     else if (!mod && (key === "c" || key === "C") && comments !== undefined) {
       commenting.togglePlacing();
     } else return false;
@@ -1814,6 +1831,25 @@ export function SlideEditor({
               ]}
             />
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
+              {ask === undefined ? null : (
+                <SlideAskButton
+                  link={ask}
+                  place={{
+                    slideId,
+                    picked: slideSet.picked,
+                    deck: slides.map((slide) => slide.id),
+                    sectionId: ask.sectionId,
+                    parts:
+                      selection === null || selection.inGroup
+                        ? []
+                        : slideAskParts(layers, selection.indexes),
+                  }}
+                  open={askOpen}
+                  onOpenChange={setAskOpen}
+                  onBefore={flushed}
+                  onSent={() => setStripHidden(null)}
+                />
+              )}
               <EditorAgents agents={agents} slides={slides} onOpen={open} />
               <EditorPeople live={live} slides={slides} onOpen={open} />
               <SlideThemeMenu
@@ -2100,6 +2136,18 @@ export function SlideEditor({
                     </Button>
                   </div>
                 )}
+                <SlideAgentStrip
+                  writing={ask?.writing(slideId) ?? null}
+                  setAside={stripHidden === stripKey ? undefined : openSlide?.setAside}
+                  changed={
+                    openSlide?.agent === undefined ||
+                    stripHidden === stripKey ||
+                    stored === undefined
+                      ? undefined
+                      : { ...openSlide.agent, after: stored }
+                  }
+                  onDismiss={() => setStripHidden(stripKey)}
+                />
                 {notice === null ? null : (
                   <div
                     role="alert"

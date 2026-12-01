@@ -18,6 +18,8 @@ import {
   ROOM_SLIDE_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   RoomBoardNote,
+  RoomAskFocus,
+  RoomSlideOutline,
   RoomSlideStamps,
 } from "./guestShare.ts";
 
@@ -320,6 +322,14 @@ export const RoomArtifactContextRecord = Schema.Struct({
   ),
   /** The slides shown, `current` or `deck`, with their restore stamps then. */
   slidesRestored: Schema.optional(RoomSlideStamps),
+  /** For a deck: its other slides, as lines whose pages `deck` leaves out. */
+  outline: Schema.optional(
+    Schema.Array(RoomSlideOutline).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
+  /** For a deck: the reply gives only the slides it changes, adds or removes. */
+  changes: Schema.optional(Schema.Literal(true)),
+  /** For a slide: the parts the person picked, which the reply changes and nothing else. */
+  parts: RoomAskFocus.fields.parts,
   /** Who wrote `current`, as a card names its author. Absent when not known. */
   author: RoomBoardContextCard.fields.author,
   name: RoomBoardContextCard.fields.name,

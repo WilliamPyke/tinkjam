@@ -73,7 +73,11 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
-import { roomDeckAskFits, roomReplySlides, roomTurnPostWithin } from "@t3tools/shared/roomSlides";
+import {
+  roomDeckAskOf,
+  roomReplySlidesPosted,
+  roomTurnPostWithin,
+} from "@t3tools/shared/roomSlides";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -253,6 +257,7 @@ function artifactOfRun(
         readonly noteId: string;
         readonly shown?: ReadonlyArray<string>;
         readonly restored?: RoomSlideStamps;
+        readonly changes?: true;
       }
     | undefined,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
@@ -260,17 +265,16 @@ function artifactOfRun(
   const reply = request === undefined ? "" : roomRunReplyText(items);
   if (request === undefined || reply === "") return undefined;
   const { body, truncated } = roomArtifactBody(reply);
-  const { slides, leftOut } = roomReplySlides(reply);
+  const posted = roomReplySlidesPosted(reply, request);
   return {
     noteId: request.noteId,
     body,
     ...(truncated ? { truncated } : {}),
-    ...(slides.length === 0 ? {} : { slides }),
-    ...(leftOut === 0 ? {} : { slidesLeftOut: leftOut }),
-    ...(slides.length === 0 || request.shown === undefined
-      ? {}
-      : { slidesShown: [...request.shown] }),
-    ...(request.restored === undefined ? {} : { slidesRestored: [...request.restored] }),
+    ...(posted.slides === undefined ? {} : { slides: [...posted.slides] }),
+    ...(posted.slidesLeftOut === undefined ? {} : { slidesLeftOut: posted.slidesLeftOut }),
+    ...(posted.slidesShown === undefined ? {} : { slidesShown: [...posted.slidesShown] }),
+    ...(posted.slidesRestored === undefined ? {} : { slidesRestored: [...posted.slidesRestored] }),
+    ...(posted.slidesPartial === undefined ? {} : { slidesPartial: posted.slidesPartial }),
   };
 }
 
@@ -598,6 +602,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     link: ThreadRoomLink,
     artifactId: string,
+    focus?: ReadonlyArray<string>,
   ) {
     const url = sharedThreadRouteUrl(link.host, GUEST_ROOM_ARTIFACT_ROUTE);
     const token = yield* secrets
@@ -611,7 +616,10 @@ const make = Effect.gen(function* () {
       .execute(
         HttpClientRequest.get(url).pipe(
           HttpClientRequest.bearerToken(new TextDecoder().decode(token.value)),
-          HttpClientRequest.setUrlParams({ note: artifactId }),
+          HttpClientRequest.setUrlParams({
+            note: artifactId,
+            ...(focus === undefined || focus.length === 0 ? {} : { slides: focus.join(",") }),
+          }),
         ),
       )
       .pipe(
@@ -635,18 +643,34 @@ const make = Effect.gen(function* () {
     );
     // It goes to this user's agent, so nothing they cannot see comes along.
     const body = read.body === undefined ? "" : sanitizeLinkedPrompt(read.body).text;
-    const deck = read.deck?.map((slide) => ({
+    const whole = read.deck?.map((slide) => ({
       id: slide.id,
       body: sanitizeLinkedPrompt(slide.body).text,
     }));
+    // A room that predates asks about some slides sends them all: they are picked here.
+    const asked =
+      whole === undefined || read.outline !== undefined ? undefined : roomDeckAskOf(whole, focus);
+    const deck = asked?.slides ?? whole;
+    const outline = (asked?.outline ?? read.outline)?.map((line) => ({
+      id: line.id,
+      name: sanitizeLinkedPrompt(line.name).text,
+      words: sanitizeLinkedPrompt(line.words).text,
+    }));
+    const shownIds = new Set(deck?.map((slide) => slide.id));
     const artifact: RoomArtifactRead = {
       title: sanitizeLinkedPrompt(read.title).text.replace(/\s+/g, " "),
       ...(body === "" ? {} : { body }),
       ...(deck === undefined || deck.length === 0 ? {} : { deck }),
-      ...(read.slidesRestored === undefined ? {} : { slidesRestored: read.slidesRestored }),
+      ...(read.slidesRestored === undefined
+        ? {}
+        : {
+            slidesRestored:
+              deck === undefined
+                ? read.slidesRestored
+                : read.slidesRestored.filter((stamp) => shownIds.has(stamp.id)),
+          }),
+      ...(outline === undefined || outline.length === 0 ? {} : { outline }),
     };
-    // The reply removes the slides it leaves out, so the agent sees the whole deck or nothing.
-    if (deck !== undefined && !roomDeckAskFits(deck)) return yield* fail("deck_too_long");
     return artifact;
   }, Effect.scoped);
 
@@ -804,7 +828,7 @@ const make = Effect.gen(function* () {
     const artifact =
       input.artifactId === undefined
         ? null
-        : yield* readArtifact(joined.threadId, joined.link, input.artifactId);
+        : yield* readArtifact(joined.threadId, joined.link, input.artifactId, input.focus?.slides);
     const batch = yield* random.uuidV4().pipe(Effect.orDie);
     const cards = (input.cards ?? []).flatMap((card) => {
       const text = sanitizeLinkedPrompt(card.text).text;
@@ -822,6 +846,8 @@ const make = Effect.gen(function* () {
               title: artifact.title,
               current: artifact.body,
               ...(artifact.deck === undefined ? {} : { deck: artifact.deck }),
+              ...(artifact.outline === undefined ? {} : { outline: artifact.outline }),
+              ...(input.focus?.parts === undefined ? {} : { parts: input.focus.parts }),
               ...(artifact.slidesRestored === undefined
                 ? {}
                 : { slidesRestored: artifact.slidesRestored }),

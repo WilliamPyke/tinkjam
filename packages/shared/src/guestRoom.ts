@@ -57,7 +57,7 @@ import {
   roomBoardWithReplySetAside,
   roomBoardWithSlides,
   roomReplySlide,
-  roomSlidesRestoredSince,
+  roomSlidesChangedSince,
 } from "./roomSlides.ts";
 import { clip } from "./roomUpdates.ts";
 
@@ -128,8 +128,8 @@ export function roomBoardWithArtifactFilled(
   if (note === undefined || sameTurn(note.artifact) || sameTurn(note.artifact?.previous)) {
     return board;
   }
-  const restored = roomSlidesRestoredSince(board, shown);
-  if (restored.length > 0) return roomBoardWithReplySetAside(board, restored, content);
+  const changed = roomSlidesChangedSince(board, shown);
+  if (changed.length > 0) return roomBoardWithReplySetAside(board, changed, content);
   // Cut to what the board has room for, as a reply longer than one artifact holds is.
   const room =
     ROOM_BOARD_MAX_ARTIFACT_TOTAL - roomBoardUsage(board).shown + (note.artifact?.body.length ?? 0);
@@ -484,7 +484,13 @@ export function guestTurnFromRequest(
   const slides = posted?.slides?.flatMap((slide) => {
     const taken = roomReplySlide(sanitizeLinkedPrompt(slide.body).text, slide.id);
     if (taken === undefined) return [];
-    return [slide.truncated === true ? { ...taken, truncated: true as const } : taken];
+    return [
+      {
+        ...taken,
+        ...(slide.truncated === true ? { truncated: true as const } : {}),
+        ...(slide.after === undefined ? {} : { after: slide.after }),
+      },
+    ];
   });
   const artifact =
     posted === undefined || filled === undefined || filled.body === ""
@@ -493,10 +499,15 @@ export function guestTurnFromRequest(
           noteId: posted.noteId,
           body: filled.body,
           ...(posted.truncated === true || filled.truncated ? { truncated: true } : {}),
-          ...(slides === undefined || slides.length === 0 ? {} : { slides }),
+          // A reply of changes may only remove slides, and still go to the board.
+          ...(slides === undefined ||
+          (slides.length === 0 && (posted.slidesPartial !== true || !posted.slidesShown?.length))
+            ? {}
+            : { slides }),
           ...(posted.slidesLeftOut === undefined ? {} : { slidesLeftOut: posted.slidesLeftOut }),
           ...(posted.slidesShown === undefined ? {} : { slidesShown: posted.slidesShown }),
           ...(posted.slidesRestored === undefined ? {} : { slidesRestored: posted.slidesRestored }),
+          ...(posted.slidesPartial === true ? { slidesPartial: true as const } : {}),
         };
   // Like an artifact's, the answer is taken from the text again, and only from the guest's own
   // box, as their agent's; the board takes it only in a comment thread.

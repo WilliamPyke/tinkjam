@@ -14,6 +14,7 @@ import {
   GUEST_MESSAGE_MAX_LENGTH,
   ROOM_DECK_TOO_LONG,
   RoomArtifactRead,
+  RoomAskFocus,
   RoomBoardNote,
   RoomCodeDiffSummary,
   RoomCodePatchRequest,
@@ -99,6 +100,8 @@ export const SharedThreadPromptBoxInput = Schema.Struct({
   artifactId: Schema.optional(RoomBoardNote.fields.id),
   /** The comment thread the reply is posted in, which the room checks when it takes the turn. */
   commentId: Schema.optional(RoomBoardNote.fields.id),
+  /** The slides of the deck, or the parts of the slide, the ask is about. */
+  focus: Schema.optional(RoomAskFocus),
   /** Absent: the box thread's own model, or the joined thread's for a box prompted first. */
   modelSelection: Schema.optional(ModelSelection),
 });

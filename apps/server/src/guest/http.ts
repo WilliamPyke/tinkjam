@@ -64,6 +64,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "ef
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
+import { roomAskSlidesParam } from "@t3tools/shared/roomSlides";
 
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
@@ -461,10 +462,12 @@ const roomArtifactRoute = HttpRouter.add(
   GUEST_ROOM_ARTIFACT_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const noteId = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("note");
+    const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+    const noteId = params.get("note");
     if (!noteId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.roomArtifact(yield* bearerToken, noteId).pipe(
+    const slides = roomAskSlidesParam(params.get("slides"));
+    return yield* guestShares.roomArtifact(yield* bearerToken, noteId, slides).pipe(
       Effect.flatMap((result) =>
         encodeArtifact(result).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
