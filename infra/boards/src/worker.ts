@@ -68,6 +68,7 @@ import {
   GuestShareId,
   GuestTurnRequest,
   isCloudBoardViewCredential,
+  ROOM_BOARD_AGENT_CHANGE_MAX_BYTES,
   ROOM_TURN_POST_MAX_BYTES,
   RoomBoardAgentChangeRequest,
   RoomBoardChange,
@@ -421,7 +422,7 @@ const MACHINE_ROUTES: Readonly<Record<string, number>> = {
   [`GET ${GUEST_ROOM_UPDATES_ROUTE}`]: 0,
   [`GET ${GUEST_ROOM_ARTIFACT_ROUTE}`]: 0,
   [`GET ${GUEST_ROOM_BOARD_ROUTE}`]: 0,
-  [`POST ${GUEST_ROOM_BOARD_ROUTE}`]: 192 * 1024,
+  [`POST ${GUEST_ROOM_BOARD_ROUTE}`]: ROOM_BOARD_AGENT_CHANGE_MAX_BYTES,
 };
 
 const allowedOrigins = (env: Env) =>
@@ -1389,7 +1390,10 @@ export class BoardRoom extends DurableObject<Env> {
         const boxId = url.searchParams.get("box");
         if (!boxId) return failureResponse(roomFailure("bad_request"));
         if (!allow("agent", BOARD_AGENT_RATE_LIMIT)) return tooFast();
-        const view = boardFor(room, guest.id, boxId);
+        const slides = url.searchParams.has("slides")
+          ? roomAskSlidesParam(url.searchParams.get("slides"))
+          : undefined;
+        const view = boardFor(room, guest.id, boxId, slides);
         return Result.isFailure(view)
           ? failureResponse(view.failure)
           : Response.json(view.success, { headers: NO_STORE });

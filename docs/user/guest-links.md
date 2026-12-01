@@ -575,6 +575,11 @@ and only ones you could remove yourself. A deck whose slides hold more than 150,
 shown to the agent as its first slides in full and every slide as one line; to change later
 slides, pick them and ask about those.
 
+You can also ask an agent box in plain words, without picking anything: "make a 5-slide deck
+about our launch", "shorten the title on slide 2 of the Pitch deck", "put the Pitch deck's ask
+last". It reads the decks on its board and writes the slides there itself, as its own, and never
+removes one. If someone changed a slide since the agent read it, that slide is left as it is.
+
 You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
 what the ask is about: **This part** (what you have selected on the slide), **This slide**,
 **These slides** (the slides picked down the side or in **All slides**) or **Whole deck**. Write

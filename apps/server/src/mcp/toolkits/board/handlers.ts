@@ -23,14 +23,17 @@ const asCaller = Effect.fn("BoardTools.asCaller")(function* <A>(
 });
 
 const handlers = {
-  t3_board_read: McpToolAccess.readsAsCaller(() =>
-    asCaller((agent, threadId) => agent.read(threadId)),
+  t3_board_read: McpToolAccess.readsAsCaller((input) =>
+    asCaller((agent, threadId) => agent.read(threadId, input.slides)),
   ),
   t3_board_add: McpToolAccess.actsAsCaller((input) =>
     asCaller((agent, threadId) => agent.add(threadId, input)),
   ),
   t3_board_update: McpToolAccess.actsAsCaller((input) =>
     asCaller((agent, threadId) => agent.update(threadId, input)),
+  ),
+  t3_board_slides: McpToolAccess.actsAsCaller((input) =>
+    asCaller((agent, threadId) => agent.slides(threadId, input)),
   ),
   t3_board_arrange: McpToolAccess.actsAsCaller((input) =>
     asCaller((agent, threadId) => agent.arrange(threadId, input)),

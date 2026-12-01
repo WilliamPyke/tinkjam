@@ -36,6 +36,7 @@ export type T3McpToolSummaryAction =
   | "board-add"
   | "board-update"
   | "board-arrange"
+  | "board-slides"
   | "queue-list"
   | "queue-read"
   | "queue-edit"
@@ -303,6 +304,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_board_add: tool(["Add to", "Adding to", "Added to", "the board"], "board-add"),
   t3_board_update: tool(["Change", "Changing", "Changed", "the board"], "board-update"),
   t3_board_arrange: tool(["Arrange", "Arranging", "Arranged", "the board"], "board-arrange"),
+  t3_board_slides: tool(
+    ["Write slides on", "Writing slides on", "Wrote slides on", "the board"],
+    "board-slides",
+  ),
   t3_queue: tool(["Manage", "Managing", "Managed", "queued messages"], "queue-edit"),
   t3_pending_request: tool(
     ["Handle", "Handling", "Handled", "pending questions"],

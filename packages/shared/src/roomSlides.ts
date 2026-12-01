@@ -680,7 +680,7 @@ const SLIDE_ID = /(?:^|\s)slide\s*=\s*["']?([^\s"']{1,64})/i;
 const SLIDE_AFTER = /(?:^|\s)after\s*=\s*["']?([^\s"']{1,64})/i;
 const SLIDE_REMOVE = /(?:^|\s)remove(?:\s|$)/i;
 /** A new slide's `after=` that puts it first in its deck. */
-const ROOM_SLIDE_FIRST = "start";
+export const ROOM_SLIDE_FIRST = "start";
 
 /**
  * The slides a reply holds, in order: each ```html block of a whole slide page, its fence naming
@@ -924,6 +924,16 @@ const withSectionSize = (
 const SECTION_COLUMNS = 3;
 
 /**
+ * A slide an agent wrote, with the deck's footer, logo and numbers as the app gives a slide it
+ * makes, when it carries none of its own and has room for them.
+ */
+export function roomSlideFurnished(body: string, deckBodies: ReadonlyArray<string>): string {
+  if (headSpans(body).furniture.length > 0) return body;
+  const placed = slideFurnished(body, deckBodies);
+  return placed.length > ROOM_SLIDE_MAX_LENGTH ? body : placed;
+}
+
+/**
  * The board once a reply of slides is written into the artifact asked about (others go after it
  * in its deck), or into a section's deck (by id, else by place; slides it was shown and left out
  * are removed where this person may). Slides with no room are counted on the first written; a
@@ -1025,14 +1035,9 @@ export function roomBoardWithSlides(
     : (deck ?? boardDeckOf(board, asked.id)).slides.flatMap(
         (slide) => boardSlideBody(board, slide) ?? [],
       );
-  const furnished = (body: string) => {
-    if (headSpans(body).furniture.length > 0) return body;
-    const placed = slideFurnished(body, deckBodies);
-    return placed.length > ROOM_SLIDE_MAX_LENGTH ? body : placed;
-  };
   const contentOf = (slide: RoomArtifactSlide): RoomArtifactContent => ({
     ...fill,
-    body: furnished(slide.body),
+    body: roomSlideFurnished(slide.body, deckBodies),
     ...(slide.truncated === true ? { truncated: true } : {}),
   });
   slides.forEach((slide, index) => {

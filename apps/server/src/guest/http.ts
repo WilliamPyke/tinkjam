@@ -28,6 +28,7 @@ import {
   GUEST_MESSAGE_MAX_ATTACHMENTS,
   GuestAgentActivityRequest,
   GuestCursorRequest,
+  ROOM_BOARD_AGENT_CHANGE_MAX_BYTES,
   ROOM_BOARD_CHANGE_MAX_BYTES,
   ROOM_TURN_POST_MAX_BYTES,
   GuestHandoff,
@@ -497,10 +498,12 @@ const roomBoardRoute = HttpRouter.add(
   GUEST_ROOM_BOARD_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const boxId = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("box");
+    const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+    const boxId = params.get("box");
     if (!boxId) return yield* badRequest;
+    const slides = params.has("slides") ? roomAskSlidesParam(params.get("slides")) : undefined;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.roomBoard(yield* bearerToken, boxId).pipe(
+    return yield* guestShares.roomBoard(yield* bearerToken, boxId, slides).pipe(
       Effect.flatMap((view) =>
         encodeBoardView(view).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
@@ -515,8 +518,6 @@ const roomBoardRoute = HttpRouter.add(
   }),
 );
 
-// Twenty cards of the longest text, in the widest characters, JSON-escaped.
-const BOARD_AGENT_MAX_BODY_BYTES = 192 * 1024;
 const decodeBoardAgentChange = Schema.decodeUnknownEffect(RoomBoardAgentChangeRequest);
 
 // Posted by the guest's own Tinkjam server when the agent of the guest's own box there calls a
@@ -526,7 +527,7 @@ const roomBoardChangeRoute = HttpRouter.add(
   GUEST_ROOM_BOARD_ROUTE,
   Effect.gen(function* () {
     const token = yield* bearerToken;
-    const body = yield* readJsonWithin(BOARD_AGENT_MAX_BODY_BYTES).pipe(
+    const body = yield* readJsonWithin(ROOM_BOARD_AGENT_CHANGE_MAX_BYTES).pipe(
       Effect.flatMap(decodeBoardAgentChange),
       Effect.option,
     );

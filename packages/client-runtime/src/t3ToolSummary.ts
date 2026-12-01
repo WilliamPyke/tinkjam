@@ -336,6 +336,9 @@ export function summarizeT3ToolCalls(
     case "board-arrange":
       label = phrase("Arranged", "arrange", `the board ${times}`);
       break;
+    case "board-slides":
+      label = phrase("Wrote slides on", "write slides on", `the board ${times}`);
+      break;
     case "worktree-list":
       label = phrase("Listed", "list", `workspace branches ${times}`);
       break;

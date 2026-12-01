@@ -5,8 +5,10 @@ import {
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_MIN_CARD_SIZE,
+  ROOM_BOARD_AGENT_PAGES_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
+  ROOM_SLIDE_MAX_LENGTH,
   ROOM_BOARD_THREAD_CARD,
   roomBoardCardRef,
   roomBoardNoteRef,
@@ -17,6 +19,7 @@ import {
   type RoomBoardAgentArrangeOp,
   type RoomBoardAgentArrangeResult,
   type RoomBoardAgentResult,
+  type RoomBoardAgentSlidesInput,
   type RoomBoardAgentUpdateInput,
   type RoomBoardAgentView,
   type RoomBoardAssignee,
@@ -38,6 +41,8 @@ import {
 import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 import {
   ROOM_BOARD_SECTION_SIZE,
+  roomArtifactChangeWithinLimits,
+  roomArtifactSource,
   roomBoardNoteOfRef,
   roomBoardNoteSize,
   roomBoxIdOfRef,
@@ -47,6 +52,23 @@ import {
   roomTaskStatus,
   roomWindowBoxId,
 } from "./roomBoard.ts";
+import {
+  ROOM_SLIDE_FIRST,
+  boardDeckMoves,
+  boardDeckOf,
+  boardDeckOrderMoves,
+  boardDeckSpot,
+  boardDecks,
+  boardSectionDeck,
+  boardSlideBody,
+  boardSlideTitle,
+  roomReplySlide,
+  roomSlideFurnished,
+  roomSlideStamps,
+  roomSlidesChangedSince,
+  type BoardDeck,
+  type BoardDeckMove,
+} from "./roomSlides.ts";
 
 export { roomBoardNoteSize } from "./roomBoard.ts";
 
@@ -383,6 +405,7 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
 export function roomBoardAgentView(
   target: RoomBoardAgentTarget,
   nameOf: (guestId: GuestId | undefined) => string | undefined,
+  slides?: ReadonlyArray<string>,
 ): RoomBoardAgentView {
   const person = (guestId: RoomBoardNote["guestId"]) =>
     nameOf(guestId) ?? (guestId === undefined ? "the owner" : "a guest");
@@ -436,6 +459,11 @@ export function roomBoardAgentView(
     cards: all.length - cards.length,
     lines: Math.max(0, lines.length - ROOM_BOARD_AGENT_VIEW_MAX_LINES),
   };
+  const decks = boardDecks(board).flatMap((deck) =>
+    deck.sectionId === undefined
+      ? []
+      : [{ id: deck.sectionId, title: deck.title, slides: deck.slides.map((slide) => slide.id) }],
+  );
   return {
     you: target.boxId,
     cards: [
@@ -456,10 +484,14 @@ export function roomBoardAgentView(
       ...cards.map((note) => {
         const section = sectionOf(board, note);
         const size = roomBoardNoteSize(note);
+        const slide = boardSlideBody(board, note);
         return {
           id: note.id,
           kind: note.section === true ? ("section" as const) : (note.kind ?? "note"),
-          text: note.text,
+          text:
+            slide === undefined || note.text.trim() !== ""
+              ? note.text
+              : boardSlideTitle(slide).slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
           by: by(note),
           ...(note.kind === "task"
             ? {
@@ -477,9 +509,12 @@ export function roomBoardAgentView(
           h: Math.round(size.h),
           ...(note.color === undefined ? {} : { color: note.color }),
           ...(note.kind === "link" && note.url !== undefined ? { url: note.url } : {}),
+          ...(slide === undefined ? {} : { slide: true as const }),
         };
       }),
     ],
+    ...(decks.length === 0 ? {} : { decks }),
+    ...(slides === undefined || slides.length === 0 ? {} : roomBoardAgentPages(board, slides)),
     lines: lines
       .slice(0, ROOM_BOARD_AGENT_VIEW_MAX_LINES)
       .map((edge) => ({ from: idOfRef(edge.from), to: idOfRef(edge.to) })),
@@ -1305,6 +1340,268 @@ export const roomBoardAgentArrange = Effect.fnUntraced(function* <E, R>(
       return [{ id: note.id, x: note.x, y: note.y, ...roomBoardNoteSize(note) }];
     }),
     renamed: [...renamed].map(([id, title]) => ({ id, title })),
+    ...(made.length === 0 ? {} : { sections: made }),
+    refused,
+  };
+  return result;
+});
+
+/** A slide's version as a read gives it and a rewrite passes back: its restores, and its page. */
+const slideVersionOf = (board: RoomBoard, id: string): string => {
+  const [stamp] = roomSlideStamps(board, [id]);
+  return `${stamp?.n ?? 0}.${stamp?.h ?? ""}`;
+};
+
+/**
+ * The pages of the slides `ids` names, in that order, as many as one read carries; the rest, and
+ * ids of no slide, as unread with why. Every page is read whole, speaker notes and all: a rewrite
+ * must keep what it does not change.
+ */
+function roomBoardAgentPages(
+  board: RoomBoard,
+  ids: ReadonlyArray<string>,
+): Pick<RoomBoardAgentView, "pages" | "unread"> {
+  const pages: Array<{ id: string; version: string; page: string }> = [];
+  const unread: Array<{ id: string; reason: string }> = [];
+  let total = 0;
+  for (const id of new Set(ids)) {
+    const note = board.notes.find((candidate) => candidate.id === id);
+    const page = note === undefined ? undefined : boardSlideBody(board, note);
+    if (page === undefined) {
+      unread.push({ id, reason: "No slide with this id is on the board." });
+      continue;
+    }
+    if (total + page.length > ROOM_BOARD_AGENT_PAGES_MAX_LENGTH && pages.length > 0) {
+      unread.push({ id, reason: "Left out to keep this answer short: read it in another call." });
+      continue;
+    }
+    total += page.length;
+    pages.push({ id, version: slideVersionOf(board, id), page });
+  }
+  return { pages, ...(unread.length === 0 ? {} : { unread }) };
+}
+
+const SLIDE_VERSION = /^(\d{1,9})\.([0-9a-z]{0,32})$/;
+const NOT_A_SLIDE =
+  'Not a slide page: write a whole HTML page with <meta name="tinkjam" content="slide"> in its <head>, as the slide format says.';
+const SLIDE_TOO_LONG = `This page is longer than a slide holds (${ROOM_SLIDE_MAX_LENGTH.toLocaleString("en-US")} characters). Make it shorter.`;
+const SLIDE_READ_FIRST =
+  "Read this slide with t3_board_read `slides` first, and pass the `version` it gave with its page.";
+const SLIDE_CHANGED =
+  "Someone changed this slide since you read it. Read it again and make your change to the page as it is now.";
+const NO_SLIDE = "No slide with this id is on the board. Read the board for the ids.";
+const NAME_THE_DECK =
+  "Name the deck with `deck`: a section's id or title, or a new title to start one.";
+
+/**
+ * Writes slides as the agent's: rewrites those it names by id, from the version it read, and adds
+ * new ones to a deck in place, starting the deck's section when its title is new; and reorders a
+ * deck. A slide passes the checks a reply's does. It never removes a slide, nor writes one that
+ * goes to another person's agent.
+ */
+export const roomBoardAgentSlides = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  input: RoomBoardAgentSlidesInput,
+) {
+  const done: Array<string> = [];
+  const refused: Array<{ readonly card: string; readonly reason: string }> = [];
+  const made: Array<{ readonly id: string; readonly title: string }> = [];
+  const refuse = (card: string, reason: string) => refused.push({ card, reason });
+  const put = (
+    noteId: string,
+    at: { readonly x: number; readonly y: number },
+    size?: RoomBoardSize,
+  ) =>
+    Effect.suspend(() => {
+      const note = target.board.notes.find((candidate) => candidate.id === noteId);
+      return note === undefined
+        ? Effect.succeed<string | undefined>(undefined)
+        : ops.apply({
+            type: "note.put",
+            noteId,
+            text: note.text,
+            x: at.x,
+            y: at.y,
+            ...(size === undefined ? {} : { size }),
+          });
+    });
+  const moveAll = Effect.fnUntraced(function* (moves: ReadonlyArray<BoardDeckMove>) {
+    for (const move of moves) {
+      const no = yield* put(move.noteId, move);
+      if (no !== undefined) return no;
+    }
+    return undefined;
+  });
+
+  let deckId: Result.Result<string, string> = Result.fail(NAME_THE_DECK);
+  if (input.deck !== undefined) {
+    const found = yield* sectionFor(target, ops, input.deck, made);
+    deckId = Result.isFailure(found) ? found : sectionForCards(target, found.success);
+    if (Result.isFailure(deckId)) refuse(input.deck, deckId.failure);
+  }
+  const deckNow = () =>
+    Result.isFailure(deckId) ? undefined : boardSectionDeck(target.board, deckId.success);
+
+  if (input.order !== undefined) {
+    const deck = deckNow();
+    const ids = deck?.slides.map((slide) => slide.id) ?? [];
+    const named = new Set(input.order);
+    if (deck === undefined || Result.isFailure(deckId)) {
+      // A deck the call named and the board refused is refused once, above.
+      if (input.deck === undefined) refuse("order", NAME_THE_DECK);
+    } else if (
+      named.size !== input.order.length ||
+      named.size !== ids.length ||
+      ids.some((id) => !named.has(id))
+    ) {
+      refuse(
+        deckId.success,
+        `\`order\` names every slide of this deck once. Its slides now: ${ids.join(", ") || "none"}.`,
+      );
+    } else {
+      const moves = boardDeckOrderMoves(deck, input.order);
+      const no = yield* moveAll(moves);
+      if (no === undefined) done.push(...moves.map((move) => move.noteId));
+      else refuse(deckId.success, no);
+    }
+  }
+
+  let before: string | undefined;
+  for (const [index, slide] of (input.slides ?? []).entries()) {
+    const label = slide.id ?? `new slide ${index + 1}`;
+    const previous = before;
+    before = undefined;
+    const checked = roomReplySlide(slide.page);
+    if (checked === undefined) {
+      refuse(label, NOT_A_SLIDE);
+      continue;
+    }
+    if (checked.truncated === true) {
+      refuse(label, SLIDE_TOO_LONG);
+      continue;
+    }
+    const board = target.board;
+    const bodiesOf = (deck: BoardDeck) =>
+      deck.slides.flatMap((one) => boardSlideBody(board, one) ?? []);
+
+    if (slide.id !== undefined) {
+      const note = board.notes.find((candidate) => candidate.id === slide.id);
+      const source = note === undefined ? undefined : roomArtifactSource(board, note.id);
+      if (note === undefined || source === undefined || boardSlideBody(board, note) === undefined) {
+        refuse(label, NO_SLIDE);
+        continue;
+      }
+      const version = SLIDE_VERSION.exec(slide.version ?? "");
+      if (version === null) {
+        refuse(label, SLIDE_READ_FIRST);
+        continue;
+      }
+      const stamp = { id: note.id, n: Number(version[1]), h: version[2] ?? "" };
+      if (roomSlidesChangedSince(board, [stamp]).length > 0) {
+        refuse(label, SLIDE_CHANGED);
+        continue;
+      }
+      const elsewhere = someoneElsesBox(target, [
+        ...boxesReachedFrom(board, roomBoardNoteRef(note.id)),
+        ...boxesReachedFrom(board, roomBoardNoteRef(source.id)),
+      ]);
+      if (elsewhere !== undefined) {
+        refuse(
+          label,
+          `This slide goes to ${elsewhere}'s agent with their next message, so only a person changes it. Tell your user instead.`,
+        );
+        continue;
+      }
+      const body = roomSlideFurnished(checked.body, bodiesOf(boardDeckOf(board, note.id)));
+      const no = yield* ops.apply({ type: "artifact.write", noteId: note.id, body });
+      if (no !== undefined) {
+        refuse(label, no);
+        continue;
+      }
+      done.push(note.id);
+      before = note.id;
+      continue;
+    }
+
+    const deck = deckNow();
+    if (deck === undefined || Result.isFailure(deckId)) {
+      refuse(
+        label,
+        Result.isFailure(deckId)
+          ? deckId.failure
+          : "This deck's section is no longer on the board.",
+      );
+      continue;
+    }
+    const ids = deck.slides.map((one) => one.id);
+    const first = slide.after === ROOM_SLIDE_FIRST;
+    if (slide.after !== undefined && !first && !ids.includes(slide.after)) {
+      refuse(
+        label,
+        `\`after\` names no slide of this deck. Its slides now: ${ids.join(", ") || "none"}.`,
+      );
+      continue;
+    }
+    const anchor = first
+      ? ids[0]
+      : (slide.after ?? (previous !== undefined && ids.includes(previous) ? previous : ids.at(-1)));
+    const spot = boardDeckSpot(board, deck, anchor ?? "");
+    const id = yield* ops.uuid;
+    const body = roomSlideFurnished(checked.body, bodiesOf(deck));
+    const card: RoomBoardNote = {
+      id,
+      text: "",
+      x: spot.x,
+      y: spot.y,
+      kind: "artifact",
+      slide: true,
+      size: spot.size,
+      artifact: { body, turnId: "check", updatedAt: "" },
+    };
+    // Checked whole first, so a slide the board has no room for leaves no empty card behind.
+    const fits = roomArtifactChangeWithinLimits(
+      board,
+      { ...board, notes: [...board.notes, card] },
+      id,
+    );
+    if (Result.isFailure(fits)) {
+      refuse(label, fits.failure);
+      continue;
+    }
+    const grow = spot.grow;
+    const section =
+      grow === undefined ? undefined : board.notes.find((note) => note.id === grow.sectionId);
+    const no =
+      (grow === undefined || section === undefined
+        ? undefined
+        : yield* put(section.id, section, grow.size)) ??
+      (yield* moveAll(spot.moves)) ??
+      (yield* ops.apply({
+        type: "note.put",
+        noteId: id,
+        text: "",
+        x: spot.x,
+        y: spot.y,
+        kind: "artifact",
+        slide: true,
+        size: spot.size,
+      })) ??
+      (yield* ops.apply({ type: "artifact.write", noteId: id, body })) ??
+      (first && anchor !== undefined
+        ? yield* moveAll(
+            boardDeckMoves(boardSectionDeck(target.board, deck.sectionId ?? "") ?? deck, id, 0),
+          )
+        : undefined);
+    if (no !== undefined) {
+      refuse(label, no);
+      continue;
+    }
+    done.push(id);
+    before = id;
+  }
+  const result: RoomBoardAgentResult = {
+    done,
     ...(made.length === 0 ? {} : { sections: made }),
     refused,
   };

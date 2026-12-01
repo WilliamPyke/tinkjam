@@ -106,6 +106,22 @@ export function grade(expect: SlideExpect, reply: string, before?: string): Grad
       if (new Set(ids).size !== ids.length || ids.includes(null)) notes.push("tile ids not unique");
       break;
     }
+    case "video": {
+      const tags = tagsOf(first);
+      const starts = tags.some(({ get }) =>
+        plays
+          .actionsOf(get("data-tj-do"))
+          .flat()
+          .some((action) => action.do === "play" && action.id === expect.video),
+      );
+      if (!starts) notes.push("nothing plays the video");
+      const again = tags.some(
+        ({ get }) =>
+          plays.kindOf(get("data-tj-play")) === "count" && get("data-tj-count-again") !== null,
+      );
+      if (!again) notes.push("the count does not run again");
+      break;
+    }
     case "partial": {
       const shown = expect.deck.map((slide) => slide.id);
       const posted = roomReplySlidesPosted(reply, { shown, changes: true });

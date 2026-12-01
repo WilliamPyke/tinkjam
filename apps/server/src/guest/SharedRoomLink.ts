@@ -370,6 +370,7 @@ export class SharedRoomLink extends Context.Service<
      */
     readonly readBoard: (
       threadId: ThreadId,
+      slides?: ReadonlyArray<string>,
     ) => Effect.Effect<RoomBoardAgentView, SharedThreadJoinError>;
     /** Has the room's owner make one board tool call of the agent of that box's thread here. */
     readonly changeBoard: (
@@ -771,11 +772,16 @@ const make = Effect.gen(function* () {
     );
   }, Effect.scoped);
 
-  const readBoard = (threadId: ThreadId) =>
+  const readBoard = (threadId: ThreadId, slides?: ReadonlyArray<string>) =>
     boardRequest(
       threadId,
       (url, boxId) =>
-        HttpClientRequest.get(url).pipe(HttpClientRequest.setUrlParams({ box: boxId })),
+        HttpClientRequest.get(url).pipe(
+          HttpClientRequest.setUrlParams({
+            box: boxId,
+            ...(slides === undefined || slides.length === 0 ? {} : { slides: slides.join(",") }),
+          }),
+        ),
       decodeBoardView,
     );
 

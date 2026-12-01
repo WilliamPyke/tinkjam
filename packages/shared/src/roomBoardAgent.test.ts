@@ -3,6 +3,7 @@ import {
   RoomBoardAgentArrangeInput,
   type RoomBoard,
   type RoomBoardAgentArrangeOp,
+  type RoomBoardAgentSlidesInput,
   type RoomBoardChange,
   type RoomBoardEdge,
   type RoomBoardNote,
@@ -10,18 +11,21 @@ import {
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
   type RoomBoardScope,
   applyRoomBoardChange,
+  roomBoardAfterAgentTurn,
   roomBoardWithAgentChange,
 } from "./roomBoard.ts";
 import {
   roomBoardAgentArrange,
+  roomBoardAgentSlides,
   roomBoardAgentView,
   type RoomBoardAgentTarget,
 } from "./roomBoardAgent.ts";
+import { boardSectionDeck } from "./roomSlides.ts";
 
 const sam = GuestId.make("guest:sam");
 const AT = "2026-11-19T10:00:00.000Z";
@@ -382,6 +386,209 @@ describe("roomBoardAgentView", () => {
         },
       ]);
       expect(view.cards[0]).toMatchObject({ id: "thread", w: 320, h: 420 });
+    }),
+  );
+});
+
+const page = (title: string, extra = "") =>
+  `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title>${extra}</head><body><section><h1>${title}</h1></section></body></html>`;
+const slideNote = (id: string, x: number, title: string, guestId?: GuestId): RoomBoardNote => ({
+  id,
+  text: "",
+  x,
+  y: 120,
+  kind: "artifact",
+  slide: true,
+  size: { w: 480, h: 305 },
+  ...(guestId === undefined ? {} : { guestId }),
+  artifact: { body: page(title), turnId: "earlier", updatedAt: AT },
+});
+// The owner's deck of three, and a deck in Sam's section, which goes to Sam's agent.
+const DECK: ReadonlyArray<RoomBoardNote> = [
+  ...NOTES,
+  { id: "d", text: "Pitch", x: 8_000, y: 0, section: true, size: { w: 2_100, h: 500 } },
+  slideNote("s1", 8_040, "One"),
+  slideNote("s2", 8_544, "Two", sam),
+  slideNote("s3", 9_048, "Three"),
+  { ...slideNote("sam1", 3_040, "Sam's"), guestId: sam },
+];
+
+/** One slides call of the owner's box's agent, ids handed out in order. */
+function slides(input: RoomBoardAgentSlidesInput, notes: ReadonlyArray<RoomBoardNote> = DECK) {
+  const target: RoomBoardAgentTarget = {
+    roomTitle: "Room",
+    boxId: "box:me",
+    hasRoomCard: true,
+    people: [
+      { guestId: null, name: "Owner" },
+      { guestId: sam, name: "Sam" },
+    ],
+    me: null,
+    board: { positions: {}, notes, edges: EDGES },
+  };
+  let next = 0;
+  const apply = (change: RoomBoardChange) =>
+    Effect.sync(() => {
+      const after = applyRoomBoardChange(target.board, scope, null, change, AT);
+      if (Result.isFailure(after)) return after.failure;
+      target.board = roomBoardWithAgentChange(target.board, after.success, change, mark, AT);
+      return undefined;
+    });
+  const uuid = Effect.sync(() => `new${++next}`);
+  return Effect.map(roomBoardAgentSlides(target, { apply, uuid }, input), (result) => ({
+    result,
+    target,
+  }));
+}
+
+const versionOf = (target: RoomBoardAgentTarget, id: string) =>
+  roomBoardAgentView(target, () => undefined, [id]).pages?.[0]?.version ?? "";
+const deckIds = (target: RoomBoardAgentTarget, sectionId: string) =>
+  boardSectionDeck(target.board, sectionId)?.slides.map((slide) => slide.id);
+const noteOf = (target: RoomBoardAgentTarget, id: string) =>
+  target.board.notes.find((note) => note.id === id);
+
+describe("roomBoardAgentSlides", () => {
+  it.effect("shows decks and slide pages, as many as one read holds", () =>
+    Effect.gen(function* () {
+      const big = { ...slideNote("big", 9_552, "Big"), artifact: undefined };
+      const { target } = yield* slides({}, [
+        ...DECK,
+        {
+          ...big,
+          artifact: { body: page("Big", "x".repeat(60_000)), turnId: "t", updatedAt: AT },
+        },
+      ]);
+      const view = roomBoardAgentView(target, () => undefined, ["s1", "big", "a", "s3"]);
+      expect(view.decks).toEqual([
+        { id: "d", title: "Pitch", slides: ["s1", "s2", "s3", "big"] },
+        { id: "sams", title: "For Sam", slides: ["sam1"] },
+      ]);
+      expect(view.cards.find((card) => card.id === "s2")).toMatchObject({
+        text: "Two",
+        slide: true,
+      });
+      expect(view.pages?.map((one) => one.id)).toEqual(["s1", "s3"]);
+      expect(view.pages?.[0]?.page).toBe(page("One"));
+      expect(view.unread).toEqual([
+        { id: "big", reason: "Left out to keep this answer short: read it in another call." },
+        { id: "a", reason: "No slide with this id is on the board." },
+      ]);
+      // Without `slides`, a read shows no pages.
+      expect(roomBoardAgentView(target, () => undefined).pages).toBeUndefined();
+    }),
+  );
+
+  it.effect("starts a deck of new slides in order, each its agent's, which undo takes away", () =>
+    Effect.gen(function* () {
+      const { result, target } = yield* slides({
+        deck: "Launch",
+        slides: [{ page: page("Hello") }, { page: page("Plan") }, { page: "# Not a slide" }],
+      });
+      expect(result.sections).toEqual([{ id: "new1", title: "Launch" }]);
+      expect(result.done).toEqual(["new2", "new3"]);
+      expect(result.refused).toEqual([
+        { card: "new slide 3", reason: expect.stringContaining("Not a slide page") },
+      ]);
+      expect(deckIds(target, "new1")).toEqual(["new2", "new3"]);
+      // Marked as this box's agent's, as a reply's slide is: the cursor and the editor read these.
+      expect(noteOf(target, "new2")).toMatchObject({ agent: mark, slide: true });
+      const version = noteOf(target, "new2")?.artifact;
+      expect(version).toMatchObject({ body: page("Hello"), boxId: "box:me", turnId: "run:1" });
+      expect(version?.byHand).toBeUndefined();
+      const turn = target.board.agentTurns?.find((one) => one.id === "run:1");
+      assert(turn !== undefined);
+      const undone = roomBoardAfterAgentTurn(target.board, scope, turn, true, null, AT);
+      // The deck it started goes with its slides.
+      expect(undone.board.notes.filter((note) => note.id.startsWith("new"))).toEqual([]);
+      // Done again, the slides do not come back as empty cards.
+      const redone = roomBoardAfterAgentTurn(undone.board, scope, turn, false, null, AT);
+      expect(redone.left).toEqual(["new2", "new3"]);
+      expect(redone.board.notes.some((note) => note.id === "new1")).toBe(true);
+      expect(redone.board.notes.some((note) => note.id === "new2")).toBe(false);
+    }),
+  );
+
+  it.effect("rewrites one slide from the page it read, and only that one", () =>
+    Effect.gen(function* () {
+      const { target } = yield* slides({});
+      const read = versionOf(target, "s2");
+      const run = (input: RoomBoardAgentSlidesInput) =>
+        Effect.map(slides(input, target.board.notes), ({ result, target: next }) => {
+          target.board = next.board;
+          return result;
+        });
+      const others = DECK.filter((note) => note.id !== "s2");
+      const first = yield* run({ slides: [{ id: "s2", version: read, page: page("Two!") }] });
+      expect(first).toEqual({ done: ["s2"], refused: [] });
+      for (const note of others) expect(noteOf(target, note.id)).toEqual(note);
+      const s2 = noteOf(target, "s2")?.artifact;
+      expect(s2).toMatchObject({ body: page("Two!"), boxId: "box:me", turnId: "run:1" });
+      // Sam's card keeps Sam's version to go back to.
+      expect(s2?.previous?.body).toBe(page("Two"));
+      // A second rewrite in the same turn still goes back to the page from before the turn.
+      const again = yield* run({
+        slides: [{ id: "s2", version: versionOf(target, "s2"), page: page("Two!!") }],
+      });
+      expect(again.done).toEqual(["s2"]);
+      expect(noteOf(target, "s2")?.artifact?.previous?.body).toBe(page("Two"));
+      // From a page someone changed since, or with no version, it writes nothing.
+      const stale = yield* run({ slides: [{ id: "s2", version: read, page: page("Old") }] });
+      const unread = yield* run({ slides: [{ id: "s2", page: page("Old") }] });
+      expect([stale.refused[0]?.reason, unread.refused[0]?.reason]).toEqual([
+        expect.stringContaining("changed this slide since you read it"),
+        expect.stringContaining("t3_board_read"),
+      ]);
+      expect(noteOf(target, "s2")?.artifact?.body).toBe(page("Two!!"));
+      // Too long for a slide: refused, not cut.
+      const long = yield* run({
+        slides: [
+          { id: "s1", version: versionOf(target, "s1"), page: page("L", "y".repeat(100_000)) },
+        ],
+      });
+      expect(long.refused[0]?.reason).toContain("longer than a slide holds");
+    }),
+  );
+
+  it.effect("adds slides where it says and reorders a deck", () =>
+    Effect.gen(function* () {
+      const { result, target } = yield* slides({
+        deck: "d",
+        order: ["s3", "s1", "s2"],
+        slides: [
+          { after: "s1", page: page("After one") },
+          { page: page("Next") },
+          { after: "start", page: page("First") },
+          { after: "nope", page: page("Lost") },
+        ],
+      });
+      expect(result.refused).toEqual([
+        { card: "new slide 4", reason: expect.stringContaining("`after` names no slide") },
+      ]);
+      expect(deckIds(target, "d")).toEqual(["new3", "s3", "s1", "new1", "new2", "s2"]);
+      const bad = yield* slides({ deck: "Pitch", order: ["s1", "s2"] });
+      expect(bad.result.refused[0]?.reason).toContain("Its slides now: s1, s2, s3");
+      const none = yield* slides({ slides: [{ page: page("Where") }] });
+      expect(none.result.refused[0]?.reason).toContain("Name the deck");
+    }),
+  );
+
+  it.effect("never writes a slide that goes to someone else's agent", () =>
+    Effect.gen(function* () {
+      const { target } = yield* slides({});
+      const { result } = yield* slides({
+        deck: "sams",
+        slides: [
+          { page: page("New") },
+          { id: "sam1", version: versionOf(target, "sam1"), page: page("Mine now") },
+        ],
+      });
+      expect(result.done).toEqual([]);
+      expect(result.refused.map((one) => one.reason)).toEqual([
+        expect.stringContaining("Sam's agent"),
+        expect.stringContaining("Sam's agent"),
+        expect.stringContaining("Sam's agent"),
+      ]);
     }),
   );
 });

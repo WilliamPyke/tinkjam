@@ -8,6 +8,7 @@ import {
   type RoomBoardAgentArrangeResult,
   type RoomBoardAgentMark,
   type RoomBoardAgentResult,
+  type RoomBoardAgentSlidesInput,
   type RoomBoardAgentUpdateInput,
   type RoomBoardAgentView,
   type RoomBoardChange,
@@ -17,9 +18,11 @@ import {
 import { plainLine, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { roomBoxOn } from "@t3tools/shared/guestRoom";
 import { EMPTY_ROOM_BOARD, applyRoomBoardChange } from "@t3tools/shared/roomBoard";
+import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
 import {
   roomBoardAgentAdd,
   roomBoardAgentArrange,
+  roomBoardAgentSlides,
   roomBoardAgentUpdate,
   roomBoardAgentView,
   type RoomBoardAgentOps,
@@ -106,7 +109,11 @@ interface Target extends RoomBoardAgentTarget {
 export class RoomBoardAgent extends Context.Service<
   RoomBoardAgent,
   {
-    readonly read: (by: Caller) => Effect.Effect<RoomBoardAgentView, RoomBoardAgentError>;
+    /** With `slides`, those slides' pages too, and for a thread here how to write a slide. */
+    readonly read: (
+      by: Caller,
+      slides?: ReadonlyArray<string>,
+    ) => Effect.Effect<RoomBoardAgentView, RoomBoardAgentError>;
     readonly add: (
       by: Caller,
       input: RoomBoardAgentAddInput,
@@ -114,6 +121,11 @@ export class RoomBoardAgent extends Context.Service<
     readonly update: (
       by: Caller,
       input: RoomBoardAgentUpdateInput,
+    ) => Effect.Effect<RoomBoardAgentResult, RoomBoardAgentError>;
+    /** Writes, adds and reorders slides. A room another server shares must know how. */
+    readonly slides: (
+      by: Caller,
+      input: RoomBoardAgentSlidesInput,
     ) => Effect.Effect<RoomBoardAgentResult, RoomBoardAgentError>;
     /** Moves, sizes and renames cards. A room another server shares must know how. */
     readonly arrange: (
@@ -378,14 +390,30 @@ const make = Effect.gen(function* () {
     uuid,
   });
 
-  const read = Effect.fn("RoomBoardAgent.read")(function* (caller: Caller) {
+  const read = Effect.fn("RoomBoardAgent.read")(function* (
+    caller: Caller,
+    slides?: ReadonlyArray<string>,
+  ) {
     const away = yield* elsewhere(caller);
-    if (away !== null) return yield* links.readBoard(away.threadId).pipe(Effect.mapError(fromLink));
-    const target = yield* targetOf(caller);
-    return roomBoardAgentView(
-      target,
-      plainPersonNameOf(roomPersonName(target.room, yield* ownerName)),
-    );
+    let view: RoomBoardAgentView;
+    if (away !== null) {
+      view = yield* links.readBoard(away.threadId, slides).pipe(Effect.mapError(fromLink));
+      // A host from before slide pages answers without them.
+      if (slides !== undefined && slides.length > 0 && view.pages === undefined) {
+        return yield* fail("host_outdated");
+      }
+    } else {
+      const target = yield* targetOf(caller);
+      view = roomBoardAgentView(
+        target,
+        plainPersonNameOf(roomPersonName(target.room, yield* ownerName)),
+        slides,
+      );
+    }
+    // Only this machine's own agent reads how to write a slide; a guest's machine adds its own.
+    return slides === undefined || typeof caller !== "string"
+      ? view
+      : { ...view, slideFormat: ROOM_SLIDE_FORMAT };
   });
 
   const add = Effect.fn("RoomBoardAgent.add")(function* (
@@ -408,6 +436,16 @@ const make = Effect.gen(function* () {
     return yield* roomBoardAgentUpdate(target, opsOf(target), input);
   });
 
+  const writeSlides = Effect.fn("RoomBoardAgent.slides")(function* (
+    by: Caller,
+    input: RoomBoardAgentSlidesInput,
+  ) {
+    const away = typeof by === "string" ? yield* changeElsewhere(by, { slides: input }) : null;
+    if (away !== null) return away;
+    const target = yield* targetOf(by);
+    return yield* roomBoardAgentSlides(target, opsOf(target), input);
+  });
+
   const arrange = Effect.fn("RoomBoardAgent.arrange")(function* (
     by: Caller,
     input: RoomBoardAgentArrangeInput,
@@ -422,7 +460,7 @@ const make = Effect.gen(function* () {
     return yield* roomBoardAgentArrange(target, opsOf(target), input);
   });
 
-  return RoomBoardAgent.of({ read, add, update, arrange });
+  return RoomBoardAgent.of({ read, add, update, slides: writeSlides, arrange });
 });
 
 export const layer = Layer.effect(RoomBoardAgent, make);

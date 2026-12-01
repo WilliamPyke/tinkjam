@@ -15,6 +15,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { ROOM_BOARD_FULL } from "@t3tools/shared/roomBoard";
+import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -106,15 +107,17 @@ const makeThreads = (notes: ReadonlyArray<RoomBoardNote> = []) => ({
 
 /** What this machine asked the room's owner for its own box, and what the owner answers. */
 const elsewhere = () => {
-  const asked: Array<string | Omit<RoomBoardAgentChangeRequest, "boxId">> = [];
+  const asked: Array<
+    string | { slides: ReadonlyArray<string> } | Omit<RoomBoardAgentChangeRequest, "boxId">
+  > = [];
   let failure: SharedThreadJoinError["reason"] | null = null;
   const answer = <A>(value: A) =>
     failure === null
       ? Effect.succeed(value)
       : Effect.fail(new SharedThreadJoinError({ reason: failure }));
   const layer = Layer.mock(SharedRoomLink.SharedRoomLink)({
-    readBoard: (threadId) => {
-      asked.push(threadId);
+    readBoard: (threadId, slides) => {
+      asked.push(slides === undefined ? threadId : { slides });
       return answer({ you: "box:mine", cards: [], lines: [] });
     },
     changeBoard: (_threadId, request) => {
@@ -504,6 +507,11 @@ it.effect("sends the board tools of the user's own box in someone else's room to
       renamed: [],
       refused: [],
     });
+    const deck = { deck: "Pitch", order: ["s2", "s1"] };
+    yield* agent.slides(mineThreadId, deck);
+    // A host from before slide pages answers a read of them without any.
+    const old = yield* Effect.flip(agent.read(mineThreadId, ["s1"]));
+    assert.strictEqual(old.reason, "host_outdated");
     // Its run and model mark the changes; the room's owner takes the box and the person from its
     // own record of this machine's room token.
     assert.deepEqual(links.asked, [
@@ -515,6 +523,8 @@ it.effect("sends the board tools of the user's own box in someone else's room to
         change: { update: { changes: [{ id: "note:1", done: true }] } },
       },
       { turnId: "run:1", model: "GPT-5.1 Codex", change: { arrange: tidy } },
+      { turnId: "run:1", model: "GPT-5.1 Codex", change: { slides: deck } },
+      { slides: ["s1"] },
     ]);
     // A host from before arranging refuses the request: the agent is told why, not that it broke.
     links.fail("invalid_response");
@@ -835,4 +845,57 @@ it.effect("reads a big board in a short answer, keeping what this box works on",
     );
     assert.isBelow(JSON.stringify(view).length, 50_000);
   }).pipe(Effect.provide(layerWith(threads)));
+});
+
+it.effect("writes slides as its own agent's, through the board's rules, from pages it read", () => {
+  const page = (title: string) =>
+    `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+  const threads = makeThreads([
+    { id: "deck", text: "Pitch", x: 2_000, y: 0, section: true, size: { w: 1_600, h: 500 } },
+    {
+      id: "s1",
+      text: "",
+      x: 2_032,
+      y: 72,
+      kind: "artifact",
+      slide: true,
+      size: { w: 480, h: 305 },
+      guestId: sam,
+      artifact: { body: page("One"), turnId: "edit:1", updatedAt: "2026-11-01T00:00:00.000Z" },
+    },
+  ]);
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const agent = yield* RoomBoardAgent.RoomBoardAgent;
+    const plain = yield* agent.read(boxThreadId);
+    assert.deepEqual(plain.decks, [{ id: "deck", title: "Pitch", slides: ["s1"] }]);
+    assert.isUndefined(plain.slideFormat);
+    const read = yield* agent.read(boxThreadId, ["s1"]);
+    assert.strictEqual(read.slideFormat, ROOM_SLIDE_FORMAT);
+    assert.strictEqual(read.pages?.[0]?.page, page("One"));
+
+    const written = yield* agent.slides(boxThreadId, {
+      deck: "Pitch",
+      slides: [
+        { id: "s1", version: read.pages?.[0]?.version ?? "", page: page("One, shorter") },
+        { page: page("Two") },
+      ],
+    });
+    assert.deepEqual(written.refused, []);
+    assert.lengthOf(written.done, 2);
+    const board = boardOf(threads);
+    // The owner's box's agent, in a run Sam asked for: marked as a reply's version is.
+    assert.deepInclude(board.find((note) => note.id === "s1")?.artifact, {
+      body: page("One, shorter"),
+      askedBy: sam,
+      turnId: "run:1",
+      boxId: "box:b",
+      model: "GPT-5.1 Codex",
+    });
+    const added = board.find((note) => note.id === written.done[1]);
+    assert.deepInclude(added, { slide: true, agent: agentMark });
+    assert.strictEqual(added?.artifact?.body, page("Two"));
+    // Every change went through the room's own board change, which starts no turn.
+    assert.isTrue(dispatched.every((command) => command.type === "thread.guest-board.change"));
+  }).pipe(Effect.provide(layerWith(threads, elsewhere().layer, dispatched)));
 });

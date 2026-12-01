@@ -571,6 +571,9 @@ export function roomBoardWithAgentChange(
   author: GuestId | null = null,
 ): RoomBoard {
   if (after === before) return after;
+  if (change.type === "artifact.write") {
+    return roomBoardWithAgentVersion(before, after, change.noteId, agent, author);
+  }
   const previous =
     change.type === "note.put" ? before.notes.find((note) => note.id === change.noteId) : undefined;
   const board =
@@ -631,6 +634,43 @@ export function roomBoardWithAgentChange(
       -ROOM_BOARD_AGENT_TURNS_MAX,
     ),
   };
+}
+
+/**
+ * The board once an agent wrote an artifact's page with a board tool: the version is its agent's,
+ * as a reply's is, not a person's by hand. A second write in the same turn keeps the version from
+ * before the turn as the one to go back to.
+ */
+function roomBoardWithAgentVersion(
+  before: RoomBoard,
+  after: RoomBoard,
+  noteId: string,
+  agent: RoomBoardAgentMark,
+  author: GuestId | null,
+): RoomBoard {
+  const note = roomArtifactSource(after, noteId);
+  const written = note?.artifact;
+  if (note === undefined || written === undefined) return after;
+  const replaced = roomArtifactSource(before, noteId)?.artifact;
+  const sameTurn =
+    agent.turnId !== undefined &&
+    replaced?.byHand !== true &&
+    replaced?.turnId === agent.turnId &&
+    replaced.boxId === agent.boxId &&
+    replaced.guestId === (author ?? undefined);
+  const { byHand: _byHand, guestId: _guestId, previous, ...page } = written;
+  // No previous: the board had no room to keep one.
+  const kept = sameTurn && previous !== undefined ? replaced.previous : previous;
+  const version: RoomArtifactContent = {
+    ...page,
+    ...(author === null ? {} : { guestId: author }),
+    ...(author === null && agent.askedBy !== undefined ? { askedBy: agent.askedBy } : {}),
+    ...(agent.turnId === undefined ? {} : { turnId: agent.turnId }),
+    boxId: agent.boxId,
+    ...(agent.model === undefined ? {} : { model: agent.model }),
+    ...(kept === undefined ? {} : { previous: kept }),
+  };
+  return withNote(after, note, { ...note, artifact: version });
 }
 
 /** Whether `person` (null for the room's owner) may undo or redo an agent's turn. */
@@ -709,6 +749,7 @@ export function roomBoardAfterAgentTurn(
         (step.before === undefined &&
           (note.reactions !== undefined ||
             note.color !== undefined ||
+            (note.artifact !== undefined && note.artifact.turnId !== turn.id) ||
             next.edges?.some((edge) => edge.from === ref || edge.to === ref) === true));
       if (kept) left.push(note.id);
       else if (step.before !== undefined) {
@@ -727,7 +768,8 @@ export function roomBoardAfterAgentTurn(
       continue;
     }
     if (note !== undefined) continue;
-    if (roomBoardUsage(next).cards >= ROOM_BOARD_MAX_NOTES) {
+    // Its page went with it, so a slide or page it added does not come back empty.
+    if (step.after.kind === "artifact" || roomBoardUsage(next).cards >= ROOM_BOARD_MAX_NOTES) {
       left.push(step.id);
       continue;
     }

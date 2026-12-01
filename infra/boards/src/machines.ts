@@ -28,6 +28,7 @@ import { roomArtifactRead } from "@t3tools/shared/roomSlides";
 import {
   roomBoardAgentAdd,
   roomBoardAgentArrange,
+  roomBoardAgentSlides,
   roomBoardAgentUpdate,
   roomBoardAgentView,
   type RoomBoardAgentTarget,
@@ -220,9 +221,10 @@ export const boardFor = (
   room: CloudRoom,
   guestId: GuestId,
   boxId: string,
+  slides?: ReadonlyArray<string>,
 ): Result.Result<RoomBoardAgentView, RoomFailure> =>
   Result.map(agentTarget(room, guestId, boxId), (target) =>
-    roomBoardAgentView(target, nameOf(room)),
+    roomBoardAgentView(target, nameOf(room), slides),
   );
 
 /**
@@ -275,9 +277,11 @@ export function changeBoardAsAgent(
   const result = Effect.runSync<RoomBoardAgentResult | RoomBoardAgentArrangeResult, never>(
     "arrange" in request.change
       ? roomBoardAgentArrange(target.success, ops, request.change.arrange)
-      : "add" in request.change
-        ? roomBoardAgentAdd(target.success, ops, request.change.add)
-        : roomBoardAgentUpdate(target.success, ops, request.change.update),
+      : "slides" in request.change
+        ? roomBoardAgentSlides(target.success, ops, request.change.slides)
+        : "add" in request.change
+          ? roomBoardAgentAdd(target.success, ops, request.change.add)
+          : roomBoardAgentUpdate(target.success, ops, request.change.update),
   );
   return Result.succeed({ room: current, result });
 }

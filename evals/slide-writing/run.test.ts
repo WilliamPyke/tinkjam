@@ -57,5 +57,16 @@ describe("grade", () => {
     expect(grade(caseOf("connect-tiles").expect, block(tiles("acme1"))).notes).toEqual([
       "tile ids not unique",
     ]);
+    const demo = (action: string, again: string) =>
+      slidePage(
+        "Demo",
+        `<div data-tj-id="demo1" data-tj-video="youtube:abc"></div><p data-tj-do="${action}">Watch</p><p data-tj-play="count" data-tj-id="teams1"${again}></p>`,
+      );
+    const video = caseOf("video-and-count").expect;
+    expect(grade(video, block(demo("play demo1", " data-tj-count-again"))).pass).toBe(true);
+    expect(grade(video, block(demo("show demo1", ""))).notes).toEqual([
+      "nothing plays the video",
+      "the count does not run again",
+    ]);
   });
 });

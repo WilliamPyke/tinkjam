@@ -3403,6 +3403,7 @@ const BOARD_TOOL_PHRASES: Readonly<Record<string, string>> = {
   t3_board_add: "Adding to the board",
   t3_board_update: "Changing the board",
   t3_board_arrange: "Arranging the board",
+  t3_board_slides: "Writing slides",
 };
 
 /**

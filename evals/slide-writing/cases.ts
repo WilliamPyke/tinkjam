@@ -20,6 +20,7 @@ export type SlideExpect =
   | { readonly kind: "tighten"; readonly names: ReadonlyArray<string> }
   | { readonly kind: "motion"; readonly builds: number }
   | { readonly kind: "connect"; readonly tiles: number }
+  | { readonly kind: "video"; readonly video: string }
   | {
       readonly kind: "partial";
       readonly change: string;
@@ -77,6 +78,16 @@ const TILES = slidePage(
   ].join("\n"),
 );
 
+const DEMO = slidePage(
+  "Demo",
+  [
+    `<h1 data-tj-name="Title" class="tj-t" style="${at(128, 128, 1600)}">See it work</h1>`,
+    `<div data-tj-name="Video" data-tj-id="demo1" data-tj-video="file:https://example.com/demo.mp4" style="${at(128, 300, 960)};height:540px"></div>`,
+    `<p data-tj-name="Watch" data-tj-id="watch1" class="tj-c" style="${at(1200, 300, 400)}">Watch</p>`,
+    `<p data-tj-play="count" data-tj-name="Teams" data-tj-id="teams1" class="tj-n" data-tj-count-from="0" data-tj-count-to="1200" style="${at(1200, 560, 560)}"></p>`,
+  ].join("\n"),
+);
+
 const TWELVE = Array.from({ length: 12 }, (_, index) => ({
   id: `slide-${index + 1}`,
   body: slidePage(
@@ -114,6 +125,15 @@ export const cases: ReadonlyArray<SlideCase> = [
       "Make the Acme and Globex tiles a Connect interaction, so I can link them while presenting.",
     record: record("slide-tiles", TILES),
     expect: { kind: "connect", tiles: 2 },
+  },
+  {
+    id: "video-and-count",
+    source:
+      "The editor's click actions Play video and Pause video, and a count's Count again (1 Dec 2026): agents were not told of either.",
+    message:
+      "Make the Watch box start the video when I click it, and make the number count up again every time I come back to this slide.",
+    record: record("slide-demo", DEMO),
+    expect: { kind: "video", video: "demo1" },
   },
   {
     id: "partial-twelve",

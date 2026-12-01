@@ -397,6 +397,59 @@ describe("a person's own machine on a cloud board", () => {
     const applied = Result.getOrThrow(postTurn(written, ada, ask, NOW));
     expect(applied.board?.notes.find((note) => note.id === "s1")?.artifact?.body).toContain("Two");
   });
+
+  it("lets a box's agent rewrite a slide it read, as a reply would, which one step takes back", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    const boxed = withBox(twoPeople(), ada, "box-ada");
+    const placed = change(boxed, grace, {
+      type: "note.put",
+      noteId: "s1",
+      text: "",
+      x: 0,
+      y: 600,
+      kind: "artifact",
+      slide: true,
+    });
+    const written = change(placed, grace, {
+      type: "artifact.write",
+      noteId: "s1",
+      body: page("One"),
+    });
+    const read = Result.getOrThrow(boardFor(written, ada, "box-ada", ["s1"]));
+    expect(read.pages?.map((one) => [one.id, one.page])).toEqual([["s1", page("One")]]);
+    const rewritten = Result.getOrThrow(
+      changeBoardAsAgent(
+        written,
+        ada,
+        {
+          boxId: "box-ada",
+          turnId: "run-5",
+          model: "Claude",
+          change: {
+            slides: {
+              slides: [{ id: "s1", version: read.pages?.[0]?.version, page: page("Two") }],
+            },
+          },
+        },
+        NOW,
+        () => "unused",
+      ),
+    );
+    expect(rewritten.result).toEqual({ done: ["s1"], refused: [] });
+    const slide = rewritten.room.board?.notes.find((note) => note.id === "s1");
+    expect(slide?.artifact).toMatchObject({
+      body: page("Two"),
+      guestId: ada,
+      boxId: "box-ada",
+      turnId: "run-5",
+      model: "Claude",
+      previous: { body: page("One"), guestId: grace, byHand: true },
+    });
+    expect(slide?.artifact?.byHand).toBeUndefined();
+    const back = change(rewritten.room, ada, { type: "artifact.restore", noteId: "s1" });
+    expect(back.board?.notes.find((note) => note.id === "s1")?.artifact?.body).toBe(page("One"));
+  });
 });
 
 describe("a cloud board's storage", () => {

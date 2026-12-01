@@ -1226,6 +1226,77 @@ export const RoomBoardAgentArrangeResult = Schema.Struct({
 });
 export type RoomBoardAgentArrangeResult = typeof RoomBoardAgentArrangeResult.Type;
 
+/** Slide pages one board read shows at most, so the answer fits in an agent's context. */
+export const ROOM_BOARD_AGENT_PAGES_MAX_LENGTH = 60_000;
+const ROOM_BOARD_AGENT_MAX_PAGE_READS = 40;
+/** Slides one slides call writes at most, and their pages' characters in all. */
+const ROOM_BOARD_AGENT_MAX_SLIDE_WRITES = 10;
+const ROOM_BOARD_AGENT_SLIDES_MAX_LENGTH = 120_000;
+const ROOM_BOARD_AGENT_SLIDES_CAP = `At most ${ROOM_BOARD_AGENT_MAX_SLIDE_WRITES} slides and ${ROOM_BOARD_AGENT_SLIDES_MAX_LENGTH.toLocaleString("en-US")} characters of pages per call; send the rest in a second call.`;
+/** The largest board tool call a guest's machine posts: slide pages, JSON-escaped at worst. */
+export const ROOM_BOARD_AGENT_CHANGE_MAX_BYTES = 64 * 1024 + ROOM_BOARD_AGENT_SLIDES_MAX_LENGTH * 6;
+
+export const RoomBoardAgentReadInput = Schema.Struct({
+  slides: Schema.optional(
+    Schema.Array(RoomBoardAgentCardId)
+      .check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_PAGE_READS))
+      .annotate({
+        description:
+          "Slide ids whose pages to read, [] for none. Either way the answer carries the slide format.",
+      }),
+  ),
+});
+export type RoomBoardAgentReadInput = typeof RoomBoardAgentReadInput.Type;
+
+export const RoomBoardAgentSlidesInput = Schema.Struct({
+  deck: Schema.optional(
+    RoomBoardAgentCardText.annotate({
+      description:
+        "A deck's section id or title; a title no section has starts a new deck. Needed to add or reorder slides.",
+    }),
+  ),
+  slides: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.optional(
+          RoomBoardAgentCardId.annotate({
+            description: "The slide to rewrite. Absent: a new one.",
+          }),
+        ),
+        version: Schema.optional(
+          Schema.String.check(Schema.isMaxLength(64)).annotate({
+            description: "With `id`: the version t3_board_read gave with its page.",
+          }),
+        ),
+        after: Schema.optional(
+          RoomBoardAgentCardId.annotate({
+            description:
+              'A new slide goes after this slide, or first for "start". Absent: after the slide before it in this call, else at the deck\'s end.',
+          }),
+        ),
+        page: Schema.String.annotate({ description: "The whole HTML page." }),
+      }),
+    )
+      .check(
+        Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_SLIDE_WRITES, {
+          message: ROOM_BOARD_AGENT_SLIDES_CAP,
+        }),
+        Schema.makeFilter(
+          (slides: ReadonlyArray<{ readonly page: string }>) =>
+            slides.reduce((total, slide) => total + slide.page.length, 0) <=
+              ROOM_BOARD_AGENT_SLIDES_MAX_LENGTH || ROOM_BOARD_AGENT_SLIDES_CAP,
+        ),
+      )
+      .annotate({ description: ROOM_BOARD_AGENT_SLIDES_CAP }),
+  ),
+  order: Schema.optional(
+    Schema.Array(RoomBoardAgentCardId).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)).annotate({
+      description: "Every slide of `deck`, by id, in its new order. Done before `slides`.",
+    }),
+  ),
+});
+export type RoomBoardAgentSlidesInput = typeof RoomBoardAgentSlidesInput.Type;
+
 export const RoomBoardAgentView = Schema.Struct({
   /** The id of this thread's own box. */
   you: Schema.String,
@@ -1251,8 +1322,30 @@ export const RoomBoardAgentView = Schema.Struct({
       color: Schema.optional(Schema.String),
       /** A link card's address. */
       url: Schema.optional(Schema.String),
+      /** A slide: its `text` is its title. Absent from an older server. */
+      slide: Schema.optional(Schema.Literal(true)),
     }),
   ),
+  /** Each section that holds slides: a deck, its slides by id in reading order. */
+  decks: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        slides: Schema.Array(Schema.String),
+      }),
+    ),
+  ),
+  /** The pages of the slides a read named, with the version a rewrite of each passes. */
+  pages: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String, page: Schema.String })),
+  ),
+  /** Slides a read named and did not show, and why. */
+  unread: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String })),
+  ),
+  /** How to write a slide, for a read that named slides. */
+  slideFormat: Schema.optional(Schema.String),
   lines: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
   /** Cards with a line to or from this thread's box, and the cards in a section that has one. */
   attachedToYou: Schema.optional(Schema.Array(Schema.String)),
@@ -1290,6 +1383,8 @@ export const RoomBoardAgentChangeRequest = Schema.Struct({
     Schema.Struct({ update: RoomBoardAgentUpdateInput }),
     /** A host from before it refuses the request as not valid. */
     Schema.Struct({ arrange: RoomBoardAgentArrangeInput }),
+    /** As `arrange`. */
+    Schema.Struct({ slides: RoomBoardAgentSlidesInput }),
   ]),
 });
 export type RoomBoardAgentChangeRequest = typeof RoomBoardAgentChangeRequest.Type;
