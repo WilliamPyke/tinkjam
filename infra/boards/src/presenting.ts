@@ -20,7 +20,8 @@ import { roomFailure, type RoomFailure } from "./room.ts";
 
 /**
  * Presenting to the others is live only, as pointers are: never kept, never in the board's
- * history, and gone with the page that presents. Everything here is keyed by the page's stream.
+ * history. A presentation whose page lost its connection waits a while for the same person to
+ * come back (`withoutStream`); one stopped on purpose ends at once. Keyed by the page's stream.
  */
 
 /** The open page a presenting request came from. */
@@ -40,6 +41,10 @@ interface Show {
   readonly slideId: string;
   readonly step: number;
   readonly laser?: { readonly x: number; readonly y: number };
+  /** How long the presenter's page was away before, in ms, toward `AWAY_TOTAL_MS`. */
+  readonly awayMs: number;
+  /** While the presenter's page is away: when it went, and when the presentation ends. */
+  readonly away?: { readonly since: number; readonly until: number };
 }
 
 interface Follow {
@@ -56,6 +61,11 @@ export interface RoomShows {
   readonly sent: ReadonlyMap<string, ReadonlyArray<number>>;
   /** What each deck's presentation drew, and its polls and questions, by deck. */
   readonly audience: ReadonlyMap<string, DeckAudience>;
+  /**
+   * By stream: whose votes, questions and upvotes a page's are, kept by the page across its
+   * reconnects. Set once per stream from the page's own id; a stream without one is its own.
+   */
+  readonly pages: ReadonlyMap<string, string>;
 }
 
 export const EMPTY_SHOWS: RoomShows = {
@@ -63,7 +73,22 @@ export const EMPTY_SHOWS: RoomShows = {
   follows: new Map(),
   sent: new Map(),
   audience: new Map(),
+  pages: new Map(),
 };
+
+/**
+ * How long a presentation waits for its presenter's page to come back: long enough for a wifi
+ * drop, a lid closed for a moment or the stream's own reconnect (the host may take two heartbeats
+ * to notice), short enough that the audience is not left waiting on someone who left.
+ */
+export const AWAY_GRACE_MS = 60_000;
+/** All the waiting one presenter's presentation gets, so dropping again never keeps it going. */
+export const AWAY_TOTAL_MS = 5 * 60_000;
+
+/** The page whose votes and questions are this stream's. */
+export function pageOf(live: RoomShows, stream: string): string {
+  return live.pages.get(stream) ?? stream;
+}
 
 // A step or the laser moving: as often as a pointer.
 const MOVE_LIMIT = { count: 20, windowMs: 1_000 };
@@ -73,6 +98,8 @@ const REACT_LIMIT = ROOM_PRESENT_REACT_LIMIT;
 const DECK_REACT_LIMIT = { count: 20, windowMs: 1_000 };
 
 export const PRESENTING_TAKEN_DETAIL = "presenting";
+/** A page coming back to present found its presentation ended while it was away. */
+export const PRESENTING_ENDED_DETAIL = "presenting_ended";
 
 export interface PresentOutcome {
   readonly shows: RoomShows;
@@ -90,6 +117,7 @@ const sameShow = (left: Show | undefined, right: Show) =>
   left !== undefined &&
   left.guestId === right.guestId &&
   left.stream === right.stream &&
+  left.away === undefined &&
   left.slideId === right.slideId &&
   left.step === right.step &&
   left.laser?.x === right.laser?.x &&
@@ -107,7 +135,7 @@ function withoutShows(live: RoomShows, ended: ReadonlyArray<string>, sent: Sent)
     sent.delete(`react-deck:${deckId}`);
   }
   for (const [stream, follow] of follows) if (ended.includes(follow.deckId)) follows.delete(stream);
-  return { shows, follows, sent, audience };
+  return { shows, follows, sent, audience, pages: live.pages };
 }
 
 /** Applies one presenting request from `from`, or says why not. */
@@ -126,7 +154,23 @@ export function presentRequest(
         return Result.fail(roomFailure("too_fast"));
       }
       const current = live.shows.get(request.deckId);
-      if (current !== undefined && current.stream !== from.stream && request.takeOver !== true) {
+      if (current === undefined && request.resume === true) {
+        return Result.fail(
+          roomFailure(
+            "rejected",
+            "The presentation ended while you were away.",
+            PRESENTING_ENDED_DETAIL,
+          ),
+        );
+      }
+      const mine = current?.stream === from.stream;
+      // The same person's page coming back takes its presentation back, with its audience.
+      const back =
+        current !== undefined &&
+        !mine &&
+        current.guestId === from.guestId &&
+        (current.away !== undefined || request.resume === true);
+      if (current !== undefined && !mine && !back && request.takeOver !== true) {
         return Result.fail(
           roomFailure(
             "rejected",
@@ -141,6 +185,10 @@ export function presentRequest(
         slideId: request.at.slideId,
         step: request.at.step,
         ...(request.laser == null ? {} : { laser: request.laser }),
+        awayMs:
+          current === undefined || (!mine && !back)
+            ? 0
+            : current.awayMs + (current.away === undefined ? 0 : now - current.away.since),
       };
       if (sameShow(current, show)) return Result.succeed(unchanged());
       // One page presents one deck, and does not follow while it does.
@@ -152,13 +200,15 @@ export function presentRequest(
       const follows = new Map(rest.follows);
       follows.delete(from.stream);
       return Result.succeed({
-        shows: { shows, follows, sent, audience: rest.audience },
+        shows: { ...rest, shows, follows },
         changed: true,
       });
     }
     case "stop": {
-      if (live.shows.get(request.deckId)?.stream !== from.stream)
-        return Result.succeed(unchanged());
+      const show = live.shows.get(request.deckId);
+      const left =
+        show?.away !== undefined && show.guestId === from.guestId && from.presents === true;
+      if (show?.stream !== from.stream && !left) return Result.succeed(unchanged());
       return Result.succeed({
         shows: withoutShows(live, [request.deckId], sent),
         changed: true,
@@ -169,6 +219,13 @@ export function presentRequest(
         return Result.fail(roomFailure("too_fast"));
       }
       const before = live.follows.get(from.stream);
+      const pages =
+        request.page === undefined || live.pages.has(from.stream)
+          ? live.pages
+          : new Map(live.pages).set(
+              from.stream,
+              `${from.viewLink === true ? "link" : from.guestId}:${request.page}`,
+            );
       // Only a deck presented now can be followed; its followers go when it ends.
       const deckId =
         request.deckId !== null &&
@@ -176,11 +233,13 @@ export function presentRequest(
         live.shows.get(request.deckId)?.stream !== from.stream
           ? request.deckId
           : null;
-      if (before?.deckId === (deckId ?? undefined)) return Result.succeed(unchanged());
+      if (before?.deckId === (deckId ?? undefined)) {
+        return Result.succeed({ shows: { ...live, sent, pages }, changed: false });
+      }
       const follows = new Map(live.follows);
       if (deckId === null) follows.delete(from.stream);
       else follows.set(from.stream, { deckId, guestId: from.guestId });
-      return Result.succeed({ shows: { ...live, follows, sent }, changed: true });
+      return Result.succeed({ shows: { ...live, follows, sent, pages }, changed: true });
     }
     case "react": {
       const show = live.shows.get(request.deckId);
@@ -204,23 +263,68 @@ export function presentRequest(
   }
 }
 
-/** The shows once a page closed: what it presented ends, and it follows nothing. */
+/**
+ * The shows once a page closed: it follows nothing, and what it presented waits for it to come
+ * back (`now`), with all its audience, or ends at once when the page was ended (`now` null) or
+ * its presenter already used their waiting.
+ */
 export function withoutStream(
   live: RoomShows,
   stream: string,
+  now: number | null,
 ): { readonly shows: RoomShows; readonly changed: boolean } {
-  const ended = [...live.shows]
-    .filter(([, show]) => show.stream === stream)
-    .map(([deckId]) => deckId);
+  const presented = [...live.shows].filter(([, show]) => show.stream === stream);
   const followed = live.follows.has(stream);
   const keys = [...live.sent.keys()].filter((key) => key.endsWith(`:${stream}`));
-  if (ended.length === 0 && !followed && keys.length === 0) return { shows: live, changed: false };
+  if (presented.length === 0 && !followed && keys.length === 0 && !live.pages.has(stream)) {
+    return { shows: live, changed: false };
+  }
   const sent: Sent = new Map(live.sent);
   for (const key of keys) sent.delete(key);
-  const rest = withoutShows(live, ended, sent);
+  const ended: Array<string> = [];
+  const waiting = new Map(live.shows);
+  for (const [deckId, show] of presented) {
+    const left = AWAY_TOTAL_MS - show.awayMs;
+    if (now === null || left <= 0) ended.push(deckId);
+    else
+      waiting.set(deckId, {
+        guestId: show.guestId,
+        stream: show.stream,
+        slideId: show.slideId,
+        step: show.step,
+        awayMs: show.awayMs,
+        away: { since: now, until: now + Math.min(AWAY_GRACE_MS, left) },
+      });
+  }
+  const rest = withoutShows({ ...live, shows: waiting }, ended, sent);
   const follows = new Map(rest.follows);
   follows.delete(stream);
-  return { shows: { ...rest, follows }, changed: ended.length > 0 || followed };
+  const pages = new Map(rest.pages);
+  pages.delete(stream);
+  return { shows: { ...rest, follows, pages }, changed: presented.length > 0 || followed };
+}
+
+/** The shows once every presentation whose presenter did not come back in time ended. */
+export function withoutAwayPast(
+  live: RoomShows,
+  now: number,
+): { readonly shows: RoomShows; readonly changed: boolean } {
+  const ended = [...live.shows]
+    .filter(([, show]) => show.away !== undefined && show.away.until <= now)
+    .map(([deckId]) => deckId);
+  if (ended.length === 0) return { shows: live, changed: false };
+  return { shows: withoutShows(live, ended, new Map(live.sent)), changed: true };
+}
+
+/** When the next presentation waiting for its presenter ends, if one does. */
+export function nextAwayEnd(live: RoomShows): number | null {
+  let next: number | null = null;
+  for (const show of live.shows.values()) {
+    if (show.away !== undefined && (next === null || show.away.until < next)) {
+      next = show.away.until;
+    }
+  }
+  return next;
 }
 
 /** Every deck presented now, with how many follow it, the same for everyone. */
@@ -241,6 +345,7 @@ export function presentingEventFor(live: RoomShows, stream?: string): RoomPresen
         step: show.step,
         ...(show.laser === undefined ? {} : { laser: show.laser }),
         followers: followers.size,
+        ...(show.away === undefined ? {} : { away: true as const }),
       };
     });
   return stream === undefined

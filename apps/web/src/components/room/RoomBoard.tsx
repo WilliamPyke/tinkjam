@@ -582,7 +582,7 @@ import { useSlideExport } from "./slides/SlideExport";
 import { useSlideImport } from "./slides/SlideImport";
 import { SLIDE_IMPORT_ACCEPT, deckFileOf, draggingDeck } from "./slides/slideImport.logic";
 import type { SlideExportKind } from "./slides/slideExport.logic";
-import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
+import { isOwnReplySetAside, RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
 import { useBoardLiveFrames } from "./LiveFrames";
 
 const guestCardId = (guest: ThreadGuest) => roomBoardGuestCard(guest.id);
@@ -1952,6 +1952,14 @@ export function RoomBoard({
     viewer,
     ownerName,
   };
+  // Box turns whose reply a restore set aside, as this person's to hear about.
+  const setAsideTurns = new Set(
+    shown.notes.flatMap(({ replySetAside: aside }) =>
+      aside !== undefined && isOwnReplySetAside(aside, viewer)
+        ? [`${aside.guestId ?? ""}\n${aside.turnId}`]
+        : [],
+    ),
+  );
   const holds = roomBoardHolds(cloud);
   // A cloud board has no owner to wait on, so nobody gets a card of their own there.
   const guestCards = cards === undefined && holds.room ? guests : [];
@@ -8263,6 +8271,7 @@ export function RoomBoard({
                           <BoxTurns
                             boxId={note.id}
                             turns={note.thread?.turns ?? []}
+                            setAside={setAsideTurns}
                             people={people}
                             onPageToArtifact={
                               canPage ? (title) => void pageToArtifact(note.id, title) : undefined
@@ -8924,6 +8933,7 @@ export function RoomBoard({
             }}
             comments={editorComments}
             polls={livePresent !== undefined}
+            draftsFor={shareId ?? viewKey}
             onAdd={(afterSlideId, body) => {
               const id = addSlideAfter(afterSlideId, body);
               if (id !== null)
@@ -10112,6 +10122,11 @@ function BoardNote({
             marks={artifactMarks}
             links={artifactLinks}
             live={embed?.live !== false || selected}
+            setAside={isOwnReplySetAside(
+              (artifactSource ?? note).replySetAside,
+              people.viewer,
+              (artifactSource ?? note).artifact?.updatedAt,
+            )}
           />
         ) : artifact ? (
           <RoomArtifactLive

@@ -146,10 +146,12 @@ export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, Pres
   /** Names this page to the board; null until it is known, and new after a reconnect. */
   readonly stream: string | null;
   readonly reaction: { readonly reaction: string; readonly count: number } | null;
+  /** `resume` takes back the presentation this page left when its connection dropped. */
   readonly present: (
     at: PresentAt,
     laser: SlidePoint | null,
     takeOver: boolean,
+    resume?: true,
   ) => Promise<PresentAnswer>;
   readonly stop: () => void;
   readonly following: (on: boolean) => void;
@@ -256,6 +258,11 @@ export function SlidePresent({
   const [claimed, setClaimed] = useState(false);
   // The stream the board last took as presenting: polls and the pen go only once it did.
   const [accepted, setAccepted] = useState<string | null>(null);
+  // The stream this page presented on, kept across a reconnect to take the presentation back.
+  const presentedOn = useRef<string | null>(null);
+  // The presentation ended while this page's connection was down.
+  const [endedAway, setEndedAway] = useState(false);
+  const [presenterAway, setPresenterAway] = useState(false);
   // The reaction buttons rest while the board would refuse another.
   const [reactionsRest, setReactionsRest] = useState(false);
   const react = (reaction: RoomPresentReaction) => {
@@ -280,6 +287,11 @@ export function SlidePresent({
     setAway(false);
     setFollowed(null);
     setLiveNotice(`${nameOf(followed)} stopped presenting`);
+  }
+  if ((show?.away === true) !== presenterAway) {
+    setPresenterAway(show?.away === true);
+    // The presenter is back: everyone following goes to where they are.
+    if (show?.away !== true) setAway(false);
   }
   const tracking = mode === "following" && show !== null && !away;
   const established =
@@ -630,9 +642,23 @@ export function SlidePresent({
 
   const laserShown = laserOn ? laser : null;
   const announce = useStableCallback((to: PresentAt, laserAt: SlidePoint | null) => {
-    const sentOn = live?.stream ?? null;
-    void live?.present(to, laserAt, false).then((answer) => {
-      if (answer === "ok") setAccepted(sentOn);
+    if (live === undefined) return;
+    const sentOn = live.stream;
+    const resume = presentedOn.current !== null && presentedOn.current !== sentOn;
+    const sent = resume ? live.present(to, laserAt, false, true) : live.present(to, laserAt, false);
+    void sent.then((answer) => {
+      if (answer === "ok") {
+        setAccepted(sentOn);
+        if (resume && presentedOn.current !== sentOn) setLiveNotice("Your connection is back");
+        presentedOn.current = sentOn;
+      }
+      if (answer === "ended") {
+        presentedOn.current = null;
+        setMode("alone");
+        setClaimed(false);
+        setEndedAway(true);
+        return;
+      }
       if (answer !== "taken") return;
       setMode("following");
       setClaimed(false);
@@ -689,6 +715,8 @@ export function SlidePresent({
     void live.present(from, null, true).then((answer) => {
       if (answer !== "ok") return;
       setAccepted(sentOn);
+      presentedOn.current = sentOn;
+      setEndedAway(false);
       setMode("presenting");
       setAway(false);
       setFollowed(null);
@@ -710,8 +738,28 @@ export function SlidePresent({
         fades: true,
       };
     }
+    if (endedAway && show === null) {
+      return {
+        text: "The presentation ended while your connection was down. Its votes, questions and drawings are gone.",
+        action: {
+          label: "Present again",
+          onClick: () => {
+            setEndedAway(false);
+            setMode("presenting");
+          },
+        },
+        fades: false,
+      };
+    }
     if (show === null) return null;
     const name = nameOf(show.guestId);
+    if (mode === "following" && show.away === true) {
+      return {
+        text: `${name}'s connection dropped. Waiting for it to come back…`,
+        ...(live.canPresent ? { action: { label: "Take over", onClick: takeOver } } : {}),
+        fades: false,
+      };
+    }
     if (mode === "following" && away) {
       const number = presentPlace(deck, { slideId: show.slideId, step: show.step })?.number;
       return {

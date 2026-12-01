@@ -65,14 +65,14 @@ describe("slideGradientKit", () => {
 
   it("starts a gradient from the solid fill, keeping a theme colour a theme colour", () => {
     const paper = [
-      { value: "var(--tj-paper)", hex: "#ffffff" },
+      { value: "var(--tj-bg)", hex: "#ffffff" },
       { value: "var(--tj-accent)", hex: "#2f5bea" },
     ];
     expect(slideGradientFromSolid("linear", "#FFFFFF", paper, 45)).toEqual({
       kind: "linear",
       angle: 45,
       stops: [
-        { color: "var(--tj-paper)", at: 0 },
+        { color: "var(--tj-bg)", at: 0 },
         { color: "#ebebeb", at: 100 },
       ],
     });
@@ -82,9 +82,7 @@ describe("slideGradientKit", () => {
       { color: "#d2e9ff", at: 100 },
     ]);
     expect(slideGradientFromSolid("linear", "#121016", [], 180).stops[1]?.color).toBe("#252329");
-    expect(slideGradientFromSolid("linear", "", paper, 180).stops[0]?.color).toBe(
-      "var(--tj-paper)",
-    );
+    expect(slideGradientFromSolid("linear", "", paper, 180).stops[0]?.color).toBe("var(--tj-bg)");
     expect(slideGradientFromSolid("linear", "", [], 180).stops[0]?.color).toBe("#bfdfff");
   });
 
@@ -126,9 +124,56 @@ describe("slideGradientKit", () => {
     }
     const night = slideThemeColors("night");
     expect(slideGradientFromSolid("linear", "#121016", night, 180).stops).toEqual([
-      { color: "var(--tj-paper)", at: 0 },
+      { color: "var(--tj-bg)", at: 0 },
       { color: "var(--tj-surface)", at: 100 },
     ]);
+  });
+
+  it("makes Background a plain colour in every theme, so a gradient from it follows the theme", () => {
+    const custom = slideCustomThemeId({
+      base: "paper",
+      background: "#f7f5ef",
+      text: "#1f1d1a",
+      accent: "#2349d6",
+      surface: "#ffffff",
+      heading: "Outfit",
+      body: "Outfit",
+    });
+    const themeIds = [...SLIDE_THEMES.map((theme) => theme.id), custom];
+    expect(themeIds).toHaveLength(10);
+    const drawn = new Set<string>();
+    for (const themeId of themeIds) {
+      const v = slideThemeFor(themeId)!.variables;
+      const paints = slideThemeColors(themeId);
+      const background = paints.find((paint) => paint.name === "Background")!;
+      expect(background, themeId).toEqual({
+        name: "Background",
+        value: "var(--tj-bg)",
+        hex: v["--tj-bg"].toLowerCase(),
+      });
+      const gradient = slideGradientFromSolid("linear", background.hex, paints, 180);
+      expect(
+        gradient.stops.map((stop) => stop.color),
+        themeId,
+      ).toEqual(["var(--tj-bg)", "var(--tj-surface)"]);
+      for (const end of [v["--tj-bg"], v["--tj-surface"]]) {
+        expect(slideContrast(v["--tj-ink"], end), `${themeId} on ${end}`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
+      // As the slide draws it: the theme's variables, the stored gradient over them.
+      const section = document.createElement("section");
+      for (const [name, value] of Object.entries(v)) section.style.setProperty(name, value);
+      kit.writeBackdrop(section.style, { color: "var(--tj-bg)", gradient, image: null });
+      document.body.append(section);
+      const style = getComputedStyle(section);
+      expect(style.backgroundImage, themeId).toMatch(/^linear-gradient\(/);
+      expect(style.backgroundColor, themeId).not.toBe("rgba(0, 0, 0, 0)");
+      drawn.add(style.backgroundImage);
+      section.remove();
+    }
+    // The same stored gradient looks different in each theme.
+    expect(drawn.size).toBeGreaterThan(5);
   });
 
   it("puts a picture behind a slide, filled or fitted, darkened, over a colour or a gradient", () => {

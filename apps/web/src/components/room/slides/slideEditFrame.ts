@@ -109,9 +109,16 @@ export function slideEditPage(
     block: HTMLElement;
     before: string | null;
     html: string;
+    /** The words as last posted while typing. */
+    saved: string;
     /** Typing in a shape that had no text: its style before, to put back if none is typed. */
     shape: { before: string | null } | null;
   } | null = null;
+  // Words being typed are posted after a short pause, and at least this often while typing goes on.
+  const TYPING_PAUSE_MS = 200;
+  const TYPING_MOST_MS = 1_000;
+  let typingTimer = 0;
+  let typingSince = 0;
   let gesture: Gesture | null = null;
   let guides: Array<{ x?: number; y?: number; from: number; to: number }> = [];
   let gaps: Array<{ x?: number; y?: number; from: number; to: number }> = [];
@@ -799,7 +806,7 @@ export function slideEditPage(
       count: selected.length,
       kind,
       editing: editing !== null,
-      typed: editing !== null && editing.block.innerHTML !== editing.html,
+      typed: editing !== null && editing.block.innerHTML !== editing.saved,
       inGroup: scope !== section,
       indexes: [...new Set(selected.map(indexOf))],
       box:
@@ -1237,6 +1244,7 @@ export function slideEditPage(
       block,
       before: block.getAttribute("contenteditable"),
       html: block.innerHTML,
+      saved: block.innerHTML,
       shape,
     };
     try {
@@ -1259,10 +1267,34 @@ export function slideEditPage(
     report();
     draw();
   };
+  /** Posts the words being typed, so they are saved before the person leaves the box. */
+  const postTyping = () => {
+    window.clearTimeout(typingTimer);
+    typingSince = 0;
+    if (editing === null || editing.block.innerHTML === editing.saved) return;
+    const html = serialize();
+    // One too long says so once typing ends.
+    if (html.length > config.htmlMax) return;
+    editing.saved = editing.block.innerHTML;
+    say({ type: "section", html, tag: `typing:${indexOf(editing.root)}` });
+    report();
+  };
+  const typedSome = () => {
+    if (editing === null) return;
+    const now = Date.now();
+    if (typingSince === 0) typingSince = now;
+    window.clearTimeout(typingTimer);
+    typingTimer = window.setTimeout(
+      postTyping,
+      Math.min(TYPING_PAUSE_MS, typingSince + TYPING_MOST_MS - now),
+    );
+  };
   const stopEditing = () => {
     if (editing === null) return;
     const { root: host, block, before, html, shape } = editing;
     editing = null;
+    window.clearTimeout(typingTimer);
+    typingSince = 0;
     if (before === null) block.removeAttribute("contenteditable");
     else block.setAttribute("contenteditable", before);
     block.blur();
@@ -2867,7 +2899,14 @@ export function slideEditPage(
     },
     true,
   );
-  window.addEventListener("input", () => draw(), true);
+  window.addEventListener(
+    "input",
+    () => {
+      draw();
+      typedSome();
+    },
+    true,
+  );
   document.addEventListener("selectionchange", () => {
     if (editing !== null) report();
   });

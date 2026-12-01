@@ -201,6 +201,46 @@ describe("SlidePresent", () => {
     expect(calls.present).not.toHaveBeenCalled();
   });
 
+  it("waits with the presenter's slide while their connection is down, and follows them again when it is back", async () => {
+    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    const slides = [
+      { id: "a", body: slide("A") },
+      { id: "b", body: slide("B") },
+      { id: "c", body: slide("C") },
+    ];
+    const at = (show: RoomPresenting | null) => (
+      <SlidePresent
+        slides={slides}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(show, calls)}
+        onShow={() => {}}
+        onClose={() => {}}
+      />
+    );
+    await using screen = await render(at(ada("b")));
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["b"]));
+    await screen.rerender(at({ ...ada("b"), away: true }));
+    await expect
+      .element(view.getByText("Ada's connection dropped. Waiting for it to come back…"))
+      .toBeInTheDocument();
+    await expect.element(view.getByRole("button", { name: "Take over" })).toBeInTheDocument();
+    expect(showing(view.element())).toEqual(["b"]);
+    // Looking around meanwhile, then the presenter is back on another slide.
+    await userEvent.keyboard("{ArrowLeft}");
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
+    await screen.rerender(at(ada("c")));
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["c"]));
+    await expect.element(view.getByText("Following Ada")).toBeInTheDocument();
+
+    await screen.rerender(at({ ...ada("c"), away: true }));
+    await screen.rerender(at(null));
+    await expect.element(view.getByText("Ada stopped presenting")).toBeInTheDocument();
+    expect(calls.present).not.toHaveBeenCalled();
+  });
+
   it("hears a finger on a presented slide: a tap, a swipe, and two fingers", async () => {
     const heard: unknown[] = [];
     const hear = (event: MessageEvent) => heard.push(event.data);

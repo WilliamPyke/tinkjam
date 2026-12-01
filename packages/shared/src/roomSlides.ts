@@ -14,6 +14,7 @@ import {
   type RoomBoard,
   type RoomBoardNote,
   type RoomBoardSize,
+  type RoomSlideStamps,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
@@ -707,6 +708,53 @@ export function roomTurnPostWithin<
 /** What every card a reply of slides writes carries, besides its page. */
 type SlideFill = Omit<RoomArtifactContent, "previous" | "body" | "truncated" | "slidesLeftOut">;
 
+/** The latest restore that put slide `id` back, or the slide it shows: 0 when none did. */
+function roomSlideRestoredN(board: RoomBoard | undefined, id: string): number {
+  const note = board?.notes.find((candidate) => candidate.id === id);
+  return Math.max(note?.restored?.n ?? 0, roomArtifactSource(board, id)?.restored?.n ?? 0);
+}
+
+/** Cards `ids` with their restore stamps now, as an ask records the slides it showed. */
+export const roomSlideStamps = (
+  board: RoomBoard | undefined,
+  ids: ReadonlyArray<string>,
+): RoomSlideStamps => ids.map((id) => ({ id, n: roomSlideRestoredN(board, id) }));
+
+/** Of the slides an ask showed, those restored since. None for a reply without stamps. */
+export const roomSlidesRestoredSince = (
+  board: RoomBoard,
+  stamps: RoomSlideStamps | undefined,
+): ReadonlyArray<string> =>
+  (stamps ?? []).flatMap((stamp) =>
+    roomSlideRestoredN(board, stamp.id) > stamp.n ? [stamp.id] : [],
+  );
+
+/**
+ * The board with cards `ids` saying that a reply was set aside because a restore came after the
+ * agent was shown them; the same board when they say so already.
+ */
+export function roomBoardWithReplySetAside(
+  board: RoomBoard,
+  ids: ReadonlyArray<string>,
+  fill: Pick<RoomArtifactContent, "turnId" | "guestId" | "askedBy" | "updatedAt">,
+): RoomBoard {
+  const marked = new Set(ids);
+  const setAside: NonNullable<RoomBoardNote["replySetAside"]> = {
+    turnId: fill.turnId,
+    ...(fill.guestId === undefined ? {} : { guestId: fill.guestId }),
+    ...(fill.askedBy === undefined ? {} : { askedBy: fill.askedBy }),
+    at: fill.updatedAt,
+  };
+  const marks = (note: RoomBoardNote) =>
+    marked.has(note.id) &&
+    (note.replySetAside?.turnId !== fill.turnId || note.replySetAside.guestId !== fill.guestId);
+  if (!board.notes.some(marks)) return board;
+  return {
+    ...board,
+    notes: board.notes.map((note) => (marks(note) ? { ...note, replySetAside: setAside } : note)),
+  };
+}
+
 const NO_SCOPE = { hasCard: () => false, hasPerson: () => false };
 
 const hashOf = (text: string, seed: number) => {
@@ -754,7 +802,7 @@ const SECTION_COLUMNS = 3;
  * The board once a reply of slides is written into the artifact asked about (others go after it
  * in its deck), or into a section's deck (by id, else by place; slides it was shown and left out
  * are removed where this person may). Slides with no room are counted on the first written; a
- * turn applies once.
+ * turn applies once, and is set aside whole when its ask showed a slide restored since.
  */
 export function roomBoardWithSlides(
   board: RoomBoard,
@@ -763,6 +811,7 @@ export function roomBoardWithSlides(
     readonly slides: ReadonlyArray<RoomArtifactSlide>;
     readonly slidesLeftOut?: number | undefined;
     readonly slidesShown?: ReadonlyArray<string> | undefined;
+    readonly slidesRestored?: RoomSlideStamps | undefined;
   },
   fill: SlideFill,
 ): RoomBoard {
@@ -775,6 +824,8 @@ export function roomBoardWithSlides(
   ) {
     return board;
   }
+  const restored = roomSlidesRestoredSince(board, reply.slidesRestored);
+  if (restored.length > 0) return roomBoardWithReplySetAside(board, restored, fill);
   const asked = board.notes.find((note) => note.id === noteId);
   if (asked === undefined) return board;
   const deck = asked.section === true ? boardSectionDeck(board, asked.id) : undefined;
@@ -1032,8 +1083,18 @@ export function roomArtifactRead(
     return {
       title: note.text,
       ...(note.artifact === undefined ? {} : { body: note.artifact.body }),
+      slidesRestored: roomSlideStamps(board, [noteId]),
     };
   }
   const deck = roomDeckAsk(board, noteId);
-  return deck === undefined ? undefined : { title: deck.title, deck: deck.slides };
+  return deck === undefined
+    ? undefined
+    : {
+        title: deck.title,
+        deck: deck.slides,
+        slidesRestored: roomSlideStamps(
+          board,
+          deck.slides.map((slide) => slide.id),
+        ),
+      };
 }

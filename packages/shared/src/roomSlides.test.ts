@@ -17,6 +17,7 @@ import {
   BOARD_SLIDE_CARD_SIZE,
   boardDeckOf,
   boardSectionDeck,
+  roomArtifactRead,
   roomBoardWithSlides,
   roomDeckAsk,
   roomDeckAskFits,
@@ -25,7 +26,11 @@ import {
 } from "./roomSlides.ts";
 import { roomBoardUsage } from "./roomBoard.ts";
 import { slideFurnitureOf, slideWithFurniture } from "./roomSlideFurniture.ts";
-import { roomAfterGuestTurn, guestTurnFromRequest } from "./guestRoom.ts";
+import {
+  roomAfterGuestTurn,
+  guestTurnFromRequest,
+  roomBoardWithArtifactFilled,
+} from "./guestRoom.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
 const page = (title: string, extra = "") =>
@@ -434,5 +439,97 @@ describe("a guest's posted slides", () => {
     const after = roomAfterGuestTurn(room, guest, request!, AT);
     // The guest added none of the deck's slides, so the ones the reply left out stay.
     expect(titles(after.board!, ["a", "b", "c"])).toEqual(["A2", "b", "c"]);
+  });
+});
+
+describe("a reply after a restore", () => {
+  // Restore number 2 put slides `ids` of the deck back after the agent was shown them at 1.
+  const restoredAt = (board: RoomBoard, ids: ReadonlyArray<string>, n = 2): RoomBoard => ({
+    ...board,
+    notes: board.notes.map((n2) => (ids.includes(n2.id) ? { ...n2, restored: { n } } : n2)),
+  });
+  const shownAt1 = [
+    { id: "a", n: 1 },
+    { id: "b", n: 1 },
+    { id: "c", n: 1 },
+  ];
+  const asked = restoredAt(deckBoard(), ["a", "b", "c"], 1);
+  const deckReply = {
+    ...reply({ id: "a", body: page("A2") }, { id: "b", body: page("B2") }),
+    slidesShown: ["a", "b", "c"],
+  };
+
+  it("applies when nothing was restored since, and for an older helper with no stamps", () => {
+    const applied = roomBoardWithSlides(
+      asked,
+      "deck",
+      { ...deckReply, slidesRestored: shownAt1 },
+      fill,
+    );
+    expect(titles(applied, ["a", "b"])).toEqual(["A2", "B2"]);
+    const older = roomBoardWithSlides(restoredAt(asked, ["a"]), "deck", deckReply, fill);
+    expect(titles(older, ["a", "b"])).toEqual(["A2", "B2"]);
+  });
+
+  it("sets a deck's reply aside whole when any slide it showed was restored since", () => {
+    const restored = restoredAt(asked, ["b"]);
+    const board = roomBoardWithSlides(
+      restored,
+      "deck",
+      { ...deckReply, slidesRestored: shownAt1 },
+      { ...fill, askedBy: GuestId.make("guest-2") },
+    );
+    expect(titles(board, ["a", "b", "c"])).toEqual(["a", "b", "c"]);
+    expect(board.notes.some((n) => n.id === "c")).toBe(true);
+    expect(board.notes.find((n) => n.id === "b")?.replySetAside).toEqual({
+      turnId: "turn-1",
+      askedBy: "guest-2",
+      at: AT,
+    });
+    expect(board.notes.filter((n) => n.replySetAside !== undefined).map((n) => n.id)).toEqual([
+      "b",
+    ]);
+    // The same turn again changes nothing.
+    expect(
+      roomBoardWithSlides(board, "deck", { ...deckReply, slidesRestored: shownAt1 }, fill),
+    ).toBe(board);
+  });
+
+  it("judges a slide's ask by that slide alone", () => {
+    const others = restoredAt(asked, ["a", "c"]);
+    const one = { ...reply({ body: page("B2") }), slidesRestored: [{ id: "b", n: 1 }] };
+    expect(titles(roomBoardWithSlides(others, "b", one, fill), ["b"])).toEqual(["B2"]);
+    const itself = roomBoardWithSlides(restoredAt(asked, ["b"]), "b", one, fill);
+    expect(titles(itself, ["b"])).toEqual(["b"]);
+    expect(itself.notes.find((n) => n.id === "b")?.replySetAside?.turnId).toBe("turn-1");
+  });
+
+  it("sets aside a single artifact's fill made before its restore", () => {
+    const content = { body: page("B2"), turnId: "turn-1", updatedAt: AT };
+    const before = [{ id: "b", n: 1 }];
+    const kept = roomBoardWithArtifactFilled(restoredAt(asked, ["b"]), "b", content, before);
+    expect(titles(kept, ["b"])).toEqual(["b"]);
+    expect(kept.notes.find((n) => n.id === "b")?.replySetAside?.turnId).toBe("turn-1");
+    expect(titles(roomBoardWithArtifactFilled(asked, "b", content, before), ["b"])).toEqual(["B2"]);
+    expect(
+      titles(roomBoardWithArtifactFilled(restoredAt(asked, ["b"]), "b", content), ["b"]),
+    ).toEqual(["B2"]);
+  });
+
+  it("reads each slide's stamp with the deck, and keeps them through a guest's post", () => {
+    expect(roomArtifactRead(asked, "deck")?.slidesRestored).toEqual(shownAt1);
+    expect(roomArtifactRead(deckBoard(), "a")?.slidesRestored).toEqual([{ id: "a", n: 0 }]);
+    const guest = GuestId.make("guest-1");
+    const room = { guests: [], board: restoredAt(asked, ["a", "b", "c"]) };
+    const request = guestTurnFromRequest(room, guest, {
+      id: "turn-1",
+      prompt: "Shorter",
+      reply: "done",
+      artifact: { noteId: "deck", body: page("A2"), ...deckReply, slidesRestored: shownAt1 },
+    });
+    expect(request?.artifact?.slidesRestored).toEqual(shownAt1);
+    const after = roomAfterGuestTurn(room, guest, request!, AT);
+    expect(titles(after.board!, ["a", "b"])).toEqual(["a", "b"]);
+    expect(after.board!.notes.find((n) => n.id === "a")?.replySetAside?.guestId).toBe(guest);
   });
 });

@@ -171,6 +171,17 @@ import {
   slideRestoredNotice,
   type SlideDeckHistory,
 } from "./slideHistory.logic";
+import {
+  clearSlideDraft,
+  keepSlideDraft,
+  pruneSlideDrafts,
+  slideDraftHash,
+  slideDraftKey,
+  slideDraftOffer,
+  slideSaveTimer,
+  type SlideSaveTimer,
+  windowClock,
+} from "./slideSave.logic";
 
 export interface SlideEditorSlide {
   readonly id: string;
@@ -229,9 +240,11 @@ export interface SlideEditorProps {
   readonly comments?: SlideCommentsLink | undefined;
   /** Polls can be added: the board passes a presentation on to the people following it. */
   readonly polls?: boolean;
+  /** The board, naming the unsaved pages this browser keeps for its slides. Absent: none kept. */
+  readonly draftsFor?: string | undefined;
 }
 
-const SAVE_DELAY = 1_200;
+const DRAFT_OFFER = "You had changes on this slide that were not saved. Restore them?";
 const NOTICE_MS = 5_000;
 const HISTORY_MAX = 200;
 /** How long a run of steps from one field stays one undo step. */
@@ -365,6 +378,7 @@ export function SlideEditor({
   live,
   comments,
   polls = false,
+  draftsFor,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -383,7 +397,8 @@ export function SlideEditor({
     null,
   );
   const lastTagRef = useRef<{ tag: string; at: number; slideId: string } | null>(null);
-  const timerRef = useRef(0);
+  const saveTimerRef = useRef<SlideSaveTimer | null>(null);
+  const hashesRef = useRef<ReadonlyMap<string, string>>(new Map());
   const [saving, setSaving] = useState(false);
   // Saves sent and not yet answered.
   const [sending, setSending] = useState(0);
@@ -432,12 +447,29 @@ export function SlideEditor({
 
   const stored = slides.find((slide) => slide.id === slideId)?.body;
   const body = working?.slideId === slideId ? working.body : (stored ?? "");
+  const restoreOf = (id: string) =>
+    restoresRef.current?.get(id) ?? slides.find((slide) => slide.id === id)?.restored?.n ?? 0;
+  const draftKeyOf = (id: string) =>
+    draftsFor === undefined ? undefined : slideDraftKey(draftsFor, id);
+  /** This browser's unsaved page for the slide as it opens, when one is worth offering back. */
+  const draftOfferFor = (id: string, page: string | undefined) => {
+    const key = draftKeyOf(id);
+    if (key === undefined || page === undefined) return null;
+    const restored = slides.find((slide) => slide.id === id)?.restored?.n ?? 0;
+    const draft = slideDraftOffer(key, { body: page, restored }, Date.now());
+    return draft === null ? null : { slideId: id, body: draft };
+  };
   // What the frame was loaded with; a new one loads the frame afresh.
   const [stage, setStage] = useState(() => ({ id: 0, slideId, body }));
+  const [draftOffer, setDraftOffer] = useState(() => {
+    if (draftsFor !== undefined) pruneSlideDrafts(Date.now());
+    return draftOfferFor(slideId, stored);
+  });
   if (stage.slideId !== slideId && stored !== undefined) {
     setStage({ id: stage.id + 1, slideId, body });
     setSelection(null);
     setPreview(null);
+    setDraftOffer(draftOfferFor(slideId, stored));
   }
   const motion = slideMotionOf(body);
   const layers = slideLayersOf(body);
@@ -491,23 +523,51 @@ export function SlideEditor({
   const lostToRestore = useStableCallback((id: string) =>
     notify(slideRestoredNotice(slides.find((slide) => slide.id === id)?.restored?.by)),
   );
+  const saveTimer = () =>
+    (saveTimerRef.current ??= slideSaveTimer(
+      windowClock,
+      () => flush(),
+      () => pendingRef.current.size > 0,
+    ));
   /** Saves a page as made from the slide's restore this editor last took in. */
   const write = (id: string, page: string) => {
-    const against =
-      restoresRef.current?.get(id) ?? slides.find((slide) => slide.id === id)?.restored?.n ?? 0;
-    const sent = onWrite(id, page, against);
+    const sent = onWrite(id, page, restoreOf(id));
     if (sent === undefined) return undefined;
     const pending = pendingRef.current;
     pending.add(sent);
-    const settled = () => pending.delete(sent);
+    const settled = () => {
+      pending.delete(sent);
+      if (pending.size === 0) saveTimer().answered();
+    };
     void sent.then((answer) => {
       settled();
       if (answer === SLIDE_RESTORED_SINCE) lostToRestore(id);
+      const key = draftKeyOf(id);
+      if (key !== undefined && (answer === true || answer === SLIDE_RESTORED_SINCE)) {
+        clearSlideDraft(key, page);
+      }
     }, settled);
     return sent;
   };
+  /** Keeps the slide's unsaved page in this browser, made over its stored page or a save of it. */
+  const keepDraft = (id: string, page: string) => {
+    const key = draftKeyOf(id);
+    if (key === undefined) return;
+    const over = [slides.find((slide) => slide.id === id)?.body ?? "", ...sentRef.current];
+    // Hashed once each: a draft is kept on every change, as often as typing is posted.
+    const hashes = new Map(
+      [...new Set(over)].map((one) => [one, hashesRef.current.get(one) ?? slideDraftHash(one)]),
+    );
+    hashesRef.current = hashes;
+    keepSlideDraft(key, {
+      body: page,
+      from: [...hashes.values()],
+      restored: restoreOf(id),
+      at: Date.now(),
+    });
+  };
   const flush = useStableCallback(() => {
-    window.clearTimeout(timerRef.current);
+    saveTimer().done();
     const owed = owedRef.current;
     if (owed === null) return;
     owedRef.current = null;
@@ -527,9 +587,9 @@ export function SlideEditor({
   const owe = (id: string, next: string) => {
     owedRef.current = { slideId: id, body: next };
     setSaving(true);
-    window.clearTimeout(timerRef.current);
+    keepDraft(id, next);
     if (document.visibilityState === "hidden") flush();
-    else timerRef.current = window.setTimeout(flush, SAVE_DELAY);
+    else saveTimer().owed();
   };
   const setDeckStepTo = (next: DeckStep | null) => {
     deckStepRef.current = next;
@@ -1188,7 +1248,7 @@ export function SlideEditor({
     const open = hit(stage.slideId);
     const lost = dropped || (open && selection?.typed === true);
     if (dropped) {
-      window.clearTimeout(timerRef.current);
+      saveTimer().done();
       owedRef.current = null;
       setSaving(false);
     }
@@ -1948,6 +2008,37 @@ export function SlideEditor({
                       plan={preview.plan}
                       onDone={stopPreview}
                     />
+                  </div>
+                )}
+                {notice !== null || draftOffer?.slideId !== stage.slideId ? null : (
+                  <div
+                    role="status"
+                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+                    data-slide-draft
+                  >
+                    <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span>{DRAFT_OFFER}</span>
+                    <Button
+                      size="compact"
+                      variant="outline"
+                      onClick={() => {
+                        setDraftOffer(null);
+                        applyPage(draftOffer.body);
+                      }}
+                    >
+                      Restore
+                    </Button>
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      onClick={() => {
+                        setDraftOffer(null);
+                        const key = draftKeyOf(draftOffer.slideId);
+                        if (key !== undefined) clearSlideDraft(key, draftOffer.body);
+                      }}
+                    >
+                      Discard
+                    </Button>
                   </div>
                 )}
                 {notice === null ? null : (

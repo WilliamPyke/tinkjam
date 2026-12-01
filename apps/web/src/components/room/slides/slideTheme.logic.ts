@@ -533,7 +533,8 @@ const THEME_COLORS = [
   ["Text", "--tj-ink"],
   ["Muted text", "--tj-muted"],
   ["Accent", "--tj-accent"],
-  ["Background", "--tj-paper"],
+  // The colour under the theme's pattern, which a fill or a gradient stop can use.
+  ["Background", "--tj-bg"],
   ["Surface", "--tj-surface"],
   ["Line", "--tj-line"],
   ["Note 1", "--tj-note-1"],

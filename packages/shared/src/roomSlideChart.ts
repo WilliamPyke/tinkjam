@@ -274,7 +274,7 @@ export function roomSlideChartKit() {
       });
       if (slices.length > 0) {
         parts.push(
-          `<g style="stroke:var(--tj-paper,#fff);stroke-width:3px;stroke-linejoin:round">${slices.join("")}</g>`,
+          `<g style="stroke:var(--tj-bg,#fff);stroke-width:3px;stroke-linejoin:round">${slices.join("")}</g>`,
         );
       }
       if (labels.length > 0) {

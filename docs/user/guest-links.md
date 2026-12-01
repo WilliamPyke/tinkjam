@@ -374,7 +374,10 @@ review, a workshop, a pitch deck, a quarterly plan, a project kickoff, a researc
 update or a launch plan. Starters hold sample words to type over, and take the deck's theme like
 any slide. You can also bring in a deck you already have (see below). Choose **Edit**
 on a slide to open the slide editor, where everyone's changes save for the whole board a moment
-after they are made:
+after they are made, words too while you are still typing. If your browser closes before a change
+is saved, the next time you open that slide in the same browser it offers your unsaved changes
+back: **Restore** puts them on the slide, **Discard** forgets them. They are kept for three days,
+and not offered once the slide has changed since or its deck was restored:
 
 - **New slide** adds a slide after the open one; the arrow beside it picks a layout. New slides use
   the deck's theme, which is the first themed slide's. **Theme** in the top bar changes every slide
@@ -411,7 +414,8 @@ after they are made:
   things and to guides; hold Ctrl to stop snapping.
 - **Fill**, and **Background** with nothing selected, can be **Solid**, **Linear** or **Radial**.
   For a gradient, drag the stops along the bar, choose one to change its colour, and add a third
-  stop with **+**. Gradients made of theme colours change with the theme. A background can also
+  stop with **+**. Gradients made of theme colours change with the theme. The theme's
+  **Background** colour is the plain colour under a patterned background such as Board paper's dots. A background can also
   have a picture, from a file or an `https://` address, that **Fill**s the slide or **Fit**s inside
   it; **Dim** darkens it so text on it stays readable. **Apply to all slides** gives every slide in
   the deck this background, as one step Undo takes back.
@@ -532,7 +536,11 @@ replaces that slide; any extra slides in the reply go after it. To change a whol
 section, or two or more of its slides, and ask ("make the whole deck shorter"): each slide is
 rewritten in place, new slides go where the reply puts them, and slides the reply leaves out are
 removed (only those you could remove yourself). Slides added to the deck after you asked, which
-the agent never saw, stay as they are, and a slide someone deleted meanwhile stays deleted. A deck
+the agent never saw, stay as they are, and a slide someone deleted meanwhile stays deleted. If
+someone restores an earlier version of the deck while your agent is working, its reply is not
+applied: for a deck, none of it when any slide it was shown was restored; for one slide, when that
+slide was. The slide and your agent box say so, and the reply stays readable in the box: ask again
+to apply it to the restored deck. A deck
 whose slides hold more than 150,000
 characters is too long to ask about whole: ask about one slide at a time, or move some slides into
 a section of their own. Slides agents write use the deck's theme, get its footer, logo and slide
@@ -559,6 +567,16 @@ many people follow. One person presents a deck at a time: someone following can 
 over** to present it themselves. People following can send a reaction that floats over the slide
 for everyone in Present. Someone who can only look at the board can follow, but not present to
 others.
+
+If the presenter's connection drops, the presentation waits for them for about a minute. People
+following stay on the last slide and see "Ada's connection dropped". They can still vote, ask and
+upvote, and anyone who can change the board can **Take over**. When the presenter's connection
+comes back, their Present carries on by itself, with its votes, questions and drawings, and
+everyone following moves with them again. If they are not back in time, the presentation ends:
+its votes, questions and drawings are gone, and the presenter can choose **Present again**. A
+connection that keeps dropping gets about five minutes of waiting in all. When your own
+connection drops while you follow, you follow again by yourself, and your vote and questions are
+still yours.
 
 **Pen** (D) draws over the slide while you present: pick a colour, a thin or thick pen, or the
 highlighter. With the pen on, a click or tap draws instead of moving on; the arrow keys and the

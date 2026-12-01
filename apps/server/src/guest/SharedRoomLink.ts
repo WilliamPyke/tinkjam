@@ -34,6 +34,7 @@ import {
   ROOM_TASK_CONTEXT_KIND,
   ROOM_UPDATES_MAX_CHARS,
   RoomTaskContextPayload,
+  type RoomSlideStamps,
   type RoomUpdate,
   RoomUpdates,
   roomCodeStateOf,
@@ -247,7 +248,13 @@ function roomTaskOfRun(
 
 /** What a finished run puts in the artifact card it was asked to fill, from its whole reply. */
 function artifactOfRun(
-  request: { readonly noteId: string; readonly shown?: ReadonlyArray<string> } | undefined,
+  request:
+    | {
+        readonly noteId: string;
+        readonly shown?: ReadonlyArray<string>;
+        readonly restored?: RoomSlideStamps;
+      }
+    | undefined,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
 ): NonNullable<GuestTurnRequest["artifact"]> | undefined {
   const reply = request === undefined ? "" : roomRunReplyText(items);
@@ -263,6 +270,7 @@ function artifactOfRun(
     ...(slides.length === 0 || request.shown === undefined
       ? {}
       : { slidesShown: [...request.shown] }),
+    ...(request.restored === undefined ? {} : { slidesRestored: [...request.restored] }),
   };
 }
 
@@ -635,6 +643,7 @@ const make = Effect.gen(function* () {
       title: sanitizeLinkedPrompt(read.title).text.replace(/\s+/g, " "),
       ...(body === "" ? {} : { body }),
       ...(deck === undefined || deck.length === 0 ? {} : { deck }),
+      ...(read.slidesRestored === undefined ? {} : { slidesRestored: read.slidesRestored }),
     };
     // The reply removes the slides it leaves out, so the agent sees the whole deck or nothing.
     if (deck !== undefined && !roomDeckAskFits(deck)) return yield* fail("deck_too_long");
@@ -813,6 +822,9 @@ const make = Effect.gen(function* () {
               title: artifact.title,
               current: artifact.body,
               ...(artifact.deck === undefined ? {} : { deck: artifact.deck }),
+              ...(artifact.slidesRestored === undefined
+                ? {}
+                : { slidesRestored: artifact.slidesRestored }),
               boxId: input.boxId,
             }),
           ]),

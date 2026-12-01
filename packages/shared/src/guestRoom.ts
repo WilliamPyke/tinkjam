@@ -25,6 +25,7 @@ import {
   type RoomBoardReply,
   type RoomBoxProgress,
   type RoomCodeChanges,
+  type RoomSlideStamps,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
@@ -52,7 +53,12 @@ import {
   roomCommentAnswer,
   type RoomBoardScope,
 } from "./roomBoard.ts";
-import { roomBoardWithSlides, roomReplySlide } from "./roomSlides.ts";
+import {
+  roomBoardWithReplySetAside,
+  roomBoardWithSlides,
+  roomReplySlide,
+  roomSlidesRestoredSince,
+} from "./roomSlides.ts";
 import { clip } from "./roomUpdates.ts";
 
 /**
@@ -105,12 +111,14 @@ export function roomBoardWithTaskAnswered(
 /**
  * The board with an artifact card showing what an agent replied, and the version it replaced
  * kept. Only an artifact card takes it; any other id, or the same turn again, leaves the board
- * as it was. The last turn to finish wins.
+ * as it was. The last turn to finish wins, unless the slide its ask showed (`shown`) was restored
+ * since: then the reply is set aside and the card says so.
  */
 export function roomBoardWithArtifactFilled(
   board: RoomBoard,
   noteId: string,
   content: Omit<RoomArtifactContent, "previous">,
+  shown?: RoomSlideStamps,
 ): RoomBoard {
   // A view takes nothing itself: the reply goes into the artifact it shows.
   const note = roomArtifactSource(board, noteId);
@@ -120,6 +128,8 @@ export function roomBoardWithArtifactFilled(
   if (note === undefined || sameTurn(note.artifact) || sameTurn(note.artifact?.previous)) {
     return board;
   }
+  const restored = roomSlidesRestoredSince(board, shown);
+  if (restored.length > 0) return roomBoardWithReplySetAside(board, restored, content);
   // Cut to what the board has room for, as a reply longer than one artifact holds is.
   const room =
     ROOM_BOARD_MAX_ARTIFACT_TOTAL - roomBoardUsage(board).shown + (note.artifact?.body.length ?? 0);
@@ -280,11 +290,16 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
       ? answered
       : slides !== undefined
         ? roomBoardWithSlides(answered, artifact.noteId, { ...artifact, slides }, fill)
-        : roomBoardWithArtifactFilled(answered, artifact.noteId, {
-            body: artifact.body,
-            ...(artifact.truncated === true ? { truncated: true } : {}),
-            ...fill,
-          });
+        : roomBoardWithArtifactFilled(
+            answered,
+            artifact.noteId,
+            {
+              body: artifact.body,
+              ...(artifact.truncated === true ? { truncated: true } : {}),
+              ...fill,
+            },
+            artifact.slidesRestored,
+          );
   // A box's turn is the box's conversation, so it stays out of the room's own turns.
   if (box !== undefined && filled !== undefined) {
     // Only the guest's own box answers a comment thread, as their agent.
@@ -481,6 +496,7 @@ export function guestTurnFromRequest(
           ...(slides === undefined || slides.length === 0 ? {} : { slides }),
           ...(posted.slidesLeftOut === undefined ? {} : { slidesLeftOut: posted.slidesLeftOut }),
           ...(posted.slidesShown === undefined ? {} : { slidesShown: posted.slidesShown }),
+          ...(posted.slidesRestored === undefined ? {} : { slidesRestored: posted.slidesRestored }),
         };
   // Like an artifact's, the answer is taken from the text again, and only from the guest's own
   // box, as their agent's; the board takes it only in a comment thread.

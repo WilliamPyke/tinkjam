@@ -19,6 +19,7 @@ import {
   type PresentAudience,
   type PresentDrawings,
 } from "../../../guest/presentAudience";
+import { randomUUID } from "~/lib/utils";
 import { Button } from "../../ui/button";
 import { BoardFloat } from "../BoardChrome";
 import type { PresentAnswer, PresentAt } from "./slidePresent.logic";
@@ -68,6 +69,10 @@ export interface LivePresentLink {
 export const deckIdOf = (deck: { readonly sectionId: string | undefined }) =>
   deck.sectionId ?? ROOM_LOOSE_DECK;
 
+// Names this page to the board host while it is open, so its vote and questions stay its own when
+// its connection comes back.
+const PAGE_ID = randomUUID();
+
 // A step goes at once; a laser moving goes at most this often, the last one always.
 const PRESENT_EVERY_MS = 80;
 
@@ -93,7 +98,9 @@ export function presentSender(
       ? "taken"
       : detail === "not_presenting"
         ? "not_presenting"
-        : "failed";
+        : detail === "presenting_ended"
+          ? "ended"
+          : "failed";
   };
   return (request) => {
     if (request.type !== "present") return answerOf(request);
@@ -244,16 +251,18 @@ function LinkedSlidePresent({
         nameOf: link.nameOf,
         stream,
         reaction: reaction?.deckId === deckId ? reaction : null,
-        present: (at: PresentAt, laser: SlidePoint | null, takeOver: boolean) =>
+        present: (at: PresentAt, laser: SlidePoint | null, takeOver: boolean, resume?: true) =>
           send({
             type: "present",
             deckId,
             at,
             ...(laser === null ? {} : { laser }),
             ...(takeOver ? { takeOver: true } : {}),
+            ...(resume === true ? { resume } : {}),
           }),
         stop: () => void send({ type: "stop", deckId }),
-        following: (on: boolean) => void send({ type: "follow", deckId: on ? deckId : null }),
+        following: (on: boolean) =>
+          void send({ type: "follow", deckId: on ? deckId : null, page: PAGE_ID }),
         react: (sent: RoomPresentReaction) => {
           const turn = link.takeReaction(Date.now());
           if (turn.taken) void send({ type: "react", deckId, reaction: sent });

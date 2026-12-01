@@ -20,6 +20,9 @@ describe("presentSender", () => {
       if (request.type === "poll") {
         return Response.json({ reason: "rejected", detail: "not_presenting" }, { status: 409 });
       }
+      if (request.type === "present" && request.at.step === 8) {
+        return Response.json({ reason: "rejected", detail: "presenting_ended" }, { status: 409 });
+      }
       return request.type === "present" && request.at.step === 9
         ? Response.json({ reason: "rejected", detail: "presenting" }, { status: 409 })
         : new Response(null, { status: 204 });
@@ -38,6 +41,8 @@ describe("presentSender", () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await send(presentAt(9))).toBe("taken");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await send(presentAt(8))).toBe("ended");
     expect(
       await send({
         type: "poll",

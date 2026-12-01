@@ -188,7 +188,7 @@ export function slideConnectorFrame(host: SlideConnectorHost, kit: SlideConnecto
         text.style.cssText =
           "font-family:var(--tj-body,Arial,sans-serif);font-size:" +
           Math.max(20, Math.round(width * 4)) +
-          "px;font-weight:600;stroke:var(--tj-paper,#ffffff);stroke-width:10px;stroke-linejoin:round;paint-order:stroke";
+          "px;font-weight:600;stroke:var(--tj-bg,#ffffff);stroke-width:10px;stroke-linejoin:round;paint-order:stroke";
         text.style.fill = paint;
       }
       svg.appendChild(text);

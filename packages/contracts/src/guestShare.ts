@@ -378,6 +378,14 @@ export const ROOM_SLIDE_MAX_LENGTH = 100_000;
 /** Slides one board holds. They count apart from its pages and its other cards. */
 export const ROOM_BOARD_MAX_SLIDES = 200;
 /**
+ * Each slide an ask showed an agent, with its `restored.n` then (0: never restored). A reply that
+ * comes back after one of them was restored is set aside instead of written over the restore.
+ */
+export const RoomSlideStamps = Schema.Array(
+  Schema.Struct({ id: RoomBoardNoteId, n: NonNegativeInt }),
+).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES));
+export type RoomSlideStamps = typeof RoomSlideStamps.Type;
+/**
  * The characters the pages and slides on one board show, all together; the versions they replaced
  * are kept up to as many again. Every change sends the whole board to everyone on it, so this,
  * more than any count, keeps a board quick to open and to change.
@@ -546,6 +554,8 @@ export const RoomArtifactSlidesFields = {
   slidesShown: Schema.optional(
     Schema.Array(RoomBoardNoteId).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
+  /** The slides the ask showed, with their restore stamps then. Absent: an older helper's reply. */
+  slidesRestored: Schema.optional(RoomSlideStamps),
 };
 
 export const ROOM_BOARD_MAX_CODE_WINDOWS = 6;
@@ -853,6 +863,20 @@ export const RoomBoardNote = Schema.Struct({
   slide: Schema.optional(Schema.Literal(true)),
   /** A slide a deck's restore put back. No board change sets it; it stays when the slide changes. */
   restored: Schema.optional(RoomSlideRestore),
+  /**
+   * An agent's reply to an ask about this slide or its deck, not written because the slide was
+   * restored after the agent was shown it. No board change sets it; a later version outdates it.
+   */
+  replySetAside: Schema.optional(
+    Schema.Struct({
+      turnId: ThreadGuestTurn.fields.id,
+      /** Whose agent wrote it. Absent: the owner's. */
+      guestId: Schema.optional(GuestId),
+      /** The guest whose message the owner's agent answered. */
+      askedBy: Schema.optional(GuestId),
+      at: IsoDateTime,
+    }),
+  ),
   /** What an agent wrote into an artifact. No board change sets it. */
   artifact: Schema.optional(RoomArtifactContent),
   /**
@@ -1791,7 +1815,11 @@ const GuestPresentAudienceRequest = [
  */
 export const GuestPresentRequest = Schema.Union([
   ...GuestPresentAudienceRequest,
-  /** Presents `deckId` at `at`; `takeOver` presents it even while someone else does. */
+  /**
+   * Presents `deckId` at `at`; `takeOver` presents it even while someone else does. `resume` says
+   * this page presented it before its stream reconnected: the presentation it left is taken back,
+   * and none is started if that one ended.
+   */
   Schema.Struct({
     type: Schema.Literal("present"),
     stream: TrimmedNonEmptyString,
@@ -1799,17 +1827,22 @@ export const GuestPresentRequest = Schema.Union([
     at: RoomPresentAt,
     laser: Schema.optional(Schema.NullOr(RoomSlidePoint)),
     takeOver: Schema.optional(Schema.Literal(true)),
+    resume: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("stop"),
     stream: TrimmedNonEmptyString,
     deckId: RoomDeckId,
   }),
-  /** Follows the presentation of `deckId`, or nothing when null. */
+  /**
+   * Follows the presentation of `deckId`, or nothing when null. `page` is a random id the page
+   * keeps while it is open, so its vote and questions stay its own across a reconnect.
+   */
   Schema.Struct({
     type: Schema.Literal("follow"),
     stream: TrimmedNonEmptyString,
     deckId: Schema.NullOr(RoomDeckId),
+    page: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{16,64}$/))),
   }),
   Schema.Struct({
     type: Schema.Literal("react"),
@@ -1828,6 +1861,8 @@ export const RoomPresenting = Schema.Struct({
   laser: Schema.optional(RoomSlidePoint),
   /** How many follow it, the presenter not among them. */
   followers: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The presenter's page lost its connection; the presentation waits a while for it. */
+  away: Schema.optional(Schema.Literal(true)),
 });
 export type RoomPresenting = typeof RoomPresenting.Type;
 
@@ -2498,6 +2533,8 @@ export const RoomArtifactRead = Schema.Struct({
       Schema.Struct({ id: RoomBoardNoteId, body: RoomArtifactContent.fields.body }),
     ).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
+  /** The slides read, with their restore stamps. Absent from an older board. */
+  slidesRestored: Schema.optional(RoomSlideStamps),
 });
 export type RoomArtifactRead = typeof RoomArtifactRead.Type;
 

@@ -209,6 +209,8 @@ export function roomArtifactContextRecord(input: {
   readonly current: string | undefined;
   /** For a section of slides (`noteId`): its slides in order, which the reply rewrites. */
   readonly deck?: RoomArtifactContextRecord["deck"];
+  /** The slides shown, with their restore stamps now. */
+  readonly slidesRestored?: RoomArtifactContextRecord["slidesRestored"];
   /** Who wrote `current`, as the board names a card's author. */
   readonly writer?: Pick<RoomBoardContextCard, "author" | "name">;
   /** The room thread and the thread box the message goes from. */
@@ -236,6 +238,7 @@ export function roomArtifactContextRecord(input: {
     title,
     ...(current === undefined ? {} : { current }),
     ...(deck === undefined ? {} : { deck }),
+    ...(input.slidesRestored === undefined ? {} : { slidesRestored: input.slidesRestored }),
     ...(current === undefined || input.writer?.author === undefined
       ? {}
       : {

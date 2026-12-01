@@ -50,6 +50,7 @@ import {
   roomBoardWithSlides,
   roomDeckAsk,
   roomDeckAskFits,
+  roomSlideStamps,
 } from "@t3tools/shared/roomSlides";
 import {
   ROOM_BOX_NOT_YOURS,
@@ -835,14 +836,20 @@ export function decideGuestShareCommand(input: {
                   slides,
                   slidesLeftOut: command.slidesLeftOut,
                   slidesShown: command.slidesShown,
+                  slidesRestored: command.slidesRestored,
                 },
                 fill,
               )
-            : roomBoardWithArtifactFilled(board, command.noteId, {
-                body: command.body,
-                ...(command.truncated === true ? { truncated: true } : {}),
-                ...fill,
-              }),
+            : roomBoardWithArtifactFilled(
+                board,
+                command.noteId,
+                {
+                  body: command.body,
+                  ...(command.truncated === true ? { truncated: true } : {}),
+                  ...fill,
+                },
+                command.slidesRestored,
+              ),
         ),
       );
     }
@@ -950,6 +957,7 @@ export function guestMessageForAgent(
             noteId: artifact.id,
             title: artifact.text,
             current: artifact.artifact?.body,
+            slidesRestored: roomSlideStamps(share.board, [artifact.id]),
             writer: roomBoardCardIdentity(artifact, roomPersonName(share, "")),
             threadId: roomThreadId,
             boxId,
@@ -964,6 +972,10 @@ export function guestMessageForAgent(
               title: deck.title,
               current: undefined,
               deck: deck.slides,
+              slidesRestored: roomSlideStamps(
+                share.board,
+                deck.slides.map((slide) => slide.id),
+              ),
               threadId: roomThreadId,
               boxId,
             }),

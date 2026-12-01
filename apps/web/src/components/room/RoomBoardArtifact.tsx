@@ -6,6 +6,7 @@ import {
   isRoomBoardUrl,
   type RoomArtifactContent,
   type RoomBoardMark,
+  type RoomBoardNote,
   type RoomBoxProgress,
 } from "@t3tools/contracts";
 import {
@@ -706,9 +707,12 @@ export function RoomSlideLive({
   marks,
   links,
   live = true,
+  setAside = false,
 }: {
   /** Whether its page's frame is loaded when nothing keeps it so (marking up, an agent writing). */
   readonly live?: boolean;
+  /** Whether this person's agent's reply to it was set aside by a restore since its last change. */
+  readonly setAside?: boolean;
   readonly noteId: string;
   readonly body: string;
   readonly title: string;
@@ -774,17 +778,44 @@ export function RoomSlideLive({
             <BoardChip tone="primary">{writingFallback}</BoardChip>
           </p>
         ) : (
-          <SlideReplyNotice artifact={artifact} />
+          <SlideReplyNotice artifact={artifact} setAside={setAside} />
         )}
       </div>
     </>
   );
 }
 
-/** What a slide's agent reply could not keep: the end of a slide too long, or slides with no room. */
-function SlideReplyNotice({ artifact }: { readonly artifact: RoomArtifactContent | undefined }) {
+export const SLIDE_REPLY_SET_ASIDE =
+  "This deck was restored to an earlier version while your agent was working, so its reply was not applied.";
+
+/**
+ * Whether a reply set aside by a restore is `viewer`'s to hear about: their agent wrote it, or
+ * they asked for it. Only until the slide changes again (`changedAt`).
+ */
+export const isOwnReplySetAside = (
+  setAside: RoomBoardNote["replySetAside"],
+  viewer: string | null,
+  changedAt?: string,
+): boolean =>
+  setAside !== undefined &&
+  ((setAside.guestId ?? null) === viewer ||
+    (setAside.askedBy !== undefined && setAside.askedBy === viewer)) &&
+  (changedAt === undefined || Date.parse(setAside.at) >= Date.parse(changedAt));
+
+/**
+ * What a slide's agent reply could not keep: the end of a slide too long, slides with no room, or
+ * the whole reply, set aside by a restore.
+ */
+function SlideReplyNotice({
+  artifact,
+  setAside,
+}: {
+  readonly artifact: RoomArtifactContent | undefined;
+  readonly setAside: boolean;
+}) {
   const leftOut = artifact?.slidesLeftOut ?? 0;
   const parts = [
+    ...(setAside ? [SLIDE_REPLY_SET_ASIDE] : []),
     ...(artifact?.truncated === true
       ? [
           // A slide cut before its own limit was cut to what the board had left.

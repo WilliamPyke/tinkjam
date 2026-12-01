@@ -726,6 +726,7 @@ it.effect(
             noteId: "note:plan",
             title: "Plan",
             ...(deck === undefined ? {} : { deck }),
+            ...(deck === undefined ? {} : { slidesRestored: stamps }),
           },
         ],
       });
@@ -747,6 +748,10 @@ it.effect(
       const page = "<!doctype html><html><body>Plan</body></html>";
       const slidePage = (title: string) =>
         `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section></section></body></html>`;
+      const stamps = [
+        { id: "slide:a", n: 3 },
+        { id: "slide:b", n: 0 },
+      ];
       const shownDeck = [
         { id: "slide:a", body: slidePage("A") },
         { id: "slide:b", body: slidePage("B") },
@@ -834,6 +839,7 @@ it.effect(
           turnId: "run:deck",
           slides: [{ id: "slide:a", body: slidePage("A2") }],
           slidesShown: ["slide:a", "slide:b"],
+          slidesRestored: stamps,
         } as never);
         // A run asked from a comment thread posts its markdown there, once it finished.
         assert.deepEqual(yield* Queue.take(answers), {

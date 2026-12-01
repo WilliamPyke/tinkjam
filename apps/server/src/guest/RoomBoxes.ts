@@ -56,7 +56,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
-import { roomDeckAsk, roomDeckAskFits } from "@t3tools/shared/roomSlides";
+import { roomDeckAsk, roomDeckAskFits, roomSlideStamps } from "@t3tools/shared/roomSlides";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -518,6 +518,10 @@ const make = Effect.gen(function* () {
               title: deck.title,
               current: undefined,
               deck: deck.slides,
+              slidesRestored: roomSlideStamps(
+                share.board,
+                deck.slides.map((slide) => slide.id),
+              ),
               threadId: room.id,
               boxId: input.boxId,
             }),
@@ -531,6 +535,7 @@ const make = Effect.gen(function* () {
               noteId: artifact.id,
               title: artifact.text,
               current: artifact.artifact?.body,
+              slidesRestored: roomSlideStamps(share.board, [artifact.id]),
               writer: yield* artifactWriter(share, artifact),
               threadId: room.id,
               boxId: input.boxId,

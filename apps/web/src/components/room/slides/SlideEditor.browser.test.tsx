@@ -12,6 +12,7 @@ import { SLIDE_CLIP_MIME, slideClipWrite } from "./slideClipboard.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
 import { SLIDE_RESTORED_SINCE } from "./slideHistory.logic";
+import { slideDraftHash, slideDraftKey } from "./slideSave.logic";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
 import { slideFurnitureOf, slideGuidesOf } from "./slideFurniture.logic";
 import { slideCustomTheme, slideThemeOf } from "./slideTheme.logic";
@@ -1267,6 +1268,46 @@ describe("SlideEditor", () => {
     await expect.element(page.getByText("Saving…")).toBeInTheDocument();
     answer(true);
     await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+  });
+
+  it("saves the words being typed while typing goes on, without leaving the box", async () => {
+    const onWrite = vi.fn((_slideId: string, _body: string) => Promise.resolve(true));
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("Still typing");
+    await vi.waitFor(() =>
+      expect(lastSaved(onWrite).querySelector("section > h1")?.textContent).toBe("Still typing"),
+    );
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    expect(String(onWrite.mock.calls.at(-1)?.[1])).not.toContain("contenteditable");
+  });
+
+  it("offers back words this browser kept that the board never took, and keeps them on Restore", async () => {
+    const onWrite = vi.fn(() => Promise.resolve(true));
+    const key = slideDraftKey("board-1", "one");
+    const typed = FILLED.replace("Big title", "Typed before the browser closed");
+    // Kept "later" than the test runs, so it is never too old to offer.
+    const at = Date.parse("2999-01-01T00:00:00.000Z");
+    localStorage.setItem(
+      key,
+      JSON.stringify({ body: typed, from: [slideDraftHash(FILLED)], restored: 0, at }),
+    );
+    using _draft = { [Symbol.dispose]: () => localStorage.removeItem(key) };
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, draftsFor: "board-1" }));
+    await expect
+      .element(page.getByText("You had changes on this slide that were not saved. Restore them?"))
+      .toBeVisible();
+    expect(onWrite).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }));
+    await vi.waitFor(() =>
+      expect(lastSaved(onWrite).querySelector("section > h1")?.textContent).toBe(
+        "Typed before the browser closed",
+      ),
+    );
+    await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull());
   });
 
   it("takes someone else's change to what this person changed once this person's is saved", async () => {

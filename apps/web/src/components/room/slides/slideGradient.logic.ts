@@ -259,8 +259,8 @@ export type SlideGradientKit = ReturnType<typeof slideGradientKit>;
 const COLOUR = /^#[0-9a-f]{6}$/;
 // Made to go together: the theme's text reads on both.
 const PARTNERS: Readonly<Record<string, string>> = {
-  "var(--tj-paper)": "var(--tj-surface)",
-  "var(--tj-surface)": "var(--tj-paper)",
+  "var(--tj-bg)": "var(--tj-surface)",
+  "var(--tj-surface)": "var(--tj-bg)",
 };
 
 const lightness = (hex: string) => slideContrast(hex, "#000000");

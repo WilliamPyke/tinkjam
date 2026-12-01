@@ -298,6 +298,51 @@ describe("Present's polls", () => {
     });
   });
 
+  it("takes its presentation back with its votes when the connection comes back, and says when it ended meanwhile", async () => {
+    const present = vi.fn(
+      async (_at: unknown, _laser: unknown, _takeOver: boolean, _resume?: true) =>
+        "ok" as PresentAnswer,
+    );
+    const me = { ...ada("a"), guestId: GuestId.make("me") };
+    const audience = { ...NO_AUDIENCE, polls: [pollState({ votes: 4, counts: [1, 3, 0] })] };
+    const presenting = (stream: string, show: RoomPresenting | null) => (
+      <SlidePresent
+        slides={POLL_SLIDES}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={{ ...liveWith(show, { present, audience }), stream }}
+        onShow={() => {}}
+        onClose={() => {}}
+      />
+    );
+    await using screen = await render(presenting("page", null));
+    await vi.waitFor(() =>
+      expect(present).toHaveBeenCalledWith({ slideId: "a", step: 0 }, null, false),
+    );
+    await screen.rerender(presenting("page", me));
+    await screen.rerender(presenting("page-2", { ...me, away: true }));
+    await vi.waitFor(() =>
+      expect(present).toHaveBeenLastCalledWith({ slideId: "a", step: 0 }, null, false, true),
+    );
+    await expect.element(page.getByText("Your connection is back")).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("region", { name: "Poll: Lunch?" }).getByText("4 votes"))
+      .toBeInTheDocument();
+
+    // Down again past the wait: the board has no presentation to give back.
+    present.mockImplementation(async () => "ended");
+    await screen.rerender(presenting("page-3", null));
+    await expect
+      .element(page.getByText(/^The presentation ended while your connection was down/))
+      .toBeInTheDocument();
+    present.mockImplementation(async () => "ok");
+    await page.getByRole("button", { name: "Present again" }).click();
+    await vi.waitFor(() =>
+      expect(present).toHaveBeenLastCalledWith({ slideId: "a", step: 0 }, null, false),
+    );
+  });
+
   it("gives a follower large options to tap at 360px wide, one vote they can change, and the results once shown", async () => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     await leaveFullScreen();

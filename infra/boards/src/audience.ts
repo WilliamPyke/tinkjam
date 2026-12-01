@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
-import type { PresentFrom, PresentOutcome, RoomShows } from "./presenting.ts";
+import { pageOf, type PresentFrom, type PresentOutcome, type RoomShows } from "./presenting.ts";
 import { roomFailure, type RoomFailure } from "./room.ts";
 
 /**
@@ -32,7 +32,7 @@ interface Poll {
   readonly options: number;
   readonly shown: boolean;
   readonly closed: boolean;
-  /** Each page's vote, by stream. */
+  /** Each page's vote, by its page (`pageOf`). */
   readonly votes: ReadonlyMap<string, number>;
 }
 
@@ -40,7 +40,8 @@ interface Question {
   readonly id: string;
   readonly text: string;
   readonly by: GuestId | null;
-  readonly stream: string;
+  /** The page that asked, and those that upvoted, as `pageOf` names them. */
+  readonly page: string;
   readonly answered: boolean;
   readonly upvotes: ReadonlySet<string>;
 }
@@ -122,6 +123,7 @@ export function audienceRequest(
     return presenterOnly ? notPresenting() : Result.fail(roomFailure("rejected"));
   const presenter = show.stream === from.stream && from.presents;
   const follower = !presenter && live.follows.get(from.stream)?.deckId === request.deckId;
+  const page = pageOf(live, from.stream);
   const sent: Sent = new Map(live.sent);
   const deck = live.audience.get(request.deckId) ?? EMPTY_AUDIENCE;
   const unchanged = (): PresentOutcome => ({ shows: { ...live, sent }, changed: false });
@@ -263,8 +265,8 @@ export function audienceRequest(
         return Result.fail(roomFailure("rejected"));
       }
       if (request.option >= poll.options) return Result.fail(roomFailure("bad_request"));
-      if (poll.votes.get(from.stream) === request.option) return Result.succeed(unchanged());
-      const voted: Poll = { ...poll, votes: new Map(poll.votes).set(from.stream, request.option) };
+      if (poll.votes.get(page) === request.option) return Result.succeed(unchanged());
+      const voted: Poll = { ...poll, votes: new Map(poll.votes).set(page, request.option) };
       return Result.succeed(
         changed({ ...deck, polls: new Map(deck.polls).set(key, voted) }, told(true, false)),
       );
@@ -281,7 +283,7 @@ export function audienceRequest(
         id: `q${deck.asked + 1}`,
         text,
         by: from.viewLink === true ? null : from.guestId,
-        stream: from.stream,
+        page,
         answered: false,
         upvotes: new Set(),
       };
@@ -299,12 +301,12 @@ export function audienceRequest(
       }
       const question = deck.questions.find((one) => one.id === request.questionId);
       if (question === undefined) return Result.fail(roomFailure("rejected"));
-      if (question.stream === from.stream || question.upvotes.has(from.stream) === request.on) {
+      if (question.page === page || question.upvotes.has(page) === request.on) {
         return Result.succeed(unchanged());
       }
       const upvotes = new Set(question.upvotes);
-      if (request.on) upvotes.add(from.stream);
-      else upvotes.delete(from.stream);
+      if (request.on) upvotes.add(page);
+      else upvotes.delete(page);
       return Result.succeed(
         changed(
           {
@@ -369,9 +371,10 @@ export function audienceEventFor(
 ): RoomAudienceEvent {
   const deck = live.audience.get(deckId) ?? EMPTY_AUDIENCE;
   const presenter = live.shows.get(deckId)?.stream === stream;
+  const page = pageOf(live, stream);
   const polls = (): ReadonlyArray<RoomPoll> =>
     [...deck.polls.values()].map((poll) => {
-      const mine = poll.votes.get(stream);
+      const mine = poll.votes.get(page);
       const counts = Array.from({ length: poll.options }, () => 0);
       for (const option of poll.votes.values()) counts[option] = (counts[option] ?? 0) + 1;
       return {
@@ -398,8 +401,8 @@ export function audienceEventFor(
         by: question.by,
         votes: question.upvotes.size,
         ...(question.answered ? { answered: true as const } : {}),
-        ...(question.stream === stream ? { asked: true as const } : {}),
-        ...(question.upvotes.has(stream) ? { upvoted: true as const } : {}),
+        ...(question.page === page ? { asked: true as const } : {}),
+        ...(question.upvotes.has(page) ? { upvoted: true as const } : {}),
       }));
   return {
     type: "audience",

@@ -151,7 +151,7 @@ describe("drawing while presenting", () => {
     expect(drawEventFor(live, "deck", "s1").strokes?.map((one) => one.id)).toEqual(["a"]);
     // Ada no longer presents, so her pen no longer draws.
     expect(Result.isFailure(ask(live, ada, stroke("b", [1, 1])))).toBe(true);
-    const ended = withoutStream(live, bea.stream).shows;
+    const ended = withoutStream(live, bea.stream, null).shows;
     expect(ended.audience.size).toBe(0);
     const again = apply(ended, ada, { type: "present", at: { slideId: "s1", step: 0 } }).shows;
     expect(drawEventFor(again, "deck", "s1").strokes).toEqual([]);
@@ -301,5 +301,78 @@ describe("questions while presenting", () => {
     expect(ask(live, cal, { type: "ask", text: "Hello" })).toMatchObject({
       failure: { reason: "rejected" },
     });
+  });
+});
+
+describe("an audience across a dropped connection", () => {
+  const polls = { polls: true, questions: false } as const;
+  const questions = { polls: false, questions: true } as const;
+
+  it("keeps votes, questions and drawings while the presenter is away, and takes votes then", () => {
+    let live = presenting();
+    live = apply(live, ada, poll("p1")).shows;
+    live = apply(live, ada, stroke("a", [1, 1])).shows;
+    live = apply(live, bea, vote(0)).shows;
+    live = apply(live, viewer, { type: "ask", text: "Is it free?" }).shows;
+    live = withoutStream(live, ada.stream, NOW).shows;
+    live = apply(live, bea, vote(1), NOW + 2_000).shows;
+    live = apply(live, viewer, vote(2), NOW + 2_000).shows;
+    live = apply(live, bea, { type: "upvote", questionId: "q1", on: true }, NOW + 2_000).shows;
+    // The presenter's tools wait for the page to take the presentation back.
+    const back: PresentFrom = { ...ada, stream: "ada-page-2" };
+    expect(ask(live, back, poll("p1", { shown: true }))).toMatchObject({
+      failure: { detail: "not_presenting" },
+    });
+    live = apply(live, back, { type: "present", at: { slideId: "s1", step: 0 } }).shows;
+    expect(audienceEventFor(live, "deck", back.stream, polls).polls?.[0]).toMatchObject({
+      votes: 2,
+      counts: [0, 1, 1],
+    });
+    expect(audienceEventFor(live, "deck", back.stream, questions).questions).toEqual([
+      { id: "q1", text: "Is it free?", by: null, votes: 1 },
+    ]);
+    expect(drawEventFor(live, "deck", "s1").strokes?.map((one) => one.id)).toEqual(["a"]);
+    live = apply(live, back, poll("p1", { shown: true })).shows;
+    expect(audienceEventFor(live, "deck", bea.stream, polls).polls?.[0]?.counts).toEqual([0, 1, 1]);
+  });
+
+  it("gives a page coming back its own vote and question, and never a second vote", () => {
+    const page = "page-id-of-beas-tab";
+    let live = apply(presenting(), ada, poll("p1")).shows;
+    live = apply(live, cal, { type: "follow", page }).shows;
+    live = apply(live, cal, vote(0)).shows;
+    live = apply(live, cal, { type: "ask", text: "Why?" }).shows;
+    live = withoutStream(live, cal.stream, NOW).shows;
+    const again: PresentFrom = { ...cal, stream: "cal-page-2" };
+    live = apply(live, again, { type: "follow", page }).shows;
+    expect(audienceEventFor(live, "deck", again.stream, polls).polls?.[0]).toMatchObject({
+      mine: 0,
+      votes: 1,
+    });
+    expect(audienceEventFor(live, "deck", again.stream, questions).questions?.[0]).toMatchObject({
+      asked: true,
+    });
+    live = apply(live, again, vote(1)).shows;
+    expect(audienceEventFor(live, "deck", ada.stream, polls).polls?.[0]).toMatchObject({
+      votes: 1,
+      counts: [0, 1, 0],
+    });
+    // A page cannot change who it is to vote again, nor be someone else's page.
+    live = apply(live, again, { type: "follow", page: "another-page-id-1" }).shows;
+    live = apply(live, again, vote(2), NOW + 2_000).shows;
+    live = apply(live, bea, { type: "follow", page }).shows;
+    expect(audienceEventFor(live, "deck", bea.stream, polls).polls?.[0]?.mine).toBeUndefined();
+    const viewerAgain: PresentFrom = { ...viewer, stream: "viewer-page-2" };
+    live = apply(live, viewerAgain, { type: "follow", page }).shows;
+    expect(
+      audienceEventFor(live, "deck", viewerAgain.stream, polls).polls?.[0]?.mine,
+    ).toBeUndefined();
+    expect(audienceEventFor(live, "deck", ada.stream, polls).polls?.[0]).toMatchObject({
+      votes: 1,
+      counts: [0, 0, 1],
+    });
+    expect(decodeRequest({ type: "follow", stream: "x", deckId: "deck", page: "x" })._tag).toBe(
+      "None",
+    );
   });
 });

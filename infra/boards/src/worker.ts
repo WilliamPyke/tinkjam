@@ -237,9 +237,11 @@ import {
 import { type AudienceChange, audienceEventFor, drawEventFor } from "./audience.ts";
 import {
   EMPTY_SHOWS,
+  nextAwayEnd,
   presentRequest,
   presentingEventFor,
   streamsInPresent,
+  withoutAwayPast,
   withoutStream,
   type RoomShows,
 } from "./presenting.ts";
@@ -823,6 +825,8 @@ export class BoardRoom extends DurableObject<Env> {
   /** Decks whose polls or questions changed, told to their audience together a moment later. */
   private readonly audienceDue = new Map<string, AudienceChange>();
   private audienceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Ends a presentation whose presenter did not come back in time. */
+  private awayTimer: ReturnType<typeof setTimeout> | null = null;
   private editors: RoomEditors = EMPTY_EDITORS;
   private agents: AgentsLive = EMPTY_AGENTS;
   private agentsShown = "";
@@ -901,6 +905,7 @@ export class BoardRoom extends DurableObject<Env> {
     for (const stream of this.streams) this.drop(stream, true, "ended");
     this.live = EMPTY_LIVE;
     this.shows = EMPTY_SHOWS;
+    this.keepAwayTimer();
     this.editors = EMPTY_EDITORS;
     this.agents = EMPTY_AGENTS;
     await this.ctx.storage.deleteAlarm();
@@ -1478,7 +1483,10 @@ export class BoardRoom extends DurableObject<Env> {
     );
     if (Result.isFailure(next)) return failureResponse(next.failure);
     this.shows = next.success.shows;
-    if (next.success.changed) this.broadcast(presentingEventFor(this.shows));
+    if (next.success.changed) {
+      this.broadcast(presentingEventFor(this.shows));
+      this.keepAwayTimer();
+    }
     const reaction = next.success.reaction;
     if (reaction !== undefined) {
       const frame = sseFrame(reaction);
@@ -1524,6 +1532,24 @@ export class BoardRoom extends DurableObject<Env> {
         sseFrame(audienceEventFor(this.shows, deckId, from.id, { polls: true, questions: true })),
       );
     }
+  }
+
+  /** Wakes when the next presentation waiting for its presenter ends, to end it. */
+  private keepAwayTimer() {
+    if (this.awayTimer !== null) clearTimeout(this.awayTimer);
+    this.awayTimer = null;
+    const at = nextAwayEnd(this.shows);
+    if (at === null) return;
+    this.awayTimer = setTimeout(
+      () => {
+        this.awayTimer = null;
+        const past = withoutAwayPast(this.shows, Date.now());
+        this.shows = past.shows;
+        if (past.changed) this.broadcast(presentingEventFor(this.shows));
+        this.keepAwayTimer();
+      },
+      Math.max(0, at - Date.now()),
+    );
   }
 
   /** Tells each page in a deck's presentation its polls and questions as it sees them, soon. */
@@ -2359,10 +2385,13 @@ export class BoardRoom extends DurableObject<Env> {
     // The last person on the board left: what they changed in its decks is kept now.
     if (![...this.streams].some((other) => other.viewHash === null))
       void this.keepDeckHistory(false);
-    // What the page presented ends with it, however it went.
-    const shown = withoutStream(this.shows, stream.id);
+    // What the page presented waits a while for it to come back, unless the page was ended.
+    const shown = withoutStream(this.shows, stream.id, ended ? null : Date.now());
     this.shows = shown.shows;
-    if (shown.changed) this.broadcast(presentingEventFor(this.shows));
+    if (shown.changed) {
+      this.broadcast(presentingEventFor(this.shows));
+      this.keepAwayTimer();
+    }
     const edited = editingWithoutStream(this.editors, stream.id);
     this.editors = edited.editors;
     this.tellEditors(edited.decks);

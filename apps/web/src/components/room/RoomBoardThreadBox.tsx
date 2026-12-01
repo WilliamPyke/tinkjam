@@ -28,7 +28,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
-import { BoardProgressLine } from "./RoomBoardArtifact";
+import { BoardProgressLine, SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
 import { BOARD_CARD_TOUCH_CLASS, BoardChip } from "./BoardChrome";
 import type { BoardAgentOutcome } from "./boardAgents.logic";
 import {
@@ -126,11 +126,14 @@ function BoxReply({
 export function BoxTurns({
   boxId,
   turns,
+  setAside,
   people,
   onPageToArtifact,
 }: {
   readonly boxId: string;
   readonly turns: ReadonlyArray<RoomBoxTurn>;
+  /** The turns, as `guestId\nturnId`, whose reply a restore set aside, for this person. */
+  readonly setAside?: ReadonlySet<string> | undefined;
   readonly people: BoardPeople;
   /** Puts the page the last reply wrote in a new artifact; absent when this person cannot. */
   readonly onPageToArtifact?: ((title: string | null) => void) | undefined;
@@ -165,6 +168,9 @@ export function BoxTurns({
               onToArtifact={index === turns.length - 1 ? onPageToArtifact : undefined}
             />
           )}
+          {setAside?.has(`${turn.guestId ?? ""}\n${turn.id}`) === true ? (
+            <p className="text-2xs text-warning-foreground">{SLIDE_REPLY_SET_ASIDE}</p>
+          ) : null}
         </li>
       ))}
       {asked.map((run) => (

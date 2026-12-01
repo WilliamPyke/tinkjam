@@ -27,6 +27,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   EMPTY_AGENTS,
   agentsEvent,
+  artifactFor,
   boardFor,
   changeBoardAsAgent,
   exportFor,
@@ -348,6 +349,52 @@ describe("a person's own machine on a cloud board", () => {
       guestId: ada,
       boxId: "box-ada",
     });
+  });
+
+  it("sets aside a slide's reply when the deck was restored after the agent read it", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    const boxed = withBox(twoPeople(), ada, "box-ada");
+    const withSlide = change(boxed, grace, {
+      type: "note.put",
+      noteId: "s1",
+      text: "",
+      x: 0,
+      y: 600,
+      kind: "artifact",
+      slide: true,
+    });
+    const written = change(withSlide, grace, {
+      type: "artifact.write",
+      noteId: "s1",
+      body: page("One"),
+    });
+    const read = Result.getOrThrow(artifactFor(written, "s1"));
+    expect(read.slidesRestored).toEqual([{ id: "s1", n: 0 }]);
+    const ask = turn("run-4", {
+      boxId: "box-ada",
+      artifact: {
+        noteId: "s1",
+        body: page("Two"),
+        slides: [{ body: page("Two") }],
+        slidesRestored: read.slidesRestored,
+      },
+    });
+    const restored: CloudRoom = {
+      ...written,
+      board: {
+        ...written.board!,
+        notes: written.board!.notes.map((note) =>
+          note.id === "s1" ? { ...note, restored: { n: 1, guestId: grace } } : note,
+        ),
+      },
+    };
+    const posted = Result.getOrThrow(postTurn(restored, ada, ask, NOW));
+    const slide = posted.board?.notes.find((note) => note.id === "s1");
+    expect(slide?.artifact?.body).toBe(page("One"));
+    expect(slide?.replySetAside).toEqual({ turnId: "run-4", guestId: ada, at: NOW });
+    const applied = Result.getOrThrow(postTurn(written, ada, ask, NOW));
+    expect(applied.board?.notes.find((note) => note.id === "s1")?.artifact?.body).toContain("Two");
   });
 });
 

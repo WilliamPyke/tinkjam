@@ -18,6 +18,7 @@ import {
   ROOM_SLIDE_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   RoomBoardNote,
+  RoomSlideStamps,
 } from "./guestShare.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
@@ -317,6 +318,8 @@ export const RoomArtifactContextRecord = Schema.Struct({
       }),
     ).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
+  /** The slides shown, `current` or `deck`, with their restore stamps then. */
+  slidesRestored: Schema.optional(RoomSlideStamps),
   /** Who wrote `current`, as a card names its author. Absent when not known. */
   author: RoomBoardContextCard.fields.author,
   name: RoomBoardContextCard.fields.name,

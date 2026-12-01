@@ -108,6 +108,7 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
         noteId: artifact.artifactId,
         title: taken.title,
         current: taken.body,
+        ...(taken.slidesRestored === undefined ? {} : { slidesRestored: taken.slidesRestored }),
       });
       placeLinkedPrompt(
         threadRef,
