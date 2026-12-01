@@ -7,6 +7,7 @@ import "../../../index.css";
 import { GuestId, type RoomPresenting } from "@t3tools/contracts";
 
 import { SlidePresent, type SlidePresentLive } from "./SlidePresent";
+import { slidePresentMessage, slidePresentPage } from "./slidePresent.logic";
 
 /** A slide whose own script tells the test how many of its builds are showing. */
 const slide = (title: string, section = "", children = "") => `<!doctype html>
@@ -55,6 +56,57 @@ const showing = (root: ParentNode) =>
         (frame) => frame.style.visibility === "visible",
       )?.dataset.slideFrame,
   );
+
+const shownFrame = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLIFrameElement>("iframe[data-slide-frame]")].find(
+    (frame) => frame.style.visibility === "visible",
+  )!;
+
+/** What the slide shown in `root` tells Present, as its own script would. */
+const frameSays = (root: ParentNode, said: Record<string, unknown>) =>
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { source: "tinkjam-present", ...said },
+      source: shownFrame(root).contentWindow,
+    }),
+  );
+
+const controlsShown = () =>
+  !page
+    .getByRole("toolbar", { name: "Presenting" })
+    .element()
+    .parentElement!.className.includes("pointer-events-none");
+
+/**
+ * Fingers on a page, each `[x, y]` for a tap or `[x, y, toX, toY]` for a stroke, in parts of the
+ * page from 0 to 1. All go down, then all lift; one still finger also clicks.
+ */
+const touch = (frame: HTMLIFrameElement, ...fingers: ReadonlyArray<ReadonlyArray<number>>) => {
+  const view = frame.contentWindow!;
+  const body = frame.contentDocument!.body;
+  const at = (x: number, y: number) => ({
+    clientX: x * view.innerWidth,
+    clientY: y * view.innerHeight,
+  });
+  const send = (type: string, id: number, x: number, y: number) =>
+    body.dispatchEvent(
+      new PointerEvent(type, {
+        pointerType: "touch",
+        pointerId: id + 1,
+        button: 0,
+        bubbles: true,
+        ...at(x, y),
+      }),
+    );
+  fingers.forEach(([x = 0, y = 0], id) => send("pointerdown", id, x, y));
+  fingers.forEach(([x = 0, y = 0, toX = x, toY = y], id) => send("pointerup", id, toX, toY));
+  const [only] = fingers;
+  if (fingers.length === 1 && only?.length === 2) {
+    body.dispatchEvent(
+      new MouseEvent("click", { button: 0, bubbles: true, ...at(only[0]!, only[1]!) }),
+    );
+  }
+};
 
 const present = (slides: ReadonlyArray<{ id: string; body: string }>, slideId: string) => {
   const onShow = vi.fn();
@@ -147,6 +199,95 @@ describe("SlidePresent", () => {
     await expect.element(view.getByText("Ada stopped presenting")).toBeInTheDocument();
     expect(showing(view.element())).toEqual(["a"]);
     expect(calls.present).not.toHaveBeenCalled();
+  });
+
+  it("hears a finger on a presented slide: a tap, a swipe, and two fingers", async () => {
+    const heard: unknown[] = [];
+    const hear = (event: MessageEvent) => heard.push(event.data);
+    window.addEventListener("message", hear);
+    using _hearing = { [Symbol.dispose]: () => window.removeEventListener("message", hear) };
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;left:0;top:0;width:640px;height:360px;border:0";
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    await new Promise<void>((loaded) => {
+      frame.addEventListener("load", () => loaded(), { once: true });
+      frame.srcdoc = slidePresentPage(slide("A"), 0);
+      document.body.append(frame);
+    });
+    const said = () =>
+      heard
+        .map((data) => slidePresentMessage(data))
+        .filter((message) => message !== null && message.type !== "move");
+    touch(frame, [0.5, 0.95]);
+    touch(frame, [0.8, 0.5, 0.2, 0.52]);
+    touch(frame, [0.2, 0.5, 0.8, 0.5]);
+    touch(frame, [0.4, 0.5], [0.6, 0.5]);
+    await vi.waitFor(() =>
+      expect(said()).toEqual([
+        { type: "click", y: 0.95, touch: true },
+        { type: "swipe", forward: true },
+        { type: "swipe", forward: false },
+        { type: "controls" },
+      ]),
+    );
+  });
+
+  it("moves through the deck by touch, and shows the controls for a tap at the bottom or two fingers", async () => {
+    const slides = [
+      { id: "a", body: slide("A") },
+      { id: "b", body: slide("B") },
+      { id: "c", body: slide("C") },
+    ];
+    const { screen, onClose } = present(slides, "a");
+    await using _screen = await screen;
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" }).element();
+    await vi.waitFor(() => expect(showing(view)).toEqual(["a"]));
+    frameSays(view, { type: "click", y: 0.4, touch: true });
+    await vi.waitFor(() => expect(showing(view)).toEqual(["b"]));
+    frameSays(view, { type: "swipe", forward: true });
+    await vi.waitFor(() => expect(showing(view)).toEqual(["c"]));
+    frameSays(view, { type: "swipe", forward: false });
+    await vi.waitFor(() => expect(showing(view)).toEqual(["b"]));
+
+    frameSays(view, { type: "move", y: 0.2 });
+    await vi.waitFor(() => expect(controlsShown()).toBe(false));
+    frameSays(view, { type: "click", y: 0.95, touch: true });
+    await vi.waitFor(() => expect(controlsShown()).toBe(true));
+    expect(showing(view)).toEqual(["b"]);
+    frameSays(view, { type: "move", y: 0.2 });
+    await vi.waitFor(() => expect(controlsShown()).toBe(false));
+    frameSays(view, { type: "controls" });
+    await vi.waitFor(() => expect(controlsShown()).toBe(true));
+    expect(showing(view)).toEqual(["b"]);
+    await page.getByRole("button", { name: "Stop presenting" }).click();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("shows a follower's controls for a tap, without leaving the presenter", async () => {
+    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    await using _screen = await render(
+      <SlidePresent
+        slides={[
+          { id: "a", body: slide("A") },
+          { id: "b", body: slide("B") },
+        ]}
+        slideId="a"
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(ada("a"), calls)}
+        onShow={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
+    frameSays(view.element(), { type: "move", y: 0.2 });
+    await vi.waitFor(() => expect(controlsShown()).toBe(false));
+    frameSays(view.element(), { type: "click", y: 0.4, touch: true });
+    await vi.waitFor(() => expect(controlsShown()).toBe(true));
+    expect(showing(view.element())).toEqual(["a"]);
+    await expect.element(view.getByText("Following Ada")).toBeInTheDocument();
+    await expect.element(view.getByRole("button", { name: /^React / }).first()).toBeEnabled();
   });
 
   it("presents to the others, and follows instead when someone else holds the deck", async () => {

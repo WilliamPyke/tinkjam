@@ -10,6 +10,7 @@ import { boardSlideTitle } from "../boardSlide.logic";
 import { useNearRows } from "../LiveFrames";
 import { slideSkipped } from "./slidePresent.logic";
 import { RailPeople, type SlideEditLive } from "./liveEditing";
+import { SlideCommentCount } from "./SlideComments";
 import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
@@ -52,6 +53,7 @@ export function SlideRail({
   onPickLayout,
   picking,
   live,
+  commentCounts,
   set,
 }: {
   readonly slides: ReadonlyArray<{
@@ -70,6 +72,8 @@ export function SlideRail({
   readonly picking: boolean;
   /** Who else has the deck open, drawn on the tiles of the slides they are on. */
   readonly live?: SlideEditLive | undefined;
+  /** How many open comments each slide has. */
+  readonly commentCounts?: ReadonlyMap<string, number> | undefined;
   readonly set?: SlideRailSet | undefined;
 }) {
   const picked = set?.picked ?? [];
@@ -168,6 +172,10 @@ export function SlideRail({
                     </span>
                   ) : null}
                   <RailPeople live={live} slideId={slide.id} />
+                  <SlideCommentCount
+                    count={commentCounts?.get(slide.id)}
+                    className="absolute right-1 bottom-1"
+                  />
                 </button>
                 <span className="w-42 truncate text-xs text-muted-foreground max-md:hidden">
                   {boardSlideTitle(slide.body) || "Untitled"}

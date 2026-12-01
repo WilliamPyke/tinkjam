@@ -141,7 +141,7 @@ export function SlideLayoutPicker({
               <ToggleGroupItem key={theme.id} value={theme.id}>
                 <span
                   aria-hidden
-                  className="grid size-4 place-items-center rounded-full border border-foreground/12"
+                  className="grid size-4 place-items-center rounded-full border border-foreground/30"
                   style={{ background: theme.variables["--tj-bg"] }}
                 >
                   <span

@@ -51,6 +51,7 @@ import {
   type RoomBoardReactionEmoji,
   type RoomBoardSize,
   type RoomBoxModel,
+  type RoomSlideAnchor,
   type RoomTaskStatus,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -67,6 +68,8 @@ export const ROOM_BOARD_SLIDES_FULL =
   "This board has as many slides as it holds. Remove one first.";
 export const ROOM_BOARD_ARTIFACTS_FULL =
   "The pages and slides on this board hold as much text as it keeps. Remove some first.";
+/** Why a comment's spot cannot move to another slide: it follows the one it was added to. */
+const ROOM_SLIDE_ANCHOR_STAYS = "A comment stays on the slide it was added to.";
 export const ROOM_COMMENT_THREAD_FULL = `A comment thread holds ${ROOM_BOARD_MAX_REPLIES} replies. Start a new one.`;
 
 export const EMPTY_ROOM_BOARD: RoomBoard = { positions: {}, notes: [] };
@@ -261,6 +264,15 @@ function putNote(
   ) {
     return Result.fail("Only a link card with a public https address can show its page.");
   }
+  if (change.anchor !== undefined) {
+    if (kind !== "comment") return Result.fail("Only a comment can point at a spot on a slide.");
+    if (existing !== undefined && existing.anchor === undefined) {
+      return Result.fail("Only a new comment can point at a spot on a slide.");
+    }
+    if (existing?.anchor !== undefined && existing.anchor.slide !== change.anchor.slide) {
+      return Result.fail(ROOM_SLIDE_ANCHOR_STAYS);
+    }
+  }
   const mentioned = roomMentionsOf(scope, author, change.text, change.mentions, existing?.mentions);
   if (Result.isFailure(mentioned)) return Result.fail(mentioned.failure);
   const mentions = mentioned.success;
@@ -302,6 +314,7 @@ function putNote(
     color: _color,
     framed: _framed,
     mentions: _mentions,
+    anchor: _anchor,
     ...rest
   } = base;
   // Unticked, a done task goes back to to do; ticked or not, an older client's edit keeps it.
@@ -319,6 +332,7 @@ function putNote(
   const size = change.size ?? base.size;
   const color = change.color ?? base.color;
   const framed = change.framed ?? base.framed === true;
+  const anchor = change.anchor ?? base.anchor;
   // A card edited since a prompt carried it goes with the next one again.
   const edited =
     existing !== undefined &&
@@ -339,6 +353,7 @@ function putNote(
     ...(color === undefined ? {} : { color }),
     ...(framed ? { framed: true } : {}),
     ...(mentions.length === 0 ? {} : { mentions }),
+    ...(anchor === undefined ? {} : { anchor }),
   };
   // Moving or resizing a card is not changing it, for whoever catches up on the board later.
   return Result.succeed(
@@ -387,7 +402,14 @@ const sameNote = (left: RoomBoardNote, right: RoomBoardNote) =>
   left.y === right.y &&
   left.order === right.order &&
   left.framed === right.framed &&
-  sameSize(left.size, right.size);
+  sameSize(left.size, right.size) &&
+  sameAnchor(left.anchor, right.anchor);
+
+const sameAnchor = (left: RoomSlideAnchor | undefined, right: RoomSlideAnchor | undefined) =>
+  left?.x === right?.x &&
+  left?.y === right?.y &&
+  left?.el?.i === right?.el?.i &&
+  left?.el?.key === right?.el?.key;
 
 /**
  * Which Plan column a task is in: done when ticked, whatever else it says, so a card an older
@@ -870,6 +892,13 @@ export function applyRoomBoardChange(
         !isRoomCardOwnedBy(existing, author)
       ) {
         return Result.fail("Only whoever started this comment thread, or the owner, can edit it.");
+      }
+      if (
+        existing === undefined &&
+        change.anchor !== undefined &&
+        board.notes.find((note) => note.id === change.anchor?.slide)?.kind !== "artifact"
+      ) {
+        return Result.fail("A comment can only point at a slide on the board.");
       }
       return Result.map(putNote(scope, author, existing, change, at), (note) => {
         if (existing === undefined) return { ...board, notes: [...board.notes, note] };

@@ -262,7 +262,20 @@ describe("keys and frame messages", () => {
       type: "move",
       y: 0,
     });
-    expect(slidePresentMessage({ source, type: "click", x: 1 })).toEqual({ type: "click" });
+    expect(slidePresentMessage({ source, type: "click", x: 1 })).toEqual({
+      type: "click",
+      y: 0,
+      touch: false,
+    });
+    expect(slidePresentMessage({ source, type: "click", y: 0.9, touch: true })).toEqual({
+      type: "click",
+      y: 0.9,
+      touch: true,
+    });
+    expect(slidePresentMessage({ source, type: "swipe", forward: "yes" })).toEqual({
+      type: "swipe",
+      forward: false,
+    });
     expect(slidePresentMessage({ source, type: "link", href: "https://example.com/a" })).toEqual({
       type: "link",
       href: "https://example.com/a",

@@ -388,16 +388,18 @@ after they are made:
   for the whole deck. Numbers count the slides an audience sees, so skipped slides are left out.
   Turn off **Show on this slide** to leave them off one slide, such as the title.
 - **Change layout**, also under **Design** with nothing selected, puts the slide in another layout.
-  Your words move to the matching parts of the new one, and anything with no place in it stays
-  where it was. Slides not made from a layout do not have it.
+  The title goes to the new layout's heading and the body to its main text. Going to columns,
+  sides or steps, the body's points are shared out in order, one each and the rest in the last;
+  going back to one body, they join in order. Words with no place stay on the slide, moved clear
+  of the new layout. Slides not made from a layout do not have it.
 - Double-click text to retype it; a whole list is retyped at once. Double-click a rectangle or
   ellipse to type in it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
   word the cursor is in. In a list, Tab and Shift+Tab move an item a step in or out, and Enter on
   an empty item ends the list.
 - **Design** sets the font (the theme's two fonts first: text in them changes with the theme),
   weight, alignment, where text sits in its box, and the space between list items. **Link**
-  (Ctrl+K) links the selected words, or the whole text, to a web or email address; links open in
-  a new tab only while presenting.
+  (Ctrl+K) links the selected words, the word the cursor is in, or the whole text, to a web or
+  email address; links open in a new tab only while presenting.
 - To add an image, paste it, drop an image file on the slide, or choose **Image** and then
   **Choose an image file**. Large photos are made smaller first; SVG files become plain images.
   With an image selected, **Design** fills its box with it or fits it inside, and **Replace with a
@@ -438,12 +440,28 @@ after they are made:
   many slides at once; double-click a slide to open it. Deleting slides is one step Undo brings
   back.
 - In a narrow window the slides run across the top, and the side panel button opens Design,
-  Animate and Layers over the slide.
+  Animate, Comments and Layers over the slide.
 
 On a board in the cloud you see who else has the deck open in the editor. Their initials show in
 the top bar, where pressing one opens the slide they are on, and on that slide in the list down
 the side. On your open slide, what they selected is outlined in their colour with their name, it
 says "is typing" while they type in it, and their pointer moves as on the board.
+
+To comment on part of a slide, choose **Comment** in the editor's top bar (or press C), click a
+spot or something on the slide, write, and press Enter. A numbered pin in your colour marks it. It
+moves with what you clicked on, and stays where it was if that is deleted. Choose a pin to read
+its thread, reply, resolve it, or delete your own. Pins are never part of the slide: they do not
+show in Present, to people following, or in downloads. **Comments** in the side panel lists the
+open slide's comments, with resolved ones under **Resolved** and comment threads that have a line
+to the slide's card as comments on the whole slide; **All slides** lists the deck's open comments
+with their slide numbers. Notes made with **Mark up** on the slide's card show there under
+**Marks**, to read. The slides down the side, **All slides** and the slide's tile on the board
+show how many open comments each slide has. On the board, each pin sits on its slide's tile:
+choosing it opens the editor on that comment, or the thread in place for someone who can only
+look. Comments stay with their slide when it moves, are not copied when it is duplicated or copied,
+and your own go when you delete it, coming back with Undo. A comment on a slide reaches an agent
+only when someone sends it themselves: with **Ask an agent** in its thread on the board, or with a
+line they draw from its pin into an agent box.
 
 Two people can change one slide at the same time. Changes to different things, or to different
 parts of one thing (one moves a box while the other recolours it), are both kept. When both change
@@ -467,7 +485,9 @@ a section of their own. Slides agents write use the deck's theme, get its footer
 numbers, and open in the slide editor like any other. A slide cut short, or slides the board had no room for, are named on the slide.
 
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
-it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. **Copy
+it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. On a
+phone or tablet, tap the slide to go on, swipe left or right to go forward or back, and tap near
+the bottom edge, or with two fingers, for the controls and **Stop presenting**. **Copy
 link to present** gives a link that opens straight into Present. On a board in the cloud with its
 view link on, it is the view link, so anyone it is sent to can watch; with the view link off, it
 opens only for people already on the board. A slide holds up to 100,000
@@ -478,7 +498,8 @@ up to 200 slides, apart from its other cards, and its pages and slides together 
 On a board in the cloud, presenting is live. Everyone else on the board sees "Ada is presenting
 Pitch deck" with **Follow**, and a link to present opens already following. Following, your
 Present moves with the presenter's slides, steps and laser pointer. Use the arrow keys to look
-around on your own, then **Back to presenter**. While you present, the top of the screen shows how
+around on your own, then **Back to presenter**. On a phone or tablet, a tap shows the controls
+and reactions without leaving the presenter. While you present, the top of the screen shows how
 many people follow. One person presents a deck at a time: someone following can choose **Take
 over** to present it themselves. People following can send a reaction that floats over the slide
 for everyone in Present. Someone who can only look at the board can follow, but not present to

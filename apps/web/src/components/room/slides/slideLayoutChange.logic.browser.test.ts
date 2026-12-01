@@ -15,6 +15,59 @@ const parts = (page: string) => {
 const part = (page: string, name: string) =>
   parts(page).find((el) => el.getAttribute("data-tj-name") === name);
 
+const plain = (id: string) => SLIDE_LAYOUTS.find((each) => each.id === id)!.make("clean", "plain");
+const sectionOfPage = (page: string) =>
+  new DOMParser().parseFromString(page, "text/html").querySelector("section")!;
+const textNodes = (root: Node): Text[] => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if ((node.textContent ?? "").trim() !== "") found.push(node as Text);
+  }
+  return found;
+};
+
+const wordsIn = (root: Node) =>
+  textNodes(root)
+    .map((node) => node.textContent)
+    .join(" ");
+
+/** A layout's plain slide with every placeholder typed over, and which part has each word. */
+const typedEverywhere = (id: string) => {
+  const doc = new DOMParser().parseFromString(plain(id), "text/html");
+  const tokens = new Map<string, string>();
+  for (const node of textNodes(doc.querySelector("section")!)) {
+    const owner = node.parentElement!.closest("section > *")!;
+    const name = owner.getAttribute("data-tj-name") ?? "";
+    if (name === "Quote mark") continue;
+    const token = `Typed${tokens.size + 1}`;
+    tokens.set(token, name);
+    node.textContent = token;
+  }
+  return { page: `<!doctype html>\n${doc.documentElement.outerHTML}`, tokens };
+};
+
+/** The slide drawn at full size, with where each of its parts is. */
+const rendered = async (frame: HTMLIFrameElement, page: string) => {
+  await new Promise<void>((resolve) => {
+    frame.addEventListener("load", () => resolve(), { once: true });
+    frame.srcdoc = page.replace(/<link[^>]*>/g, "");
+  });
+  const section = frame.contentDocument!.querySelector("section")!;
+  return [...section.children].map((el) => ({
+    name: el.getAttribute("data-tj-name") ?? "",
+    text: (el.textContent ?? "").trim() !== "",
+    rect: el.getBoundingClientRect(),
+  }));
+};
+const overlaps = (a: DOMRect, b: DOMRect) =>
+  a.width > 0 &&
+  b.width > 0 &&
+  a.left < b.right &&
+  a.right > b.left &&
+  a.top < b.bottom &&
+  a.bottom > b.top;
+
 /** A layout's slide with a person's own words in its parts. */
 const written = (id: string, words: Record<string, string>) => {
   let page = make(id);
@@ -86,6 +139,101 @@ describe("changing a slide's layout", () => {
     const after = slideWithLayout(make("bar-chart"), make("title"))!;
     expect(after).toContain(".tj-bar{");
     expect(slideThemeOf(after)).toBe("clean");
+  });
+
+  it("moves the title to the new heading and deals the body across columns, with no sample left", () => {
+    const before = plain("title-body")
+      .replace(">Title</h1>", ">Our own title</h1>")
+      .replace(
+        /<ul class="tj-list">[\s\S]*?<\/ul>/,
+        '<ul class="tj-list"><li>Alpha point</li><li>Beta point</li></ul>',
+      );
+    const two = slideWithLayout(before, plain("two-columns"))!;
+    expect(part(two, "Title")?.textContent).toBe("Our own title");
+    expect(part(two, "Column 1")?.querySelector(".tj-b")?.textContent).toBe("Alpha point");
+    expect(part(two, "Column 2")?.querySelector(".tj-b")?.textContent).toBe("Beta point");
+    expect(part(two, "Column 1")?.querySelector("h3")?.textContent).toBe("Heading");
+    expect(part(two, "Body")).toBeUndefined();
+    const three = slideWithLayout(before, plain("three-columns"))!;
+    expect(part(three, "Column 3")?.querySelector(".tj-b")?.textContent).toBe(
+      part(plain("three-columns"), "Column 3")?.querySelector(".tj-b")?.textContent,
+    );
+    const sides = slideWithLayout(before, plain("comparison"))!;
+    expect(
+      [...part(sides, "Option 2")!.querySelectorAll("li")].map((li) => li.textContent),
+    ).toEqual(["Beta point"]);
+    const statement = slideWithLayout(before, plain("statement"))!;
+    expect(part(statement, "Statement")?.textContent).toBe("Our own title");
+    expect(part(statement, "Footer")?.textContent).not.toContain("point");
+    expect(part(statement, "Body")?.textContent).toBe("Alpha pointBeta point");
+    const quote = slideWithLayout(before, plain("quote"))!;
+    expect(part(quote, "Quote")?.textContent).toBe("Our own title");
+    expect(parts(quote).filter((el) => el.textContent === "Our own title")).toHaveLength(1);
+    // Back to one body: the columns join in order.
+    expect(
+      [...part(slideWithLayout(two, plain("title-body"))!, "Body")!.querySelectorAll("li")].map(
+        (li) => li.textContent,
+      ),
+    ).toEqual(["Alpha point", "Beta point"]);
+  });
+
+  it("keeps every typed word, in its place, between every pair of layouts", async () => {
+    const ids = SLIDE_LAYOUTS.map((layout) => layout.id).filter((id) => id !== "bar-chart");
+    const placeholders = new Set(
+      SLIDE_LAYOUTS.flatMap((layout) =>
+        textNodes(sectionOfPage(plain(layout.id))).map((node) => node.textContent!.trim()),
+      ),
+    );
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;left:0;top:0;width:1920px;height:1080px;border:0";
+    document.body.append(frame);
+    try {
+      for (const from of ids) {
+        const { page: before, tokens } = typedEverywhere(from);
+        for (const to of ids) {
+          const label = `${from} → ${to}`;
+          const target = plain(to);
+          const after = slideWithLayout(before, target)!;
+          const section = sectionOfPage(after);
+          const text = wordsIn(section);
+          for (const [token, partName] of tokens) {
+            expect
+              .soft(text.match(new RegExp(`\\b${token}\\b`, "g")), `${label}: ${token}`)
+              .toHaveLength(1);
+            const holder = [...section.children].find((el) =>
+              new RegExp(`\\b${token}\\b`).test(el.textContent ?? ""),
+            );
+            const holderName = holder?.getAttribute("data-tj-name") ?? "";
+            if (holderName === "Footer" || holderName === "Label") {
+              expect(partName, `${label}: ${token} in ${holderName}`).toBe(holderName);
+            }
+          }
+          for (const node of textNodes(section)) {
+            if (!/\bTyped\d+\b/.test(node.textContent ?? "")) continue;
+            const siblings = [...node.parentElement!.childNodes].filter((n) => n.nodeType === 3);
+            for (const sibling of siblings) {
+              expect(
+                placeholders.has(sibling.textContent!.trim()),
+                `${label}: beside a token`,
+              ).toBe(false);
+            }
+          }
+          // What has no place in the new layout sits clear of its parts.
+          const names = new Set(parts(target).map((el) => el.getAttribute("data-tj-name")));
+          const shown = await rendered(frame, after);
+          const own = shown.filter((each) => names.has(each.name) && each.text);
+          for (const loose of shown.filter((each) => !names.has(each.name))) {
+            for (const other of own) {
+              expect
+                .soft(overlaps(loose.rect, other.rect), `${label}: ${loose.name} on ${other.name}`)
+                .toBe(false);
+            }
+          }
+        }
+      }
+    } finally {
+      frame.remove();
+    }
   });
 
   it("is only offered for slides made from a layout", () => {

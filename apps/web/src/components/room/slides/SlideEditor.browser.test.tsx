@@ -118,6 +118,79 @@ describe("SlideEditor", () => {
     expect(list?.style.justifyContent).toBe("center");
   });
 
+  it("makes a list of the words being typed, and the typing goes on in it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Saving…")).not.toBeInTheDocument();
+    await userEvent.keyboard("First item");
+    await userEvent.click(page.getByRole("button", { name: "Bullets" }));
+    await expect
+      .element(page.getByRole("button", { name: "Bullets" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard(" and more{Escape}");
+    await done();
+    const list = lastSaved(onWrite).querySelector<HTMLElement>("section > ul");
+    expect(list?.textContent).toBe("First item and more");
+  });
+
+  it("selects a double-clicked word while typing, and links the word at the cursor", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Saving…")).not.toBeInTheDocument();
+    await userEvent.dblClick(slideFrame(), { position: onFrame(460, 160) });
+    await userEvent.keyboard("deck{Home}{ArrowRight}");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Link address" }),
+      "https://example.com",
+    );
+    await userEvent.keyboard("{Enter}");
+    await done();
+    const title = lastSaved(onWrite).querySelector<HTMLElement>("section > h1");
+    expect(title?.textContent).toBe("Big deck");
+    expect(title?.querySelector("a")?.textContent).toBe("Big");
+  });
+
+  it("has nothing to undo on a slide after a version is restored", async () => {
+    const restored = FILLED.replace("Big title", "Old title");
+    const at = "2026-11-30T09:00:00.000Z";
+    const history = {
+      list: async () => ({
+        value: { versions: [{ id: "v1", at, name: "Before", by: [], slides: 2 }] },
+      }),
+      version: async () => ({
+        value: { id: "v1", at, slides: [{ id: "one", body: restored }, deck[1]!] },
+      }),
+      save: async () => ({ problem: "Not here" }),
+      restore: async () => ({ value: { changed: 1, added: 0, removed: 0, kept: 0 } }),
+      copy: async () => ({ problem: "Not here" }),
+      forget: async () => ({ problem: "Not here" }),
+    } as unknown as SlideEditorProps["history"];
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite, history }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeEnabled();
+    await userEvent.click(page.getByRole("button", { name: "History" }));
+    // The History sheet sits under the editor's own layer: clicked where it is, not through it.
+    (page.getByRole("button", { name: /^Before/ }).element() as HTMLButtonElement).click();
+    await userEvent.click(page.getByRole("button", { name: "Restore this version" }));
+    await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }));
+    await expect.element(page.getByText(/^Restored\./)).toBeVisible();
+    await screen.rerender(
+      editor({ onWrite, history, slides: [{ ...deck[0]!, body: restored }, deck[1]!] }),
+    );
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+
   it("treats a shape over the whole slide as its background, and styles all of a note's lines", async () => {
     // A note in the middle with a name line under it, over a frame that covers nearly all of it.
     const layered = newBoardSlide()
@@ -343,6 +416,67 @@ describe("SlideEditor", () => {
     // Over the slide, not beside it: the slide keeps its size.
     expect(slideFrame().element().getBoundingClientRect().width).toBe(slide.width);
     inside(page.getByRole("region", { name: "Speaker notes" }).element().getBoundingClientRect());
+  });
+
+  it("gives the slide most of a tablet-wide window, and keeps the top bar from overlapping", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    for (const width of [768, 820, 900, 1024, 1100]) {
+      await page.viewport(width, 1024);
+      await using _screen = await render(
+        editor({
+          onExport: vi.fn(),
+          history: {} as SlideEditorProps["history"],
+          title: "Quarterly product review",
+        }),
+      );
+      await expect
+        .element(page.getByRole("button", { name: "Side panel" }))
+        .toHaveAttribute("aria-pressed", "false");
+      await vi.waitFor(() =>
+        expect(slideFrame().element().getBoundingClientRect().width, `${width}`).toBeGreaterThan(
+          width / 2,
+        ),
+      );
+      const header = document.querySelector("[data-slide-editor] header")!;
+      const shown = [...header.querySelectorAll<HTMLElement>("button, [role='status']")]
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          const clip = el.parentElement!.closest("[data-slide-tools]")?.getBoundingClientRect();
+          const left = Math.max(rect.left, clip?.left ?? -Infinity);
+          const right = Math.min(rect.right, clip?.right ?? Infinity);
+          return {
+            name: el.ariaLabel ?? el.textContent,
+            left,
+            right,
+            top: rect.top,
+            bottom: rect.bottom,
+          };
+        })
+        .filter((each) => each.right - each.left > 1 && each.bottom - each.top > 1);
+      // "Saving…" is wider than "Saved": the place for it holds either.
+      const saved = header.querySelector("[data-slide-saved]")!;
+      const room = saved.parentElement!.getBoundingClientRect();
+      expect(saved.getBoundingClientRect().right, `${width}: saved`).toBeLessThanOrEqual(
+        room.right,
+      );
+      if (width >= 1024) expect(saved.getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
+      else expect(saved.getBoundingClientRect().width).toBeLessThan(24);
+      for (const a of shown) {
+        expect(a.right, `${width}: ${a.name}`).toBeLessThanOrEqual(width);
+        for (const b of shown) {
+          if (a === b) continue;
+          const over =
+            a.left < b.right - 0.5 &&
+            a.right > b.left + 0.5 &&
+            a.top < b.bottom &&
+            a.bottom > b.top;
+          expect(over, `${width}: ${a.name} on ${b.name}`).toBe(false);
+        }
+      }
+    }
   });
 
   it("reorders the deck by dragging a slide in the rail", async () => {

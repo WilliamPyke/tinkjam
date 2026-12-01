@@ -81,8 +81,12 @@ export type SlidePresentFrameMessage =
   | { readonly type: "key"; readonly key: string }
   /** The pointer moved, `y` down the frame from 0 to 1. */
   | { readonly type: "move"; readonly y: number }
-  /** A click on the slide that pressed nothing of the slide's own. */
-  | { readonly type: "click" }
+  /** A click or tap on the slide that pressed nothing of the slide's own, `y` down the frame. */
+  | { readonly type: "click"; readonly y: number; readonly touch: boolean }
+  /** A finger swiped across the slide: left for forward, right for back. */
+  | { readonly type: "swipe"; readonly forward: boolean }
+  /** Two fingers tapped the slide: the controls are wanted. */
+  | { readonly type: "controls" }
   /** A click on a link: an `http:`, `https:` or `mailto:` address to open in a new tab. */
   | { readonly type: "link"; readonly href: string };
 
@@ -95,7 +99,12 @@ export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | n
     const y = typeof said.y === "number" && Number.isFinite(said.y) ? said.y : 0;
     return { type: "move", y: Math.min(1, Math.max(0, y)) };
   }
-  if (said.type === "click") return { type: "click" };
+  if (said.type === "click") {
+    const y = typeof said.y === "number" && Number.isFinite(said.y) ? said.y : 0;
+    return { type: "click", y: Math.min(1, Math.max(0, y)), touch: said.touch === true };
+  }
+  if (said.type === "swipe") return { type: "swipe", forward: said.forward === true };
+  if (said.type === "controls") return { type: "controls" };
   if (said.type === "link") {
     const href = typeof said.href === "string" ? slideLinkAddress(said.href) : null;
     return href === null ? null : { type: "link", href };
@@ -154,14 +163,42 @@ function slidePresentFrame(config: {
     },
     true,
   );
-  let down: { x: number; y: number } | null = null;
+  let down: { x: number; y: number; touch: boolean } | null = null;
+  // Touch has no pointer to hover: a swipe moves through the deck and two fingers ask for controls.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let gesture = { most: 0, moved: false, swipe: 0 };
+  const gestures = document.createElement("style");
+  gestures.textContent = "html{touch-action:pinch-zoom}";
+  document.head.append(gestures);
   window.addEventListener(
     "pointerdown",
     (event) => {
-      down = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+      const touch = event.pointerType === "touch";
+      down = event.button === 0 ? { x: event.clientX, y: event.clientY, touch } : null;
+      if (!touch) return;
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      gesture.most = Math.max(gesture.most, fingers.size);
     },
     true,
   );
+  const lifted = (event: PointerEvent) => {
+    const start = fingers.get(event.pointerId);
+    if (event.pointerType !== "touch" || start === undefined) return;
+    fingers.delete(event.pointerId);
+    if (event.type === "pointerup") {
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Math.hypot(dx, dy) > 24) gesture.moved = true;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) gesture.swipe = dx < 0 ? 1 : -1;
+    } else gesture.moved = true;
+    if (fingers.size > 0) return;
+    if (gesture.most > 1 && !gesture.moved) say({ type: "controls" });
+    else if (gesture.most === 1 && gesture.swipe !== 0)
+      say({ type: "swipe", forward: gesture.swipe > 0 });
+    gesture = { most: 0, moved: false, swipe: 0 };
+  };
+  window.addEventListener("pointerup", lifted, true);
+  window.addEventListener("pointercancel", lifted, true);
   window.addEventListener("click", (event) => {
     const from = down;
     down = null;
@@ -178,7 +215,7 @@ function slidePresentFrame(config: {
     if (target !== null && target.closest(interactive) !== null) return;
     const selected = window.getSelection();
     if (selected !== null && !selected.isCollapsed) return;
-    say({ type: "click" });
+    say({ type: "click", y: event.clientY / Math.max(1, window.innerHeight), touch: from.touch });
   });
   const hiding = document.createElement("style");
   hiding.textContent = "*{cursor:none!important}";

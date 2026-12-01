@@ -14,7 +14,7 @@ export const SlideThemeColors = createContext<
 >([]);
 
 const SWATCH =
-  "size-7 cursor-pointer rounded-full ring-1 ring-foreground/15 ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary";
+  "size-7 cursor-pointer rounded-full ring-1 ring-foreground/30 ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary";
 
 export function Tip({
   label,
@@ -238,7 +238,7 @@ export function ColorField({
       >
         <span
           aria-hidden
-          className="size-3.5 shrink-0 rounded-full ring-1 ring-foreground/15 ring-inset"
+          className="size-3.5 shrink-0 rounded-full ring-1 ring-foreground/30 ring-inset"
           style={{ background: value || "transparent" }}
         />
         {wide ? <span className="min-w-0 flex-1 truncate text-start">{name}</span> : null}
@@ -279,7 +279,7 @@ export function ColorField({
               />
             ))}
             <label
-              className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-full ring-1 ring-foreground/15 ring-inset focus-within:ring-2 focus-within:ring-ring"
+              className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-full ring-1 ring-foreground/30 ring-inset focus-within:ring-2 focus-within:ring-ring"
               style={{
                 background:
                   "conic-gradient(#ff5f5f, #ffd84d, #61d67b, #4dc3ff, #8b6dff, #ff5fbf, #ff5f5f)",

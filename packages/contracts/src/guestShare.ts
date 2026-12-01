@@ -338,6 +338,25 @@ export const RoomBoardMark = Schema.Struct({
   quote: Schema.optional(RoomBoardMarkText),
 });
 export type RoomBoardMark = typeof RoomBoardMark.Type;
+
+export const ROOM_SLIDE_ANCHOR_KEY_MAX_LENGTH = 80;
+/**
+ * Where on a slide a comment thread points: the slide's card and a spot in the slide's own
+ * 1920x1080 pixels. `el` is the element it was placed on, as the slide's elements number it, and
+ * what tells that element from the others, so the spot can follow it when it moves.
+ */
+export const RoomSlideAnchor = Schema.Struct({
+  slide: RoomBoardNoteId,
+  x: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1920 })),
+  y: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1080 })),
+  el: Schema.optional(
+    Schema.Struct({
+      i: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9_999 })),
+      key: Schema.String.check(Schema.isMaxLength(ROOM_SLIDE_ANCHOR_KEY_MAX_LENGTH)),
+    }),
+  ),
+});
+export type RoomSlideAnchor = typeof RoomSlideAnchor.Type;
 export const ROOM_ARTIFACT_MAX_LENGTH = 16_000;
 export const ROOM_BOARD_MAX_ARTIFACTS = 24;
 /** A slide's page may be longer than another artifact's, for a table or a lot of text. */
@@ -798,6 +817,11 @@ export const RoomBoardNote = Schema.Struct({
   quote: Schema.optional(Schema.String.check(Schema.isMaxLength(ROOM_BOARD_QUOTE_MAX_LENGTH))),
   /** A plain note that points at part of an artifact's page. Set when it is added, never after. */
   mark: Schema.optional(RoomBoardMark),
+  /**
+   * A comment thread that points at a spot on a slide. Its slide is set when it is added, never
+   * after; anyone who can edit the board can move the spot, as they can move its pin.
+   */
+  anchor: Schema.optional(RoomSlideAnchor),
   /** Absent until someone resizes the card. */
   size: Schema.optional(RoomBoardSize),
   /** A plain note's or a section's colour, once someone picked one. */
@@ -1265,6 +1289,8 @@ export const RoomBoardChange = Schema.Union([
     pinnedTo: RoomBoardNote.fields.pinnedTo,
     quote: RoomBoardNote.fields.quote,
     mark: RoomBoardNote.fields.mark,
+    /** A comment's spot on a slide. Absent keeps the one it had, as an older client's edit does. */
+    anchor: RoomBoardNote.fields.anchor,
     size: RoomBoardNote.fields.size,
     done: RoomBoardNote.fields.done,
     status: Schema.optional(RoomTaskStatus),

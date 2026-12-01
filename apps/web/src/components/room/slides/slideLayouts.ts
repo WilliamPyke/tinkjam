@@ -1,3 +1,5 @@
+import { boardSlideNamedByLayout } from "@t3tools/shared/roomSlides";
+
 import { slideThemeHead } from "./slideTheme.logic";
 
 /** Sample copy shows what a layout is for; plain copy says what goes where, for a slide of one's own. */
@@ -150,7 +152,7 @@ const STEPS = [
   ["Start interviews for invites, round two", "Maya · 28 Apr", false],
 ] as const;
 
-export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
+const LAYOUTS: readonly SlideLayout[] = [
   {
     id: "title",
     name: "Title",
@@ -756,6 +758,15 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
     },
   },
 ];
+
+/** The layouts; a slide in plain copy is named by its layout until its heading is typed. */
+export const SLIDE_LAYOUTS: readonly SlideLayout[] = LAYOUTS.map((layout) => ({
+  ...layout,
+  make: (themeId, copy) => {
+    const made = layout.make(themeId, copy);
+    return copy === "plain" ? boardSlideNamedByLayout(made, layout.name) : made;
+  },
+}));
 
 const layoutById = (layoutId: string): SlideLayout =>
   SLIDE_LAYOUTS.find((layout) => layout.id === layoutId) ?? SLIDE_LAYOUTS[0]!;

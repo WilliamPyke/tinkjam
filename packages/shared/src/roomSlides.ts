@@ -61,17 +61,34 @@ const plainText = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** A slide's name for labels: a name someone typed, else its first heading, else its `<title>`. */
+const firstOf = (pattern: RegExp, body: string) => plainText(pattern.exec(body)?.[1] ?? "");
+const HEADING = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i;
+const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
+const PLACEHOLDER = /<title\b[^>]*\sdata-tj-placeholder="([^"]*)"/i;
+const escapeText = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * A slide's name for labels: a name someone typed, else its first heading, else its `<title>`. A
+ * heading still showing the placeholder its layout gave it names the slide by its `<title>` (the
+ * layout's name) until someone changes it.
+ */
 export function boardSlideTitle(body: string): string {
-  for (const pattern of [
-    /<title\b[^>]*\sdata-tj-named\b[^>]*>([\s\S]*?)<\/title>/i,
-    /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i,
-    /<title\b[^>]*>([\s\S]*?)<\/title>/i,
-  ]) {
-    const text = plainText(pattern.exec(body)?.[1] ?? "");
-    if (text !== "") return text;
+  const named = firstOf(/<title\b[^>]*\sdata-tj-named\b[^>]*>([\s\S]*?)<\/title>/i, body);
+  if (named !== "") return named;
+  const heading = firstOf(HEADING, body);
+  const placeholder = PLACEHOLDER.exec(body);
+  const title = firstOf(TITLE, body);
+  if (heading !== "" && (placeholder === null || plainText(placeholder[1]!) !== heading)) {
+    return heading;
   }
-  return "";
+  return title || heading;
+}
+
+/** A new slide named `name` until its first heading is changed from the placeholder it has. */
+export function boardSlideNamedByLayout(body: string, name: string): string {
+  const title = `<title data-tj-placeholder="${escapeText(firstOf(HEADING, body))}">${escapeText(name)}</title>`;
+  return TITLE.test(body) ? body.replace(TITLE, title) : body;
 }
 
 /** The slide a card shows: its own page, or the one it is a live view of. */

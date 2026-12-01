@@ -1663,6 +1663,11 @@ export function slideEditPage(
       return;
     }
     if (address === "") return;
+    const word = caret.collapsed ? tools.wordAt(caret) : null;
+    if (word !== null) {
+      placeCaret(tools.styleRun(block, word, { link: address }));
+      return;
+    }
     const link = document.createElement("a");
     link.setAttribute("href", address);
     link.setAttribute("target", "_blank");
@@ -1673,6 +1678,29 @@ export function slideEditPage(
     after.setStartAfter(link);
     after.collapse(true);
     placeCaret(after);
+  };
+
+  /** Retyping the same text again later, with the cursor where it is now, by its place in the words. */
+  const retyping = (): (() => void) | null => {
+    if (editing === null) return null;
+    const { root } = editing;
+    const caret = caretOf(editing.block);
+    const at =
+      caret === null
+        ? null
+        : [
+            tools.charsTo(root, caret.startContainer, caret.startOffset),
+            tools.charsTo(root, caret.endContainer, caret.endOffset),
+          ];
+    const index = selected.indexOf(root);
+    return () => {
+      const now = selected[index] ?? root;
+      const block = now.isConnected ? textTarget(now) : null;
+      if (block === null) return;
+      window.focus();
+      startEditing(now, block);
+      if (at !== null) placeCaret(tools.rangeAt(now, at[0]!, at[1]!));
+    };
   };
 
   /** A key pressed in the frame, or in the editor around it; true when it was ours. */
@@ -1861,8 +1889,10 @@ export function slideEditPage(
       listStep(indent > 0);
       return;
     }
-    // The box's own settings: retyping ends first.
-    if (editing !== null && (valign ?? paragraph) !== undefined) stopEditing();
+    // The box's own settings: retyping ends first, and goes on after with the cursor where it was.
+    const resume =
+      editing !== null && (valign ?? paragraph ?? list) !== undefined ? retyping() : null;
+    if (resume !== null) stopEditing();
     if (editing !== null) {
       const { block } = editing;
       const run = selectedRun(block);
@@ -2132,6 +2162,7 @@ export function slideEditPage(
       }
     }
     commit();
+    resume?.();
   };
 
   window.addEventListener(
@@ -2411,6 +2442,9 @@ export function slideEditPage(
   window.addEventListener(
     "dblclick",
     (event) => {
+      // In the words being typed, the browser selects the word clicked.
+      const target = event.target instanceof Node ? event.target : null;
+      if (editing !== null && target !== null && editing.block.contains(target)) return;
       event.preventDefault();
       const el = hitAt(event.clientX, event.clientY) ?? hitAt(event.clientX, event.clientY, true);
       if (el === null) return;
@@ -2709,6 +2743,10 @@ export function slideEditPage(
         return;
       }
       key(said.key, said.shift === true, said.mod === true, said.alt === true);
+    } else if (said.type === "hit" && typeof said.x === "number" && typeof said.y === "number") {
+      const o = origin();
+      const el = hitAt(o.x + said.x, o.y + said.y);
+      say({ type: "hit", x: said.x, y: said.y, index: el === null ? null : indexOf(el) });
     } else if (said.type === "select" && indexes !== null) {
       stopEditing();
       scope = section;

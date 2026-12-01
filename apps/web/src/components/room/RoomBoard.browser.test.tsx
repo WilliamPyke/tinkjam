@@ -2213,7 +2213,7 @@ describe("RoomBoard slides", () => {
       expect(onChange).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "artifact.write",
-          body: slideLayoutPage("blank", "night"),
+          body: slideLayoutPage("blank", "night", "plain"),
         }),
       ),
     );

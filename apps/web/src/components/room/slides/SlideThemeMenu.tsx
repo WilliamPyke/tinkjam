@@ -12,7 +12,7 @@ const ThemeDot = ({ themeId }: { readonly themeId: string | undefined }) => {
   return (
     <span
       aria-hidden
-      className="grid size-4 shrink-0 place-items-center rounded-full border border-foreground/12"
+      className="grid size-4 shrink-0 place-items-center rounded-full border border-foreground/30"
       style={{ background: theme?.variables["--tj-bg"] ?? "transparent" }}
     >
       {theme === undefined ? null : (

@@ -110,6 +110,19 @@ describe("a slide's page and name", () => {
     );
   });
 
+  it("names a new slide by its layout until someone types its heading", () => {
+    for (const layout of SLIDE_LAYOUTS) {
+      expect(boardSlideTitle(layout.make(undefined, "plain")), layout.id).toBe(layout.name);
+    }
+    const typed = slideLayoutPage("big-number", undefined, "plain").replace(">00%<", ">72%<");
+    expect(boardSlideTitle(typed)).toBe("72% What the number counts");
+    const titled = slideLayoutPage("title-body", undefined, "plain").replace(
+      ">Title</h1>",
+      ">Our own title</h1>",
+    );
+    expect(boardSlideTitle(titled)).toBe("Our own title");
+  });
+
   it("writes the title it is given as text", () => {
     expect(newBoardSlide("<b>A</b> & B")).toContain("&lt;b&gt;A&lt;/b&gt; &amp; B");
   });

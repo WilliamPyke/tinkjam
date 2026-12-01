@@ -421,6 +421,8 @@ export type SlideFrameMessage =
       readonly y: number;
     }
   | { readonly type: "pan"; readonly dx: number; readonly dy: number }
+  /** The element under a spot the editor asked about, as an index among the slide's; null for none. */
+  | { readonly type: "hit"; readonly x: number; readonly y: number; readonly index: number | null }
   /** The pointer over the frame in slide pixels, null once it left; the selection's box mid-move. */
   | {
       readonly type: "pointer";
@@ -615,6 +617,15 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     const dx = numberIn(said.dx, -FRAME_REACH, FRAME_REACH);
     const dy = numberIn(said.dy, -FRAME_REACH, FRAME_REACH);
     return dx === null || dy === null ? null : { type, dx, dy };
+  }
+  if (type === "hit") {
+    const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);
+    const y = numberIn(said.y, -FRAME_REACH, FRAME_REACH);
+    const index =
+      Number.isInteger(said.index) && Number(said.index) >= 0 && Number(said.index) <= 9_999
+        ? Number(said.index)
+        : null;
+    return x === null || y === null ? null : { type, x, y, index };
   }
   if (type === "pointer") {
     const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);

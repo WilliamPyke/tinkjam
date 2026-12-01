@@ -210,6 +210,10 @@ describe("slidePastedBox", () => {
     ).toBe("Name\u2003Score<br>Ada\u20033");
     // Rows of different lengths are not a sheet's cells.
     expect(box(paste("", "\tindented\nnot")).tag).toBe("p");
+    // Indented lines, as code or an outline copies them, are not cells either.
+    expect(box(paste("", "\tfirst()\n\tsecond()")).tag).not.toBe("table");
+    expect(box(paste("", "Plan\tA\n\tStep one")).tag).not.toBe("table");
+    expect(box(paste("<table><tr><td></td><td>x</td></tr></table>", "\tx\n\ty")).tag).toBe("table");
   });
 
   it("makes a web address alone into a link, and lines into lines", () => {

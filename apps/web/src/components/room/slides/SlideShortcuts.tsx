@@ -75,6 +75,7 @@ const GROUPS: ReadonlyArray<{
       ["Zoom to fit, actual size", ["Shift+1", "Shift+0"]],
       ["Zoom with the wheel", ["Ctrl+scroll"]],
       ["Move around", ["Space+drag", "Scroll"]],
+      ["Comment on a spot", ["C"]],
       ["These shortcuts", ["?"]],
     ],
   },

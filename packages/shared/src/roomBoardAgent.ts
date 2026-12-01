@@ -414,7 +414,8 @@ export function roomBoardAgentView(
     if (note.kind === "task") return roomTaskStatus(note) === "done" ? 3 : 2;
     return 4;
   };
-  const all = board.notes.filter(isCard);
+  // A comment on a spot of a slide reaches an agent only in a prompt someone sends with it.
+  const all = board.notes.filter((note) => isCard(note) && note.anchor === undefined);
   const kept = new Set(
     all
       .map((note, index) => ({ note, index }))

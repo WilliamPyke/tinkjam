@@ -1902,6 +1902,7 @@ export function boardChangeOf(
     ...(value.pinnedTo === undefined ? {} : { pinnedTo: value.pinnedTo }),
     ...(value.quote === undefined ? {} : { quote: value.quote }),
     ...(value.mark === undefined ? {} : { mark: value.mark }),
+    ...(value.anchor === undefined ? {} : { anchor: value.anchor }),
     ...(value.size === undefined ? {} : { size: value.size }),
     ...(value.color === undefined ? {} : { color: value.color }),
     // Said either way, so hiding a page and undoing either clear it; only link cards say it.
@@ -4066,7 +4067,9 @@ export function boardCommentsOn(
       (note) =>
         note.kind === "comment" &&
         !going.has(note.id) &&
-        (lined(roomBoardNoteRef(note.id)) || pinnedOn(note)),
+        (lined(roomBoardNoteRef(note.id)) ||
+          pinnedOn(note) ||
+          (note.anchor !== undefined && going.has(note.anchor.slide))),
     )
     .map((note) => note.id);
 }

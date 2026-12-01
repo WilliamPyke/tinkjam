@@ -50,6 +50,8 @@ import { PresentReactions } from "./PresentReactions";
 import { type SlidePoint, SlideStage } from "./SlideStage";
 
 const STILL_MS = 2_000;
+/** How long the controls stay after a tap asks for them, with no pointer to keep them. */
+const TOUCH_SHOWN_MS = 4_000;
 const NOTICE_MS = 6_000;
 const NEAR_BOTTOM = 0.8;
 const PROGRESS_KEY = "tinkjam:present-progress";
@@ -71,13 +73,13 @@ const store = (key: string, value: string) => {
 };
 
 /** Whether the pointer has been still for a moment: the pointer and controls hide. */
-function useStill(): readonly [boolean, () => void] {
+function useStill(): readonly [boolean, (ms?: unknown) => void] {
   const [still, setStill] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const poke = useStableCallback(() => {
+  const poke = useStableCallback((ms?: unknown) => {
     setStill(false);
     if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setStill(true), STILL_MS);
+    timer.current = setTimeout(() => setStill(true), typeof ms === "number" ? ms : STILL_MS);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the stillness clock on mount and stops it on unmount
   useEffect(() => {
@@ -415,6 +417,10 @@ export function SlidePresent({
     event.stopPropagation();
     act(key, event.key, event.view?.document ?? document);
   });
+  const showControls = () => {
+    poke(TOUCH_SHOWN_MS);
+    setStripShown(true);
+  };
   const moved = useStableCallback((y: number) => {
     poke();
     setStripShown(y >= NEAR_BOTTOM || stripHeld);
@@ -429,8 +435,15 @@ export function SlidePresent({
       });
       if (key !== null) act(key, message.key, doc);
     } else if (message.type === "click") {
-      if (cover !== null) setCover(null);
+      // A tap at the bottom edge, or by someone following along, asks for the controls instead.
+      if (message.touch && (message.y >= NEAR_BOTTOM || tracking)) showControls();
+      else if (cover !== null) setCover(null);
       else goNext();
+    } else if (message.type === "swipe") {
+      if (message.forward) goNext();
+      else goBack();
+    } else if (message.type === "controls") {
+      showControls();
     } else if (message.type === "link") {
       (doc.defaultView ?? window).open(message.href, "_blank", "noopener,noreferrer");
     } else {

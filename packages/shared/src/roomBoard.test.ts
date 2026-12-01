@@ -319,6 +319,55 @@ describe("applyRoomBoardChange", () => {
     expect(back.notes[0]).toEqual(onAnswer.notes[0]);
   });
 
+  it("points a new comment at a spot on a slide, which moves only on that slide", () => {
+    const eve = GuestId.make("guest:eve");
+    const deck = applied(EMPTY_ROOM_BOARD, put("s", { kind: "artifact", slide: true }));
+    const anchor = { slide: "s", x: 400, y: 300, el: { i: 2, key: "Title" } };
+    const board = applied(deck, put("c", { kind: "comment", text: "Wrong number", anchor }));
+    expect(board.notes[1]?.anchor).toEqual(anchor);
+    expect(isRoomBoard(board)).toBe(true);
+    // Anyone who can edit moves the spot, as they move a pin; an older client's edit keeps it.
+    const moved = Result.getOrThrow(
+      applyRoomBoardChange(
+        board,
+        scope,
+        eve,
+        put("c", { text: "Wrong number", anchor: { ...anchor, x: 500 } }),
+        at,
+      ),
+    );
+    expect(moved.notes[1]?.anchor).toEqual({ ...anchor, x: 500 });
+    expect(moved.notes[1]?.changed).toEqual(board.notes[1]?.changed);
+    expect(applied(moved, put("c", { text: "Wrong number", x: 30 })).notes[1]?.anchor).toEqual({
+      ...anchor,
+      x: 500,
+    });
+    // A thread deleted and brought back by undo keeps its spot.
+    const removed = applied(moved, { type: "note.remove", noteId: "c" });
+    expect(
+      applied(removed, put("c", { kind: "comment", text: "Wrong number" })).notes[1]?.anchor,
+    ).toEqual({ ...anchor, x: 500 });
+    const refused: ReadonlyArray<readonly [RoomBoard, RoomBoardChange]> = [
+      // Another slide, a card that is no slide, or one not on the board.
+      [moved, put("c", { text: "Wrong number", anchor: { ...anchor, slide: "t" } })],
+      [
+        applied(deck, put("n", { text: "Hi" })),
+        put("c2", { kind: "comment", anchor: { ...anchor, slide: "n" } }),
+      ],
+      [deck, put("c2", { kind: "comment", anchor: { ...anchor, slide: "gone" } })],
+      // Only a comment points at a spot, and only from when it is added.
+      [deck, put("n", { text: "Hi", anchor })],
+      [
+        applied(deck, put("c2", { kind: "comment", text: "Hi" })),
+        put("c2", { text: "Hi", anchor }),
+      ],
+    ];
+    for (const [from, change] of refused) expect(Result.isFailure(apply(from, change))).toBe(true);
+    expect(isRoomBoardChange(put("c", { kind: "comment", anchor: { ...anchor, x: 1921 } }))).toBe(
+      false,
+    );
+  });
+
   it("keeps the quote a comment was added with, and takes none on any other note", () => {
     const board = applied(
       applied(EMPTY_ROOM_BOARD, put("c", { pinnedTo: "message:1", quote: "It expires early." })),

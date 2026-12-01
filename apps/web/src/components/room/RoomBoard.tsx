@@ -544,6 +544,13 @@ import {
   isBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
+import { SlideCommentCount } from "./slides/SlideComments";
+import {
+  boardWithSlideCommentSpots,
+  slideOpenCounts,
+  slideThreadsOf,
+} from "./slides/slideComments.logic";
+import { slideCommentsLink } from "./slides/slideCommentsLink";
 import type { SlideDeckHistory } from "./slides/slideHistory.logic";
 import type { SlidePictureUpload } from "./slides/slidePicture";
 import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
@@ -599,11 +606,15 @@ interface BoardSlideCard {
   readonly last: boolean;
   /** Left out when presenting. */
   readonly skipped: boolean;
+  /** Its open comments, if any. */
+  readonly comments: number | undefined;
 }
 
 interface SlideOpen {
   readonly slideId: string;
   readonly sectionId: string | undefined;
+  /** A comment on it to open, picked on the board. */
+  readonly comment?: string;
 }
 const GRID = 22;
 // How far past the cards and notes the arrows' drawing area reaches.
@@ -1553,7 +1564,8 @@ export function RoomBoard({
   // Each board the room sends retires the edits it moved past, before any can show again.
   const settledEdits = settleBoardEdits(board, edits);
   if (settledEdits !== edits) setEdits(settledEdits);
-  const shown = resolveBoard(board, settledEdits);
+  // A comment on a spot of a slide is drawn at that spot on the slide's card, wherever it is.
+  const shown = boardWithSlideCommentSpots(resolveBoard(board, settledEdits));
   const unsent = boardEditsUnsent(board, settledEdits);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the page from reloading for a new deploy while edits here are not yet on the board
   useEffect(() => (unsent ? holdChunkReload() : undefined), [unsent]);
@@ -3506,6 +3518,7 @@ export function RoomBoard({
       );
     }),
   );
+  const slideComments = slideOpenCounts(slideThreadsOf(shown, [...slidePlaces.keys()]));
   // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
   // when that slide goes.
   const [slideEditor, setSlideEditor] = useState<SlideOpen | null>(null);
@@ -3838,6 +3851,7 @@ export function RoomBoard({
           : () => slideDeckTheme(place.deck.slides.map((slide) => slideBodyOf(slide) ?? "")),
       last: place?.deck.slides.at(-1)?.id === note.id,
       skipped: slideSkipped(body),
+      comments: slideComments.get(note.id),
     };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
@@ -5357,6 +5371,13 @@ export function RoomBoard({
     dragBy({ kind: "note", id: note.id }, note, dx, dy, false);
   const dropPin = (note: RoomBoardNote) => release(() => letGo({ kind: "note", id: note.id }));
   const togglePin = (note: RoomBoardNote) => {
+    // A comment on a spot of a slide opens there, in the slide editor, for whoever can edit.
+    const onSlide = note.anchor?.slide;
+    if (onSlide !== undefined && canEdit && slidePlaces.has(onSlide)) {
+      closeComment();
+      setSlideEditor({ ...slideOpen(onSlide), comment: note.id });
+      return;
+    }
     setDraftComment(null);
     setOpenComment((open) => (open === note.id ? null : note.id));
   };
@@ -5510,6 +5531,26 @@ export function RoomBoard({
       />
     );
   };
+  const putSlideComment = useStableCallback((note: RoomBoardNote) =>
+    send({ kind: "note", id: note.id }, note),
+  );
+  const removeSlideComment = useStableCallback((noteId: string) =>
+    send({ kind: "note", id: noteId }, null),
+  );
+  // The deck's comment threads in the slide editor, changed as the board changes them here.
+  const editorComments =
+    slideEditor === null || slideEditorDeck === undefined || !canEdit
+      ? undefined
+      : slideCommentsLink({
+          board: shown,
+          people,
+          slideIds: slideEditorDeck.slides.map((slide) => slide.id),
+          markNumbers: marks.numbers,
+          opening: slideEditor.comment,
+          change: changeComment,
+          put: putSlideComment,
+          remove: removeSlideComment,
+        });
   // What Select all takes: what a marquee over the whole board would.
   const selectableRefs = () =>
     [
@@ -8293,7 +8334,7 @@ export function RoomBoard({
                           <PinLinkHandle from={noteRef(note.id)} link={link} />
                         )
                       }
-                      movable={canEdit && note !== draftNote}
+                      movable={canEdit && note !== draftNote && note.anchor === undefined}
                       onDrag={dragPin}
                       onDrop={dropPin}
                       onToggle={togglePin}
@@ -8532,7 +8573,13 @@ export function RoomBoard({
               slideId={slideEditor.slideId}
               title={slideEditorDeck.title}
               onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
-              onWrite={writeSlide}
+              onWrite={(slideId, body) => {
+                const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
+                const before = slide === undefined ? undefined : slideBodyOf(slide);
+                if (before !== undefined) editorComments?.follow(slideId, before, body);
+                writeSlide(slideId, body);
+              }}
+              comments={editorComments}
               onAdd={(afterSlideId, body) => {
                 const id = addSlideAfter(afterSlideId, body);
                 if (id !== null)
@@ -9560,6 +9607,7 @@ function BoardNote({
                   Skipped
                 </span>
               ) : null}
+              <SlideCommentCount count={slideCard.comments} className="self-center" />
             </TooltipTrigger>
             <TooltipPopup side="top">
               <RoomSlideMeta

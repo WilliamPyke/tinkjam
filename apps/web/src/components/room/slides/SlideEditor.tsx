@@ -4,6 +4,8 @@ import {
   ArrowUpRightIcon,
   CircleAlertIcon,
   CircleIcon,
+  CloudCheckIcon,
+  CloudUploadIcon,
   EllipsisIcon,
   ImageIcon,
   KeyboardIcon,
@@ -144,6 +146,14 @@ import {
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
 import { SlideHistoryButton } from "./SlideHistory";
+import {
+  SlideCommentLayer,
+  type SlideCommentsLink,
+  SlideCommentsTab,
+  SlideCommentTool,
+  useSlideCommenting,
+} from "./SlideComments";
+import { slideOpenCounts } from "./slideComments.logic";
 import type { SlideDeckHistory } from "./slideHistory.logic";
 
 export interface SlideEditorSlide {
@@ -191,6 +201,8 @@ export interface SlideEditorProps {
   readonly history?: SlideDeckHistory | undefined;
   /** Who else has the deck open, where the board's host passes that on. */
   readonly live?: SlideEditLive | undefined;
+  /** The board's comment threads on the deck's slides. */
+  readonly comments?: SlideCommentsLink | undefined;
 }
 
 const SAVE_DELAY = 1_200;
@@ -282,11 +294,22 @@ const TYPING = "input, textarea, select, [contenteditable='true'], [contentedita
 const CONTROL =
   "button, a, [role='button'], [role='radio'], [role='menuitem'], [role='option'], [role='tab']";
 
+// The rail's and the side panel's widths (`w-56`, `w-70`).
+const RAIL_WIDTH = 224;
+const PANEL_WIDTH = 280;
+/** Whether the side panel would leave the slide narrower than about half the window. */
+const panelCramps = () =>
+  window.innerWidth - RAIL_WIDTH - PANEL_WIDTH - CANVAS_MARGIN * 2 < window.innerWidth / 2;
+
+/** Open unless closed before, or this session's choice; a cramped window starts it closed. */
 const readPanelOpen = () => {
   try {
-    return window.localStorage.getItem(PANEL_KEY) !== "0";
+    const chosen =
+      window.sessionStorage.getItem(PANEL_KEY) ??
+      (panelCramps() ? "0" : window.localStorage.getItem(PANEL_KEY));
+    return chosen !== "0";
   } catch {
-    return true;
+    return !panelCramps();
   }
 };
 
@@ -314,6 +337,7 @@ export function SlideEditor({
   uploadPicture,
   history: deckHistory,
   live,
+  comments,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -342,6 +366,8 @@ export function SlideEditor({
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [tab, setTab] = useState<SlidePanelTab>("design");
   const presence = useEditPresence(live, slideId);
+  const commenting = useSlideCommenting(comments);
+  const commentCounts = comments === undefined ? undefined : slideOpenCounts(comments.threads);
   // While an element is dragged or resized, someone else's save waits until it lands.
   const movingRef = useRef(false);
   const heldRef = useRef(false);
@@ -842,7 +868,9 @@ export function SlideEditor({
     else if (!mod && shift && (key === ")" || key === "0")) zoomTo(1);
     else if (!mod && key === "?") setShortcutsOpen(true);
     else if (!mod && (key === "g" || key === "G")) slideSet.setSorting(!slideSet.sorting);
-    else return false;
+    else if (!mod && (key === "c" || key === "C") && comments !== undefined) {
+      commenting.togglePlacing();
+    } else return false;
     return true;
   };
 
@@ -973,6 +1001,7 @@ export function SlideEditor({
         y: frameTop + message.y * scale,
       });
     } else if (message.type === "pan") panBy(message.dx, message.dy);
+    else if (message.type === "hit") commenting.heard(message, body);
     else if (message.type === "unheard") {
       if (!(message.mod && message.alt && clipboard().lookKey(message.key))) {
         shellKey(message.key, message.shift, message.mod);
@@ -1226,6 +1255,7 @@ export function SlideEditor({
     const next = !panelOpen;
     setPanelOpen(next);
     try {
+      window.sessionStorage.setItem(PANEL_KEY, next ? "1" : "0");
       window.localStorage.setItem(PANEL_KEY, next ? "1" : "0");
     } catch {
       // Remembering is a convenience.
@@ -1235,7 +1265,7 @@ export function SlideEditor({
     <DialogPrimitive.Root open onOpenChange={() => {}}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Popup
-          className="fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none"
+          className="fixed inset-0 z-[45] flex flex-col bg-background text-foreground outline-none"
           initialFocus={frameRef}
           onKeyDown={keyDown}
           onPaste={pasted}
@@ -1256,20 +1286,28 @@ export function SlideEditor({
                 }}
               >
                 <ArrowLeftIcon />
-                <span className="max-md:sr-only">Back to board</span>
+                <span className="max-lg:sr-only">Back to board</span>
               </Button>
               <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
                 {title.trim() || "Slides"}
               </DialogPrimitive.Title>
               <span
                 role="status"
-                className="shrink-0 text-xs text-muted-foreground"
+                className="flex shrink-0 text-xs text-muted-foreground lg:min-w-12"
                 data-slide-saved
               >
-                {saving ? "Saving…" : "Saved"}
+                {saving ? (
+                  <CloudUploadIcon aria-hidden className="size-4 lg:hidden" />
+                ) : (
+                  <CloudCheckIcon aria-hidden className="size-4 lg:hidden" />
+                )}
+                <span className="max-lg:sr-only">{saving ? "Saving…" : "Saved"}</span>
               </span>
             </div>
-            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1">
+            <div
+              data-slide-tools
+              className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1"
+            >
               <Tip label="Undo  Ctrl+Z">
                 <Button
                   size="icon-sm"
@@ -1300,6 +1338,8 @@ export function SlideEditor({
                   onRestored={() => {
                     deckChanged();
                     setThemeStepTo(null);
+                    historyRef.current = new Map();
+                    setHistory(historyRef.current);
                   }}
                   notify={notify}
                 />
@@ -1376,6 +1416,7 @@ export function SlideEditor({
               />
               <SlideTableTool onInsert={insertImage} />
               <SlideChartTool onInsert={insertImage} />
+              <SlideCommentTool commenting={commenting} />
             </div>
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
               <EditorPeople live={live} slides={slides} onOpen={open} />
@@ -1527,6 +1568,7 @@ export function SlideEditor({
               onPickLayout={() => setPicking((was) => !was)}
               picking={picking}
               live={live}
+              commentCounts={commentCounts}
               set={railSet}
             />
             {slideSet.sorting ? (
@@ -1544,6 +1586,7 @@ export function SlideEditor({
                 onDuplicate={slideSet.duplicate}
                 onRemove={slideSet.remove}
                 live={live}
+                commentCounts={commentCounts}
                 onClose={() => {
                   slideSet.setSorting(false);
                   focusFrame();
@@ -1591,6 +1634,17 @@ export function SlideEditor({
                   left={slideLeft}
                   top={slideTop}
                   scale={scale}
+                />
+                <SlideCommentLayer
+                  commenting={commenting}
+                  slideId={slideId}
+                  stored={stored ?? body}
+                  body={body}
+                  left={slideLeft}
+                  top={slideTop}
+                  scale={scale}
+                  ask={(x, y) => post({ type: "hit", x, y })}
+                  onDone={focusFrame}
                 />
                 {preview === null ? null : (
                   <div
@@ -1745,6 +1799,22 @@ export function SlideEditor({
                   onRestack={(from, to) => post({ type: "restack", from, to })}
                   onLayerFlag={(flag, index, on) =>
                     post({ type: "flag", flag, indexes: [index], on })
+                  }
+                  comments={
+                    comments === undefined
+                      ? undefined
+                      : {
+                          open: [...(commentCounts?.values() ?? [])].reduce((a, b) => a + b, 0),
+                          content: (
+                            <SlideCommentsTab
+                              commenting={commenting}
+                              slides={slides}
+                              slideId={slideId}
+                              onOpenSlide={open}
+                              onPicked={() => setPanelOver(false)}
+                            />
+                          ),
+                        }
                   }
                 />
               </SlideThemeColors>

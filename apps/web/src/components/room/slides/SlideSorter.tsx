@@ -20,6 +20,7 @@ import { slideSkipped } from "./slidePresent.logic";
 import { Tip } from "./SlideFields";
 import { SLIDE_GRID_THUMB_WIDTH, SlideGrid } from "./SlideGrid";
 import { type SlideRailSet, slidePickHow } from "./SlideRail";
+import { SlideCommentCount } from "./SlideComments";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
 
@@ -37,6 +38,7 @@ export function SlideSorter({
   onRemove,
   onClose,
   live,
+  commentCounts,
 }: {
   readonly slides: ReadonlyArray<{
     readonly id: string;
@@ -53,6 +55,8 @@ export function SlideSorter({
   readonly onClose: () => void;
   /** Who else has the deck open, drawn on the slides they are on. */
   readonly live?: SlideEditLive | undefined;
+  /** How many open comments each slide has. */
+  readonly commentCounts?: ReadonlyMap<string, number> | undefined;
 }) {
   const picked = set.picked;
   // The open slide takes the focus as the sorter opens, and only then.
@@ -212,6 +216,10 @@ export function SlideSorter({
                     />
                   </span>
                   <RailPeople live={live} slideId={slide.id} />
+                  <SlideCommentCount
+                    count={commentCounts?.get(slide.id)}
+                    className="absolute right-1 bottom-1"
+                  />
                 </span>
                 <span className="mt-1.5 flex items-baseline gap-2 px-0.5 text-xs">
                   <span

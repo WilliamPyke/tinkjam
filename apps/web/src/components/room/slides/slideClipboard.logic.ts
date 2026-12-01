@@ -432,6 +432,10 @@ function slidePastedGrid(data: Pick<SlidePasteData, "html" | "text">): Array<Arr
   const rows = slideTables.grid(text);
   const cols = rows?.[0]?.length ?? 0;
   if (rows === null || (rows.length < 2 && cols < 2)) return null;
+  // Without a table beside them, as a spreadsheet copies one, every row needs a first cell: lines
+  // indented with tabs are not cells.
+  const sheet = /<table[\s>]/i.test(data.html);
+  if (!sheet && (cols < 2 || rows.some((row) => (row[0] ?? "").trim() === ""))) return null;
   if (rows.length > slideTables.ROWS_MAX || cols > slideTables.COLS_MAX) return null;
   return rows.every((row) => row.length === cols) ? rows : null;
 }

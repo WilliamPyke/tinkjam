@@ -4441,10 +4441,17 @@ describe("undoing a delete, through the room's own rules", () => {
     replies: [{ id: "r2", text: "Me", guestId: sam, at }],
   };
   const elsewhere: RoomBoardNote = { ...comment, id: "e", x: 900, y: 900, replies: [] };
+  // Points at a spot on `n`, with no line to it and away from it.
+  const onSpot: RoomBoardNote = {
+    ...elsewhere,
+    id: "s",
+    y: 600,
+    anchor: { slide: "n", x: 40, y: 60 },
+  };
   const pin = { id: "pin", from: "note:c", to: "note:n" };
   const full: RoomBoard = {
     positions: {},
-    notes: [mentioned, other, comment, onOther, elsewhere],
+    notes: [mentioned, other, comment, onOther, elsewhere, onSpot],
     edges: [pin],
   };
   const applyAll = (start: RoomBoard, changes: ReadonlyArray<RoomBoardChange>) =>
@@ -4457,7 +4464,7 @@ describe("undoing a delete, through the room's own rules", () => {
   it("takes the comment threads on a note with it, and one undo brings both back, replies and all", () => {
     // Pinned with a line, or sitting on the card: never one elsewhere.
     const comments = boardCommentsOn(full, ["n", "o"]);
-    expect(comments).toEqual(["c", "p"]);
+    expect(comments).toEqual(["c", "p", "s"]);
     const going = ["n", "o", ...comments];
     const { edgeIds, undoable } = boardDeletion(full, going);
     expect(undoable).toBe(true);
@@ -4480,6 +4487,7 @@ describe("undoing a delete, through the room's own rules", () => {
     expect(back.notes.find((note) => note.id === "o")).toBeDefined();
     expect(back.notes.find((note) => note.id === "c")).toEqual(comment);
     expect(back.notes.find((note) => note.id === "p")).toEqual(onOther);
+    expect(back.notes.find((note) => note.id === "s")).toEqual(onSpot);
     // Drawn again by whoever undid.
     expect(back.edges).toEqual([{ ...pin, guestId: ana }]);
     expect(back.removed).toBeUndefined();

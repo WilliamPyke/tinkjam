@@ -345,6 +345,15 @@ describe("roomBoardAgentView", () => {
           { id: "box:me", text: "Mine", x: 0, y: 0, kind: "thread" },
           { id: "n", text: "N", x: 10, y: 20, color: "pink", size: { w: 300, h: 200 } },
           { id: "l", text: "Spec", x: 0, y: 500, kind: "link", url: "https://example.com/spec" },
+          // A comment on a spot of a slide is left out.
+          {
+            id: "c",
+            text: "This number is wrong",
+            x: 0,
+            y: 900,
+            kind: "comment",
+            anchor: { slide: "n", x: 40, y: 60 },
+          },
         ],
       );
       const view = roomBoardAgentView(target, () => undefined);
