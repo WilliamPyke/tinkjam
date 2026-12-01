@@ -92,7 +92,21 @@ export const boardSlidePage = (
   backdrop: "neutral" | "black" = "neutral",
   sheets: "late" | "first" = "late",
 ): string =>
-  `${sheets === "late" ? slideWithLateStylesheets(body) : body}\n${backdrop === "black" ? SLIDE_FIT_DARK : SLIDE_FIT}`;
+  `${slideWithoutFrames(sheets === "late" ? slideWithLateStylesheets(body) : body)}\n${backdrop === "black" ? SLIDE_FIT_DARK : SLIDE_FIT}`;
+
+const SLIDE_NO_FRAMES = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">`;
+
+/**
+ * A slide's page may not load other pages inside itself: a page someone or an agent wrote would
+ * otherwise make every viewer's browser fetch any address. The policy goes first in the head,
+ * since it binds only what comes after it.
+ */
+export function slideWithoutFrames(body: string): string {
+  const head = /<head\b[^>]*>/i.exec(body);
+  const start = head ?? /<html\b[^>]*>/i.exec(body) ?? /<!doctype[^>]*>/i.exec(body);
+  const at = start === null ? 0 : start.index + start[0].length;
+  return body.slice(0, at) + SLIDE_NO_FRAMES + body.slice(at);
+}
 
 const SLIDE_SHEET_LINK = /<link\b[^>]*>/gi;
 

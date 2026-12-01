@@ -19,6 +19,7 @@ import {
   isBoardSlide,
   newBoardSlide,
   slideWithLateStylesheets,
+  slideWithoutFrames,
 } from "./boardSlide.logic";
 import { SLIDE_LAYOUTS, slideLayoutPage } from "./slides/slideLayouts";
 import { slideThemeHead } from "./slides/slideTheme.logic";
@@ -84,7 +85,13 @@ describe("a slide's page and name", () => {
   it("puts our fit after the stored page, never in it", () => {
     const body = newBoardSlide("Launch");
     const page = boardSlidePage(body);
-    expect(page.startsWith(slideWithLateStylesheets(body))).toBe(true);
+    expect(page.startsWith(slideWithoutFrames(slideWithLateStylesheets(body)))).toBe(true);
+    // The policy that stops a slide loading other pages comes before anything it could bind.
+    const policy = page.indexOf("frame-src 'none'");
+    expect(policy).toBeGreaterThan(-1);
+    expect(policy).toBeLessThan(page.indexOf("<meta charset"));
+    const bare = slideWithoutFrames("<section><iframe src=x></iframe></section>");
+    expect(bare.indexOf("frame-src")).toBeLessThan(bare.indexOf("<iframe"));
     expect(page).toContain("scale(");
     expect(boardSlidePage(body, "black")).toContain('"black":true');
   });

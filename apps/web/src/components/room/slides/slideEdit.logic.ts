@@ -150,7 +150,7 @@ export function slideEditDocument(body: string, nonce: string): string {
   disarm(doc.documentElement);
   quietHead(
     doc,
-    `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; form-action 'none'`,
+    `script-src 'nonce-${nonce}'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`,
     `${FRAME_STYLE}\n${EDIT_STYLE}`,
   );
   const script = doc.createElement("script");
@@ -206,7 +206,11 @@ export function slideStillDocument(body: string): string {
   )) {
     doc.body.append(sheet);
   }
-  quietHead(doc, "script-src 'none'; object-src 'none'; base-uri 'none'", FRAME_STYLE);
+  quietHead(
+    doc,
+    "script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'",
+    FRAME_STYLE,
+  );
   return serialize(doc);
 }
 
@@ -224,7 +228,7 @@ export function slidePreviewDocument(body: string, nonce: string): string {
   disarm(doc.documentElement);
   quietHead(
     doc,
-    `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; form-action 'none'`,
+    `script-src 'nonce-${nonce}'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`,
     `${FRAME_STYLE}
 html{color-scheme:light}`,
   );
