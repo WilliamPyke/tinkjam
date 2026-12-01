@@ -108,6 +108,7 @@ import {
 } from "./access.ts";
 import { frameCheck } from "./frameCheck.ts";
 import {
+  CLOUD_BOARD_MAX_GUESTS,
   EMPTY_LIVE,
   FAR_EXPIRY,
   ROOM_MAX_CHUNKS,
@@ -146,6 +147,7 @@ import {
   withLink,
   withSharing,
   withRole,
+  withSeatUsed,
   withoutPerson,
   type BoardChangeFrom,
   type BoardChangeMarks,
@@ -154,6 +156,7 @@ import {
   type CloudStreamEvent,
   type RoomFailure,
   type RoomLive,
+  type SeatUse,
 } from "./room.ts";
 import {
   accountBoardOf,
@@ -842,6 +845,8 @@ export class BoardRoom extends DurableObject<Env> {
     () => !this.deleted,
   );
   private historyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Joins go one at a time, so two at once on a full board never free the same seat. */
+  private joining: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -926,8 +931,12 @@ export class BoardRoom extends DurableObject<Env> {
           ? failureResponse(refused ?? roomFailure("invalid"))
           : Response.json(invitePreviewOf(room), { headers: NO_STORE });
       }
-      case REDEEM_ROUTE:
-        return this.redeem(await request.text());
+      case REDEEM_ROUTE: {
+        const text = await request.text();
+        const joined = this.joining.then(() => this.redeem(text));
+        this.joining = joined.catch(() => undefined);
+        return joined;
+      }
       case CLOUD_BOARD_VIEW_ROUTE: {
         const body = decodeInvite(await request.text());
         if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
@@ -1116,7 +1125,7 @@ export class BoardRoom extends DurableObject<Env> {
         }
         const before = this.room ?? room;
         const renamed = renameRoom(before, body.value.title, nowIso());
-        await this.save(renamed);
+        await this.save(renamed === before ? before : withSeatUsed(renamed, guest.id));
         if (renamed !== before) {
           await this.tellAccounts(accountsOn(renamed), (index) =>
             index.retitle(renamed.shareId, renamed.title),
@@ -1135,7 +1144,9 @@ export class BoardRoom extends DurableObject<Env> {
         }
         const token = makeSecret(room.shareId);
         const hash = await hashSecret(token);
-        await this.save(withHandoff(this.room ?? room, guest.id, hash, Date.now()));
+        await this.save(
+          withSeatUsed(withHandoff(this.room ?? room, guest.id, hash, Date.now()), guest.id),
+        );
         return Response.json({ token }, { headers: NO_STORE });
       }
       case GUEST_BOARD_ROUTE: {
@@ -1188,12 +1199,23 @@ export class BoardRoom extends DurableObject<Env> {
         this.sendCursors(now, guest.id);
         return noContent();
       }
-      case GUEST_BOARD_PRESENT_ROUTE:
-        return this.present(
-          await request.text(),
+      case GUEST_BOARD_PRESENT_ROUTE: {
+        const text = await request.text();
+        const answer = this.present(
+          text,
           (stream) => stream.viewHash === null && stream.guestId === guest.id,
           canChange(guest),
         );
+        // Following a presentation is only looking; anything else there is taking part.
+        if (
+          answer.ok &&
+          guest.used === undefined &&
+          Option.exists(decodePresent(text), (body) => body.type !== "follow")
+        ) {
+          await this.save(withSeatUsed(this.room ?? room, guest.id));
+        }
+        return answer;
+      }
       case GUEST_BOARD_EDITING_ROUTE:
         return this.edit(await request.text(), guest.id);
     }
@@ -1241,14 +1263,25 @@ export class BoardRoom extends DurableObject<Env> {
       hashSecret(body.value.credential),
       hashSecret(token),
     ]);
-    const joined = joinRoom(this.room, {
-      id: GuestId.make(crypto.randomUUID()),
-      name: body.value.name,
-      sessionHash,
-      inviteHash,
-      now: nowIso(),
-    });
+    const use =
+      (this.room?.guests.length ?? 0) >= CLOUD_BOARD_MAX_GUESTS ? await this.seatUse() : undefined;
+    const before = this.room;
+    const joined = joinRoom(
+      before,
+      {
+        id: GuestId.make(crypto.randomUUID()),
+        name: body.value.name,
+        sessionHash,
+        inviteHash,
+        now: nowIso(),
+      },
+      use,
+    );
     if (Result.isFailure(joined)) return failureResponse(joined.failure);
+    const freed = before?.guests.find(
+      (guest) => !joined.success.guests.some((seat) => seat.id === guest.id),
+    );
+    if (freed !== undefined) this.letGo(freed.id, "removed");
     await this.save(joined.success);
     // No cookie: every page that calls this host keeps the token and sends it as a bearer.
     const result: GuestRedeemResult = {
@@ -1375,15 +1408,27 @@ export class BoardRoom extends DurableObject<Env> {
     const account = accountOfGuest(current, guestId);
     // Someone else took them off: the board goes on, without them.
     const detail = by === guestId ? undefined : "removed";
-    for (const stream of this.streams) {
-      if (stream.guestId === guestId) this.drop(stream, true, detail);
-    }
-    this.setAgents(agentsWithoutPerson(this.agents, guestId), Date.now());
+    this.letGo(guestId, detail);
     await this.save(next.success);
     if (account !== undefined) {
       await this.tellAccounts([account], (index) => index.forget(current.shareId));
     }
     return null;
+  }
+
+  /** Ends the open pages and agent runs of someone taken off the board, telling the pages why. */
+  private letGo(guestId: GuestId, detail: string | undefined) {
+    for (const stream of this.streams) {
+      if (stream.guestId === guestId) this.drop(stream, true, detail);
+    }
+    this.setAgents(agentsWithoutPerson(this.agents, guestId), Date.now());
+  }
+
+  /** Which seats are in use beyond what the room records, read when a full board is joined. */
+  private async seatUse(): Promise<SeatUse> {
+    const online = new Set<string>();
+    for (const stream of this.streams) if (stream.viewHash === null) online.add(stream.guestId);
+    return { online, historyNames: await this.history.names(), nowMs: Date.now() };
   }
 
   /** Whether `guest` manages the board: its maker, or an owner of its workspace as it says now. */
@@ -1812,8 +1857,9 @@ export class BoardRoom extends DurableObject<Env> {
   }
 
   /** Keeps a change someone made, once what it gives people is in their inboxes. */
-  private async saveChange(before: CloudRoom, next: CloudRoom, author: GuestId): Promise<void> {
-    if (next === before) return;
+  private async saveChange(before: CloudRoom, changed: CloudRoom, author: GuestId): Promise<void> {
+    if (changed === before) return;
+    const next = withSeatUsed(changed, author);
     const at = nowIso();
     const deliveries = inboxDeliveries(before, next, { at, newId: () => crypto.randomUUID() });
     await this.save(next);

@@ -289,6 +289,17 @@ export class DeckHistory {
     }
   }
 
+  /** The names of everyone the history says changed a deck, kept or waiting. */
+  async names(): Promise<ReadonlySet<string>> {
+    const decks = await this.storage.list<DeckHistoryIndex>({ prefix: DECK_PREFIX });
+    return new Set(
+      [...decks.values()].flatMap((index) => [
+        ...index.versions.flatMap((version) => version.by),
+        ...(index.pending?.by ?? []),
+      ]),
+    );
+  }
+
   /** Keeps every deck with changes waiting (`due`: only those that waited a step). */
   async settle(board: RoomBoard, nowMs: number, due = false): Promise<void> {
     const decks = await this.storage.list<DeckHistoryIndex>({ prefix: DECK_PREFIX });

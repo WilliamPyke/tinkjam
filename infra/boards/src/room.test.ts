@@ -15,14 +15,17 @@ import {
   GuestStreamEvent,
   ThreadId,
   isCloudBoardViewCredential,
+  roomBoardAgentCard,
   type RoomBoardChange,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   INVITE_ROUTE,
+  REDEEM_ROUTE,
   SESSION_ROUTE,
   SESSION_ROUTES,
   STREAM_ROUTE,
@@ -71,7 +74,9 @@ import {
   withSharing,
   withoutPerson,
   type BoardChangeMarks,
+  type CloudGuest,
   type CloudRoom,
+  type SeatUse,
 } from "./room.ts";
 import { hashSecret, makeSecret, makeViewSecret, shareOfSecret } from "./secrets.ts";
 import worker, { BoardRoom } from "./worker.ts";
@@ -395,6 +400,252 @@ describe("cloud room", () => {
     }
     const over = join(room, "one-too-many");
     expect(Result.isFailure(over) && over.failure).toMatchObject({ status: 409, reason: "full" });
+  });
+
+  describe("a full board", () => {
+    const DAY_MS = 24 * 60 * 60_000;
+    const day = (days: number) =>
+      DateTime.formatIso(DateTime.makeUnsafe(Date.parse(NOW) + days * DAY_MS));
+    const TODAY = 30;
+    const idle = GuestId.make("idle");
+    const seat = (id: string, joinedDay: number, extra: Partial<CloudGuest> = {}): CloudGuest => ({
+      id: GuestId.make(id),
+      name: id,
+      joinedAt: day(joinedDay),
+      sessionHash: `${id}-session`,
+      ...extra,
+    });
+    // Its maker, `seats`, and as many people who joined yesterday as fill it.
+    const fullRoom = (...seats: ReadonlyArray<CloudGuest>): CloudRoom => {
+      const room = newRoom();
+      const others = CLOUD_BOARD_MAX_GUESTS - room.guests.length - seats.length;
+      return {
+        ...room,
+        guests: [
+          ...room.guests,
+          ...seats,
+          ...Array.from({ length: others }, (_, index) => seat(`recent-${index}`, TODAY - 1)),
+        ],
+      };
+    };
+    const NO_OTHER_USE: SeatUse = {
+      online: new Set(),
+      historyNames: new Set(),
+      nowMs: Date.parse(day(TODAY)),
+    };
+    const joinFull = (room: CloudRoom, use = NO_OTHER_USE) =>
+      joinRoom(
+        room,
+        {
+          id: GuestId.make("newcomer"),
+          name: "Newcomer",
+          sessionHash: "newcomer-session",
+          inviteHash: "invite-hash",
+          now: day(TODAY),
+        },
+        use,
+      );
+    const by = (room: CloudRoom, author: GuestId, change: Record<string, unknown>) =>
+      Result.getOrThrow(changeBoard(room, author, change as RoomBoardChange, NOW));
+    const withCard = (room: CloudRoom, noteId: string, extra: Partial<RoomBoardChange> = {}) =>
+      by(room, maker, notePut(noteId, extra));
+    const guestIds = (room: CloudRoom) => room.guests.map((guest) => guest.id);
+
+    it.each<{ readonly use: string; readonly room: () => CloudRoom; readonly seen?: SeatUse }>([
+      { use: "is signed in", room: () => fullRoom(seat("idle", 1, { accountId: "user_idle" })) },
+      {
+        use: "is signed in on another device",
+        room: () => fullRoom(seat("idle", 1, { accountSessions: ["other-device"] })),
+      },
+      {
+        use: "brought a computer",
+        room: () => fullRoom(seat("idle", 1, { machineSessions: ["machine"] })),
+      },
+      {
+        use: "has a computer linked",
+        room: () => ({
+          ...fullRoom(seat("idle", 1)),
+          machines: [{ guestId: idle, hash: "h", kind: "room" as const }],
+        }),
+      },
+      {
+        use: "is in the board's workspace",
+        room: () => fullRoom(seat("idle", 1, { workspaceMemberId: "member-idle" })),
+      },
+      {
+        use: "was taken out of the workspace",
+        room: () => fullRoom(seat("idle", 1, { locked: true })),
+      },
+      {
+        use: "was set to view by the owner",
+        room: () => fullRoom(seat("idle", 1, { role: "viewer" })),
+      },
+      {
+        use: "changed what the board names nobody on, voted or presented",
+        room: () => fullRoom(seat("idle", 1, { used: true })),
+      },
+      { use: "made the board", room: () => ({ ...fullRoom(seat("idle", 1)), maker: idle }) },
+      {
+        use: "made the board, which no longer says who did",
+        room: () => {
+          const { maker: _gone, ...room } = fullRoom(seat("idle", 0));
+          return room;
+        },
+      },
+      { use: "added a card", room: () => by(fullRoom(seat("idle", 1)), idle, notePut("theirs")) },
+      {
+        use: "replied to a comment",
+        room: () =>
+          by(withCard(fullRoom(seat("idle", 1)), "thread", { kind: "comment" }), idle, {
+            type: "comment.reply",
+            noteId: "thread",
+            replyId: "reply",
+            text: "Yes",
+          }),
+      },
+      {
+        use: "reacted to a card",
+        room: () =>
+          by(withCard(fullRoom(seat("idle", 1)), "card"), idle, {
+            type: "note.react",
+            noteId: "card",
+            emoji: "👍",
+          }),
+      },
+      {
+        use: "drew a line",
+        room: () =>
+          by(withCard(withCard(fullRoom(seat("idle", 1)), "a"), "b"), idle, {
+            type: "edge.put",
+            edgeId: "line",
+            from: "note:a",
+            to: "note:b",
+          }),
+      },
+      {
+        use: "has a task",
+        room: () =>
+          withCard(fullRoom(seat("idle", 1)), "task", {
+            kind: "task",
+            assignee: { guestId: idle },
+          } as Partial<RoomBoardChange>),
+      },
+      {
+        use: "has an agent box on the board",
+        room: () =>
+          by(fullRoom(seat("idle", 1)), maker, {
+            type: "card.move",
+            cardId: roomBoardAgentCard(idle),
+            x: 0,
+            y: 0,
+          }),
+      },
+      {
+        use: "has the board open",
+        room: () => fullRoom(seat("idle", 1)),
+        seen: { ...NO_OTHER_USE, online: new Set([idle]) },
+      },
+      {
+        use: "changed a deck, by its version history",
+        room: () => fullRoom(seat("idle", 1)),
+        seen: { ...NO_OTHER_USE, historyNames: new Set(["idle"]) },
+      },
+      { use: "joined less than a week ago", room: () => fullRoom(seat("idle", TODAY - 6)) },
+      {
+        use: "has no join time, on a board made less than a week ago",
+        room: () => fullRoom(seat("idle", 1, { joinedAt: "" })),
+        seen: { ...NO_OTHER_USE, nowMs: Date.parse(day(6)) },
+      },
+    ])("keeps the seat of someone who $use", ({ room, seen }) => {
+      const joined = joinFull(room(), seen);
+      expect(Result.isFailure(joined) && joined.failure).toEqual({
+        status: 409,
+        reason: "full",
+        message:
+          "This board already has as many people as it holds. Ask the board's owner to remove people who no longer need it.",
+      });
+    });
+
+    it("gives the oldest seat nobody used to someone new, who takes it off as if removed", () => {
+      const room = fullRoom(
+        seat("later", 3),
+        seat("oldest", 2),
+        seat("used", 1, { used: true }),
+        seat("undated", 1, { joinedAt: "" }),
+      );
+      const first = Result.getOrThrow(joinFull(room));
+      // A seat with no join time counts as taken when the board was made, the oldest.
+      expect(guestIds(first)).not.toContain("undated");
+      expect(guestIds(first)).toEqual(expect.arrayContaining(["oldest", "later", "used"]));
+      expect(guestIds(first)).toHaveLength(CLOUD_BOARD_MAX_GUESTS);
+      expect(guestIds(first).at(-1)).toBe("newcomer");
+      expect(guestBySession(first, "undated-session")).toBeUndefined();
+      const second = Result.getOrThrow(joinFull(first));
+      expect(guestIds(second)).not.toContain("oldest");
+      expect(guestIds(second)).toContain("later");
+    });
+
+    it("gives away no seat while the board has room", () => {
+      const room = { ...newRoom(), guests: [...newRoom().guests, seat("idle", 1)] };
+      const joined = Result.getOrThrow(joinFull(room));
+      expect(guestIds(joined)).toEqual([maker, "idle", "newcomer"]);
+    });
+
+    it("frees a different seat for each of two joins at once, then refuses the next", async () => {
+      const credential = makeSecret("share-one-0000");
+      const inviteHash = await hashSecret(credential);
+      const token = makeSecret("share-one-0000");
+      const object = Object.create(BoardRoom.prototype) as {
+        room: CloudRoom | null;
+        deleted: boolean;
+        streams: Set<never>;
+        previewTimer: ReturnType<typeof setTimeout> | null;
+        agents: unknown;
+        agentsShown: string;
+        joining: Promise<unknown>;
+        history: { names(): Promise<ReadonlySet<string>> };
+        ctx: { readonly storage: object };
+        handle(request: Request): Promise<Response>;
+        keepTaskIndex(previous: CloudRoom | null, room: CloudRoom): Promise<void>;
+      };
+      const room = fullRoom(
+        seat("first", 1, { sessionHash: await hashSecret(token) }),
+        seat("second", 2),
+      );
+      object.room = { ...room, inviteHash };
+      object.deleted = false;
+      object.streams = new Set();
+      object.previewTimer = null;
+      object.agents = EMPTY_AGENTS;
+      object.agentsShown = "";
+      object.joining = Promise.resolve();
+      object.history = { names: async () => new Set() };
+      object.ctx = {
+        storage: { get: async () => 0, put: async () => undefined, delete: async () => undefined },
+      };
+      object.keepTaskIndex = async () => undefined;
+      const redeem = (name: string) =>
+        object.handle(
+          new Request(`https://boards${REDEEM_ROUTE}`, {
+            method: "POST",
+            body: JSON.stringify({ credential, name }),
+          }),
+        );
+      const answers = await Promise.all(["Sam", "Kim", "Lee"].map(redeem));
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 409]);
+      const guests = object.room?.guests ?? [];
+      expect(guests).toHaveLength(CLOUD_BOARD_MAX_GUESTS);
+      expect(guests.map((guest) => guest.name)).toEqual(expect.arrayContaining(["Sam", "Kim"]));
+      expect(guests.map((guest) => guest.id)).not.toContain("first");
+      expect(guests.map((guest) => guest.id)).not.toContain("second");
+      // The page of whoever held the first seat finds the board ended for them.
+      const theirs = await object.handle(
+        new Request(`https://boards${SESSION_ROUTE}`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      );
+      expect(theirs.status).toBe(410);
+    });
   });
 
   it("opens a stream with events a guest's client decodes", () => {

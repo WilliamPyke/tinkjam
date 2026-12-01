@@ -762,6 +762,8 @@ A cloud board is kept by the board service instead of on your computer, so it op
 
 Everyone on a cloud board can edit it, rename it and copy its invite link from the header. The **here now** button there lists who is on the board. Anyone can **Leave board** from it. The person who made the board can also **Remove** someone, and **Delete board** deletes it for everyone; that cannot be undone. **Remove from my boards** on the home page or sidebar leaves a cloud board too; while its link sharing is on, its link brings you back.
 
+A cloud board holds up to 50 people; people watching from the view link do not count. When it is full, someone new joining takes the place of the person who joined longest ago without signing in, more than a week ago, and has only looked since: added, changed, voted on and reacted to nothing, brought no agent, and does not have the board open now. That person is taken off the board as if removed and can join again from the link. When nobody is like that, the link says the board is full, and its owner can remove people who no longer need it from **Share**.
+
 ### Link sharing
 
 **Share** on a cloud board has two parts, as in most shared documents: **Link sharing** and the people on the board. Link sharing is one setting. **Anyone with the link can edit**: the edit link lets whoever opens it join under a name and change the board, and the view link lets anyone watch it. **Anyone with the link can view**: only the view link works. **Off**: no link lets anyone new in. Watching from the view link needs no name and no sign-in: viewers can move around, switch between Board, Plan and List, and open links and artifacts, but cannot change anything or bring an agent, and they show as a count ("3 viewing") rather than as people.

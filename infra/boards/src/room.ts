@@ -101,6 +101,11 @@ export interface CloudGuest {
   readonly role?: "viewer";
   /** When the board last put something in this person's account inbox. */
   readonly inboxAt?: string;
+  /**
+   * Changed the board, presented, voted or reacted, or brought a computer. Absent on seats from
+   * before it was kept, which only what the board recorded of them tells apart.
+   */
+  readonly used?: true;
 }
 
 /** Someone signed in who asked to edit the board. `account` is never sent to anyone. */
@@ -121,7 +126,11 @@ export const FAR_EXPIRY = "9999-12-31T23:59:59.999Z";
 const FAILURES = {
   invalid: { status: 403, message: "This board link is not valid." },
   inactive: { status: 403, message: "This board is no longer available." },
-  full: { status: 409, message: "This board already has as many people as it holds." },
+  full: {
+    status: 409,
+    message:
+      "This board already has as many people as it holds. Ask the board's owner to remove people who no longer need it.",
+  },
   exists: { status: 409, message: "This board already exists." },
   board_full: { status: 409, message: ROOM_BOARD_FULL },
   rejected: { status: 409, message: "The board did not take this change." },
@@ -454,21 +463,90 @@ export function withRole(
 // A machine's link holds few guests because its owner can clear them; nobody clears a cloud board.
 export const CLOUD_BOARD_MAX_GUESTS = 50;
 
-/** Joins the board. Like a machine's link, every join is a new guest, even the same person's. */
+/** A full board gives a new person a seat nobody used for this long since it was taken. */
+export const SEAT_UNUSED_MS = 7 * 24 * 60 * 60_000;
+
+/** What the board knows of its seats' use outside the room it keeps. */
+export interface SeatUse {
+  /** Seats with a page open on the board now. */
+  readonly online: ReadonlySet<string>;
+  /** The names decks' version history says changed them. */
+  readonly historyNames: ReadonlySet<string>;
+  readonly nowMs: number;
+}
+
+/**
+ * The oldest seat a full board may give to someone new: anonymous, not its maker's, taken more
+ * than `SEAT_UNUSED_MS` ago, and never used. A seat with no join time counts as taken when the
+ * board was made.
+ */
+export function unusedSeatOf(room: CloudRoom, use: SeatUse): CloudGuest | undefined {
+  const madeMs = Date.parse(room.createdAt);
+  const takenMs = (guest: CloudGuest) => {
+    const at = Date.parse(guest.joinedAt);
+    return Number.isNaN(at) ? madeMs : at;
+  };
+  const candidates = room.guests
+    .filter(
+      (guest) =>
+        guest.id !== room.maker &&
+        guest.joinedAt !== room.createdAt &&
+        guest.used === undefined &&
+        guest.accountId === undefined &&
+        guest.accountSessions === undefined &&
+        guest.machineSessions === undefined &&
+        guest.workspaceMemberId === undefined &&
+        guest.locked === undefined &&
+        guest.role === undefined &&
+        guest.inboxAt === undefined &&
+        use.nowMs - takenMs(guest) > SEAT_UNUSED_MS &&
+        !use.online.has(guest.id) &&
+        !use.historyNames.has(guest.name),
+    )
+    .toSorted((left, right) => takenMs(left) - takenMs(right));
+  if (candidates.length === 0) return undefined;
+  // Every place the board names who did something holds that seat's id: cards, replies,
+  // reactions, lines, tasks, agent boxes, turns, computers.
+  const recorded = JSON.stringify({ ...room, guests: [] });
+  return candidates.find((guest) => !recorded.includes(guest.id));
+}
+
+/** The room with `guestId`'s seat marked used, so a full board never gives it away. */
+export const withSeatUsed = (room: CloudRoom, guestId: GuestId): CloudRoom =>
+  room.guests.some((guest) => guest.id === guestId && guest.used === undefined)
+    ? {
+        ...room,
+        guests: room.guests.map((guest) =>
+          guest.id === guestId ? { ...guest, used: true as const } : guest,
+        ),
+      }
+    : room;
+
+/**
+ * Joins the board. Like a machine's link, every join is a new guest, even the same person's. A
+ * full board gives the newcomer its oldest unused seat (`use` says which seats were used), whose
+ * holder is taken off as if removed.
+ */
 export function joinRoom(
   room: CloudRoom | null,
   input: Omit<CloudGuest, "joinedAt"> & { readonly inviteHash: string; readonly now: string },
+  use?: SeatUse,
 ): Result.Result<CloudRoom, RoomFailure> {
   const refused = checkInvite(room, input.inviteHash);
   if (room === null || refused !== null) return Result.fail(refused ?? roomFailure("invalid"));
-  if (room.guests.length >= CLOUD_BOARD_MAX_GUESTS) return Result.fail(roomFailure("full"));
+  let seated = room;
+  if (room.guests.length >= CLOUD_BOARD_MAX_GUESTS) {
+    const unused = use === undefined ? undefined : unusedSeatOf(room, use);
+    if (unused === undefined) return Result.fail(roomFailure("full"));
+    seated = Result.getOrThrow(removePerson(room, unused.id, unused.id, input.now));
+  }
   const guest: CloudGuest = {
     id: input.id,
-    name: freeGuestName(room.guests, input.name),
+    name: freeGuestName(seated.guests, input.name),
     joinedAt: input.now,
     sessionHash: input.sessionHash,
   };
-  return Result.succeed({ ...room, guests: [...room.guests, guest], updatedAt: input.now });
+  return Result.succeed({ ...seated, guests: [...seated.guests, guest], updatedAt: input.now });
 }
 
 export const guestBySession = (room: CloudRoom | null, sessionHash: string) =>
