@@ -3,7 +3,6 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   CircleAlertIcon,
-  CircleIcon,
   CloudCheckIcon,
   CloudUploadIcon,
   EllipsisIcon,
@@ -15,7 +14,6 @@ import {
   PlusIcon,
   Redo2Icon,
   SlashIcon,
-  SquareIcon,
   StickyNoteIcon,
   TypeIcon,
   Undo2Icon,
@@ -60,6 +58,8 @@ import {
 import { SlideChartTool, SlideTableTool } from "./SlideBlockTools";
 import { SlidePollTool, slidePollChange } from "./SlidePollDesign";
 import { SlideIconTool } from "./SlideIconTool";
+import { type SlideShapePick, SlideShapeTool } from "./SlideShapeTool";
+import { slideShapeKit } from "./slideShapes.logic";
 import { SlideVideoTool } from "./SlideVideoTool";
 import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
 import {
@@ -134,6 +134,9 @@ import {
   slideDeckNumbered,
   slideDeckNumbers,
   slideFurnitureHiddenSet,
+  type SlideGuides,
+  slideBackgroundOf,
+  slideDeckGuides,
   slideLookOf,
   slideShowsNumber,
   slideFurnished,
@@ -149,6 +152,8 @@ import {
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
 import { SlideToolStrip } from "./SlideToolStrip";
+import { SlideRulers } from "./SlideRulers";
+import { SlideViewMenu, useSlideView } from "./SlideViewMenu";
 import { SlideHistoryButton } from "./SlideHistory";
 import {
   SlideCommentLayer,
@@ -436,6 +441,8 @@ export function SlideEditor({
   const deckBodies = () => slides.map((slide) => (slide.id === slideId ? body : slide.body));
   const deckTheme = slideDeckTheme(deckBodies());
   const deckFurniture = slideDeckFurniture(deckBodies());
+  const deckGuides = slideDeckGuides(deckBodies());
+  const [view, changeView] = useSlideView();
   const openNumber = slideShowsNumber(body)
     ? (slideDeckNumbers(deckBodies())[slides.findIndex((slide) => slide.id === slideId)] ?? null)
     : null;
@@ -675,6 +682,21 @@ export function SlideEditor({
     setThemeStepTo(before.size === 0 ? null : { before, to: look, undone: false, session });
   };
   const chooseTheme = (themeId: string) => changeLook({ theme: themeId });
+  /** The deck's guides changed: every slide keeps them, as one step. */
+  const changeGuides = (guides: SlideGuides) => {
+    const before = restyleDeck(() => ({ guides }));
+    setThemeStepTo(
+      before.size === 0 ? null : { before, to: { guides }, undone: false, session: null },
+    );
+  };
+  /** Every slide in the deck gets the open slide's background, as one step. */
+  const backgroundToAll = () => {
+    const background = slideBackgroundOf(bodyNow());
+    const before = restyleDeck(() => ({ background }));
+    setThemeStepTo(
+      before.size === 0 ? null : { before, to: { background }, undone: false, session: null },
+    );
+  };
   const furnished = (page: string) => slideFurnished(page, deckBodies());
   const undo = () => {
     const deleted = deckStepRef.current;
@@ -921,6 +943,8 @@ export function SlideEditor({
     else if (!mod && shift && (key === "!" || key === "1")) zoomTo(null);
     else if (!mod && shift && (key === ")" || key === "0")) zoomTo(1);
     else if (!mod && key === "?") setShortcutsOpen(true);
+    else if (!mod && shift && (key === "R" || key === "r")) changeView({ rulers: !view.rulers });
+    else if (mod && key === "'") changeView({ grid: view.grid === 0 ? 40 : 0 });
     else if (!mod && (key === "g" || key === "G")) slideSet.setSorting(!slideSet.sorting);
     else if (!mod && (key === "c" || key === "C") && comments !== undefined) {
       commenting.togglePlacing();
@@ -931,7 +955,7 @@ export function SlideEditor({
   const badges = tab === "animate" ? slideStepBadges(motion) : [];
   const pasteTimerRef = useRef(0);
   /** Keeps an image file with the board, then adds it, or puts it in place of the selected image. */
-  const addPicture = async (file: Blob | null, replace = false) => {
+  const addPicture = async (file: Blob | null, replace = false, behind = false) => {
     if (uploadPicture === undefined) return notify(PICTURE_ADDRESS_ONLY);
     if (file === null) return notify(PICTURE_UNREADABLE);
     notify(replace ? "Replacing the image…" : "Adding the image…");
@@ -943,6 +967,14 @@ export function SlideEditor({
     setNotice(null);
     if (replace) {
       post({ type: "style", change: { src: kept.src }, tag: null });
+      return;
+    }
+    if (behind) {
+      const backdrop = selection?.backdrop ?? { color: "", gradient: null, image: null };
+      const change: SlideStyleChange = {
+        backdrop: { ...backdrop, image: { src: kept.src, fit: "cover", dim: 0 } },
+      };
+      post({ type: "style", change, tag: null });
       return;
     }
     const html = slideImageHtml(kept.src, ready);
@@ -961,6 +993,23 @@ export function SlideEditor({
       ink: style.getPropertyValue("--primary-foreground").trim(),
     });
   });
+  // As text, so the frame hears again only when one of these changed.
+  const guidesSaid = JSON.stringify({
+    type: "guides",
+    xs: deckGuides.xs,
+    ys: deckGuides.ys,
+    shown: view.rulers,
+    grid: view.grid,
+    margins: view.margins,
+  });
+  const tellGuides = useStableCallback((said: string) => {
+    const message: unknown = JSON.parse(said);
+    if (typeof message === "object" && message !== null) post({ ...message });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the frame, another document, the deck's guides and what this person shows
+  useEffect(() => {
+    tellGuides(guidesSaid);
+  }, [tellGuides, guidesSaid]);
   const tellBadges = useStableCallback((items: ReadonlyArray<{ index: number; text: string }>) =>
     post({ type: "badges", items }),
   );
@@ -1042,6 +1091,7 @@ export function SlideEditor({
     if (message.type === "ready") {
       tellView(scale);
       tellBadges(badges);
+      tellGuides(guidesSaid);
     } else if (message.type === "selection") {
       setSelection(message.selection);
       presence.selected(message.selection);
@@ -1082,6 +1132,8 @@ export function SlideEditor({
     } else if (message.type === "link") {
       setTab("design");
       setLinkAsked((asked) => asked + 1);
+    } else if (message.type === "guides") {
+      changeGuides({ xs: message.xs, ys: message.ys });
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears the slide's own frame, another document
@@ -1223,6 +1275,13 @@ export function SlideEditor({
   const insert = (kind: SlideInsertKind) => {
     post({ type: "insert", html: slideInsertHtml(kind, openTheme !== undefined), place: "centre" });
     focusFrame();
+  };
+  const insertShape = (kind: SlideShapePick) => {
+    if (kind === "rectangle" || kind === "ellipse") insert(kind);
+    else {
+      post({ type: "insert", html: SHAPES.html(kind, openTheme !== undefined), place: "centre" });
+      focusFrame();
+    }
   };
   const insertImage = (html: string) => {
     post({ type: "insert", html, place: "centre" });
@@ -1491,26 +1550,43 @@ export function SlideEditor({
                 </>
               }
               tools={[
-                ...SLIDE_SHAPE_TOOLS.map((tool) => ({
-                  key: tool.kind,
-                  render: (done: () => void) => (
-                    <Tip label={tool.label}>
-                      <Button
-                        size={tool.named ? "compact" : "icon-sm"}
-                        variant="ghost"
-                        aria-label={tool.label}
-                        onClick={() => {
-                          insert(tool.kind);
-                          done();
-                        }}
-                        data-slide-insert={tool.kind}
-                      >
-                        <tool.Icon />
-                        {tool.named ? <span className="max-lg:hidden">{tool.label}</span> : null}
-                      </Button>
-                    </Tip>
-                  ),
-                })),
+                ...SLIDE_SHAPE_TOOLS.flatMap((tool) => [
+                  {
+                    key: tool.kind,
+                    render: (done: () => void) => (
+                      <Tip label={tool.label}>
+                        <Button
+                          size={tool.named ? "compact" : "icon-sm"}
+                          variant="ghost"
+                          aria-label={tool.label}
+                          onClick={() => {
+                            insert(tool.kind);
+                            done();
+                          }}
+                          data-slide-insert={tool.kind}
+                        >
+                          <tool.Icon />
+                          {tool.named ? <span className="max-lg:hidden">{tool.label}</span> : null}
+                        </Button>
+                      </Tip>
+                    ),
+                  },
+                  ...(tool.kind === "note"
+                    ? [
+                        {
+                          key: "shapes",
+                          render: (done: () => void) => (
+                            <SlideShapeTool
+                              onPick={(kind) => {
+                                insertShape(kind);
+                                done();
+                              }}
+                            />
+                          ),
+                        },
+                      ]
+                    : []),
+                ]),
                 {
                   key: "image",
                   render: (done: () => void) => (
@@ -1864,7 +1940,24 @@ export function SlideEditor({
                     </Button>
                   </div>
                 )}
+                {view.rulers ? (
+                  <SlideRulers
+                    left={slideLeft}
+                    top={slideTop}
+                    scale={scale}
+                    width={area.width}
+                    height={area.height}
+                    onAdd={(axis, at) =>
+                      changeGuides(
+                        axis === "x"
+                          ? { ...deckGuides, xs: [...deckGuides.xs, at] }
+                          : { ...deckGuides, ys: [...deckGuides.ys, at] },
+                      )
+                    }
+                  />
+                ) : null}
                 <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 shadow-sm ring-1 ring-border">
+                  <SlideViewMenu view={view} onChange={changeView} />
                   <Tip label="Zoom out  Ctrl+-" side="top">
                     <Button
                       size="icon-xs"
@@ -1944,6 +2037,12 @@ export function SlideEditor({
                   onReplacePicture={
                     uploadPicture === undefined ? undefined : (file) => void addPicture(file, true)
                   }
+                  onBackgroundPicture={
+                    uploadPicture === undefined
+                      ? undefined
+                      : (file) => void addPicture(file, false, true)
+                  }
+                  onBackgroundToAll={slides.length > 1 ? backgroundToAll : undefined}
                   onTable={(change) => post({ type: "block", table: change })}
                   onChart={(chart) => post({ type: "block", chart })}
                   onPoll={(poll) => post({ type: "block", poll: slidePollChange(poll) })}
@@ -2207,7 +2306,12 @@ function SlideFrame({
   );
 }
 
-/** The top bar's insert tools before Image, in order; named ones show their name on wide screens. */
+const SHAPES = slideShapeKit();
+
+/**
+ * The top bar's insert tools before Image, in order, Shapes after Note; named ones show their
+ * name on wide screens.
+ */
 const SLIDE_SHAPE_TOOLS: ReadonlyArray<{
   readonly kind: SlideInsertKind;
   readonly label: string;
@@ -2216,8 +2320,6 @@ const SLIDE_SHAPE_TOOLS: ReadonlyArray<{
 }> = [
   { kind: "text", label: "Text", Icon: TypeIcon, named: true },
   { kind: "note", label: "Note", Icon: StickyNoteIcon, named: true },
-  { kind: "rectangle", label: "Rectangle", Icon: SquareIcon, named: false },
-  { kind: "ellipse", label: "Ellipse", Icon: CircleIcon, named: false },
   { kind: "line", label: "Line", Icon: SlashIcon, named: false },
   { kind: "arrow", label: "Arrow", Icon: ArrowUpRightIcon, named: false },
 ];

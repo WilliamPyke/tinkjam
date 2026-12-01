@@ -88,6 +88,15 @@ import {
   Tip,
 } from "./SlideFields";
 import { DescribeField, SlideMediaDesign } from "./SlideMediaDesign";
+import type { SlideBackdrop } from "./slideGradient.logic";
+import type { SlideLineDash, SlideLineHead, SlideLineRoute } from "./slideConnector.logic";
+import { SlideLineDesign } from "./SlideLineDesign";
+import {
+  SlideBackdropField,
+  SlidePaintField,
+  slideGradientCss,
+  slideGradientOf,
+} from "./SlideGradientDesign";
 import { SlideTableDesign } from "./SlideTableDesign";
 
 /** A change the panel asks the frame to make to what is selected, or to the slide. */
@@ -129,6 +138,16 @@ export interface SlideStyleChange {
   readonly strokeWidth?: number;
   readonly arrow?: boolean;
   readonly background?: string;
+  /** A gradient fill as CSS (`slideGradientKit().css`). */
+  readonly gradient?: string;
+  /** The slide's whole background, in place of what it had. */
+  readonly backdrop?: SlideBackdrop;
+  /** A line's path, the heads at its start and end, its dashes and the words on it. */
+  readonly route?: SlideLineRoute;
+  readonly headA?: SlideLineHead;
+  readonly headB?: SlideLineHead;
+  readonly dash?: SlideLineDash;
+  readonly label?: string;
   /** Crop mode for the selected image: in, out keeping or dropping the crop, or the whole picture. */
   readonly crop?: "start" | "done" | "cancel" | "reset";
   /** How far in the picture is while cropping: 1 just covers the frame. */
@@ -175,6 +194,10 @@ export interface SlideDesignProps {
   readonly onTable?: ((change: SlideTableChange) => void) | undefined;
   readonly onChart?: ((chart: RoomChart) => void) | undefined;
   readonly onPoll?: ((poll: SlidePoll) => void) | undefined;
+  /** Puts an image file behind the slide; absent where images go by address only. */
+  readonly onBackgroundPicture?: ((file: File) => void) | undefined;
+  /** Gives every slide in the deck the open slide's background, as one step. */
+  readonly onBackgroundToAll?: (() => void) | undefined;
 }
 
 const THEME_HEADING = "var(--tj-heading)";
@@ -235,7 +258,15 @@ export function SlideDesign(props: SlideDesignProps) {
   return <SelectionSettings {...props} selection={selection} />;
 }
 
-function SlideSettings({ selection, slide, onStyle, onName, onSkip }: SlideDesignProps) {
+function SlideSettings({
+  selection,
+  slide,
+  onStyle,
+  onName,
+  onSkip,
+  onBackgroundPicture,
+  onBackgroundToAll,
+}: SlideDesignProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft !== null && draft.trim() !== slide.name) onName(draft);
@@ -258,14 +289,16 @@ function SlideSettings({ selection, slide, onStyle, onName, onSkip }: SlideDesig
           }}
         />
       </LabelledField>
-      <LabelledField label="Background">
-        <ColorField
-          wide
-          label="Background"
-          value={selection?.background ?? ""}
-          onPick={(background, tag) => onStyle({ background }, tag)}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted-foreground">Background</span>
+        <SlideBackdropField
+          backdrop={selection?.backdrop ?? { color: "", gradient: null, image: null }}
+          solid={selection?.background ?? ""}
+          onBackdrop={(backdrop, tag) => onStyle({ backdrop }, tag)}
+          onPictureFile={onBackgroundPicture}
+          onToAll={onBackgroundToAll}
         />
-      </LabelledField>
+      </div>
       <label className="flex items-center justify-between gap-2 pt-1 text-xs">
         Skip this slide when presenting
         <Switch size="sm" checked={slide.skipped} onCheckedChange={onSkip} />
@@ -651,23 +684,17 @@ function SelectionSettings({
               onCommit={(strokeWidth, tag) => onStyle({ strokeWidth }, tag)}
             />
           </FieldRow>
-          <label className="flex items-center justify-between gap-2 text-xs">
-            Arrowhead
-            <Switch
-              size="sm"
-              checked={selection.line.arrow}
-              onCheckedChange={(arrow) => onStyle({ arrow })}
-            />
-          </label>
+          <SlideLineDesign line={selection.line} onStyle={onStyle} />
         </PanelSection>
       ) : null}
       {one && selection.fill !== null && kind !== "line" && kind !== "icon" ? (
         <PanelSection title="Fill">
-          <ColorField
-            wide
+          <SlidePaintField
             label="Fill"
-            value={selection.fill}
-            onPick={(fill, tag) => onStyle({ fill }, tag)}
+            solid={selection.fill}
+            gradient={slideGradientOf(selection.gradient)}
+            onSolid={(fill, tag) => onStyle({ fill }, tag)}
+            onGradient={(gradient, tag) => onStyle({ gradient: slideGradientCss(gradient) }, tag)}
           />
         </PanelSection>
       ) : null}

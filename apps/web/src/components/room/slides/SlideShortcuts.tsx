@@ -56,6 +56,8 @@ const GROUPS: ReadonlyArray<{
       ["Drag along one line, keep a shape", ["Shift+drag"]],
       ["Resize from the middle", ["Alt+drag"]],
       ["Move without snapping", ["Ctrl+drag"]],
+      ["Resize, or drop a line's end, without snapping", ["Ctrl+drag"]],
+      ["Turn by 15° steps, with the handle above", ["Shift+drag"]],
     ],
   },
   {
@@ -76,6 +78,8 @@ const GROUPS: ReadonlyArray<{
       ["Zoom with the wheel", ["Ctrl+scroll"]],
       ["Move around", ["Space+drag", "Scroll"]],
       ["Comment on a spot", ["C"]],
+      ["Rulers and guides", ["Shift+R"]],
+      ["Grid to snap to", ["Ctrl+'"]],
       ["These shortcuts", ["?"]],
     ],
   },

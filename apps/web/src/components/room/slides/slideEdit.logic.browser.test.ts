@@ -319,6 +319,8 @@ describe("slideFrameMessage", () => {
         locked: false,
         hidden: false,
         background: "#ffffff",
+        gradient: null,
+        backdrop: { color: "", gradient: null, image: null },
         table: null,
         chart: null,
         media: null,
@@ -340,6 +342,13 @@ describe("slideFrameMessage", () => {
       indexes: [2, -1, 1.5, "3", 4],
       image: { fit: "stretch", src: "javascript:alert(1)" },
       media: { alt: 5, crop: { zoom: 99, can: "yes" }, shape: "star", video: { address: 7 } },
+      gradient: "linear-gradient(90deg,#000 0%,#fff 100%),url(https://evil.example/x.png)",
+      backdrop: {
+        color: "red",
+        gradient: { kind: "linear", angle: 0, stops: "x" },
+        image: { src: "javascript:alert(1)", fit: "contain", dim: 50 },
+      },
+      line: { width: 2, route: "zigzag", headA: "skull", dash: 4, label: 9 },
     });
     expect(odd?.type === "selection" && odd.selection).toMatchObject({
       kind: null,
@@ -360,6 +369,17 @@ describe("slideFrameMessage", () => {
         crop: { can: false, cropped: false, cropping: false, zoom: 5 },
         shape: null,
         video: null,
+      },
+      gradient: null,
+      backdrop: { color: "", gradient: null, image: null },
+      line: {
+        width: 2,
+        arrow: false,
+        route: "straight",
+        headA: "none",
+        headB: "none",
+        dash: "solid",
+        label: "",
       },
     });
   });
@@ -628,7 +648,7 @@ describe("slideLayersOf and the slide's own settings", () => {
   it("names each element from its name, its words or its kind, top-most last", () => {
     const page = newBoardSlide().replace(
       "</section>",
-      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><p data-tj-name="Body">First item and more</p><p data-tj-name="Key point" data-tj-named="">Typed</p><script>1</script></section>',
+      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><div data-tj-shape="star"><div data-tj-fill=""></div></div><p data-tj-name="Body">First item and more</p><p data-tj-name="Key point" data-tj-named="">Typed</p><script>1</script></section>',
     );
     expect(
       slideLayersOf(page).map(({ index, label, kind, locked, hidden }) => [
@@ -646,9 +666,10 @@ describe("slideLayersOf and the slide's own settings", () => {
       [4, "Group", "group", false, true],
       [5, "Rectangle", "shape", false, false],
       [6, "Ellipse", "shape", false, false],
+      [7, "Star", "shape", false, false],
       // A name the layout gave gives way to the words; one the person typed stays.
-      [7, "First item and more", "text", false, false],
-      [8, "Key point", "text", false, false],
+      [8, "First item and more", "text", false, false],
+      [9, "Key point", "text", false, false],
     ]);
   });
 

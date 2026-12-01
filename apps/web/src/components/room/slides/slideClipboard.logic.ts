@@ -5,6 +5,8 @@ import { isBoardSlide } from "../boardSlide.logic";
 import { slideTables } from "./slideBlocks.logic";
 import { slideClipKit } from "./slideClipKit";
 import { slideCropKit } from "./slideCrop.logic";
+import { slideShapeKit } from "./slideShapes.logic";
+import { slideConnectorKit } from "./slideConnector.logic";
 import type { SlideStyleChange } from "./SlideDesign";
 import type { SlideSelection } from "./slideEdit.logic";
 import { type SlideWeight, slideLinkAddress } from "./slideText.logic";
@@ -64,6 +66,8 @@ const SVG_DRAWING = new Set([
   "use",
 ]);
 const CROPS = slideCropKit();
+const SHAPES = slideShapeKit();
+const CONNECTORS = slideConnectorKit();
 
 /** Inline SVG kept to drawing and references to its own parts; our media attributes checked. */
 function mediaChecked(el: Element) {
@@ -89,6 +93,25 @@ function mediaChecked(el: Element) {
     }
     if (node.hasAttribute(CROPS.ATTR) && CROPS.parse(node.getAttribute(CROPS.ATTR)) === null) {
       node.removeAttribute(CROPS.ATTR);
+    }
+    // A shape's cut is drawn from its own points, never fetched.
+    if (node.hasAttribute(SHAPES.ATTR) && SHAPES.nameOf(node) === null) {
+      node.removeAttribute(SHAPES.ATTR);
+    }
+    if (node instanceof HTMLElement && /url\(/i.test(node.style.clipPath)) {
+      node.style.removeProperty("clip-path");
+    }
+    // What a line is attached to: an id of ours and a side, nothing else.
+    if (
+      node.hasAttribute("data-tj-id") &&
+      !CONNECTORS.ID.test(node.getAttribute("data-tj-id") ?? "")
+    ) {
+      node.removeAttribute("data-tj-id");
+    }
+    for (const name of ["data-tj-from", "data-tj-to"]) {
+      if (node.hasAttribute(name) && CONNECTORS.attachmentOf(node.getAttribute(name)) === null) {
+        node.removeAttribute(name);
+      }
     }
   }
 }
@@ -559,6 +582,7 @@ export function slideStyleCopied(selection: SlideSelection | null): SlideStyleCh
       ? {}
       : {
           ...(selection.fill === null || selection.fill === "" ? {} : { fill: selection.fill }),
+          ...(selection.gradient === null ? {} : { gradient: selection.gradient }),
           ...(selection.border === null
             ? {}
             : {

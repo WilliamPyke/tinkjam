@@ -13,7 +13,7 @@ import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
 import { SLIDE_RESTORED_SINCE } from "./slideHistory.logic";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
-import { slideFurnitureOf } from "./slideFurniture.logic";
+import { slideFurnitureOf, slideGuidesOf } from "./slideFurniture.logic";
 import { slideCustomTheme, slideThemeOf } from "./slideTheme.logic";
 
 // One title over most of the slide (one over all of it would be the slide's background), so a
@@ -75,6 +75,17 @@ const lastSaved = (onWrite: ReturnType<typeof vi.fn>) =>
   new DOMParser().parseFromString(String(onWrite.mock.calls.at(-1)?.[1]), "text/html");
 
 const done = () => userEvent.click(page.getByRole("button", { name: "Done" }));
+
+/** Adds a shape from the top bar's Shapes menu. */
+const addShape = async (name: string) => {
+  await userEvent.click(page.getByRole("button", { name: "Shapes", exact: true }));
+  const pick = await vi.waitFor(() => {
+    const found = document.querySelector(`[data-slide-shapes] [aria-label="${name}"]`);
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await userEvent.click(page.elementLocator(pick));
+};
 
 describe("SlideEditor", () => {
   it("saves the slide with a Design change made to what was clicked", async () => {
@@ -339,6 +350,97 @@ describe("SlideEditor", () => {
     expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
   });
 
+  it("turns by the handle above, snapping to 15 degrees with Shift, and snaps a resized edge", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    // The handle sits 28 screen pixels over the title's top middle; the title's middle is (960, 540).
+    const top = onFrame(960, 90);
+    const toward = onFrame(960 + 400 * Math.cos(-0.75), 540 + 400 * Math.sin(-0.75));
+    await userEvent.keyboard("{Shift>}");
+    await userEvent.dragAndDrop(slideFrame(), slideFrame(), {
+      sourcePosition: { x: top.x, y: top.y - 28 },
+      targetPosition: toward,
+    });
+    await userEvent.keyboard("{/Shift}");
+    await expect.element(page.getByRole("textbox", { name: "Rotation" })).toHaveValue("45");
+    await userEvent.fill(page.getByRole("textbox", { name: "Rotation" }), "0");
+    await userEvent.keyboard("{Enter}");
+    // Its right edge, pulled to 4 pixels short of the slide's, snaps to it.
+    await userEvent.dragAndDrop(slideFrame(), slideFrame(), {
+      sourcePosition: onFrame(1760, 540),
+      targetPosition: onFrame(1916, 540),
+    });
+    await done();
+    const title = lastSaved(onWrite).querySelector<HTMLElement>("section > h1");
+    expect([title?.style.left, title?.style.width]).toEqual(["160px", "1760px"]);
+  });
+
+  it("resizes several selected things together from the selection's corner", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(slideFrame(), { position: onFrame(300, 290), modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    // The two span (128, 90) to (1760, 990): halved, from its top left corner.
+    await userEvent.dragAndDrop(slideFrame(), slideFrame(), {
+      sourcePosition: onFrame(1760, 990),
+      targetPosition: onFrame(944, 540),
+    });
+    await done();
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector<HTMLElement>("section > h1");
+    const subtitle = saved.querySelector<HTMLElement>("section > p");
+    expect([title?.style.left, title?.style.top, title?.style.width, title?.style.height]).toEqual([
+      "144px",
+      "90px",
+      "800px",
+      "450px",
+    ]);
+    // Text keeps its size, and its box's height still follows the words.
+    expect([subtitle?.style.left, subtitle?.style.width, subtitle?.style.height]).toEqual([
+      "128px",
+      "550px",
+      "",
+    ]);
+    expect(title?.style.fontSize).toBe("120px");
+  });
+
+  it("adds a star from Shapes, with a border, a shadow and words typed in it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await addShape("Star");
+    await expect.element(page.getByRole("heading", { name: "Fill", exact: true })).toBeVisible();
+    await userEvent.fill(page.getByRole("textbox", { name: "Border width" }), "6");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("switch", { name: "Shadow" }));
+    await expect.element(page.getByRole("textbox", { name: "Border width" })).toHaveValue("6");
+    const field = (name: string) =>
+      Number((page.getByRole("textbox", { name }).element() as HTMLInputElement).value);
+    await userEvent.dblClick(slideFrame(), {
+      position: onFrame(field("X") + field("Width") / 2, field("Y") + field("Height") * 0.6),
+    });
+    await userEvent.keyboard("Go");
+    await userEvent.keyboard("{Escape}");
+    await done();
+    const star = lastSaved(onWrite).querySelector<HTMLElement>('section > [data-tj-shape="star"]');
+    expect(star?.querySelector<HTMLElement>(":scope > [data-tj-fill]")?.style.clipPath).toMatch(
+      /^polygon\(50% 0%/,
+    );
+    const outline = star?.querySelector<SVGElement>(":scope > svg[data-tj-outline] > polygon");
+    expect([outline?.style.strokeWidth, outline?.getAttribute("vector-effect")]).toEqual([
+      "6px",
+      "non-scaling-stroke",
+    ]);
+    expect(star?.style.filter).toContain("drop-shadow");
+    expect(star?.style.boxShadow ?? "").toBe("");
+    expect(star?.querySelector(":scope > [data-tj-text]")?.textContent).toBe("Go");
+  });
+
   it("puts a locked element between grouped ones back in its place on Ungroup", async () => {
     const locked = FILLED.replace(
       "<p ",
@@ -373,10 +475,9 @@ describe("SlideEditor", () => {
     await using _viewport = await desktop();
     await using _screen = await render(editor({ onWrite }));
     await selectTitle();
-    const rectangle = page.getByRole("button", { name: "Rectangle", exact: true }).first();
-    await userEvent.click(rectangle);
+    await addShape("Rectangle");
     await expect.element(page.getByRole("heading", { name: "Shape", exact: true })).toBeVisible();
-    await userEvent.click(rectangle);
+    await addShape("Rectangle");
     await done();
     const placed = [...lastSaved(onWrite).querySelectorAll<HTMLElement>("section > div")].map(
       (el) => [el.style.left, el.style.top],
@@ -507,8 +608,7 @@ describe("SlideEditor", () => {
     const tools = [
       "Text",
       "Note",
-      "Rectangle",
-      "Ellipse",
+      "Shapes",
       "Line",
       "Arrow",
       "Image",
@@ -684,6 +784,90 @@ describe("SlideEditor", () => {
     expect(onWrite.mock.calls.some(([id]) => id === "own")).toBe(false);
   });
 
+  it("fills a shape with a gradient, and gives every slide a picture background as one step", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await addShape("Rectangle");
+    await userEvent.click(page.getByRole("button", { name: "Linear", exact: true }));
+    await expect.element(page.getByRole("textbox", { name: "Fill angle" })).toHaveValue("180");
+    await userEvent.click(slideFrame(), { position: onFrame(1900, 1060) });
+    await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add a picture" }));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Background picture address" }),
+      "https://pictures.example/a.png",
+    );
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(page.getByRole("textbox", { name: "Darken the picture" }), "40");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("button", { name: "Fit", exact: true }));
+    await expect
+      .element(page.getByRole("button", { name: "Fit", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(page.getByRole("button", { name: "Apply to all slides" }));
+    const backgroundOf = (body: unknown) =>
+      new DOMParser().parseFromString(String(body), "text/html").querySelector("section")?.style;
+    const written = () =>
+      onWrite.mock.calls.filter(([id]) => id === "two").map(([, body]) => backgroundOf(body));
+    expect(written().at(-1)?.backgroundImage).toBe(
+      'linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)), url("https://pictures.example/a.png")',
+    );
+    expect(written().at(-1)?.backgroundSize).toBe("auto, contain");
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(written().at(-1)?.backgroundImage).toBe("");
+    await done();
+    const shape = lastSaved(onWrite).querySelector<HTMLElement>("section > div");
+    // From its own colour to white, top to bottom (the browser leaves out 180deg).
+    expect(shape?.style.backgroundImage).toBe(
+      "linear-gradient(rgb(191, 223, 255) 0%, rgb(255, 255, 255) 100%)",
+    );
+  });
+
+  it("makes a guide for the deck by dragging from a ruler, and moving snaps to it", async () => {
+    const onWrite = vi.fn();
+    const alone = FILLED.replace(/<p [^>]*>[^<]*<\/p>/, "");
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({
+        onWrite,
+        slides: [
+          { id: "one", body: alone, removable: true },
+          { id: "two", body: newBoardSlide(), removable: true },
+        ],
+      }),
+    );
+    await userEvent.click(page.getByRole("button", { name: "View", exact: true }));
+    await userEvent.click(page.getByRole("switch", { name: "Rulers and guides Shift+R" }));
+    await userEvent.keyboard("{Escape}");
+    const ruler = document.querySelector<HTMLElement>('[data-slide-ruler="top"]');
+    expect(ruler).not.toBeNull();
+    const across = onFrame(960, 300);
+    await userEvent.dragAndDrop(page.elementLocator(ruler!), slideFrame(), {
+      sourcePosition: { x: 400, y: 10 },
+      targetPosition: across,
+    });
+    const guidesOf = (id: string) =>
+      onWrite.mock.calls
+        .filter(([written]) => written === id)
+        .map(([, body]) => slideGuidesOf(String(body)))
+        .at(-1);
+    expect(guidesOf("two")).toEqual({ xs: [], ys: [300] });
+    // One step for the deck: Undo takes it off every slide, Redo puts it back.
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(guidesOf("two")).toEqual({ xs: [], ys: [] });
+    await userEvent.click(page.getByRole("button", { name: "Redo" }));
+    expect(guidesOf("two")).toEqual({ xs: [], ys: [300] });
+    // The title's top, dragged to 4 pixels above the guide, snaps onto it.
+    await selectTitle();
+    await userEvent.dragAndDrop(slideFrame(), slideFrame(), {
+      sourcePosition: onFrame(960, 540),
+      targetPosition: onFrame(960, 746),
+    });
+    await expect.element(page.getByRole("textbox", { name: "Y" })).toHaveValue("300");
+  });
+
   it("undoes a whole sitting of theme customising as one step", async () => {
     const onWrite = vi.fn();
     const themed = [
@@ -779,6 +963,72 @@ describe("SlideEditor", () => {
     await done();
     const title = lastSaved(onWrite).querySelector<HTMLElement>("section > h1");
     expect([title?.style.left, title?.style.fontWeight]).toEqual(["200px", "700"]);
+  });
+
+  it("attaches a line's end to a side, and it follows when someone else moves that element", async () => {
+    const joined = newBoardSlide()
+      .replace(/<link rel="stylesheet"[^>]*>/, "")
+      .replace(
+        /<section([^>]*)>[\s\S]*<\/section>/,
+        '<section$1><div data-tj-id="boxa1b2" style="position:absolute;left:600px;top:400px;width:400px;height:200px;background:#bfdfff"></div><svg data-tj-line="" width="528" height="48" viewBox="0 0 528 48" style="position:absolute;left:0px;top:476px;width:528px;height:48px;overflow:visible"><line x1="24" y1="24" x2="504" y2="24" stroke="transparent" stroke-width="24"/><line x1="24" y1="24" x2="504" y2="24" stroke="#17141c" stroke-width="6" stroke-linecap="round"/></svg></section>',
+      );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: joined, removable: true }] }),
+    );
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(250, 500) });
+      await expect.element(page.getByRole("textbox", { name: "Line width" })).toBeVisible();
+    });
+    // Dropped near the middle of the box's left side, the end snaps there and holds on.
+    await userEvent.dragAndDrop(slideFrame(), slideFrame(), {
+      sourcePosition: onFrame(504, 500),
+      targetPosition: onFrame(590, 508),
+    });
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    const moved = joined.replace("left:600px", "left:800px");
+    await screen.rerender(
+      editor({ onWrite, slides: [{ id: "one", body: moved, removable: true }] }),
+    );
+    await done();
+    const saved = lastSaved(onWrite);
+    const box = saved.querySelector<HTMLElement>("section > div");
+    const line = saved.querySelector<SVGSVGElement>("section > svg");
+    expect(box?.style.left).toBe("800px");
+    expect(line?.getAttribute("data-tj-to")).toBe("boxa1b2:left");
+    const [, , bx = 0, by = 0] = (line?.getAttribute("data-tj-ends") ?? "").split(" ").map(Number);
+    expect(parseFloat(line?.style.left ?? "") + bx).toBeCloseTo(800, 0);
+    expect(parseFloat(line?.style.top ?? "") + by).toBeCloseTo(500, 0);
+  });
+
+  it("bends a line at right angles, with a dot at its end, dashes and words on it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("button", { name: "Line", exact: true }));
+    await expect.element(page.getByRole("textbox", { name: "Line width" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Elbow", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "End: Dot" }));
+    await userEvent.click(page.getByRole("button", { name: "Dashed", exact: true }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Line label" }), "Next");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("button", { name: "End: Dot" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByText("Elbow line")).toBeVisible();
+    await done();
+    const line = lastSaved(onWrite).querySelector<SVGSVGElement>("section > svg[data-tj-line]");
+    expect([
+      line?.getAttribute("data-tj-route"),
+      line?.getAttribute("data-tj-head-b"),
+      line?.getAttribute("data-tj-dash"),
+      line?.querySelector("[data-tj-label]")?.textContent,
+    ]).toEqual(["elbow", "dot", "dashed", "Next"]);
+    expect(line?.querySelector<SVGElement>("[data-tj-stroke]")?.style.strokeDasharray).toBe(
+      "18, 12",
+    );
   });
 
   it("keeps the words being typed when someone else's change to the slide arrives", async () => {
@@ -1131,9 +1381,16 @@ describe("SlideEditor", () => {
         expect(layers.getBoundingClientRect().height).toBeGreaterThan(36);
       }
     }
-    await userEvent.click(page.getByRole("button", { name: "Rectangle", exact: true }));
+    await addShape("Rectangle");
     await expect.element(page.getByRole("heading", { name: "Fill", exact: true })).toBeVisible();
     outside("shape");
+    await userEvent.click(page.getByRole("button", { name: "Radial", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Add a stop to fill" }));
+    await expect.element(page.getByRole("button", { name: /^Fill stop 3 of 3/ })).toBeVisible();
+    outside("gradient");
+    await userEvent.click(page.getByRole("button", { name: "Line", exact: true }));
+    await expect.element(page.getByRole("textbox", { name: "Line label" })).toBeVisible();
+    outside("line");
   });
 
   it("adds a table, types into its cells with Tab between them, and grows it from the panel", async () => {

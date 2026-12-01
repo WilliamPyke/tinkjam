@@ -13,6 +13,18 @@ import { slideCropKit } from "./slideCrop.logic";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePromptsHidden, slideTypedLines } from "./slideLines";
 import { slideMediaFrame } from "./slideMediaFrame";
+import { slideGeometryKit } from "./slideGeometry.logic";
+import { slideTransformFrame } from "./slideTransformFrame";
+import { slideShapeKit } from "./slideShapes.logic";
+import { type SlideBackdrop, slideGradientKit } from "./slideGradient.logic";
+import {
+  type SlideLineDash,
+  type SlideLineHead,
+  type SlideLineRoute,
+  slideConnectorKit,
+} from "./slideConnector.logic";
+import { slideConnectorFrame } from "./slideConnectorFrame";
+import { slideGuideFrame } from "./slideGuideFrame";
 import { type SlideKeep, slideElementsMerged } from "./slideMerge.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
 import {
@@ -52,6 +64,9 @@ export const SLIDE_PAINTS: ReadonlyArray<{ readonly name: string; readonly value
 ];
 
 const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+const SHAPES = slideShapeKit();
+const GRADIENTS = slideGradientKit();
+const CONNECTORS = slideConnectorKit();
 // Nothing after `</html>`: a parser would move it into the body, and the page would grow each time.
 const serialize = (doc: Document) => `<!doctype html>\n${doc.documentElement.outerHTML}`;
 const sectionOf = (doc: Document): HTMLElement | null =>
@@ -161,7 +176,7 @@ export function slideEditDocument(body: string, nonce: string): string {
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
     fonts: SLIDE_FONT_LINKS,
-  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()})}catch(error){}`;
+  })},${slideArranged.toString()},${slideTextKit.toString()},${slideBlockFrame.toString()},${roomSlideTableKit.toString()},${roomSlideChartKit.toString()},${slideClipKit.toString()},${slideTypedLines.toString()},${slideFreeSpot.toString()},${slideMediaFrame.toString()},${slideCropKit.toString()},${slideGeometryKit.toString()},${slideTransformFrame.toString()},${slideShapeKit.toString()},${slideGradientKit.toString()},${slideConnectorKit.toString()},${slideConnectorFrame.toString()},${slideGuideFrame.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -292,7 +307,8 @@ export type SlideInsertKind = "text" | "note" | "rectangle" | "ellipse" | "line"
 
 /**
  * A new element for a slide, with inline styles only; the frame puts it in the middle. A note in a
- * themed slide takes the theme's body font, so a change of theme restyles it.
+ * themed slide takes the theme's body font, and a shape its colour, so a change of theme restyles
+ * them.
  */
 export function slideInsertHtml(kind: SlideInsertKind, themed = false): string {
   if (kind === "line" || kind === "arrow") {
@@ -309,7 +325,7 @@ export function slideInsertHtml(kind: SlideInsertKind, themed = false): string {
   if (kind === "note") {
     return `<div style="position:absolute;left:0px;top:0px;box-sizing:border-box;width:380px;padding:32px;margin:0;border-radius:8px;background:#ffe58a;box-shadow:0 2px 4px rgba(0,0,0,0.06),0 10px 22px -8px rgba(0,0,0,0.18);color:#1f1d1a;${themed ? THEMED_BOX_FONT : "font:500 34px/1.28 'Instrument Sans',Arial,sans-serif"}">Note</div>`;
   }
-  return `<div style="position:absolute;left:0px;top:0px;width:${kind === "ellipse" ? 320 : 480}px;height:320px;margin:0;border-radius:${kind === "ellipse" ? "50%" : "24px"};background:#bfdfff"></div>`;
+  return `<div style="position:absolute;left:0px;top:0px;width:${kind === "ellipse" ? 320 : 480}px;height:320px;margin:0;border-radius:${kind === "ellipse" ? "50%" : "24px"};background:${themed ? "var(--tj-note-3)" : "#bfdfff"}"></div>`;
 }
 
 const IMAGE_ADDRESS_MAX_LENGTH = 2_048;
@@ -410,11 +426,23 @@ export interface SlideSelection {
   readonly opacity: number | null;
   readonly flip: { readonly x: boolean; readonly y: boolean };
   readonly image: { readonly fit: "cover" | "contain"; readonly src: string } | null;
-  readonly line: { readonly width: number; readonly arrow: boolean } | null;
+  readonly line: {
+    readonly width: number;
+    readonly arrow: boolean;
+    readonly route: SlideLineRoute;
+    readonly headA: SlideLineHead;
+    readonly headB: SlideLineHead;
+    readonly dash: SlideLineDash;
+    readonly label: string;
+  } | null;
   readonly locked: boolean;
   readonly hidden: boolean;
   /** The slide's own background, `#rrggbb` or empty. */
   readonly background: string;
+  /** A note's or shape's gradient fill, as CSS; null for none. */
+  readonly gradient: string | null;
+  /** The slide's own background in full: its colour, gradient and picture. */
+  readonly backdrop: SlideBackdrop;
   readonly table: SlideTableState | null;
   readonly chart: RoomChart | null;
   readonly poll?: SlidePoll | null;
@@ -440,6 +468,12 @@ export interface SlideMediaState {
 
 export type SlideFrameMessage =
   | { readonly type: "ready" | "undo" | "redo" | "full" | "link" }
+  /** Guides moved or taken off on the slide, for the deck. */
+  | {
+      readonly type: "guides";
+      readonly xs: ReadonlyArray<number>;
+      readonly ys: ReadonlyArray<number>;
+    }
   /**
    * A paste on the slide. `data` is what the clipboard held, when the browser let the frame read
    * it; `plain` asks for its text alone.
@@ -605,10 +639,25 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     line:
       line === null
         ? null
-        : { width: Math.round(numberIn(line.width, 1, 80) ?? 6), arrow: line.arrow === true },
+        : {
+            width: Math.round(numberIn(line.width, 1, 80) ?? 6),
+            arrow: line.arrow === true,
+            route: CONNECTORS.oneOf(CONNECTORS.ROUTES, line.route) ?? "straight",
+            headA: CONNECTORS.oneOf(CONNECTORS.HEADS, line.headA) ?? "none",
+            headB:
+              CONNECTORS.oneOf(CONNECTORS.HEADS, line.headB) ??
+              (line.arrow === true ? "arrow" : "none"),
+            dash: CONNECTORS.oneOf(CONNECTORS.DASHES, line.dash) ?? "solid",
+            label: typeof line.label === "string" ? line.label.slice(0, 120) : "",
+          },
     locked: said.locked === true,
     hidden: said.hidden === true,
     background: colorOf(said.background),
+    gradient: (() => {
+      const found = GRADIENTS.parse(typeof said.gradient === "string" ? said.gradient : null);
+      return found === null ? null : GRADIENTS.css(found);
+    })(),
+    backdrop: GRADIENTS.backdropFrom(said.backdrop) ?? { color: "", gradient: null, image: null },
     table: slideTableStateOf(said.table),
     chart: slideChartOf(said.chart),
     ...(poll === null ? {} : { poll }),
@@ -705,6 +754,13 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
         : null;
     return x === null || y === null ? null : { type, x, y, index };
   }
+  if (type === "guides") {
+    const read = (value: unknown) =>
+      Array.isArray(value)
+        ? value.slice(0, 40).filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        : [];
+    return { type, xs: read(said.xs), ys: read(said.ys) };
+  }
   if (type === "pointer") {
     const x = numberIn(said.x, -FRAME_REACH, FRAME_REACH);
     const y = numberIn(said.y, -FRAME_REACH, FRAME_REACH);
@@ -789,9 +845,14 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
       kind === "group"
         ? "Group"
         : kind === "line"
-          ? el.querySelector("[data-tj-tip]") === null
-            ? "Line"
-            : "Arrow"
+          ? el.getAttribute("data-tj-route") === "elbow"
+            ? "Elbow line"
+            : el.getAttribute("data-tj-route") === "curve"
+              ? "Curved line"
+              : el.querySelector("[data-tj-tip]") === null &&
+                  el.getAttribute("data-tj-head-b") !== "arrow"
+                ? "Line"
+                : "Arrow"
           : kind === "image"
             ? "Image"
             : kind === "icon"
@@ -804,9 +865,10 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
                     : words
                   : tag === "svg"
                     ? "Shape"
-                    : /^50%/.test((el as HTMLElement).style.borderRadius)
-                      ? "Ellipse"
-                      : "Rectangle";
+                    : (SHAPES.nameOf(el) ??
+                      (/^50%/.test((el as HTMLElement).style.borderRadius)
+                        ? "Ellipse"
+                        : "Rectangle"));
     // Text a layout, agent or import named follows its words; a name the person typed stays.
     const shownName =
       name !== "" && (kind !== "text" || el.hasAttribute("data-tj-named")) ? name : "";

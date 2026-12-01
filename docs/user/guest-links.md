@@ -395,11 +395,35 @@ after they are made:
 - A layout's placeholder words, such as Title or Heading, show faded in the editor until you
   type over them. Left as they are, they do not show in Present, on the board, in the slides down
   the side or in downloads.
-- Double-click text to retype it; a whole list is retyped at once. Double-click a rectangle or
-  ellipse to type in it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
+- Double-click text to retype it; a whole list is retyped at once. Double-click a shape to type in
+  it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
   word the cursor is in. In a text box, Enter starts a new line, and **Bullets** or **Numbers**
   make each line an item. In a list, Tab and Shift+Tab move an item a step in or out, and Enter on
   an empty item ends the list.
+- **Shapes** in the top bar adds a rectangle, an ellipse, a rounded rectangle, triangles, a
+  diamond, a pentagon, a hexagon, a star, arrows, a speech bubble, a callout, a chevron, a plus or
+  a cross. Each takes a fill, border, shadow and opacity from **Design**, and its border stays the
+  same width however you stretch it. New shapes take the theme's colours.
+- Drag the round handle above what is selected to turn it; hold Shift to turn in steps of 15°.
+  Several things turn together around their middle. Drag the handles around several things to
+  resize them together; Shift keeps their shape and Alt resizes from the middle. Text keeps its
+  size when its box is resized. Moving and resizing snap to the slide's edges and middle, to other
+  things and to guides; hold Ctrl to stop snapping.
+- **Fill**, and **Background** with nothing selected, can be **Solid**, **Linear** or **Radial**.
+  For a gradient, drag the stops along the bar, choose one to change its colour, and add a third
+  stop with **+**. Gradients made of theme colours change with the theme. A background can also
+  have a picture, from a file or an `https://` address, that **Fill**s the slide or **Fit**s inside
+  it; **Dim** darkens it so text on it stays readable. **Apply to all slides** gives every slide in
+  the deck this background, as one step Undo takes back.
+- With a line selected, **Design** makes it straight, **Elbow** (right angles) or **Curved**, sets
+  the head at each end (none, arrow, dot or bar), makes it dashed or dotted, and puts words on it
+  with **Label**. Drag one of its ends near the middle of a side of something to attach it: the
+  line then follows when that thing moves, resizes or turns. Drag the end away, or move the line on
+  its own, to let go; if the thing is deleted, the end stays where it was.
+- **View**, beside the zoom buttons, shows rulers (Shift+R), a grid to snap to (Ctrl+') and the
+  layouts' safe margins. With rulers on, drag from a ruler onto the slide to add a guide, and drag a
+  guide off the slide to remove it. Guides belong to the deck and show only in the editor; rulers,
+  the grid and margins are your own view.
 - Something new from the top bar goes in the largest clear part of the slide, or in the middle
   when nowhere is clear. Tools that do not fit a narrow window are under **More** at the end of
   the top bar.

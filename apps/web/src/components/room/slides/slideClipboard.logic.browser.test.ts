@@ -106,6 +106,10 @@ describe("the slide clipboard", () => {
         '<div data-tj-video="youtube:dQw4w9WgXcQ" data-tj-autoplay="" role="img" aria-label="Launch film"></div>',
         '<div data-tj-crop="0 0 9 9"><img src="https://a.example/p.png" alt="Team"></div>',
         '<div data-tj-crop="0.1 0 0.5 1"><img src="https://a.example/p.png" alt="Team"></div>',
+        '<div data-tj-shape="star" style="position:absolute;filter:drop-shadow(0 2px 3px #000)"><div data-tj-fill="" style="clip-path:polygon(50% 0%,100% 100%,0% 100%);background:var(--tj-accent)"></div><svg data-tj-outline="" viewBox="0 0 100 100" onload="alert(1)"><polygon points="50,0 100,100 0,100" vector-effect="non-scaling-stroke"/><foreignObject><div>x</div></foreignObject></svg></div>',
+        '<div data-tj-shape="toString"><div data-tj-fill="" style="clip-path:url(https://evil.example/c.svg#a);background:red"></div><svg data-tj-outline="" viewBox="0 0 100 100"><polygon points="0,0 1,1"/><image href="https://evil.example/x.png"/></svg></div>',
+        '<svg data-tj-line="" data-tj-route="elbow" data-tj-from="x:left" data-tj-to="abcd1234:left"><path d="M0 0"/><text data-tj-label="">Hi</text></svg>',
+        '<div data-tj-id="&quot;]evil" data-tj-from="abcd1234:left"></div>',
       ],
     });
     expect(slideClipRead({ custom: hostile, html: "" })).toEqual({
@@ -119,6 +123,10 @@ describe("the slide clipboard", () => {
         ),
         '<div><img src="https://a.example/p.png" alt="Team"></div>',
         '<div data-tj-crop="0.1 0 0.5 1"><img src="https://a.example/p.png" alt="Team"></div>',
+        '<div data-tj-shape="star" style="position:absolute;filter:drop-shadow(0 2px 3px #000)"><div data-tj-fill="" style="clip-path:polygon(50% 0%,100% 100%,0% 100%);background:var(--tj-accent)"></div><svg data-tj-outline="" viewBox="0 0 100 100"><polygon points="50,0 100,100 0,100" vector-effect="non-scaling-stroke"></polygon></svg></div>',
+        '<div><div data-tj-fill="" style="background: red;"></div><svg data-tj-outline="" viewBox="0 0 100 100"><polygon points="0,0 1,1"></polygon></svg></div>',
+        '<svg data-tj-line="" data-tj-route="elbow" data-tj-to="abcd1234:left"><path d="M0 0"></path><text data-tj-label="">Hi</text></svg>',
+        '<div data-tj-from="abcd1234:left"></div>',
       ],
     });
     const notSlides = JSON.stringify({ tinkjam: 1, kind: "slides", items: ["<p>Hi</p>"] });
@@ -291,6 +299,8 @@ const SELECTED: SlideSelection = {
   locked: false,
   hidden: false,
   background: "",
+  gradient: null,
+  backdrop: { color: "", gradient: null, image: null },
 };
 
 describe("slideStyleCopied", () => {
@@ -315,6 +325,10 @@ describe("slideStyleCopied", () => {
   });
 
   it("takes only a shape's look from a shape, and nothing from several things or none", () => {
+    const gradient = "linear-gradient(90deg,var(--tj-accent) 0%,#ffffff 100%)";
+    expect(slideStyleCopied({ ...SELECTED, kind: "shape", text: null, gradient })?.gradient).toBe(
+      gradient,
+    );
     expect(slideStyleCopied({ ...SELECTED, kind: "shape", text: null, shadow: false })).toEqual({
       fill: "#ffe58a",
       borderWidth: 0,

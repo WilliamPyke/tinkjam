@@ -8,6 +8,13 @@ import type { slideTextKit } from "./slideText.logic";
 import type { slideBlockFrame } from "./slideBlockFrame";
 import type { slideCropKit } from "./slideCrop.logic";
 import type { slideMediaFrame } from "./slideMediaFrame";
+import type { slideGeometryKit } from "./slideGeometry.logic";
+import type { slideTransformFrame } from "./slideTransformFrame";
+import type { slideShapeKit } from "./slideShapes.logic";
+import type { slideGradientKit } from "./slideGradient.logic";
+import type { slideConnectorKit } from "./slideConnector.logic";
+import type { slideConnectorFrame } from "./slideConnectorFrame";
+import type { slideGuideFrame } from "./slideGuideFrame";
 
 /**
  * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
@@ -34,6 +41,13 @@ export function slideEditPage(
   freeSpot: typeof slideFreeSpot,
   mediaFrame: typeof slideMediaFrame,
   cropKit: typeof slideCropKit,
+  geometryKit: typeof slideGeometryKit,
+  transformFrame: typeof slideTransformFrame,
+  shapeKit: typeof slideShapeKit,
+  gradientKit: typeof slideGradientKit,
+  connectorKit: typeof slideConnectorKit,
+  connectorFrame: typeof slideConnectorFrame,
+  guideFrame: typeof slideGuideFrame,
 ): void {
   const tools = textKit();
   const clips = clipKit();
@@ -123,6 +137,8 @@ export function slideEditPage(
   const say = (message: Record<string, unknown>) =>
     window.parent.postMessage(Object.assign({ source: config.source }, message), "*");
   const tables = tableKit();
+  const shapes = shapeKit();
+  const grads = gradientKit();
   const blocks = blockFrame(
     {
       selected: () => selected,
@@ -159,6 +175,67 @@ export function slideEditPage(
       setCursor: (cursor) => setCursor(cursor),
     },
     cropKit(),
+  );
+  const transform = transformFrame(
+    {
+      selected: () => selected,
+      busy: () => gesture !== null || editing !== null,
+      isLine: (el): el is SVGSVGElement => isLine(el),
+      isLocked: (el) => isLocked(topOf(el)),
+      isHidden: (el) => isHidden(el),
+      kindOf: (el) => kindOf(el),
+      items: () => items(),
+      frameOf: (el) => frameOf(el),
+      point: (f, x, y) => point(f, x, y),
+      boxOf: (el) => boxOf(el),
+      pin: (el) => pin(el),
+      endsOf: (svg) => endsOf(svg),
+      setLine: (svg, a, b) => setLine(svg, a, b),
+      toSlide: (event) => toSlide(event),
+      origin: () => origin(),
+      extraLines: () => rulers.lines(),
+      commit: () => commit(),
+      report: () => report(),
+      draw: () => draw(),
+      scale: () => scale,
+      color: () => color,
+      ink: () => ink,
+      setCursor: (cursor) => setCursor(cursor),
+      width: config.width,
+      height: config.height,
+    },
+    geometryKit(),
+  );
+  const rulers = guideFrame({
+    toSlide: (event) => toSlide(event),
+    origin: () => origin(),
+    scale: () => scale,
+    color: () => color,
+    ink: () => ink,
+    setCursor: (cursor) => setCursor(cursor),
+    draw: () => draw(),
+    changed: (lines) => say({ type: "guides", xs: lines.xs, ys: lines.ys }),
+    width: config.width,
+    height: config.height,
+    margin: 4000,
+  });
+  const connectors = connectorFrame(
+    {
+      section: () => section,
+      selected: () => selected,
+      isLine: (el): el is SVGSVGElement => isLine(el),
+      isLocked: (el) => isLocked(topOf(el)),
+      isHidden: (el) => isHidden(el),
+      items: () => items(),
+      frameOf: (el) => frameOf(el),
+      point: (f, x, y) => point(f, x, y),
+      plainEnds: (svg) => endsOf(svg),
+      origin: () => origin(),
+      scale: () => scale,
+      color: () => color,
+      hex: (value) => hex(value),
+    },
+    connectorKit(),
   );
 
   const isLocked = (el: Element) => el.hasAttribute(LOCK);
@@ -358,6 +435,7 @@ export function slideEditPage(
     const tag = el.tagName.toLowerCase();
     if (el.hasAttribute(GROUP)) return "group";
     if (isLine(el)) return "line";
+    if (shapes.isDrawn(el)) return hasText(el) ? "note" : "shape";
     if (el.hasAttribute("data-tj-video")) return "video";
     if (tag === "svg" && el.hasAttribute("data-tj-icon")) return "icon";
     if (tag === "img" || tag === "picture" || tag === "video") return "image";
@@ -566,6 +644,8 @@ export function slideEditPage(
   const strokeOf = (svg: Element) => svg.querySelector('line:not([stroke="transparent"])');
   /** A line's two ends on the slide. */
   const endsOf = (svg: SVGSVGElement): { a: Point; b: Point } => {
+    const routed = connectors.ends(svg);
+    if (routed !== null) return routed;
     const f = frameOf(svg);
     const line = svg.querySelector("line");
     const read = (name: string) => parseFloat(line?.getAttribute(name) ?? "0") || 0;
@@ -579,6 +659,7 @@ export function slideEditPage(
   };
   /** Redraws a line between two points on the slide, its box fitted around them. */
   const setLine = (svg: SVGSVGElement, a: Point, b: Point) => {
+    if (connectors.set(svg, a, b)) return;
     const width = parseFloat(strokeOf(svg)?.getAttribute("stroke-width") ?? "6") || 6;
     const pad = Math.max(24, width * 4);
     const at = scopeAt();
@@ -647,15 +728,17 @@ export function slideEditPage(
       target === null || one === null
         ? null
         : (target.closest("a[href]") ?? (editing === null ? one.querySelector("a[href]") : null));
+    const textBox = one === null ? null : shapes.textBox(one, false);
+    const along = textBox === null ? own : getComputedStyle(textBox);
     const vertical =
-      own === null
+      along === null
         ? ""
-        : own.display.includes("flex")
-          ? own.flexDirection.startsWith("column")
-            ? own.justifyContent
-            : own.alignItems
-          : own.display.includes("grid")
-            ? own.alignContent + " " + own.alignItems
+        : along.display.includes("flex")
+          ? along.flexDirection.startsWith("column")
+            ? along.justifyContent
+            : along.alignItems
+          : along.display.includes("grid")
+            ? along.alignContent + " " + along.alignItems
             : "";
     const paragraphs =
       one === null
@@ -800,9 +883,28 @@ export function slideEditPage(
       background: hex(getComputedStyle(section).backgroundColor),
       ...blocks.report(),
       ...media.report(),
+      ...(one === null ? {} : shapes.report(one, hex)),
+      ...connectors.report(one),
+      gradient:
+        one !== null && (kind === "note" || kind === "shape")
+          ? (() => {
+              const found = grads.parse(
+                (shapes.paintOf(one)?.style ?? styleOf(one))?.backgroundImage,
+              );
+              return found === null ? null : grads.css(found);
+            })()
+          : null,
+      backdrop: grads.readBackdrop(
+        section.style,
+        section.style.backgroundColor.startsWith("var(")
+          ? section.style.backgroundColor
+          : hex(section.style.backgroundColor),
+      ),
     });
   };
   const commit = () => {
+    connectors.settle();
+    connectors.takeUnsaved();
     loadFonts();
     // A placeholder typed over is the person's own words from then on.
     for (const el of Array.from(section.querySelectorAll("[data-tj-prompt]"))) {
@@ -836,6 +938,8 @@ export function slideEditPage(
   };
 
   const draw = () => {
+    // Attached lines follow their elements as those move, live.
+    connectors.settle();
     root.textContent = "";
     const o = origin();
     const px = 1 / scale;
@@ -866,6 +970,7 @@ export function slideEditPage(
       div.style.border = px + "px solid " + color;
     };
     if (media.draw(layer, px)) return;
+    rulers.draw(layer, px);
     if (scope !== section && scope.isConnected) outline(scope, 1, true);
     if (
       hovered !== null &&
@@ -889,7 +994,11 @@ export function slideEditPage(
     }
     const one = selected.length === 1 ? selected[0] : undefined;
     if (one !== undefined && one.isConnected && editing === null && gesture?.kind !== "move") {
-      if (isLine(one)) {
+      if (isLine(one) && connectors.routeOf(one) !== "straight") {
+        const ends = endsOf(one);
+        dot(ends.a, true);
+        dot(ends.b, true);
+      } else if (isLine(one)) {
         const ends = endsOf(one);
         const line = layer("");
         const length = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
@@ -983,6 +1092,8 @@ export function slideEditPage(
       div.style.boxShadow = "0 0 0 " + 2 * px + "px #fff";
     }
     blocks.draw(layer, px);
+    transform.draw(layer, px);
+    connectors.draw(layer, px);
   };
 
   const handleAt = (at: Point): string | null => {
@@ -1032,6 +1143,9 @@ export function slideEditPage(
       for (const at of [other.t, (other.t + other.b) / 2, other.b])
         ys.push({ at, lo: other.l, hi: other.r });
     }
+    const ruled = rulers.lines();
+    xs.push(...ruled.xs);
+    ys.push(...ruled.ys);
     const nearest = (lo: number, hi: number, lines: ReadonlyArray<Line>) => {
       let best: { diff: number; line: Line } | null = null;
       for (const value of [lo, (lo + hi) / 2, hi]) {
@@ -1153,6 +1267,7 @@ export function slideEditPage(
     typedLines(block);
     if (shape !== null && block.innerText.trim() === "") {
       block.remove();
+      shapes.tidy(host);
       if (shape.before === null) host.removeAttribute("style");
       else host.setAttribute("style", shape.before);
       commit();
@@ -1167,7 +1282,11 @@ export function slideEditPage(
 
   /** Starts typing in a rectangle or ellipse with no text yet, like a note, centred both ways. */
   const typeInShape = (el: Element): boolean => {
-    if (!(el instanceof HTMLElement) || el.tagName !== "DIV" || el.children.length > 0)
+    if (
+      !(el instanceof HTMLElement) ||
+      el.tagName !== "DIV" ||
+      (el.children.length > 0 && !shapes.isDrawn(el))
+    )
       return false;
     if (kindOf(el) !== "shape") return false;
     const before = el.getAttribute("style");
@@ -1187,7 +1306,7 @@ export function slideEditPage(
     } else el.style.font = "500 34px/1.28 'Instrument Sans',Arial,sans-serif";
     const inner = document.createElement("div");
     inner.appendChild(document.createElement("br"));
-    el.appendChild(inner);
+    (shapes.textBox(el, true) ?? el).appendChild(inner);
     startEditing(el, inner, undefined, { before });
     return true;
   };
@@ -1209,6 +1328,7 @@ export function slideEditPage(
   const duplicate = () => {
     if (selected.length === 0) return;
     selected = selected.map((el) => cloneAfter(el, 24));
+    connectors.adopt(selected);
     commit();
   };
   // Once the stack is rearranged, what a group's parts were under no longer holds.
@@ -1458,6 +1578,7 @@ export function slideEditPage(
       strip(el);
       scope.appendChild(el);
     }
+    connectors.adopt(added);
     // A new thing goes in the largest clear part of the slide that holds it; else in the middle,
     // stepping down and right off one already there, so none hides another.
     const corners = items()
@@ -1575,8 +1696,12 @@ export function slideEditPage(
     ];
     blocks.replaced();
     media.replaced();
-    report();
-    draw();
+    // Someone moved an element while another attached a line to it: the line goes to it.
+    if (connectors.settle()) commit();
+    else {
+      report();
+      draw();
+    }
   };
   // What the last copy took, for the clipboard event that follows the key.
   let copied = "";
@@ -1838,9 +1963,24 @@ export function slideEditPage(
       typeof value === "number" && Number.isFinite(value) && value >= least && value <= most;
     const isBoolean = (value: unknown) => typeof value === "boolean";
     const background = text("background", isColor);
+    const gradient = (() => {
+      const found = grads.parse(typeof change.gradient === "string" ? change.gradient : null);
+      return found === null ? undefined : grads.css(found);
+    })();
+    const backdrop = grads.backdropFrom(change.backdrop) ?? undefined;
     if (selected.length === 0) {
-      if (typeof background === "string") {
-        section.style.backgroundColor = background;
+      if (backdrop !== undefined) {
+        grads.writeBackdrop(section.style, backdrop);
+        commit();
+      } else if (typeof gradient === "string") {
+        grads.writeBackdrop(section.style, {
+          color: "",
+          gradient: grads.parse(gradient),
+          image: null,
+        });
+        commit();
+      } else if (typeof background === "string") {
+        grads.writeBackdrop(section.style, { color: background, gradient: null, image: null });
         commit();
       }
       return;
@@ -2022,6 +2162,9 @@ export function slideEditPage(
       const style = styleOf(el);
       if (style === null) continue;
       const kind = kindOf(el);
+      if (kind === "line" && el instanceof SVGSVGElement && connectors.style(el, change)) {
+        continue;
+      }
       if (kind === "line" && el instanceof SVGSVGElement) {
         const strokes = Array.from(el.querySelectorAll("line"));
         const visible = strokes.filter((line) => line.getAttribute("stroke") !== "transparent");
@@ -2062,11 +2205,27 @@ export function slideEditPage(
           textTarget(el),
         );
       }
-      if (typeof fill === "string" && (kind === "note" || kind === "shape")) {
+      const drawn = shapes.restyle(
+        el,
+        {
+          fill: typeof fill === "string" ? fill : undefined,
+          borderWidth: typeof borderWidth === "number" ? borderWidth : undefined,
+          borderColor: typeof borderColor === "string" ? borderColor : undefined,
+          shadow: typeof shadow === "boolean" ? shadow : undefined,
+          gradient: kind === "note" || kind === "shape" ? gradient : undefined,
+        },
+        hex,
+      );
+      if (!drawn && typeof fill === "string" && (kind === "note" || kind === "shape")) {
         style.background = fill;
+      }
+      if (!drawn && typeof gradient === "string" && (kind === "note" || kind === "shape")) {
+        style.removeProperty("background");
+        style.backgroundImage = gradient;
       }
       if (typeof fill === "string" && kind === "icon") style.color = fill;
       if (
+        !drawn &&
         typeof radius === "number" &&
         (kind === "shape" || kind === "note" || kind === "image" || kind === "video")
       ) {
@@ -2076,7 +2235,7 @@ export function slideEditPage(
           image.style.borderRadius = Math.round(radius) + "px";
         }
       }
-      if (typeof borderWidth === "number" || typeof borderColor === "string") {
+      if (!drawn && (typeof borderWidth === "number" || typeof borderColor === "string")) {
         const computed = getComputedStyle(el);
         const width =
           typeof borderWidth === "number"
@@ -2090,7 +2249,7 @@ export function slideEditPage(
         else style.border = Math.round(width) + "px solid " + tone;
         if (style.boxSizing === "") style.boxSizing = "border-box";
       }
-      if (typeof shadow === "boolean") {
+      if (!drawn && typeof shadow === "boolean") {
         style.boxShadow = shadow
           ? "0 2px 4px rgba(0,0,0,0.06),0 10px 22px -8px rgba(0,0,0,0.18)"
           : "none";
@@ -2126,27 +2285,30 @@ export function slideEditPage(
           tools.styleRun(el, all, { link });
         }
       }
+      const aligned = shapes.textBox(el, false) ?? el;
       if (
         typeof valign === "string" &&
-        el instanceof HTMLElement &&
+        aligned instanceof HTMLElement &&
         (kind === "text" || kind === "note" || kind === "shape")
       ) {
         // A flex box stacks each inline child on its own line: the text goes in one block first.
-        const loose = Array.from(el.childNodes).some((node) =>
+        const loose = Array.from(aligned.childNodes).some((node) =>
           node instanceof Text
             ? (node.textContent ?? "").trim() !== ""
             : node instanceof HTMLElement &&
               (node.tagName === "BR" || getComputedStyle(node).display === "inline"),
         );
-        if (loose && !/^(UL|OL)$/.test(el.tagName)) {
-          const inner = document.createElement(/^(P|H[1-6])$/.test(el.tagName) ? "span" : "div");
+        if (loose && !/^(UL|OL)$/.test(aligned.tagName)) {
+          const inner = document.createElement(
+            /^(P|H[1-6])$/.test(aligned.tagName) ? "span" : "div",
+          );
           inner.style.display = "block";
-          inner.append(...Array.from(el.childNodes));
-          el.appendChild(inner);
+          inner.append(...Array.from(aligned.childNodes));
+          aligned.appendChild(inner);
         }
-        style.display = "flex";
-        style.flexDirection = "column";
-        style.justifyContent =
+        aligned.style.display = "flex";
+        aligned.style.flexDirection = "column";
+        aligned.style.justifyContent =
           valign === "middle" ? "center" : valign === "bottom" ? "flex-end" : "flex-start";
       }
       if (typeof paragraph === "number" && el instanceof HTMLElement) {
@@ -2266,6 +2428,8 @@ export function slideEditPage(
       stopEditing();
       if (media.down(event)) return;
       if (blocks.down(event)) return;
+      if (transform.down(event)) return;
+      if (rulers.down(event)) return;
       const at = toSlide(event);
       const handle = handleAt(at);
       const one = selected[0];
@@ -2354,6 +2518,8 @@ export function slideEditPage(
     (event) => {
       if (blocks.move(event)) return;
       if (media.move(event)) return;
+      if (transform.move(event)) return;
+      if (rulers.move(event)) return;
       const at = toSlide(event);
       if (gesture === null) {
         if (editing !== null) return;
@@ -2362,8 +2528,10 @@ export function slideEditPage(
           return;
         }
         const handle = handleAt(at);
-        setCursor(handle === null ? "default" : cursorOf(handle));
-        const over = handle === null ? hitAt(event.clientX, event.clientY) : null;
+        const special = handle === null ? (transform.hover(at) ?? rulers.hover(at)) : null;
+        setCursor(handle === null ? (special ?? "default") : cursorOf(handle));
+        const over =
+          handle === null && special === null ? hitAt(event.clientX, event.clientY) : null;
         if (over !== hovered) {
           hovered = over;
           draw();
@@ -2384,6 +2552,7 @@ export function slideEditPage(
           gesture.moved = true;
           if (gesture.copy) {
             const copies = gesture.items.map((item) => cloneAfter(item.el, 0));
+            connectors.adopt(copies);
             gesture.items = copies.map((el) => ({ el, left: 0, top: 0, ends: null }));
             selected = copies;
           }
@@ -2429,6 +2598,7 @@ export function slideEditPage(
             y: gesture.other.y + Math.sin(snapped) * length,
           };
         }
+        if (!(event.ctrlKey || event.metaKey)) next = connectors.aim(gesture.el, gesture.end, next);
         if (gesture.end === "a") setLine(gesture.el, next, gesture.other);
         else setLine(gesture.el, gesture.other, next);
         draw();
@@ -2443,15 +2613,29 @@ export function slideEditPage(
         const grow = centred ? 2 : 1;
         let dw = (g.handle.includes("e") ? lx : g.handle.includes("w") ? -lx : 0) * grow;
         let dh = (g.handle.includes("s") ? ly : g.handle.includes("n") ? -ly : 0) * grow;
-        if ((g.image || event.shiftKey) && g.handle.length === 2) {
+        const keep = (g.image || event.shiftKey) && g.handle.length === 2;
+        if (keep) {
           const ratio = g.w / g.h || 1;
           if (Math.abs(dw) >= Math.abs(dh * ratio)) dh = (g.w + dw) / ratio - g.h;
           else dw = (g.h + dh) * ratio - g.w;
         }
-        const style = g.el.style;
-        style.width = Math.max(8, Math.round(g.w + dw)) + "px";
         const upright = g.handle === "n" || g.handle === "s";
         const tall = !g.textual || upright;
+        guides = [];
+        if (!(event.ctrlKey || event.metaKey)) {
+          const snapped = transform.snapSize(
+            g.el,
+            g.frame,
+            g.handle,
+            { dw, dh },
+            { centred, ratio: keep ? g.w / g.h || 1 : null, tall },
+          );
+          dw = snapped.dw;
+          dh = snapped.dh;
+          guides = snapped.marks;
+        }
+        const style = g.el.style;
+        style.width = Math.max(8, Math.round(g.w + dw)) + "px";
         if (tall && dh !== 0) style.height = Math.max(8, Math.round(g.h + dh)) + "px";
         style.left = g.left + "px";
         style.top = g.top + "px";
@@ -2498,6 +2682,8 @@ export function slideEditPage(
   const finish = () => {
     if (blocks.up()) return;
     if (media.up()) return;
+    if (transform.up()) return;
+    if (rulers.up()) return;
     const done = gesture;
     gesture = null;
     guides = [];
@@ -2506,6 +2692,7 @@ export function slideEditPage(
     if (done === null) return;
     if ((done.kind === "move" && done.moved) || done.kind === "resize" || done.kind === "end") {
       if (done.kind === "resize") blocks.resized(done.el);
+      if (done.kind === "end") connectors.release(done.el, done.end);
       commit();
     } else if (done.kind !== "pan") {
       report();
@@ -2740,6 +2927,8 @@ export function slideEditPage(
   void document.fonts.ready.then(() => {
     draw();
     report();
+    // An element moved where this editor was not open: its attached lines are saved where they go.
+    if (connectors.takeUnsaved()) commit();
   });
 
   window.addEventListener("message", (event) => {
@@ -2768,6 +2957,8 @@ export function slideEditPage(
       pendingTag = null;
     } else if (said.type === "block") {
       blocks.message(said);
+    } else if (said.type === "guides") {
+      rulers.message(said);
     } else if (said.type === "insert" && html !== null) {
       insert(html, said.place === "centre" || said.place === "keep" ? said.place : "offset");
     } else if (said.type === "section" && html !== null) {
@@ -2838,7 +3029,7 @@ export function slideEditPage(
   window.addEventListener("pointermove", (event) => {
     const at = toSlide(event);
     const box =
-      gesture !== null && gesture.kind !== "marquee" && gesture.kind !== "pan"
+      (gesture !== null && gesture.kind !== "marquee" && gesture.kind !== "pan") || transform.busy()
         ? unionOf(selected)
         : null;
     say({
