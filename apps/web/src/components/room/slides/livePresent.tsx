@@ -2,14 +2,16 @@ import {
   type GuestId,
   type GuestPresentRequest,
   ROOM_LOOSE_DECK,
+  ROOM_POLL_LIMITS,
   ROOM_PRESENT_REACT_LIMIT,
+  ROOM_QUESTION_LIMITS,
   type RoomPresentReaction,
   type RoomPresenting,
   type RoomStroke,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import type { Atom } from "effect/reactivity";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 
 import {
   NO_AUDIENCE,
@@ -141,6 +143,59 @@ export function reactionLimiter() {
   };
 }
 
+/**
+ * Holds requests of one kind (votes, upvotes) to what the board host takes, `limit` in a while,
+ * so none is sent to be refused. One per key is in flight at a time; while it waits, a later one
+ * with the same key replaces it and the earlier answers "replaced", so the latest always goes.
+ */
+export function heldSender<Answer>(limit: {
+  readonly count: number;
+  readonly windowMs: number;
+}): (key: string, go: () => Promise<Answer>) => Promise<Answer | "replaced"> {
+  const windowMs = limit.windowMs + REACT_MARGIN_MS;
+  let sent: ReadonlyArray<number> = [];
+  const busy = new Set<string>();
+  const waiting = new Map<
+    string,
+    { go: () => Promise<Answer>; done: (answer: Answer | "replaced") => void }
+  >();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pump = () => {
+    for (const [key, one] of waiting) {
+      if (busy.has(key)) continue;
+      const now = Date.now();
+      sent = sent.filter((at) => now - at < windowMs);
+      const first = sent[0];
+      if (sent.length >= limit.count && first !== undefined) {
+        if (timer === undefined) {
+          timer = setTimeout(
+            () => {
+              timer = undefined;
+              pump();
+            },
+            first + windowMs - now,
+          );
+        }
+        return;
+      }
+      sent = [...sent, now];
+      waiting.delete(key);
+      busy.add(key);
+      void one.go().then((answer) => {
+        busy.delete(key);
+        one.done(answer);
+        pump();
+      });
+    }
+  };
+  return (key, go) =>
+    new Promise((done) => {
+      waiting.get(key)?.done("replaced");
+      waiting.set(key, { go, done });
+      pump();
+    });
+}
+
 /** Present with this deck's live presentation, where the board passes one on. */
 export function LiveSlidePresent({
   link,
@@ -172,6 +227,10 @@ function LinkedSlidePresent({
   const drawn = useAtomValue(link.drawings);
   const audience = useAtomValue(link.audience);
   const show = presenting.find((one) => one.deckId === deckId) ?? null;
+  const [held] = useState(() => ({
+    votes: heldSender<PresentAnswer>(ROOM_POLL_LIMITS.votes),
+    upvotes: heldSender<PresentAnswer>(ROOM_QUESTION_LIMITS.upvotes),
+  }));
   const send = (request: DistributiveOmit<GuestPresentRequest, "stream">) =>
     stream === null
       ? Promise.resolve<PresentAnswer>("failed")
@@ -207,9 +266,13 @@ function LinkedSlidePresent({
         draw: (request) => send({ ...request, deckId }),
         audience: audience?.deckId === deckId ? audience.audience : NO_AUDIENCE,
         poll: (poll) => void send({ type: "poll", deckId, ...poll }),
-        vote: (slideId, pollId, option) => send({ type: "vote", deckId, slideId, pollId, option }),
+        vote: (slideId, pollId, option) =>
+          held.votes(`${slideId}:${pollId}`, () =>
+            send({ type: "vote", deckId, slideId, pollId, option }),
+          ),
         ask: (text) => send({ type: "ask", deckId, text }),
-        upvote: (questionId, on) => void send({ type: "upvote", deckId, questionId, on }),
+        upvote: (questionId, on) =>
+          held.upvotes(questionId, () => send({ type: "upvote", deckId, questionId, on })),
         moderate: (questionId, action) =>
           void send({ type: "moderate", deckId, questionId, action }),
       }}

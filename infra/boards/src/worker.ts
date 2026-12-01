@@ -224,6 +224,7 @@ import {
 import {
   EMPTY_EDITORS,
   editingEventFor,
+  editingPage,
   editingRequest,
   editingWithoutPerson,
   editingWithoutStream,
@@ -1507,11 +1508,10 @@ export class BoardRoom extends DurableObject<Env> {
   private edit(text: string, guestId: GuestId): Response {
     const body = decodeEditing(text);
     if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
-    let from: OpenStream | undefined;
-    for (const stream of this.streams) if (stream.id === body.value.stream) from = stream;
-    if (from === undefined || from.viewHash !== null || from.guestId !== guestId) {
-      return failureResponse(roomFailure("inactive"));
-    }
+    const page = editingPage(this.streams, body.value.stream, guestId);
+    if (Result.isFailure(page)) return failureResponse(page.failure);
+    const from = page.success;
+    if (from === null) return noContent();
     const next = editingRequest(this.editors, { stream: from.id, guestId }, body.value, Date.now());
     if (Result.isFailure(next)) return failureResponse(next.failure);
     this.editors = next.success.editors;

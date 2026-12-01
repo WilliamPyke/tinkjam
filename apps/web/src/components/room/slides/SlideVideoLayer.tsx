@@ -1,4 +1,6 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, type Ref, useEffect, useRef, useState } from "react";
+
+import { Button } from "../../ui/button";
 
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from "./slideEdit.logic";
 import { slideCuesOf, slideMotionOf } from "./slideMotion.logic";
@@ -71,6 +73,47 @@ export function slideVideoSpots(body: string): Array<SlideVideoSpot> {
   return spots;
 }
 
+const PLAYER = "data-slide-video-player";
+
+/**
+ * Whether a video player's frame has the keyboard in the window `where` names once mounted: that
+ * one frame, or with `frame` null any player. Keys pressed in another site's frame never reach
+ * Present, so it says when one has them.
+ */
+export function usePlayerFocused(
+  where: () => { readonly view: Window; readonly frame: Element | null } | null,
+): boolean {
+  const [focused, setFocused] = useState(false);
+  const whereRef = useRef(where);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows where the window's keyboard focus is, which a frame's own clicks change unseen
+  useEffect(() => {
+    const at = whereRef.current();
+    if (at === null) return;
+    const { view, frame } = at;
+    const doc = view.document;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const active = doc.activeElement;
+      setFocused(frame === null ? active?.hasAttribute(PLAYER) === true : active === frame);
+    };
+    // The window loses focus to a frame before the frame shows as the one focused.
+    const blurred = () => {
+      clearTimeout(timer);
+      timer = setTimeout(check, 0);
+    };
+    view.addEventListener("blur", blurred);
+    view.addEventListener("focus", check);
+    doc.addEventListener("focusin", check);
+    return () => {
+      clearTimeout(timer);
+      view.removeEventListener("blur", blurred);
+      view.removeEventListener("focus", check);
+      doc.removeEventListener("focusin", check);
+    };
+  }, []);
+  return focused;
+}
+
 /**
  * The players of the shown slide's videos, over the slide: mounted while the slide is shown and
  * gone when it changes, which stops them. Each person watching loads their own player.
@@ -94,26 +137,64 @@ export function SlideVideoLayer({
     >
       {spots.map((spot) =>
         step >= spot.from && (spot.until === null || step < spot.until) ? (
-          <div
+          <VideoSpot
             key={`${spot.box.x},${spot.box.y},${spot.box.w},${spot.box.h}:${spot.video.id}`}
-            className="pointer-events-auto absolute overflow-hidden bg-black"
-            style={{
-              left: `${(spot.box.x / SLIDE_WIDTH) * 100}%`,
-              top: `${(spot.box.y / SLIDE_HEIGHT) * 100}%`,
-              width: `${(spot.box.w / SLIDE_WIDTH) * 100}%`,
-              height: `${(spot.box.h / SLIDE_HEIGHT) * 100}%`,
-              borderRadius: spot.radius === "" ? undefined : spot.radius,
-            }}
-          >
-            <VideoPlayer spot={spot} />
-          </div>
+            spot={spot}
+          />
         ) : null,
       )}
     </div>
   );
 }
 
-function VideoPlayer({ spot }: { readonly spot: SlideVideoSpot }) {
+/** One player, and while its frame has the keyboard, a way back to Present's keys beside it. */
+function VideoSpot({ spot }: { readonly spot: SlideVideoSpot }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const focused = usePlayerFocused(() => {
+    const frame = frameRef.current;
+    const view = frame?.ownerDocument.defaultView;
+    return frame === null || view === null || view === undefined ? null : { view, frame };
+  });
+  const low = spot.box.y + spot.box.h > SLIDE_HEIGHT * 0.9;
+  return (
+    <>
+      <div
+        className="pointer-events-auto absolute overflow-hidden bg-black"
+        style={{
+          left: `${(spot.box.x / SLIDE_WIDTH) * 100}%`,
+          top: `${(spot.box.y / SLIDE_HEIGHT) * 100}%`,
+          width: `${(spot.box.w / SLIDE_WIDTH) * 100}%`,
+          height: `${(spot.box.h / SLIDE_HEIGHT) * 100}%`,
+          borderRadius: spot.radius === "" ? undefined : spot.radius,
+        }}
+      >
+        <VideoPlayer spot={spot} frameRef={frameRef} />
+      </div>
+      {/* Right after the player, so Tab out of its frame comes here. */}
+      {focused ? (
+        <div
+          className={`pointer-events-auto absolute ${low ? "-translate-y-[calc(100%+0.5rem)]" : "translate-y-2"}`}
+          style={{
+            left: `${(spot.box.x / SLIDE_WIDTH) * 100}%`,
+            top: `${((low ? spot.box.y : spot.box.y + spot.box.h) / SLIDE_HEIGHT) * 100}%`,
+          }}
+        >
+          <Button size="xs" variant="overlay">
+            Click here or press Tab to use the arrow keys
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function VideoPlayer({
+  spot,
+  frameRef,
+}: {
+  readonly spot: SlideVideoSpot;
+  readonly frameRef: Ref<HTMLIFrameElement>;
+}) {
   const player = roomSlideVideoPlayer(spot.video, spot.autoplay);
   if (player === null) {
     return (
@@ -124,12 +205,15 @@ function VideoPlayer({ spot }: { readonly spot: SlideVideoSpot }) {
         playsInline
         preload="metadata"
         autoPlay={spot.autoplay}
+        muted={spot.autoplay}
         className="size-full"
       />
     );
   }
   return (
     <iframe
+      ref={frameRef}
+      {...{ [PLAYER]: "" }}
       src={player}
       title={spot.label}
       // oxlint-disable-next-line react/iframe-missing-sandbox -- a player on its own origin needs both; the pair only lets a frame escape on our origin

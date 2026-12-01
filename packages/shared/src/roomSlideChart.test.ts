@@ -116,9 +116,12 @@ describe("roomSlideChartKit", () => {
     expect(filled).toContain('<svg viewBox="0 0 800 500"');
     expect(filled).toContain('style="position:absolute"><style>.tj-tb{');
     expect(filled).toContain('<div data-tj-chart="{nope}"></div>');
+    // An agent's video shows a plain poster: nobody's browser asks YouTube for anything.
     expect(filled).toContain(
-      'height:540px"><div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div><img src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"',
+      'height:540px"><div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div><svg',
     );
+    expect(filled).toContain("YouTube video");
+    expect(filled).not.toContain("ytimg");
     expect(filled).toContain('<div data-tj-video="iframe:https://evil.example"></div>');
     expect(roomSlideBlocksFilled(filled)).toBe(filled);
     expect(roomReplySlide(page)?.body).toBe(filled);

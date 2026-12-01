@@ -9,7 +9,10 @@ import { Button } from "../../ui/button";
 /** Questions in a presentation the board passes on: asked and upvoted by those following. */
 export interface PresentQuestionsLink {
   readonly ask?: ((text: string) => Promise<"ok" | "taken" | "failed">) | undefined;
-  readonly upvote?: ((questionId: string, on: boolean) => void) | undefined;
+  /** Whether the board took it; "replaced" when a later one for the question went instead. */
+  readonly upvote?:
+    | ((questionId: string, on: boolean) => Promise<"ok" | "taken" | "failed" | "replaced">)
+    | undefined;
   readonly moderate?:
     | ((questionId: string, action: "answer" | "dismiss" | "show" | "hide") => void)
     | undefined;
@@ -35,7 +38,7 @@ export function PresentQuestionOnScreen({
   if (question === null) return null;
   return (
     <div
-      className="pointer-events-none absolute inset-x-[6%] bottom-[9%] z-[4] bg-black/85 text-white shadow-lg ring-1 ring-white/15"
+      className="pointer-events-none absolute inset-x-[6%] bottom-[9%] z-[4] bg-black text-white shadow-lg ring-1 ring-white/15"
       style={ON_SCREEN_BOX}
       data-present-question-on-screen
     >
@@ -46,6 +49,29 @@ export function PresentQuestionOnScreen({
         {question.text}
       </p>
     </div>
+  );
+}
+
+/**
+ * The question the presenter put on screen, for someone following: in their dock above the poll,
+ * not over the slide, where a phone's poll would cover it.
+ */
+export function PresentQuestionCard({
+  question,
+  name,
+}: {
+  readonly question: RoomQuestion;
+  readonly name: string;
+}) {
+  return (
+    <section
+      aria-label="Question on screen"
+      className="w-full shrink-0 rounded-xl bg-black px-3 py-2 text-white shadow-lg ring-1 ring-white/15"
+      data-present-question-on-screen
+    >
+      <p className="text-xs text-white/65">Question from {name}</p>
+      <p className="text-base leading-snug font-medium break-words">{question.text}</p>
+    </section>
   );
 }
 
@@ -149,10 +175,25 @@ export function PresentQuestionsAsk({
   readonly questions: ReadonlyArray<RoomQuestion>;
   readonly nameOf: (question: RoomQuestion) => string;
   readonly onAsk: (text: string) => Promise<boolean>;
-  readonly onUpvote: (questionId: string, on: boolean) => void;
+  /** Whether the board took it; null when a later one for the question went in its place. */
+  readonly onUpvote: (questionId: string, on: boolean) => Promise<boolean | null>;
   readonly onClose: () => void;
 }) {
   const [text, setText] = useState("");
+  // An upvote shows at once; it goes back if the board did not take it.
+  const [upvoting, setUpvoting] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const upvote = (questionId: string, on: boolean) => {
+    setUpvoting((now) => new Map(now).set(questionId, on));
+    void onUpvote(questionId, on).then((taken) => {
+      if (taken !== false) return;
+      setUpvoting((now) => {
+        if (now.get(questionId) !== on) return now;
+        const next = new Map(now);
+        next.delete(questionId);
+        return next;
+      });
+    });
+  };
   const [sending, setSending] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const send = () => {
@@ -166,14 +207,11 @@ export function PresentQuestionsAsk({
     });
   };
   return (
-    <div
-      className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-3"
-      data-present-questions-ask
-    >
+    <div className="flex min-h-0 w-full flex-col" data-present-questions-ask>
       <section
         role="dialog"
         aria-label="Ask a question"
-        className="pointer-events-auto flex max-h-[calc(100dvh-7rem)] w-full max-w-md flex-col gap-3 rounded-xl bg-black/85 p-3 text-white shadow-lg ring-1 ring-white/15"
+        className="flex min-h-0 w-full flex-col gap-3 rounded-xl bg-black p-3 text-white shadow-lg ring-1 ring-white/15"
       >
         <header className="flex items-center gap-2">
           <h2 className="flex-1 text-base font-medium">Ask a question</h2>
@@ -214,37 +252,42 @@ export function PresentQuestionsAsk({
         </form>
         {questions.length === 0 ? null : (
           <ol className="flex min-h-0 flex-col gap-2 overflow-y-auto" aria-label="Questions asked">
-            {questions.map((question) => (
-              <li
-                key={question.id}
-                className="flex items-start gap-2 rounded-lg p-2 ring-1 ring-white/15"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm break-words">{question.text}</p>
-                  <p className="text-xs text-white/60">
-                    {question.asked === true ? "You" : nameOf(question)}
-                    {question.answered === true ? " · Answered" : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Upvote: ${question.text}`}
-                  aria-pressed={question.upvoted === true}
-                  disabled={question.asked === true}
-                  className={cn(
-                    "flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-lg text-xs tabular-nums ring-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50",
-                    question.upvoted === true
-                      ? "bg-primary/25 ring-primary"
-                      : "ring-white/25 enabled:hover:bg-white/10",
-                  )}
-                  onClick={() => onUpvote(question.id, question.upvoted !== true)}
-                  data-present-upvote
+            {questions.map((question) => {
+              const told = question.upvoted === true;
+              const upvoted = upvoting.get(question.id) ?? told;
+              const votes = question.votes + (upvoted === told ? 0 : upvoted ? 1 : -1);
+              return (
+                <li
+                  key={question.id}
+                  className="flex items-start gap-2 rounded-lg p-2 ring-1 ring-white/15"
                 >
-                  <ArrowUpIcon className="size-4" />
-                  {question.votes}
-                </button>
-              </li>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm break-words">{question.text}</p>
+                    <p className="text-xs text-white/60">
+                      {question.asked === true ? "You" : nameOf(question)}
+                      {question.answered === true ? " · Answered" : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Upvote: ${question.text}`}
+                    aria-pressed={upvoted}
+                    disabled={question.asked === true}
+                    className={cn(
+                      "flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-lg text-xs tabular-nums ring-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50",
+                      upvoted
+                        ? "bg-primary/25 ring-primary"
+                        : "ring-white/25 enabled:hover:bg-white/10",
+                    )}
+                    onClick={() => upvote(question.id, !upvoted)}
+                    data-present-upvote
+                  >
+                    <ArrowUpIcon className="size-4" />
+                    {votes}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

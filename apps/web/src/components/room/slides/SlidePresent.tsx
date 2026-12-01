@@ -59,23 +59,23 @@ import {
   usePresentDrawing,
 } from "./PresentDraw";
 import { PresentEndSheet, presentKeptResults, presentQuestionsText } from "./PresentEnd";
+import { PresentFollowerDock, PresentFollowerLayout } from "./PresentFollowerDock";
 import { PresentReactions } from "./PresentReactions";
 import {
   askerName,
   PresentQuestionOnScreen,
-  PresentQuestionsAsk,
   PresentQuestionsHost,
   type PresentQuestionsLink,
 } from "./PresentQuestions";
 import {
   type PresentPollLink,
   PresentPollsHost,
-  PresentPollsVote,
   presentPollsOf,
   presentPollsWith,
   usePresentPollsOpen,
 } from "./PresentPoll";
 import { type SlidePoint, SlideStage } from "./SlideStage";
+import { usePlayerFocused } from "./SlideVideoLayer";
 
 const STILL_MS = 2_000;
 /** How long the controls stay after a tap asks for them, with no pointer to keep them. */
@@ -230,6 +230,7 @@ export function SlidePresent({
   });
   const [fullScreen, setFullScreen] = useState(false);
   const [still, poke] = useStill();
+  const playerFocused = usePlayerFocused(() => ({ view: window, frame: null }));
   const [stripShown, setStripShown] = useState(true);
   const [stripHeld, setStripHeld] = useState(false);
   const [timer, setTimer] = useState<{ since: number | null; banked: number }>(() => ({
@@ -322,6 +323,31 @@ export function SlidePresent({
             shown: change.shown ?? state.shown,
             closed: change.closed ?? state.closed,
           })
+        }
+      />
+    );
+  // Someone following sees the question on screen in their dock, above the poll.
+  const followerDock =
+    live === undefined || mode !== "following" || view !== "audience" ? null : (
+      <PresentFollowerDock
+        polls={tracking && at?.slideId === show.slideId ? pollsHere : []}
+        onVote={(state, option) =>
+          (
+            live.vote?.(state.slideId, state.pollId, option) ?? Promise.resolve("failed" as const)
+          ).then((answer) => (answer === "replaced" ? null : answer === "ok"))
+        }
+        onScreen={onScreen === null ? null : { question: onScreen, name: asker(onScreen) }}
+        questions={questions}
+        nameOf={asker}
+        questionsOpen={questionsOpen}
+        onQuestionsOpen={setQuestionsOpen}
+        onAsk={(text) =>
+          (live.ask?.(text) ?? Promise.resolve("failed" as const)).then((answer) => answer === "ok")
+        }
+        onUpvote={(questionId, on) =>
+          (live.upvote?.(questionId, on) ?? Promise.resolve("failed" as const)).then((answer) =>
+            answer === "replaced" ? null : answer === "ok",
+          )
         }
       />
     );
@@ -707,8 +733,9 @@ export function SlidePresent({
     };
   })();
 
-  // The pen's colours stay in reach while it is on.
-  const strip = (stripShown && (!still || stripHeld)) || inking !== null;
+  // The pen's colours stay in reach while it is on, and the controls while a video player has
+  // the keys, which Present cannot hear then.
+  const strip = (stripShown && (!still || stripHeld)) || inking !== null || playerFocused;
   const holdStrip = (held: boolean) => {
     setStripHeld(held);
     if (held) setStripShown(true);
@@ -816,7 +843,7 @@ export function SlidePresent({
       overlay={
         <>
           {ink(input)}
-          {questionBanner}
+          {mode === "following" ? null : questionBanner}
         </>
       }
       className="absolute inset-0"
@@ -909,7 +936,10 @@ export function SlidePresent({
               onFrameKey={(key) => framed({ type: "key", key }, document)}
             />
           ) : (
-            stage(mainPrimary, () => document, still, true)
+            <PresentFollowerLayout
+              stage={stage(mainPrimary, () => document, still, true)}
+              dock={followerDock}
+            />
           )}
           {view === "audience" && at !== null ? (
             <div
@@ -923,12 +953,6 @@ export function SlidePresent({
               onBlur={() => holdStrip(false)}
             >
               {penBar}
-              {live !== undefined && mode === "following" && !questionsOpen ? (
-                <Button size="sm" variant="overlay" onClick={() => setQuestionsOpen(true)}>
-                  <MessageCircleQuestionIcon />
-                  {questions.length === 0 ? "Ask a question" : `Questions (${questions.length})`}
-                </Button>
-              ) : null}
               <div
                 role="toolbar"
                 aria-label="Presenting"
@@ -1022,30 +1046,6 @@ export function SlidePresent({
               {questionsOpen ? questionsHost : null}
             </div>
           ) : null}
-          {live !== undefined && mode === "following" && questionsOpen ? (
-            <PresentQuestionsAsk
-              questions={questions}
-              nameOf={asker}
-              onAsk={(text) =>
-                (live.ask?.(text) ?? Promise.resolve("failed" as const)).then(
-                  (answer) => answer === "ok",
-                )
-              }
-              onUpvote={(questionId, on) => live.upvote?.(questionId, on)}
-              onClose={() => setQuestionsOpen(false)}
-            />
-          ) : null}
-          {live !== undefined && tracking && at?.slideId === show.slideId ? (
-            <PresentPollsVote
-              polls={pollsHere}
-              onVote={(state, option) =>
-                (
-                  live.vote?.(state.slideId, state.pollId, option) ??
-                  Promise.resolve("failed" as const)
-                ).then((answer) => answer === "ok")
-              }
-            />
-          ) : null}
           {overview ? (
             <SlideOverview
               slides={shownBodies}
@@ -1063,8 +1063,11 @@ export function SlidePresent({
               onCopy={() =>
                 navigator.clipboard
                   .writeText(
-                    presentQuestionsText(title, questionsAsked, (question) =>
-                      question.by === null ? "Guest" : nameOf(question.by),
+                    presentQuestionsText(
+                      title,
+                      questionsAsked,
+                      (question) => (question.by === null ? "Guest" : nameOf(question.by)),
+                      new Date(),
                     ),
                   )
                   .then(

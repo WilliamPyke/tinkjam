@@ -8,7 +8,11 @@ import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import type { SlideStyleChange } from "./SlideDesign";
 import type { SlideMediaState } from "./slideEdit.logic";
 import { ColorField, PanelSection } from "./SlideFields";
-import { roomSlideVideoLabel, roomSlideVideoOf } from "@t3tools/shared/roomSlideVideo";
+import {
+  roomSlideVideoAutoplays,
+  roomSlideVideoLabel,
+  roomSlideVideoOf,
+} from "@t3tools/shared/roomSlideVideo";
 
 const SHAPES = [
   { value: "rectangle", label: "Square" },
@@ -69,38 +73,53 @@ function CropSettings({
   if (crop.cropping) {
     return (
       <PanelSection title="Crop">
-        <label className="flex items-center gap-2 text-xs">
-          <span className="w-10 shrink-0 text-muted-foreground">Zoom</span>
-          <input
-            type="range"
-            aria-label="Zoom"
-            min={1}
-            max={5}
-            step={0.05}
-            value={crop.zoom}
-            onChange={(event) => onStyle({ cropZoom: Number(event.target.value) })}
-            className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary"
-          />
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Drag the picture to move it, or the frame's handles to change what shows.
-        </p>
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button
-            size="compact"
-            aria-label="Done cropping"
-            onClick={() => onStyle({ crop: "done" })}
-          >
-            Done
-          </Button>
-          <Button
-            size="compact"
-            variant="outline"
-            aria-label="Cancel cropping"
-            onClick={() => onStyle({ crop: "cancel" })}
-          >
-            Cancel
-          </Button>
+        {/* The editor leaves keys in a field alone, so crop mode's own controls take these. */}
+        <div
+          role="group"
+          aria-label="Crop controls"
+          className="flex flex-col gap-2"
+          onKeyDown={(event) => {
+            const onButton = event.target instanceof HTMLButtonElement;
+            if (event.key === "Escape" || (event.key === "Enter" && !onButton)) {
+              event.preventDefault();
+              event.stopPropagation();
+              onStyle({ crop: event.key === "Enter" ? "done" : "cancel" });
+            }
+          }}
+        >
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-10 shrink-0 text-muted-foreground">Zoom</span>
+            <input
+              type="range"
+              aria-label="Zoom"
+              min={1}
+              max={5}
+              step={0.05}
+              value={crop.zoom}
+              onChange={(event) => onStyle({ cropZoom: Number(event.target.value) })}
+              className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary"
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Drag the picture to move it, or the frame's handles to change what shows.
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="compact"
+              aria-label="Done cropping"
+              onClick={() => onStyle({ crop: "done" })}
+            >
+              Done
+            </Button>
+            <Button
+              size="compact"
+              variant="outline"
+              aria-label="Cancel cropping"
+              onClick={() => onStyle({ crop: "cancel" })}
+            >
+              Cancel
+            </Button>
+          </div>
         </div>
       </PanelSection>
     );
@@ -158,16 +177,20 @@ function VideoSettings({
       <p className="truncate text-xs text-muted-foreground">
         {known === null ? "This video's address cannot be played." : roomSlideVideoLabel(known)}
       </p>
-      <label className="flex items-center justify-between gap-2 text-xs">
-        Play when the slide appears
-        <Switch
-          size="sm"
-          checked={video.autoplay}
-          onCheckedChange={(autoplay) => onStyle({ autoplay })}
-        />
-      </label>
+      {known === null || !roomSlideVideoAutoplays(known) ? null : (
+        <label className="flex items-center justify-between gap-2 text-xs">
+          Play when the slide appears
+          <Switch
+            size="sm"
+            checked={video.autoplay}
+            onCheckedChange={(autoplay) => onStyle({ autoplay })}
+          />
+        </label>
+      )}
       <p className="text-xs text-muted-foreground">
-        The video plays when you present. Everywhere else it shows as a picture.
+        {video.autoplay && known !== null && roomSlideVideoAutoplays(known)
+          ? "The video plays when you present, without sound until you turn it up. Everywhere else it shows as a picture."
+          : "The video plays when you present. Everywhere else it shows as a picture."}
       </p>
     </PanelSection>
   );

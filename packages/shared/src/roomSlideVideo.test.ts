@@ -5,8 +5,9 @@ import {
   roomSlideVideoFromAddress,
   roomSlideVideoHtml,
   roomSlideVideoOf,
+  roomSlideVideoAutoplays,
   roomSlideVideoPlayer,
-  roomSlideVideoThumb,
+  roomSlideVideoStillSource,
 } from "./roomSlideVideo.ts";
 
 const stored = (text: string) => {
@@ -92,8 +93,19 @@ describe("roomSlideVideoOf", () => {
       if (found === null) throw new Error(text);
       return found;
     };
+    // Browsers play a frame by itself only without sound, so autoplay starts muted.
     expect(roomSlideVideoPlayer(video("youtube:dQw4w9WgXcQ"), true)).toBe(
-      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1",
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1&mute=1",
+    );
+    expect(roomSlideVideoPlayer(video("vimeo:76979871"), true)).toBe(
+      "https://player.vimeo.com/video/76979871?dnt=1&autoplay=1&muted=1",
+    );
+    // Loom documents no autoplay for its embed: it is not offered.
+    const loom = video("loom:0281766fa2d04bb788eaf19e65135184");
+    expect(roomSlideVideoAutoplays(loom)).toBe(false);
+    expect(roomSlideVideoAutoplays(video("youtube:dQw4w9WgXcQ"))).toBe(true);
+    expect(roomSlideVideoPlayer(loom, true)).toBe(
+      "https://www.loom.com/embed/0281766fa2d04bb788eaf19e65135184",
     );
     expect(roomSlideVideoPlayer(video("vimeo:76979871:8272103f6e"), false)).toBe(
       "https://player.vimeo.com/video/76979871?dnt=1&h=8272103f6e",
@@ -102,8 +114,35 @@ describe("roomSlideVideoOf", () => {
       "https://www.loom.com/embed/0281766fa2d04bb788eaf19e65135184",
     );
     expect(roomSlideVideoPlayer(video("file:https://cdn.example.com/a.mp4"), false)).toBeNull();
-    expect(roomSlideVideoThumb(video("youtube:dQw4w9WgXcQ"))).toBe(
-      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+  });
+
+  it("draws a video's still from the board's own picture, else a poster with its name and address", () => {
+    const film = roomSlideVideoOf("youtube:dQw4w9WgXcQ");
+    if (film === null) throw new Error("film");
+    const poster = roomSlideVideoHtml(film);
+    expect(poster).not.toContain("<img");
+    expect(poster).not.toContain("ytimg");
+    expect(poster).toContain("YouTube video");
+    expect(poster).toContain("youtube.com/watch?v=dQw4w9WgXcQ");
+    const kept = "https://boards.example.com/api/boards/pictures/share-one/still";
+    const pictured = roomSlideVideoHtml(film, kept);
+    expect(pictured).toContain(`<img src="${kept}"`);
+    expect(pictured).not.toContain("YouTube video");
+    // Where to fetch the still once, as it is added.
+    expect(roomSlideVideoStillSource(film)).toEqual({
+      kind: "image",
+      url: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    });
+    const vimeo = roomSlideVideoOf("vimeo:76979871:8272103f6e");
+    if (vimeo === null) throw new Error("vimeo");
+    expect(roomSlideVideoStillSource(vimeo)).toEqual({
+      kind: "oembed",
+      url: "https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F76979871%2F8272103f6e&width=1280",
+    });
+    const loom = roomSlideVideoOf("loom:0281766fa2d04bb788eaf19e65135184");
+    if (loom === null) throw new Error("loom");
+    expect(roomSlideVideoStillSource(loom)?.url).toBe(
+      "https://www.loom.com/v1/oembed?url=https%3A%2F%2Fwww.loom.com%2Fshare%2F0281766fa2d04bb788eaf19e65135184",
     );
   });
 

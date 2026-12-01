@@ -67,7 +67,7 @@ export function SlideThemeMenu({
         render={<Button size="sm" variant="ghost" aria-label={`Theme: ${name}`} data-slide-theme />}
       >
         <ThemeDot themeId={themeId} />
-        <span className="max-lg:hidden">{name}</span>
+        <span className="max-xl:hidden">{name}</span>
         <ChevronDownIcon />
       </PopoverTrigger>
       <PopoverPopup padding="compact" align="end" width="md">

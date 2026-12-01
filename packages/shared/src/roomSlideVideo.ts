@@ -132,27 +132,45 @@ export function roomSlideVideoFromAddress(text: string): RoomSlideVideo | null {
   return url.protocol === "https:" ? fileOf(url.href) : null;
 }
 
+/** Whether a video can play by itself when its slide appears: not Loom, which documents no way. */
+export const roomSlideVideoAutoplays = (video: RoomSlideVideo): boolean =>
+  video.provider !== "loom";
+
 /**
  * The player's address for a provider's video, always on the provider's privacy-friendly embed
  * host (youtube-nocookie.com, player.vimeo.com with dnt, loom.com); null for a file, which plays in
- * `<video>`.
+ * `<video>`. Browsers start a frame's video by itself only without sound, so autoplay is muted.
  */
 export function roomSlideVideoPlayer(video: RoomSlideVideo, autoplay: boolean): string | null {
   if (video.provider === "youtube") {
-    return `https://www.youtube-nocookie.com/embed/${video.id}?rel=0&playsinline=1${autoplay ? "&autoplay=1" : ""}`;
+    return `https://www.youtube-nocookie.com/embed/${video.id}?rel=0&playsinline=1${autoplay ? "&autoplay=1&mute=1" : ""}`;
   }
   if (video.provider === "vimeo") {
-    return `https://player.vimeo.com/video/${video.id}?dnt=1${video.hash === null ? "" : `&h=${video.hash}`}${autoplay ? "&autoplay=1" : ""}`;
+    return `https://player.vimeo.com/video/${video.id}?dnt=1${video.hash === null ? "" : `&h=${video.hash}`}${autoplay ? "&autoplay=1&muted=1" : ""}`;
   }
-  if (video.provider === "loom") {
-    return `https://www.loom.com/embed/${video.id}${autoplay ? "?autoplay=1" : ""}`;
-  }
+  if (video.provider === "loom") return `https://www.loom.com/embed/${video.id}`;
   return null;
 }
 
-/** A still picture of the video its provider offers at a fixed address; null where none does. */
-export function roomSlideVideoThumb(video: RoomSlideVideo): string | null {
-  return video.provider === "youtube" ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : null;
+/**
+ * Where the browser adding a video reads a still of it once, to keep with the board: YouTube's
+ * fixed picture address, or Vimeo's and Loom's oEmbed answer, which names one. All three let a
+ * page on another site read them. Null for a file, which has none.
+ */
+export function roomSlideVideoStillSource(
+  video: RoomSlideVideo,
+): { readonly kind: "image" | "oembed"; readonly url: string } | null {
+  const of = encodeURIComponent(video.url);
+  if (video.provider === "youtube") {
+    return { kind: "image", url: `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` };
+  }
+  if (video.provider === "vimeo") {
+    return { kind: "oembed", url: `https://vimeo.com/api/oembed.json?url=${of}&width=1280` };
+  }
+  if (video.provider === "loom") {
+    return { kind: "oembed", url: `https://www.loom.com/v1/oembed?url=${of}` };
+  }
+  return null;
 }
 
 /** What to call the video where there is no picture of it. */
@@ -173,24 +191,32 @@ export function roomSlideVideoLabel(video: RoomSlideVideo): string {
 const escapeText = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/** The video's address as shown on its poster: without `https://` and `www.`. */
+const shortAddress = (video: RoomSlideVideo) =>
+  video.url.replace(/^https:\/\/(www\.)?/, "").slice(0, 80);
+
 /**
  * A still of the video, for wherever a slide is drawn without Present (the editor, thumbnails, the
- * board, downloads): the provider's picture where it has one, else its name, under a play mark.
+ * board, downloads): `picture`, one of the board's own images, or else a plain poster naming the
+ * video, under a play mark. Never the provider's picture, so opening a board asks it nothing.
  */
-export function roomSlideVideoStill(video: RoomSlideVideo): string {
-  const thumb = roomSlideVideoThumb(video);
-  const picture =
-    thumb === null
+export function roomSlideVideoStill(video: RoomSlideVideo, picture: string | null = null): string {
+  const shown =
+    picture === null
       ? ""
-      : `<img src="${escapeText(thumb)}" alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;margin:0;object-fit:cover">`;
+      : `<img src="${escapeText(picture)}" alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;margin:0;object-fit:cover">`;
   const caption =
-    thumb === null
-      ? `<text x="480" y="392" text-anchor="middle" fill="#ffffff" fill-opacity="0.8" font-family="Arial,sans-serif" font-size="28">${escapeText(roomSlideVideoLabel(video))}</text>`
+    picture === null
+      ? `<text x="480" y="392" text-anchor="middle" fill="#ffffff" fill-opacity="0.8" font-family="Arial,sans-serif" font-size="28">${escapeText(roomSlideVideoLabel(video))}</text>${
+          video.provider === "file"
+            ? ""
+            : `<text x="480" y="432" text-anchor="middle" fill="#ffffff" fill-opacity="0.55" font-family="Arial,sans-serif" font-size="20">${escapeText(shortAddress(video))}</text>`
+        }`
       : "";
-  return `<div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div>${picture}<svg viewBox="0 0 960 540" aria-hidden="true" style="position:absolute;left:0;top:0;width:100%;height:100%"><circle cx="480" cy="270" r="64" fill="#000000" fill-opacity="0.6"/><path d="M458 234L514 270L458 306Z" fill="#ffffff"/>${caption}</svg>`;
+  return `<div style="position:absolute;left:0;top:0;width:100%;height:100%;background:#17141c"></div>${shown}<svg viewBox="0 0 960 540" aria-hidden="true" style="position:absolute;left:0;top:0;width:100%;height:100%"><circle cx="480" cy="270" r="64" fill="#000000" fill-opacity="0.6"/><path d="M458 234L514 270L458 306Z" fill="#ffffff"/>${caption}</svg>`;
 }
 
 /** A new video element for a slide, 16:9, with its still; the frame places it. */
-export function roomSlideVideoHtml(video: RoomSlideVideo): string {
-  return `<div data-tj-name="Video" ${ROOM_SLIDE_VIDEO_ATTR}="${escapeText(roomSlideVideoAttr(video))}" role="img" aria-label="Video" style="position:absolute;left:0px;top:0px;width:960px;height:540px;margin:0;overflow:hidden;border-radius:16px">${roomSlideVideoStill(video)}</div>`;
+export function roomSlideVideoHtml(video: RoomSlideVideo, picture: string | null = null): string {
+  return `<div data-tj-name="Video" ${ROOM_SLIDE_VIDEO_ATTR}="${escapeText(roomSlideVideoAttr(video))}" role="img" aria-label="Video" style="position:absolute;left:0px;top:0px;width:960px;height:540px;margin:0;overflow:hidden;border-radius:16px">${roomSlideVideoStill(video, picture)}</div>`;
 }

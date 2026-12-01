@@ -64,17 +64,19 @@ export function slideArranged(
 }
 
 /**
- * Where a new box `w` by `h` goes on a `width` by `height` slide: in the middle of the largest
- * area clear of `boxes` that holds it, with room around; null when none does. Boxes over nearly
- * all of the slide are its background. Stringified into the slide editor's frame.
+ * Where a new `w` by `h` box goes: the middle of the largest area clear of `boxes` that holds it,
+ * else shrunk (to `smallest` of its size at least, same shape) into the clear area that takes it
+ * largest; null when none does. Boxes over nearly all the slide are its background. Stringified.
  */
 export function slideFreeSpot(
   boxes: ReadonlyArray<SlideArrangeBox>,
   size: { readonly w: number; readonly h: number },
   slide: { readonly width: number; readonly height: number },
-): { x: number; y: number } | null {
+  smallest = 1,
+): { x: number; y: number; w: number; h: number } | null {
   const edge = 64;
   const gap = 32;
+  const least = Math.min(1, smallest);
   const solid = boxes
     .filter((box) => !(box.r - box.l >= slide.width * 0.9 && box.b - box.t >= slide.height * 0.9))
     .map((box) => ({ l: box.l - gap, t: box.t - gap, r: box.r + gap, b: box.b + gap }));
@@ -82,26 +84,35 @@ export function slideFreeSpot(
   const rights = [slide.width - edge, ...solid.map((box) => box.l)].filter(
     (x) => x <= slide.width - edge,
   );
-  let best: { l: number; t: number; r: number; b: number; area: number } | null = null;
+  let best: { l: number; t: number; r: number; b: number; area: number; scale: number } | null =
+    null;
   for (const l of lefts) {
     for (const r of rights) {
-      if (r - l < size.w) continue;
+      if (r - l < size.w * least) continue;
       const across = solid.filter((box) => box.l < r && box.r > l).toSorted((a, b) => a.t - b.t);
       let top = edge;
       const stops = [...across, { l, r, t: slide.height - edge, b: slide.height - edge }];
       for (const box of stops) {
         const bottom = Math.min(box.t, slide.height - edge);
         const area = (r - l) * (bottom - top);
-        if (bottom - top >= size.h && (best === null || area > best.area)) {
-          best = { l, t: top, r, b: bottom, area };
+        const scale = Math.min(1, (r - l) / size.w, (bottom - top) / size.h);
+        if (
+          scale >= least &&
+          (best === null || scale > best.scale || (scale === best.scale && area > best.area))
+        ) {
+          best = { l, t: top, r, b: bottom, area, scale };
         }
         top = Math.max(top, box.b);
       }
     }
   }
   if (best === null) return null;
+  const w = Math.floor(size.w * best.scale);
+  const h = Math.floor(size.h * best.scale);
   return {
-    x: Math.round(best.l + (best.r - best.l - size.w) / 2),
-    y: Math.round(best.t + (best.b - best.t - size.h) / 2),
+    x: Math.round(best.l + (best.r - best.l - w) / 2),
+    y: Math.round(best.t + (best.b - best.t - h) / 2),
+    w,
+    h,
   };
 }

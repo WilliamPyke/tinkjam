@@ -34,6 +34,26 @@ export interface EditingOutcome {
 const sameAt = (left: RoomEditingAt | undefined, right: RoomEditingAt | null) =>
   JSON.stringify(left ?? null) === JSON.stringify(right);
 
+/**
+ * The open page a request from `guestId` names, or null when the host no longer has it: a page
+ * that reopened its stream, whose editor says it left on the old one. That is dropped, not refused.
+ */
+export function editingPage<
+  Page extends { readonly id: string; readonly viewHash: string | null; readonly guestId: GuestId },
+>(
+  pages: Iterable<Page>,
+  stream: string,
+  guestId: GuestId,
+): Result.Result<Page | null, RoomFailure> {
+  for (const page of pages) {
+    if (page.id !== stream) continue;
+    return page.viewHash === null && page.guestId === guestId
+      ? Result.succeed(page)
+      : Result.fail(roomFailure("inactive"));
+  }
+  return Result.succeed(null);
+}
+
 /** Applies one request from the page `stream` of `guestId`, or says it came too fast. */
 export function editingRequest(
   live: RoomEditors,

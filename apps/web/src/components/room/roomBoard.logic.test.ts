@@ -219,6 +219,10 @@ describe("zoomBoardAt", () => {
     const down = steps(1.44, 1 / 1.2, 3).map((zoom) => Math.round(zoom * 100));
     expect(down).toEqual([120, 100, 83]);
     expect(zoomBoardStep(BOARD_MIN_ZOOM, 1 / 1.2)).toBe(BOARD_MIN_ZOOM);
+    for (const atHundred of [1, 1 - 1e-12, 1 + 1e-12, 0.999, 1.004]) {
+      expect(Math.round(zoomBoardStep(atHundred, 1.2) * 100)).toBe(120);
+      expect(Math.round(zoomBoardStep(atHundred, 1 / 1.2) * 100)).toBe(83);
+    }
   });
 
   it("pinches: zooms by the fingers' spread and keeps the point between them under them", () => {

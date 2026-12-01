@@ -1589,11 +1589,24 @@ export function slideEditPage(
     for (const el of added) {
       const f = frameOf(el);
       if (place === "centre") {
+        // A big thing may shrink to half its size to land clear rather than on top of others.
+        const kind = kindOf(el);
+        const shrinks = ["poll", "chart", "table", "video", "image"].includes(kind);
         const clear = freeSpot(
           corners.map((one) => ({ l: one.x, t: one.y, r: one.x + one.w, b: one.y + one.h })),
           { w: f.w, h: f.h },
           { width: W, height: H },
+          shrinks ? 0.5 : 1,
         );
+        const style = styleOf(el);
+        if (clear !== null && clear.w < f.w && style !== null) {
+          style.width = clear.w + "px";
+          if (style.height !== "" && style.height !== "auto") style.height = clear.h + "px";
+          blocks.resized(el);
+          media.relayout(el);
+          f.w = clear.w;
+          f.h = el instanceof HTMLElement ? el.offsetHeight : clear.h;
+        }
         let x = clear?.x ?? Math.round((W - f.w) / 2);
         let y = clear?.y ?? Math.round((H - f.h) / 2);
         if (clear === null) {
@@ -1632,7 +1645,12 @@ export function slideEditPage(
     const next = template.content.firstElementChild;
     if (!(next instanceof HTMLElement) || next.tagName !== "SECTION") return;
     strip(next);
-    const kept = selected.map((el) => ({ index: indexOf(el), tag: topOf(el).tagName }));
+    // A picture cropped or uncropped changes its tag, and stays the picture selected.
+    const kept = selected.map((el) => ({
+      index: indexOf(el),
+      tag: topOf(el).tagName,
+      image: kindOf(topOf(el)) === "image",
+    }));
     // Words being typed stay while the person types: their element goes into the new version in
     // its place, taking the other person's changes to its attributes but keeping its words.
     const typing = editing;
@@ -1690,7 +1708,10 @@ export function slideEditPage(
         kept
           .map(({ index }) => section.children[index])
           .filter(
-            (el, index): el is Element => el !== undefined && el.tagName === kept[index]?.tag,
+            (el, index): el is Element =>
+              el !== undefined &&
+              (el.tagName === kept[index]?.tag ||
+                (kept[index]?.image === true && kindOf(el) === "image")),
           ),
       ),
     ];

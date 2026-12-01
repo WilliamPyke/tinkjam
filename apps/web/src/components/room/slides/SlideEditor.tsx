@@ -19,6 +19,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
+import type { RoomSlideVideo } from "@t3tools/shared/roomSlideVideo";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -60,6 +61,7 @@ import { SlidePollTool, slidePollChange } from "./SlidePollDesign";
 import { SlideIconTool } from "./SlideIconTool";
 import { type SlideShapePick, SlideShapeTool } from "./SlideShapeTool";
 import { slideShapeKit } from "./slideShapes.logic";
+import { slideVideoStillFetch } from "./slideVideoStill";
 import { SlideVideoTool } from "./SlideVideoTool";
 import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
 import {
@@ -982,6 +984,20 @@ export function SlideEditor({
     post({ type: "insert", html, place: "centre" });
     frameRef.current?.focus();
   };
+  /** The video's still, read from its provider once and kept with the board like any image. */
+  const keepVideoStill =
+    uploadPicture === undefined
+      ? undefined
+      : async (video: RoomSlideVideo) => {
+          notify("Adding the video…");
+          const still = await slideVideoStillFetch(video);
+          const ready = still === null ? null : await prepareSlidePicture(still);
+          const kept =
+            ready === null || "problem" in ready ? null : await uploadPicture(ready.image);
+          window.clearTimeout(noticeTimerRef.current);
+          setNotice(null);
+          return kept === null || "problem" in kept ? null : kept.src;
+        };
   const tellView = useStableCallback((drawn: number) => {
     const frame = frameRef.current;
     if (frame === null) return;
@@ -1483,7 +1499,7 @@ export function SlideEditor({
           data-slide-editor
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 max-md:h-auto max-md:flex-wrap max-md:px-2 max-md:pt-1.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-64">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <Button
                 size="sm"
                 variant="ghost-muted"
@@ -1493,22 +1509,25 @@ export function SlideEditor({
                 }}
               >
                 <ArrowLeftIcon />
-                <span className="max-lg:sr-only">Back to board</span>
+                <span className="max-xl:sr-only">Back to board</span>
               </Button>
-              <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
+              <DialogPrimitive.Title
+                className="min-w-0 truncate text-sm font-semibold"
+                title={title.trim() || "Slides"}
+              >
                 {title.trim() || "Slides"}
               </DialogPrimitive.Title>
               <span
                 role="status"
-                className="flex shrink-0 text-xs text-muted-foreground lg:min-w-12"
+                className="flex shrink-0 text-xs text-muted-foreground xl:min-w-12"
                 data-slide-saved
               >
                 {unsaved ? (
-                  <CloudUploadIcon aria-hidden className="size-4 lg:hidden" />
+                  <CloudUploadIcon aria-hidden className="size-4 xl:hidden" />
                 ) : (
-                  <CloudCheckIcon aria-hidden className="size-4 lg:hidden" />
+                  <CloudCheckIcon aria-hidden className="size-4 xl:hidden" />
                 )}
-                <span className="max-lg:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
+                <span className="max-xl:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
               </span>
             </div>
             <SlideToolStrip
@@ -1662,6 +1681,7 @@ export function SlideEditor({
                         insertImage(html);
                         done();
                       }}
+                      keepStill={keepVideoStill}
                     />
                   ),
                 },

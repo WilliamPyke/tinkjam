@@ -13,8 +13,8 @@ interface SlideStripTool {
   readonly render: (done: () => void) => ReactNode;
 }
 
-/** The room a title in the top bar keeps before tools go into More. */
-const TITLE_ROOM = 96;
+/** The room a title in the top bar keeps before tools go into More; it truncates to this. */
+const TITLE_ROOM = 64;
 const MORE_WIDTH = 72;
 
 const px = (value: string) => Number.parseFloat(value) || 0;

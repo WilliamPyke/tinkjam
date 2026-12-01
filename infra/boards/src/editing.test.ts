@@ -13,6 +13,7 @@ import {
   editingEventFor,
   editingRequest,
   editingWithoutPerson,
+  editingPage,
   editingWithoutStream,
   streamsEditing,
   type RoomEditors,
@@ -108,6 +109,18 @@ describe("editing", () => {
     const viewOnly = editingWithoutPerson(live, bea.guestId);
     expect(viewOnly.decks).toEqual(["deck"]);
     expect([...streamsEditing(viewOnly.editors, "deck")]).toEqual([ada.stream]);
+  });
+
+  it("drops a message from a page the host no longer has, and refuses one from someone else's", () => {
+    const pages = [
+      { id: ada.stream, guestId: ada.guestId, viewHash: null },
+      { id: "looking-on", guestId: ada.guestId, viewHash: "view" },
+    ];
+    expect(Result.getOrThrow(editingPage(pages, ada.stream, ada.guestId))).toBe(pages[0]);
+    // A page that reopened its stream still sends the editor's last word on its old one.
+    expect(Result.getOrThrow(editingPage(pages, "reopened", ada.guestId))).toBeNull();
+    expect(Result.isFailure(editingPage(pages, ada.stream, bea.guestId))).toBe(true);
+    expect(Result.isFailure(editingPage(pages, "looking-on", ada.guestId))).toBe(true);
   });
 
   it("reads only small requests: a few selected elements, points on the slide", () => {

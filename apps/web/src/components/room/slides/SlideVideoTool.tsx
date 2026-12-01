@@ -7,12 +7,23 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { Tip } from "./SlideFields";
 import {
   ROOM_SLIDE_VIDEO_PROBLEM,
+  type RoomSlideVideo,
   roomSlideVideoFromAddress,
   roomSlideVideoHtml,
 } from "@t3tools/shared/roomSlideVideo";
 
-/** The top bar's Video tool: a YouTube, Vimeo or Loom link, or a video file's address. */
-export function SlideVideoTool({ onInsert }: { readonly onInsert: (html: string) => void }) {
+/**
+ * The top bar's Video tool: a YouTube, Vimeo or Loom link, or a video file's address. Its still is
+ * kept with the board where `keepStill` can, else the slide shows a plain poster.
+ */
+export function SlideVideoTool({
+  onInsert,
+  keepStill,
+}: {
+  readonly onInsert: (html: string) => void;
+  /** The board's own copy of the video's still, read once now; null when it has none. */
+  readonly keepStill?: ((video: RoomSlideVideo) => Promise<string | null>) | undefined;
+}) {
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -25,7 +36,8 @@ export function SlideVideoTool({ onInsert }: { readonly onInsert: (html: string)
     setOpen(false);
     setAddress("");
     setProblem(null);
-    onInsert(roomSlideVideoHtml(video));
+    if (keepStill === undefined) onInsert(roomSlideVideoHtml(video));
+    else void keepStill(video).then((still) => onInsert(roomSlideVideoHtml(video, still)));
   };
   return (
     <Popover

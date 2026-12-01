@@ -123,8 +123,10 @@ export function zoomBoardAt(view: BoardView, anchor: BoardPoint, factor: number)
 
 /** The zoom one press of a zoom button by `factor` goes to: 100% when it passes it, within the limits. */
 export function zoomBoardStep(zoom: number, factor: number): number {
-  const next = Math.min(BOARD_MAX_ZOOM, Math.max(BOARD_MIN_ZOOM, zoom * factor));
-  return (zoom < 1 && next > 1) || (zoom > 1 && next < 1) ? 1 : next;
+  // A zoom that shows as 100% is 100%: a view at 0.99999 must step past it, not onto it again.
+  const from = Math.round(zoom * 100) === 100 ? 1 : zoom;
+  const next = Math.min(BOARD_MAX_ZOOM, Math.max(BOARD_MIN_ZOOM, from * factor));
+  return (from < 1 && next > 1) || (from > 1 && next < 1) ? 1 : next;
 }
 
 /**

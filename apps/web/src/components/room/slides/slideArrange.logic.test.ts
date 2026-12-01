@@ -80,7 +80,12 @@ describe("slideFreeSpot", () => {
   });
 
   it("takes the middle of an empty slide, and looks past a background over all of it", () => {
-    expect(slideFreeSpot([], { w: 480, h: 320 }, slide)).toEqual({ x: 720, y: 380 });
+    expect(slideFreeSpot([], { w: 480, h: 320 }, slide)).toEqual({
+      x: 720,
+      y: 380,
+      w: 480,
+      h: 320,
+    });
     const background = [box(0, 0, 1920, 1080), box(100, 60, 400, 80)];
     const spot = slideFreeSpot(background, { w: 480, h: 320 }, slide);
     expect(clear(spot, { w: 480, h: 320 }, background.slice(1))).toBe(true);
@@ -88,5 +93,21 @@ describe("slideFreeSpot", () => {
 
   it("finds no spot when nothing fits clear of what is there", () => {
     expect(slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide)).toBeNull();
+    expect(slideFreeSpot([box(160, 90, 1600, 900)], { w: 480, h: 320 }, slide, 0.5)).toBeNull();
+  });
+
+  it("shrinks a big new element, keeping its shape, to fit the largest clear area", () => {
+    const titled = [box(128, 128, 1096, 34), box(1728, 128, 64, 64), box(128, 300, 1380, 144)];
+    const poll = { w: 960, h: 600 };
+    expect(slideFreeSpot(titled, poll, slide)).toBeNull();
+    const spot = slideFreeSpot(titled, poll, slide, 0.5);
+    expect(spot).not.toBeNull();
+    if (spot === null) return;
+    expect(spot.w).toBeLessThan(poll.w);
+    expect(spot.w).toBeGreaterThanOrEqual(poll.w / 2);
+    expect(spot.w / spot.h).toBeCloseTo(poll.w / poll.h, 1);
+    expect(clear(spot, spot, titled)).toBe(true);
+    // What fits whole is not shrunk.
+    expect(slideFreeSpot(titled.slice(0, 2), poll, slide, 0.5)).toMatchObject(poll);
   });
 });

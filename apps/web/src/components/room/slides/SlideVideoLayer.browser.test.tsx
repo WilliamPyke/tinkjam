@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../../test/render";
 
@@ -69,7 +70,7 @@ describe("SlideVideoLayer", () => {
       expect(frames).toHaveLength(1);
       const player = frames[0];
       expect(player?.getAttribute("src")).toBe(
-        "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1",
+        "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&autoplay=1&mute=1",
       );
       expect(player?.getAttribute("sandbox")).toBe(
         "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox",
@@ -88,5 +89,20 @@ describe("SlideVideoLayer", () => {
       expect(clip?.getAttribute("src")).toBe("https://example.invalid/clip.mp4");
       expect(clip?.hasAttribute("autoplay")).toBe(false);
     }
+  });
+
+  it("offers a way back to Present's keys while the player has them", async () => {
+    await using screen = await render(
+      <SlideVideoLayer body={slide(FILM)} step={0} style={{ width: 960, height: 540 }} />,
+      { router: false }, // A layer of Present, which has no routes.
+    );
+    const back = page.getByRole("button", {
+      name: "Click here or press Tab to use the arrow keys",
+    });
+    expect(back.query()).toBeNull();
+    screen.container.querySelector("iframe")!.focus();
+    await expect.element(back).toBeVisible();
+    await back.click();
+    await expect.element(back).not.toBeInTheDocument();
   });
 });

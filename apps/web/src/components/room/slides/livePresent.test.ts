@@ -1,7 +1,7 @@
-import type { GuestPresentRequest } from "@t3tools/contracts";
+import { type GuestPresentRequest, ROOM_POLL_LIMITS } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { presentSender, reactionLimiter } from "./livePresent";
+import { heldSender, presentSender, reactionLimiter } from "./livePresent";
 
 const presentAt = (step: number): GuestPresentRequest => ({
   type: "present",
@@ -47,5 +47,52 @@ describe("reactionLimiter", () => {
     expect(taken.at(-1)!.wait).toBeGreaterThan(1_700);
     expect(take(400).taken).toBe(false);
     expect(take(2_500)).toEqual({ taken: true, wait: 0 });
+  });
+});
+
+describe("heldSender", () => {
+  it("sends no more than the board takes, and the latest choice for each poll always goes", async () => {
+    vi.useFakeTimers();
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    const sent: Array<string> = [];
+    const send = heldSender<"ok">(ROOM_POLL_LIMITS.votes);
+    // Ten taps on one poll's options in under a second, then one on another poll.
+    const answers = Array.from({ length: 10 }, (_, option) => {
+      const answer = send("poll-a", async () => {
+        sent.push(`a${option}`);
+        return "ok";
+      });
+      vi.advanceTimersByTime(50);
+      return answer;
+    });
+    const other = send("poll-b", async () => {
+      sent.push("b0");
+      return "ok";
+    });
+    await vi.runAllTimersAsync();
+    // The first goes at once; the next for that poll waits for its answer, and only the latest
+    // waiting goes. Another poll's vote does not wait behind it.
+    expect(sent).toEqual(["a0", "b0", "a9"]);
+    expect(sent.length).toBeLessThanOrEqual(ROOM_POLL_LIMITS.votes.count);
+    expect(await Promise.all(answers)).toEqual(["ok", ...Array(8).fill("replaced"), "ok"]);
+    expect(await other).toBe("ok");
+  });
+
+  it("waits out the board's while before sending more than it takes", async () => {
+    vi.useFakeTimers();
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    const sent: Array<string> = [];
+    const send = heldSender<"ok">({ count: 2, windowMs: 1_000 });
+    const all = ["a", "b", "c", "d"].map((key) =>
+      send(key, async () => {
+        sent.push(key);
+        return "ok";
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(999);
+    expect(sent).toEqual(["a", "b"]);
+    await vi.runAllTimersAsync();
+    expect(sent).toEqual(["a", "b", "c", "d"]);
+    expect(await Promise.all(all)).toEqual(["ok", "ok", "ok", "ok"]);
   });
 });

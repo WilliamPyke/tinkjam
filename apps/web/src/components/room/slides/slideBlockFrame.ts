@@ -104,7 +104,8 @@ export function slideBlockFrame(
     const gap = 14 / host.scale();
     return {
       size,
-      row: { x: rect.left + rect.width / 2, y: rect.bottom + gap + size / 2 },
+      // At the left, clear of the size shown under the middle of whatever is selected.
+      row: { x: rect.left + size / 2, y: rect.bottom + gap + size / 2 },
       col: { x: rect.right + gap + size / 2, y: rect.top + rect.height / 2 },
     };
   };

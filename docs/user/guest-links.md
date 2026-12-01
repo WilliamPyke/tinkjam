@@ -449,11 +449,14 @@ after they are made:
 - **Icon** adds a line icon: search by name or by what it shows. Icons take the slide's text
   colour, or the one you pick in **Design**, and stay sharp at any size.
 - **Video** adds a YouTube, Vimeo or Loom video from its link, or a video file from its `.mp4` or
-  `.webm` address. On the board, in the editor and in downloads it shows as a picture; it plays
-  only in Present, where you click it to play, or turn on **Play when the slide appears** in
-  **Design**. It stops when the slide changes. People following a presentation each play the video
-  on their own screen, not in step with you. After playing a video, click the slide outside it
-  before using the arrow keys again.
+  `.webm` address. On the board, in the editor and in downloads it shows as a picture, kept with
+  the board when you add it (or a plain poster with its name), so nobody's browser contacts the
+  video site until someone presents. It plays only in Present, where you click it to play, or turn
+  on **Play when the slide appears** in **Design** (not for Loom); a video that starts by itself
+  plays without sound until you turn it up. It stops when the slide changes. People following a
+  presentation each play the video on their own screen, not in step with you. While the player
+  has the keyboard, Present's controls stay on screen; click **Click here or press Tab to use the
+  arrow keys** beside it to move between slides with the keys again.
 - **Table** adds a table of the rows and columns you pick. Click it, then click a cell: type to
   replace the cell, double-click or press Enter to edit it, Tab moves to the next cell (and adds a
   row after the last), and the arrow keys move between cells. Paste cells copied from Excel or
@@ -566,7 +569,9 @@ when the presentation ends.
 When a slide with a poll is shown, people following, including people on the view link, get its
 options to tap. Each page has one vote and can change it until you choose **Close voting**. You see
 the votes come in; **Show results** shows them to everyone. Following, **Ask a question** sends a
-question (up to 280 characters) to the presenter, and you can upvote other people's. Presenting,
+question (up to 280 characters) to the presenter, and you can upvote other people's. A
+question the presenter puts on screen shows above your poll, and the poll and your questions take
+turns in the same place: **Poll** brings the poll back. Presenting,
 **Questions** in the controls, and the presenter view, list them with the most upvoted first: mark
 one **Answered**, **Dismiss** it, or **Show on screen** to put it over the slide for everyone. A
 question shows the name of whoever asked, or "Guest" for someone on the view link. Votes and

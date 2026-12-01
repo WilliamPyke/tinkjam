@@ -119,7 +119,7 @@ describe("the slide clipboard", () => {
         '<svg data-tj-icon="check" viewBox="0 0 24 24"><path d="M1 1"></path><use href="#a"></use></svg>',
         '<div><img src="https://i.ytimg.com/vi/x/hqdefault.jpg" alt=""></div>',
         expect.stringMatching(
-          /^<div data-tj-video="youtube:dQw4w9WgXcQ" data-tj-autoplay="" role="img" aria-label="Launch film"><div style=[^>]*><\/div><img src="https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/hqdefault\.jpg"/,
+          /^<div data-tj-video="youtube:dQw4w9WgXcQ" data-tj-autoplay="" role="img" aria-label="Launch film"><div style=[^>]*><\/div><svg viewBox="0 0 960 540" aria-hidden="true"(?:(?!ytimg)[^])*$/,
         ),
         '<div><img src="https://a.example/p.png" alt="Team"></div>',
         '<div data-tj-crop="0.1 0 0.5 1"><img src="https://a.example/p.png" alt="Team"></div>',

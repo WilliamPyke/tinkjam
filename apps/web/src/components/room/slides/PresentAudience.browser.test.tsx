@@ -273,7 +273,13 @@ describe("Present's polls", () => {
         await page.viewport(viewport.width, viewport.height);
       },
     };
-    const vote = vi.fn(async () => "ok" as const);
+    const deferred = () => {
+      let resolve: (answer: "ok" | "failed") => void = () => {};
+      const promise = new Promise<"ok" | "failed">((done) => (resolve = done));
+      return { promise, resolve };
+    };
+    let answer = deferred();
+    const vote = vi.fn(() => answer.promise);
     const following = (state: RoomPoll) => (
       <SlidePresent
         slides={POLL_SLIDES}
@@ -298,6 +304,17 @@ describe("Present's polls", () => {
     await soup.click();
     expect(vote).toHaveBeenCalledWith("a", "p1", 1);
     await expect.element(soup).toHaveAttribute("aria-pressed", "true");
+    // Chosen at once, but not said to be a vote until the board took it.
+    await expect.element(poll.getByText("Sending your vote…")).toBeInTheDocument();
+    answer.resolve("ok");
+    await expect.element(poll.getByText(/^You voted/)).toBeInTheDocument();
+    answer = deferred();
+    await poll.getByRole("button", { name: /Salad/ }).click();
+    answer.resolve("failed");
+    await expect.element(poll.getByText(/did not go through/)).toBeInTheDocument();
+    await expect
+      .element(poll.getByRole("button", { name: /Salad/ }))
+      .toHaveAttribute("aria-pressed", "false");
     await screen.rerender(
       following(pollState({ mine: 1, votes: 2, shown: true, counts: [1, 1, 0] })),
     );
@@ -314,6 +331,114 @@ const question = (id: string, text: string, extra: Partial<RoomQuestion> = {}): 
   by: GuestId.make("bea"),
   votes: 0,
   ...extra,
+});
+
+describe("Present for someone following", () => {
+  /** Where the slide shows inside the stage: 16:9, as large as fits, in the middle. */
+  const slideBox = () => {
+    const stage = document.querySelector("[data-slide-stage]")!.getBoundingClientRect();
+    const scale = Math.min(stage.width / 1920, stage.height / 1080);
+    const width = 1920 * scale;
+    const height = 1080 * scale;
+    const left = stage.left + (stage.width - width) / 2;
+    const top = stage.top + (stage.height - height) / 2;
+    return { left, top, right: left + width, bottom: top + height };
+  };
+  const boxOf = (el: Element | null | undefined) => el?.getBoundingClientRect() ?? null;
+  const expectApart = (size: string, parts: Record<string, ReturnType<typeof slideBox> | null>) => {
+    const shown = Object.entries(parts).flatMap(([name, box]) =>
+      box === null ? [] : [{ name, box }],
+    );
+    for (const a of shown) {
+      expect(a.box.left, `${size}: ${a.name}`).toBeGreaterThanOrEqual(-0.5);
+      expect(a.box.right, `${size}: ${a.name}`).toBeLessThanOrEqual(window.innerWidth + 0.5);
+      expect(a.box.bottom, `${size}: ${a.name}`).toBeLessThanOrEqual(window.innerHeight + 0.5);
+      for (const b of shown) {
+        if (a === b) continue;
+        const over =
+          a.box.left < b.box.right - 0.5 &&
+          a.box.right > b.box.left + 0.5 &&
+          a.box.top < b.box.bottom - 0.5 &&
+          a.box.bottom > b.box.top + 0.5;
+        expect(over, `${size}: ${a.name} on ${b.name}`).toBe(false);
+      }
+    }
+  };
+
+  it("lays out the slide, the poll, the question on screen, questions and controls apart at any size", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: async () => {
+        await leaveFullScreen();
+        await page.viewport(viewport.width, viewport.height);
+      },
+    };
+    const audience = {
+      ...NO_AUDIENCE,
+      polls: [pollState()],
+      questions: [
+        question("q2", "Who owns pricing, and when do we decide it for the launch?", { votes: 2 }),
+        question("q1", "When does it ship?", { asked: true }),
+      ],
+      onScreen: "q2",
+    };
+    for (const [width, height] of [
+      [360, 640],
+      [390, 844],
+      [768, 1024],
+      [1440, 900],
+    ] as const) {
+      const size = `${width}x${height}`;
+      await leaveFullScreen();
+      await page.viewport(width, height);
+      await using _screen = await render(
+        <SlidePresent
+          slides={POLL_SLIDES}
+          slideId="a"
+          title="Pitch"
+          timeScale={0}
+          live={liveWith(ada("a"), { vote: async () => "ok", audience })}
+          onShow={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      const poll = page.getByRole("region", { name: "Poll: Lunch?" });
+      await expect.element(poll).toBeVisible();
+      const ask = page.getByRole("button", { name: "Questions (2)" });
+      const controls = () =>
+        boxOf(document.querySelector("[role='toolbar'][aria-label='Presenting']"));
+      const common = () => ({
+        slide: slideBox(),
+        live: boxOf(document.querySelector("[data-slide-present-live]")),
+        onScreen: boxOf(document.querySelector("[data-present-question-on-screen]")),
+        controls: controls(),
+      });
+      expect(common().onScreen, size).not.toBeNull();
+      expectApart(size, {
+        ...common(),
+        poll: boxOf(document.querySelector("[data-present-poll-vote]")),
+        ask: boxOf(ask.element()),
+      });
+
+      await ask.click();
+      const panel = page.getByRole("dialog", { name: "Ask a question" });
+      await expect.element(panel).toBeVisible();
+      expectApart(size, {
+        ...common(),
+        questions: boxOf(document.querySelector("[data-present-questions-ask]")),
+        pollButton: boxOf(page.getByRole("button", { name: "Poll", exact: true }).element()),
+      });
+
+      await page.getByRole("button", { name: "Poll", exact: true }).click();
+      await expect.element(poll).toBeVisible();
+      await poll.getByRole("button", { name: "Hide poll" }).click();
+      expectApart(size, {
+        ...common(),
+        pollButton: boxOf(page.getByRole("button", { name: "Poll", exact: true }).element()),
+        ask: boxOf(ask.element()),
+      });
+    }
+  });
 });
 
 describe("Present's questions", () => {
@@ -406,12 +531,16 @@ describe("Present's questions", () => {
     await panel.getByRole("button", { name: "Dismiss" }).last().click();
     expect(moderate).toHaveBeenLastCalledWith("q1", "dismiss");
 
+    const day = new Date(2026, 11, 1, 12);
+    vi.setSystemTime(day);
+    using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
     await userEvent.keyboard("{Escape}");
     const sheet = page.getByRole("dialog", { name: "End the presentation" });
     await sheet.getByRole("button", { name: "Copy questions" }).click();
     await expect.element(sheet.getByText("Copied")).toBeInTheDocument();
+    const today = day.toLocaleDateString(undefined, { dateStyle: "long" });
     expect(clipboard).toHaveBeenCalledWith(
-      "Questions from Pitch\n\n1. Is it free? (Guest, 2 upvotes)\n2. When does it ship? (Bea)",
+      `Questions from Pitch, ${today}\n\n1. Is it free? (Guest, 2 upvotes)\n2. When does it ship? (Bea, 0 upvotes)`,
     );
   });
 });

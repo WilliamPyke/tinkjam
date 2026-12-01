@@ -1,0 +1,113 @@
+import type { RoomPoll, RoomQuestion } from "@t3tools/contracts";
+import { ListChecksIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { Button } from "../../ui/button";
+import { PresentPollsVote } from "./PresentPoll";
+import { PresentQuestionCard, PresentQuestionsAsk } from "./PresentQuestions";
+import type { SlidePoll } from "./slidePoll.logic";
+
+/**
+ * Present for someone following: the slide, and beside it (below on a phone, at the side on a
+ * wide screen) their dock, so neither covers the other. Room is kept for the line at the top and
+ * the controls at the bottom. Without a dock the slide has the whole screen.
+ */
+export function PresentFollowerLayout({
+  stage,
+  dock,
+}: {
+  readonly stage: ReactNode;
+  readonly dock: ReactNode;
+}) {
+  return (
+    <div
+      className={
+        dock === null
+          ? "pointer-events-none absolute inset-0 flex flex-col"
+          : "pointer-events-none absolute inset-0 flex flex-col gap-2 pt-16 pb-20 lg:landscape:flex-row lg:landscape:gap-4 lg:landscape:pr-4"
+      }
+    >
+      <div className="pointer-events-auto relative min-h-0 min-w-0 flex-1">{stage}</div>
+      {dock}
+    </div>
+  );
+}
+
+/**
+ * The follower's own controls in one column: the question the presenter put on screen, then the
+ * poll or their questions (one at a time), then the buttons to switch. Each part is opaque.
+ */
+export function PresentFollowerDock({
+  polls,
+  onVote,
+  onScreen,
+  questions,
+  nameOf,
+  questionsOpen,
+  onQuestionsOpen,
+  onAsk,
+  onUpvote,
+}: {
+  readonly polls: ReadonlyArray<{ readonly poll: SlidePoll; readonly state: RoomPoll }>;
+  readonly onVote: (state: RoomPoll, option: number) => Promise<boolean | null>;
+  readonly onScreen: { readonly question: RoomQuestion; readonly name: string } | null;
+  readonly questions: ReadonlyArray<RoomQuestion>;
+  readonly nameOf: (question: RoomQuestion) => string;
+  readonly questionsOpen: boolean;
+  readonly onQuestionsOpen: (open: boolean) => void;
+  readonly onAsk: (text: string) => Promise<boolean>;
+  readonly onUpvote: (questionId: string, on: boolean) => Promise<boolean | null>;
+}) {
+  // Hidden for the polls it was hidden on; new ones on the next slide show again.
+  const [pollHidden, setPollHidden] = useState<string | null>(null);
+  const pollKey = polls.map(({ poll }) => poll.id).join("|");
+  const pollShown = polls.length > 0 && pollHidden !== pollKey && !questionsOpen;
+  const pollButton = polls.length > 0 && !pollShown;
+  return (
+    <div
+      className="pointer-events-none relative z-20 flex max-h-[62%] shrink-0 flex-col items-center gap-2 px-3 lg:landscape:max-h-none lg:landscape:w-[22rem] lg:landscape:justify-end lg:landscape:px-0"
+      data-present-follower-dock
+    >
+      <div className="pointer-events-auto flex min-h-0 w-full max-w-md flex-col gap-2">
+        {onScreen === null ? null : (
+          <PresentQuestionCard question={onScreen.question} name={onScreen.name} />
+        )}
+        {pollShown ? (
+          <PresentPollsVote polls={polls} onVote={onVote} onHide={() => setPollHidden(pollKey)} />
+        ) : null}
+        {questionsOpen ? (
+          <PresentQuestionsAsk
+            questions={questions}
+            nameOf={nameOf}
+            onAsk={onAsk}
+            onUpvote={onUpvote}
+            onClose={() => onQuestionsOpen(false)}
+          />
+        ) : null}
+        {pollButton || !questionsOpen ? (
+          <div className="flex shrink-0 justify-center gap-2">
+            {pollButton ? (
+              <Button
+                size="sm"
+                variant="overlay"
+                onClick={() => {
+                  setPollHidden(null);
+                  onQuestionsOpen(false);
+                }}
+              >
+                <ListChecksIcon />
+                Poll
+              </Button>
+            ) : null}
+            {questionsOpen ? null : (
+              <Button size="sm" variant="overlay" onClick={() => onQuestionsOpen(true)}>
+                <MessageCircleQuestionIcon />
+                {questions.length === 0 ? "Ask a question" : `Questions (${questions.length})`}
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import type { RoomPoll } from "@t3tools/contracts";
-import { ChevronDownIcon, ListChecksIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -24,8 +24,13 @@ export interface PresentPollLink {
         readonly closed: boolean;
       }) => void)
     | undefined;
+  /** Whether the board took the vote; "replaced" when a later choice went instead. */
   readonly vote?:
-    | ((slideId: string, pollId: string, option: number) => Promise<"ok" | "taken" | "failed">)
+    | ((
+        slideId: string,
+        pollId: string,
+        option: number,
+      ) => Promise<"ok" | "taken" | "failed" | "replaced">)
     | undefined;
 }
 
@@ -218,56 +223,44 @@ export function PresentPollsHost({
 
 /**
  * The polls on the slide the presenter shows, for someone following: large options to tap, one
- * vote that can change while voting is open, and the results once the presenter shows them.
+ * vote that can change while voting is open, and the results once the presenter shows them. Laid
+ * out by the follower's dock, which holds it.
  */
 export function PresentPollsVote({
   polls,
   onVote,
+  onHide,
 }: {
   readonly polls: ReadonlyArray<{ readonly poll: SlidePoll; readonly state: RoomPoll }>;
-  /** Whether the board took the vote. */
-  readonly onVote: (state: RoomPoll, option: number) => Promise<boolean>;
+  /** Whether the board took the vote; null when a later choice went in its place. */
+  readonly onVote: (state: RoomPoll, option: number) => Promise<boolean | null>;
+  readonly onHide: () => void;
 }) {
-  const [hidden, setHidden] = useState<string | null>(null);
-  // A vote shows as chosen at once, and goes back if the board did not take it.
-  const [picked, setPicked] = useState<ReadonlyMap<string, number>>(new Map());
+  // A choice shows at once as sending, until the board takes it; it goes back if it did not.
+  const [picked, setPicked] = useState<
+    ReadonlyMap<string, { readonly option: number; readonly is: "sending" | "taken" | "failed" }>
+  >(new Map());
   const vote = (state: RoomPoll, option: number) => {
-    setPicked((now) => new Map(now).set(state.pollId, option));
+    setPicked((now) => new Map(now).set(state.pollId, { option, is: "sending" }));
     void onVote(state, option).then((taken) => {
-      if (taken) return;
+      if (taken === null) return;
       setPicked((now) => {
-        const next = new Map(now);
-        next.delete(state.pollId);
-        return next;
+        const mine = now.get(state.pollId);
+        if (mine === undefined || mine.option !== option || mine.is !== "sending") return now;
+        return new Map(now).set(state.pollId, { option, is: taken ? "taken" : "failed" });
       });
     });
   };
-  const shownKey = polls.map(({ poll }) => poll.id).join("|");
   if (polls.length === 0) return null;
-  if (hidden === shownKey) {
-    return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-20 z-20 flex justify-center px-4">
-        <Button
-          size="sm"
-          variant="overlay"
-          className="pointer-events-auto"
-          onClick={() => setHidden(null)}
-        >
-          <ListChecksIcon />
-          Poll
-        </Button>
-      </div>
-    );
-  }
   return (
-    <div
-      className="pointer-events-none absolute inset-x-0 bottom-20 z-20 flex justify-center px-4"
-      data-present-poll-vote
-    >
-      <div className="pointer-events-auto flex max-h-[calc(100dvh-8rem)] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-xl bg-black/85 p-3 text-white shadow-lg ring-1 ring-white/15">
+    <div className="flex min-h-0 w-full flex-col" data-present-poll-vote>
+      <div className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-xl bg-black p-3 text-white shadow-lg ring-1 ring-white/15">
         {polls.map(({ poll, state: told }) => {
           const choice = picked.get(poll.id);
-          const state = choice === undefined || told.closed ? told : { ...told, mine: choice };
+          const state =
+            choice === undefined || choice.is === "failed" || told.closed
+              ? told
+              : { ...told, mine: choice.option };
           return (
             <section
               key={poll.id}
@@ -276,12 +269,7 @@ export function PresentPollsVote({
             >
               <header className="flex items-start gap-2">
                 <h2 className="min-w-0 flex-1 text-base font-medium">{poll.question || "Poll"}</h2>
-                <Button
-                  size="icon-sm"
-                  variant="overlay"
-                  aria-label="Hide poll"
-                  onClick={() => setHidden(shownKey)}
-                >
+                <Button size="icon-sm" variant="overlay" aria-label="Hide poll" onClick={onHide}>
                   <ChevronDownIcon />
                 </Button>
               </header>
@@ -294,9 +282,13 @@ export function PresentPollsVote({
               <p className="text-xs text-white/60" role="status">
                 {state.closed
                   ? "Voting is closed."
-                  : state.mine === undefined
-                    ? "Tap an option to vote."
-                    : "You voted. Tap another option to change your vote."}
+                  : choice?.is === "sending"
+                    ? "Sending your vote…"
+                    : choice?.is === "failed"
+                      ? "Your vote did not go through. Tap an option to try again."
+                      : state.mine === undefined
+                        ? "Tap an option to vote."
+                        : "You voted. Tap another option to change your vote."}
               </p>
             </section>
           );

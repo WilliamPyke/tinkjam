@@ -577,14 +577,13 @@ describe("SlideEditor", () => {
           };
         })
         .filter((each) => each.right - each.left > 1 && each.bottom - each.top > 1);
-      // "Saving…" is wider than "Saved": the place for it holds either.
+      // Below 1280px wide "Saved" is a mark, the same width as "Saving…".
       const saved = header.querySelector("[data-slide-saved]")!;
       const room = saved.parentElement!.getBoundingClientRect();
       expect(saved.getBoundingClientRect().right, `${width}: saved`).toBeLessThanOrEqual(
         room.right,
       );
-      if (width >= 1024) expect(saved.getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
-      else expect(saved.getBoundingClientRect().width).toBeLessThan(24);
+      expect(saved.getBoundingClientRect().width).toBeLessThan(24);
       for (const a of shown) {
         expect(a.right, `${width}: ${a.name}`).toBeLessThanOrEqual(width);
         for (const b of shown) {
@@ -617,13 +616,16 @@ describe("SlideEditor", () => {
       "Icon",
       "Video",
     ];
-    for (const width of [1440, 1100, 900, 800]) {
+    const long = "Quarterly product review for the leadership offsite, second draft with notes";
+    for (const [width, title] of [1440, 1280, 1100, 900, 800].flatMap((each) =>
+      ["Pitch", long].map((name) => [each, name] as const),
+    )) {
       await page.viewport(width, 900);
       await using _screen = await render(
         editor({
           onExport: vi.fn(),
           history: {} as SlideEditorProps["history"],
-          title: "Quarterly product review",
+          title,
         }),
       );
       const header = document.querySelector<HTMLElement>("[data-slide-editor] header")!;
@@ -651,12 +653,21 @@ describe("SlideEditor", () => {
           expect(document.querySelector("[data-slide-tools-overflow]")).toBeNull(),
         );
       }
-      if (width >= 1440) expect(inStrip, `${width}`).toEqual(tools);
+      // The title gives way, down to a little, before tools go into More.
+      if (width >= 1440) expect(inStrip, `${width} ${title}`).toEqual(tools);
+      if (width >= 1100 && title === "Pitch") {
+        expect(inStrip, `${width} ${title}`).toEqual(expect.arrayContaining(tools.slice(0, 7)));
+      }
       expect(inStrip.length, `${width}`).toBeGreaterThan(0);
+      expect(header.querySelector("h2")?.getAttribute("title")).toBe(title);
       for (const name of ["Back to board", "Present", "Done", "Download"]) {
         await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
       }
-      expect(header.querySelector("h2")?.getBoundingClientRect().width ?? 0).toBeGreaterThan(40);
+      const heading = header.querySelector("h2")!;
+      expect(
+        heading.scrollWidth <= heading.clientWidth || heading.getBoundingClientRect().width > 40,
+        `${width} ${title}`,
+      ).toBe(true);
       const shown = [...header.querySelectorAll<HTMLElement>("button, h2, [role='status']")]
         .map((el) => ({ name: el.ariaLabel ?? el.textContent, rect: el.getBoundingClientRect() }))
         .filter(({ rect }) => rect.width > 1 && rect.height > 1);
@@ -1711,8 +1722,21 @@ describe("SlideEditor rail", () => {
       const zoom = page.getByRole("slider", { name: "Zoom" });
       await expect.element(zoom).toBeVisible();
       await userEvent.click(zoom);
-      await userEvent.click(page.getByRole("button", { name: "Done cropping" }));
-      await expect.element(page.getByRole("button", { name: "Reset crop" })).toBeVisible();
+      // Enter keeps the crop and Escape drops it, from the Zoom slider too.
+      await expect.element(zoom).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      const reset = page.getByRole("button", { name: "Reset crop" });
+      await expect.element(reset).toBeVisible();
+      await userEvent.click(crop);
+      await userEvent.click(zoom);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(reset).toBeVisible();
+      // Undo and Redo keep the picture selected, with its crop settings, though it changed shape.
+      await userEvent.click(page.getByRole("button", { name: "Undo" }));
+      await expect.element(crop).toBeVisible();
+      await expect.element(reset).not.toBeInTheDocument();
+      await userEvent.click(page.getByRole("button", { name: "Redo" }));
+      await expect.element(reset).toBeVisible();
       await userEvent.fill(
         page.getByRole("textbox", { name: "Describe this image" }),
         "Our team at the launch",
@@ -1759,8 +1783,17 @@ describe("SlideEditor rail", () => {
 
   it("adds an icon from the picker and a video from its link, with the video's settings", async () => {
     const onWrite = vi.fn();
+    const still = await new Promise<Blob>((resolve) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 360;
+      canvas.toBlob((blob) => resolve(blob!), "image/jpeg");
+    });
+    using fetched = vi.spyOn(window, "fetch").mockImplementation(async () => new Response(still));
+    const kept = "https://boards.example.com/api/boards/pictures/share-one/still";
+    const uploadPicture = vi.fn().mockResolvedValue({ src: kept });
     await using _viewport = await desktop();
-    await using _screen = await render(editor({ onWrite }));
+    await using _screen = await render(editor({ onWrite, uploadPicture }));
     await userEvent.click(page.getByRole("button", { name: "Icon", exact: true }));
     await userEvent.fill(page.getByRole("textbox", { name: "Search icons" }), "launch");
     await userEvent.click(page.getByRole("button", { name: "rocket", exact: true }));
@@ -1780,5 +1813,12 @@ describe("SlideEditor rail", () => {
     expect(video?.getAttribute("data-tj-video")).toBe("youtube:dQw4w9WgXcQ");
     expect(video?.hasAttribute("data-tj-autoplay")).toBe(true);
     expect(saved.querySelector("iframe")).toBeNull();
+    // Its still was read from YouTube once, as it was added, and is the board's own image now.
+    expect(fetched).toHaveBeenCalledWith(
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(uploadPicture).toHaveBeenCalledTimes(1);
+    expect(video?.querySelector("img")?.getAttribute("src")).toBe(kept);
   });
 });

@@ -25,21 +25,20 @@ export function presentKeptResults(
   });
 }
 
-/** The questions as plain text, most upvoted first, each with who asked. */
+/** The questions as plain text, most upvoted first, each with who asked and its upvotes. */
 export const presentQuestionsText = (
   title: string,
   questions: ReadonlyArray<RoomQuestion>,
   nameOf: (question: RoomQuestion) => string,
+  on: Date,
 ) =>
   [
-    `Questions from ${title}`,
+    `Questions from ${title}, ${on.toLocaleDateString(undefined, { dateStyle: "long" })}`,
     "",
     ...questions.map(
       (question, at) =>
-        `${at + 1}. ${question.text} (${nameOf(question)}${
-          question.votes === 0
-            ? ""
-            : `, ${question.votes === 1 ? "1 upvote" : `${question.votes} upvotes`}`
+        `${at + 1}. ${question.text} (${nameOf(question)}, ${
+          question.votes === 1 ? "1 upvote" : `${question.votes} upvotes`
         }${question.answered === true ? ", answered" : ""})`,
     ),
   ].join("\n");
