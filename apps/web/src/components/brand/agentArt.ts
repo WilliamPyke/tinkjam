@@ -1,6 +1,6 @@
 import claudeIcon from "./agents/claude-icon.svg";
 import cursorIcon from "./agents/cursor-icon.svg";
-import grokIcon from "./agents/grok-icon.svg";
+import geminiIcon from "./agents/gemini-icon.png";
 import openaiIcon from "./agents/openai-icon.svg";
 
 export interface ArtAgent {
@@ -13,8 +13,9 @@ export interface ArtAgent {
 export const ART_AGENTS: ReadonlyArray<ArtAgent> = [
   { driver: "claudeAgent", name: "Claude", icon: claudeIcon },
   { driver: "codex", name: "Codex", icon: openaiIcon },
-  { driver: "grok", name: "Grok", icon: grokIcon },
-  { driver: "cursor", name: "Cursor", icon: cursorIcon },
+  // Grok carries the mark that was Cursor's.
+  { driver: "grok", name: "Grok", icon: cursorIcon },
+  { driver: "antigravity", name: "Gemini", icon: geminiIcon },
 ];
 
 export const artAgentFor = (driver: string): ArtAgent | null =>

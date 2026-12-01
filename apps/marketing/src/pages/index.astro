@@ -10,8 +10,8 @@ import { APP_URL, SAMPLE_BOARDS } from "../lib/site";
 const agents = [
   { name: "Claude", icon: "/agents/claude-icon.svg", mono: false },
   { name: "Codex", icon: "/agents/openai-icon.svg", mono: true },
-  { name: "Grok", icon: "/agents/grok-icon.svg", mono: true },
-  { name: "Cursor", icon: "/agents/cursor-icon.svg", mono: true },
+  { name: "Grok", icon: "/agents/cursor-icon.svg", mono: true },
+  { name: "Gemini", icon: "/agents/gemini-icon.png", mono: false },
 ];
 const faces = [
   { initial: "P", color: "var(--forest)" },
@@ -320,7 +320,7 @@ const samples = SAMPLE_BOARDS.map((board) => ({
       </div>
       <h2>bring your own agent</h2>
       <p>
-        Connect Claude, Codex, Grok or Cursor from your own computer, on your own account. Nothing
+        Connect Claude, Codex, Grok or Gemini from your own computer, on your own account. Nothing
         goes to it until you send it.
       </p>
     </div>
