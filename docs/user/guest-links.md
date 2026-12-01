@@ -558,8 +558,11 @@ Named versions are kept until you delete them, up to 20 a deck; others thin out 
 then one a day for a month. Choose a version to step through it. **Restore this version** makes
 the deck look like that again for everyone: slides added since are deleted, slides deleted since
 come back, and the order is that version's. A slide someone else added since stays at the end,
-since only whoever added a slide can delete it. History keeps the deck as it was before, so you
-can restore that to undo. **Copy as a new deck** puts the version beside the deck as a section of
+since only whoever added a slide can delete it. The restore wins over changes anyone made to the
+deck before it, including changes still on their way from someone who was offline: anyone with
+the deck open who had changes not yet saved is told who restored it and that those changes were
+not kept. History keeps the deck as it was before, so you can restore that to undo. **Copy as a
+new deck** puts the version beside the deck as a section of
 its own instead. Only people who can change the board can open History. A copy of the board starts
 with no history, and deleting the board deletes it. Boards hosted on someone's computer have no
 History.

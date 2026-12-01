@@ -357,6 +357,20 @@ export const RoomSlideAnchor = Schema.Struct({
   ),
 });
 export type RoomSlideAnchor = typeof RoomSlideAnchor.Type;
+
+/**
+ * The last restore of a deck's version that put this slide back: its number on the board, higher
+ * with each restore, and who restored it (absent: the owner). A slide's page made before it
+ * (`artifact.write`'s `against`) is refused, so a restore wins over every save made without it.
+ */
+export const RoomSlideRestore = Schema.Struct({
+  n: NonNegativeInt,
+  guestId: Schema.optional(GuestId),
+});
+export type RoomSlideRestore = typeof RoomSlideRestore.Type;
+/** How a cloud board answers a slide's page made before the deck's latest restore. */
+export const ROOM_SLIDE_RESTORED_STATUS = 412;
+
 export const ROOM_ARTIFACT_MAX_LENGTH = 16_000;
 export const ROOM_BOARD_MAX_ARTIFACTS = 24;
 /** A slide's page may be longer than another artifact's, for a table or a lot of text. */
@@ -837,6 +851,8 @@ export const RoomBoardNote = Schema.Struct({
    * is added, never after. A card whose page is a slide is one without it.
    */
   slide: Schema.optional(Schema.Literal(true)),
+  /** A slide a deck's restore put back. No board change sets it; it stays when the slide changes. */
+  restored: Schema.optional(RoomSlideRestore),
   /** What an agent wrote into an artifact. No board change sets it. */
   artifact: Schema.optional(RoomArtifactContent),
   /**
@@ -1351,6 +1367,11 @@ export const RoomBoardChange = Schema.Union([
     type: Schema.Literal("artifact.write"),
     noteId: RoomBoardNote.fields.id,
     body: RoomArtifactBody,
+    /**
+     * The slide's `restored.n` the page was made from; absent: 0. A cloud board refuses it with
+     * `ROOM_SLIDE_RESTORED_STATUS` when the slide was restored since. A machine ignores it.
+     */
+    against: Schema.optional(NonNegativeInt),
   }),
   /**
    * Gives the empty artifact `noteId`, or a view, artifact `fromNoteId`'s version as its own, as it

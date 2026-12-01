@@ -30,6 +30,7 @@ import {
   type RoomBoardChange,
   type RoomBoardChangesRequest,
   RoomBoardChangesResult,
+  ROOM_SLIDE_RESTORED_STATUS,
   RoomCodePatch,
   type RoomCodePatchScope,
   type RoomBoardNote,
@@ -333,13 +334,14 @@ const boardChangeRetry = (tries: number, signal: AbortSignal) =>
 /**
  * Sends one change to the room's board; resolves to whether it was taken. A host down or busy gets
  * it again until it answers, unless `retry` says a newer change replaced it, which counts as taken.
- * The board's queue keeps later changes to the card behind it. A refusal, or leaving or ending the
- * board, resolves false at once.
+ * The board's queue keeps later changes to the card behind it. A refusal (`restored` hears of one
+ * for a page made before a restore), or leaving or ending the board, resolves false at once.
  */
 export async function postBoardChange(
   endpoint: GuestShareEndpoint,
   change: RoomBoardChange,
   retry?: () => boolean,
+  restored?: () => void,
 ): Promise<boolean> {
   let settle: (() => void) | null = null;
   const controller = boardChangeRetryController(endpoint.shareId);
@@ -356,6 +358,7 @@ export async function postBoardChange(
       const status = await sendBoardChange(endpoint, change, { signal: controller.signal }, seq);
       if (controller.signal.aborted) return false;
       if (boardChangeTaken(status)) return true;
+      if (status === ROOM_SLIDE_RESTORED_STATUS) restored?.();
       if (!boardChangeFailureIsTemporary(status)) return false;
       // A toggle sent twice would undo itself, and a failed answer does not say it did not land.
       if (change.type === "note.react" || change.type === "artifact.restore") {
@@ -1243,7 +1246,9 @@ function GuestThreadSession({
                 showRoomConversation();
               }}
               onChange={
-                viewOnly ? undefined : (change, retry) => postBoardChange(endpoint, change, retry)
+                viewOnly
+                  ? undefined
+                  : (change, retry, restored) => postBoardChange(endpoint, change, retry, restored)
               }
               onChangeAsPageCloses={
                 viewOnly

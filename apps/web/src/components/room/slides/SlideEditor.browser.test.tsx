@@ -11,6 +11,7 @@ import type { LiveEditLink } from "./liveEditing";
 import { SLIDE_CLIP_MIME, slideClipWrite } from "./slideClipboard.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
+import { SLIDE_RESTORED_SINCE } from "./slideHistory.logic";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
 import { slideFurnitureOf } from "./slideFurniture.logic";
 import { slideCustomTheme, slideThemeOf } from "./slideTheme.logic";
@@ -925,6 +926,150 @@ describe("SlideEditor", () => {
     expect(onWrite.mock.calls.length).toBe(writes);
   });
 
+  it("gives way to a restore someone else made: unsaved changes go, and the next save follows it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    const restored = { n: 1, by: "Ada" };
+    const old = FILLED.replace(">Subtitle<", ">Old subtitle<");
+    await screen.rerender(
+      editor({
+        onWrite,
+        slides: [
+          { ...deck[0]!, body: old, restored },
+          { ...deck[1]!, restored },
+        ],
+      }),
+    );
+    await expect
+      .element(
+        page.getByText(
+          "Ada restored an earlier version of this deck. Your last changes were not kept.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(onWrite).not.toHaveBeenCalled();
+    await selectTitle();
+    const x = page.getByRole("textbox", { name: "X" });
+    await userEvent.fill(x, "300");
+    await userEvent.keyboard("{Enter}");
+    await done();
+    expect(onWrite).toHaveBeenCalledOnce();
+    expect(onWrite).toHaveBeenCalledWith("one", expect.any(String), 1);
+    const saved = lastSaved(onWrite);
+    const title = saved.querySelector<HTMLElement>("section > h1");
+    expect(title?.style.left).toBe("300px");
+    expect(title?.style.fontWeight).not.toBe("700");
+    expect(saved.querySelector("section > p")?.textContent).toBe("Old subtitle");
+  });
+
+  it("ends the typing when a restore comes, and keeps none of the words", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Saving…")).not.toBeInTheDocument();
+    await userEvent.keyboard("Ours");
+    await expect.element(page.getByText("Saving…")).toBeVisible();
+    const restored = { n: 1, by: "Ada" };
+    await screen.rerender(
+      editor({
+        onWrite,
+        slides: [
+          { ...deck[0]!, restored },
+          { ...deck[1]!, restored },
+        ],
+      }),
+    );
+    await expect
+      .element(
+        page.getByText(
+          "Ada restored an earlier version of this deck. Your last changes were not kept.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    await selectTitle();
+    expect(onWrite).not.toHaveBeenCalled();
+  });
+
+  it("says a save the board refused as made before a restore was not kept, and does not send it again", async () => {
+    const onWrite = vi.fn(async () => SLIDE_RESTORED_SINCE);
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await done();
+    await expect
+      .element(
+        page.getByText(
+          "This deck was restored to an earlier version. Your last changes were not kept.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    expect(onWrite).toHaveBeenCalledOnce();
+  });
+
+  it("restores only once the board answered this person's last save", async () => {
+    let answer = (_taken: boolean) => {};
+    const onWrite = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const at = "2026-11-30T09:00:00.000Z";
+    const restore = vi.fn(async () => ({ value: { changed: 1, added: 0, removed: 0, kept: 0 } }));
+    const history = {
+      list: async () => ({
+        value: { versions: [{ id: "v1", at, name: "Before", by: [], slides: 2 }] },
+      }),
+      version: async () => ({
+        value: {
+          id: "v1",
+          at,
+          slides: [{ id: "one", body: FILLED.replace("Big title", "Old title") }, deck[1]!],
+        },
+      }),
+      save: async () => ({ problem: "Not here" }),
+      restore,
+      copy: async () => ({ problem: "Not here" }),
+      forget: async () => ({ problem: "Not here" }),
+    } as unknown as SlideEditorProps["history"];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, history }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "History" }));
+    expect(onWrite).toHaveBeenCalledOnce();
+    (page.getByRole("button", { name: /^Before/ }).element() as HTMLButtonElement).click();
+    await userEvent.click(page.getByRole("button", { name: "Restore this version" }));
+    await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }));
+    expect(restore).not.toHaveBeenCalled();
+    answer(true);
+    await expect.element(page.getByText(/^Restored\./)).toBeVisible();
+    expect(restore).toHaveBeenCalledOnce();
+  });
+
+  it("opens the nearest slide left when the open one is gone", async () => {
+    const onOpen = vi.fn();
+    const three = [...deck, { id: "three", body: newBoardSlide(), removable: true }];
+    await using _viewport = await desktop();
+    await using screen = await render(editor({ onOpen, slides: three, slideId: "two" }));
+    await screen.rerender(editor({ onOpen, slides: [three[0]!, three[2]!], slideId: "two" }));
+    expect(onOpen).toHaveBeenCalledWith("three");
+  });
+
   it("fits every part of the side panel in its width, and keeps a table's controls above Layers", async () => {
     await using _viewport = await desktop();
     const crowded = FILLED.replace(
@@ -1276,7 +1421,7 @@ describe("SlideEditor rail", () => {
     await userEvent.keyboard("{Control>}a{/Control}");
     await expect.element(sorter.getByText("2 of 2 selected")).toBeVisible();
     await userEvent.click(sorter.getByRole("button", { name: "Skip when presenting" }));
-    expect(onWrite).toHaveBeenCalledWith("two", expect.stringContaining("data-tj-skip"));
+    expect(onWrite).toHaveBeenCalledWith("two", expect.stringContaining("data-tj-skip"), 0);
     await userEvent.click(sorter.getByRole("button", { name: "Back to slide" }));
     await expect.element(sorter).not.toBeInTheDocument();
     await done();

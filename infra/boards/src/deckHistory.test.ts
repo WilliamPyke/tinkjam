@@ -8,7 +8,9 @@ import {
   CLOUD_DECK_VERSION_ROUTE,
   GuestId,
   GuestShareId,
+  GuestStreamEvent,
   ROOM_LOOSE_DECK,
+  ROOM_SLIDE_RESTORED_STATUS,
   ThreadId,
   type CloudDeckHistory,
   type CloudDeckRestoreResult,
@@ -22,6 +24,7 @@ import {
   boardSlideBody,
 } from "@t3tools/shared/roomSlides";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { checkAccess } from "./access.ts";
@@ -41,7 +44,14 @@ import {
 } from "./deckHistory.ts";
 import { deckHistoryRoute, type DeckHistoryHost } from "./deckHistoryRoutes.ts";
 import { copyDeck, restoreDeck } from "./deckRestore.ts";
-import { changeBoard, createRoom, joinRoom, type CloudRoom } from "./room.ts";
+import {
+  changeBoard,
+  createRoom,
+  joinRoom,
+  openingEvents,
+  sseFrame,
+  type CloudRoom,
+} from "./room.ts";
 
 const NOW = "2026-12-01T10:00:00.000Z";
 const T0 = Date.parse(NOW);
@@ -145,6 +155,10 @@ const deckRoom = (): CloudRoom => {
   ]);
 };
 
+const decodeEvent = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)),
+);
+
 const boardOf = (room: CloudRoom): RoomBoard => room.board ?? EMPTY_ROOM_BOARD;
 const order = (room: CloudRoom) =>
   boardSectionDeck(boardOf(room), "plan")?.slides.map((slide) => slide.id) ?? [];
@@ -156,6 +170,13 @@ const write = (id: string, title: string): RoomBoardChange => ({
   type: "artifact.write",
   noteId: id,
   body: page(title),
+});
+
+const written = (id: string, title: string, against: number): RoomBoardChange => ({
+  type: "artifact.write",
+  noteId: id,
+  body: page(title),
+  against,
 });
 
 const entry = (id: string, at: string, name?: string): DeckVersionEntry => ({
@@ -386,6 +407,72 @@ describe("deck history", () => {
     expect(order(back.room)).toEqual(["a", "b", "c"]);
     const gone = restoreDeck(start, maker, "nowhere", version, NOW, () => "x");
     expect(Result.isFailure(gone)).toBe(true);
+  });
+
+  it("stamps each restore on its slides, and refuses a page made before the latest", () => {
+    const start = deckRoom();
+    const version = deckSlidesOf(start);
+    const edited = apply(start, maker, [write("a", "A edited"), ...slideAt("mine", 3)]);
+    const first = Result.getOrThrow(restoreDeck(edited, maker, "plan", version, NOW, () => "x"));
+    const stamps = (room: CloudRoom) =>
+      Object.fromEntries(boardOf(room).notes.map((note) => [note.id, note.restored ?? null]));
+    expect(stamps(first.room)).toEqual({
+      plan: null,
+      a: { n: 1, guestId: maker },
+      b: { n: 1, guestId: maker },
+      c: { n: 1, guestId: maker },
+    });
+    // Grace's save, made before the restore, never lands on it; one made after it does.
+    const stale = changeBoard(first.room, grace, write("a", "A stale"), NOW);
+    expect(Result.isFailure(stale) && stale.failure).toMatchObject({
+      status: ROOM_SLIDE_RESTORED_STATUS,
+      reason: "restored",
+    });
+    const fresh = Result.getOrThrow(
+      changeBoard(first.room, grace, written("a", "A after", 1), NOW),
+    );
+    expect(bodyOf(fresh, "a")).toBe(page("A after"));
+    expect(stamps(fresh).a).toEqual({ n: 1, guestId: maker });
+    // Restoring again, even to how the deck is, is a later restore: Grace's last save is behind it.
+    const second = Result.getOrThrow(restoreDeck(fresh, grace, "plan", version, NOW, () => "x"));
+    expect(second.changed).toBe(true);
+    const same = Result.getOrThrow(
+      restoreDeck(second.room, grace, "plan", version, NOW, () => "x"),
+    );
+    expect(same.changed).toBe(false);
+    expect(stamps(same.room).a).toEqual({ n: 3, guestId: grace });
+    expect(Result.isFailure(changeBoard(same.room, maker, written("a", "A", 2), NOW))).toBe(true);
+    // Someone who opens the board later gets the stamps with it.
+    const [view] = openingEvents(same.room, same.room.guests[1]!, { online: [], viewing: 1 }).map(
+      (event) =>
+        decodeEvent(
+          sseFrame(event)
+            .replace(/^data: /, "")
+            .trimEnd(),
+        ),
+    );
+    expect(
+      view?.type === "view" && view.view.board?.notes.find((note) => note.id === "a")?.restored,
+    ).toEqual({ n: 3, guestId: grace });
+    // A copy is a new deck, not a restore: nothing is stamped.
+    let next = 0;
+    const copied = Result.getOrThrow(
+      copyDeck(same.room, grace, "plan", version, NOW, () => `copy-${next++}`),
+    );
+    const copies = boardOf(copied.room).notes.filter((note) => note.id.startsWith("copy-"));
+    expect(copies.length).toBe(4);
+    expect(copies.every((note) => note.restored === undefined)).toBe(true);
+    expect(stamps(copied.room).a).toEqual({ n: 3, guestId: grace });
+  });
+
+  it("takes a page that does not say what it was made from only on a slide never restored", () => {
+    const start = deckRoom();
+    const restored = Result.getOrThrow(
+      restoreDeck(start, maker, "plan", deckSlidesOf(start).slice(0, 2), NOW, () => "x"),
+    );
+    const older = apply(restored.room, grace, slideAt("new", 3));
+    expect(bodyOf(older, "new")).toBe(page("NEW"));
+    expect(Result.isFailure(changeBoard(older, grace, write("a", "A old page"), NOW))).toBe(true);
   });
 
   it("copies a version beside the deck as a section of its own", () => {

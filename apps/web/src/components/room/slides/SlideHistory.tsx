@@ -69,8 +69,11 @@ export function SlideHistoryButton({
     readonly body: string;
     readonly removable: boolean;
   }>;
-  /** Saves this person's unsaved work first, so a version or a restore starts from it. */
-  readonly onBefore: () => void;
+  /**
+   * Saves this person's unsaved work first, so a version or a restore starts from it; settles once
+   * the board answered.
+   */
+  readonly onBefore: () => Promise<unknown> | void;
   /** The deck was put back to a version, so steps to undo from before it no longer apply. */
   readonly onRestored: () => void;
   readonly notify: (text: string) => void;
@@ -104,8 +107,8 @@ export function SlideHistoryButton({
   const save = async () => {
     const wanted = name?.trim() ?? "";
     if (wanted === "" || busy) return;
-    onBefore();
     setBusy(true);
+    await onBefore();
     const answer = await history.save(wanted);
     setBusy(false);
     if ("problem" in answer) return setProblem(answer.problem);
@@ -133,8 +136,9 @@ export function SlideHistoryButton({
   };
   const restore = async () => {
     if (viewing === null || busy) return;
-    onBefore();
     setBusy(true);
+    // A save still on its way would land after the restore, which refuses it.
+    await onBefore();
     const answer = await history.restore(viewing.version.id);
     setBusy(false);
     setConfirming(false);

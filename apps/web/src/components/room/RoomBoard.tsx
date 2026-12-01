@@ -546,7 +546,7 @@ import {
   boardSlideTitle,
   isBoardSlide,
 } from "./boardSlide.logic";
-import { SlideEditor } from "./slides/SlideEditor";
+import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import { SlideCommentCount } from "./slides/SlideComments";
 import {
   boardWithSlideCommentSpots,
@@ -554,7 +554,7 @@ import {
   slideThreadsOf,
 } from "./slides/slideComments.logic";
 import { slideCommentsLink } from "./slides/slideCommentsLink";
-import type { SlideDeckHistory } from "./slides/slideHistory.logic";
+import { SLIDE_RESTORED_SINCE, type SlideDeckHistory } from "./slides/slideHistory.logic";
 import type { SlidePictureUpload } from "./slides/slidePicture";
 import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
 import { slideDefaultPage } from "./slides/slideLayouts";
@@ -1337,10 +1337,11 @@ export function RoomBoard({
   readonly onOpenReply: (messageId: string) => void;
   /**
    * Sends one change to the room and says whether it was taken. Absent when they may not. One
-   * that sends it again calls `retry` first, and does not when it says false.
+   * that sends it again calls `retry` first, and does not when it says false. `restored` hears
+   * of a slide's page refused as made before a restore of its deck.
    */
   readonly onChange:
-    | ((change: RoomBoardChange, retry?: () => boolean) => Promise<boolean>)
+    | ((change: RoomBoardChange, retry?: () => boolean, restored?: () => void) => Promise<boolean>)
     | undefined;
   /**
    * Sends changes in a way that still arrives once the page has closed, where there is one, in
@@ -1510,7 +1511,10 @@ export function RoomBoard({
   const deletedSlideBodies = useRef(new Map<string, string>());
   // A slide written here shows at once, until the board brings any newer version of it.
   const [slideDrafts, setSlideDrafts] = useState<
-    ReadonlyMap<string, { readonly body: string; readonly base: string | undefined }>
+    ReadonlyMap<
+      string,
+      { readonly body: string; readonly base: string | undefined; readonly against?: number }
+    >
   >(() => new Map());
   const unrecorded = useRef(false);
   const [history, setHistory] = useState(NO_HISTORY);
@@ -2175,12 +2179,28 @@ export function RoomBoard({
           queueChange(noteRef(note.id), () =>
             onChange({ type: "artifact.restore", noteId: note.id }),
           );
+  // The last restore of a deck that put this slide back, as this page has the board.
+  const slideRestoreOf = (id: string) => {
+    const note = shown.notes.find((candidate) => candidate.id === id);
+    const source = roomArtifactSource(shown, id);
+    return Math.max(note?.restored?.n ?? 0, source?.restored?.n ?? 0);
+  };
+  // `against`: the slide's restore the page was made from, by default the one the board shows.
   const writeOf = (note: RoomBoardNote) =>
     onChange === undefined || !canEdit || note.kind !== "artifact"
       ? undefined
-      : (body: string) => {
-          const change: RoomBoardChange = { type: "artifact.write", noteId: note.id, body };
-          return queueChange(noteRef(note.id), (retry) => onChange(change, retry), change);
+      : (body: string, against = slideRestoreOf(note.id), restored?: () => void) => {
+          const change: RoomBoardChange = {
+            type: "artifact.write",
+            noteId: note.id,
+            body,
+            ...(against === 0 ? {} : { against }),
+          };
+          return queueChange(
+            noteRef(note.id),
+            (retry) => onChange(change, retry, restored),
+            change,
+          );
         };
   // A view that takes what it shows as its own and stops following, so two versions sit side by
   // side. One of an artifact still empty only stops following.
@@ -3485,7 +3505,10 @@ export function RoomBoard({
     const note = shown.notes.find((candidate) => candidate.id === id);
     return note === undefined ? undefined : roomArtifactSource(shown, note.id)?.artifact?.body;
   };
-  const staleDrafts = [...slideDrafts].filter(([id, { base }]) => roomSlideBodyOf(id) !== base);
+  const staleDrafts = [...slideDrafts].filter(
+    ([id, { base, against }]) =>
+      roomSlideBodyOf(id) !== base || (against !== undefined && slideRestoreOf(id) > against),
+  );
   if (staleDrafts.length > 0) {
     const kept = new Map(slideDrafts);
     for (const [id] of staleDrafts) kept.delete(id);
@@ -3554,7 +3577,7 @@ export function RoomBoard({
       title: "Slides",
       slides: [],
     };
-  const writeSlide = (slideId: string, body: string) => {
+  const writeSlide = (slideId: string, body: string, against?: number) => {
     const note = shown.notes.find((candidate) => candidate.id === slideId);
     const source = note === undefined ? undefined : (roomArtifactSource(shown, note.id) ?? note);
     const write = source === undefined ? undefined : writeOf(source);
@@ -3569,8 +3592,12 @@ export function RoomBoard({
       return;
     }
     const base = roomSlideBodyOf(source.id);
-    setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base }));
-    return write(body).then((taken) => {
+    const made = against ?? slideRestoreOf(source.id);
+    setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base, against: made }));
+    let restoredSince = false;
+    return write(body, made, () => {
+      restoredSince = true;
+    }).then((taken): boolean | typeof SLIDE_RESTORED_SINCE => {
       if (taken) return taken;
       setSlideDrafts((drafts) => {
         if (drafts.get(source.id)?.body !== body) return drafts;
@@ -3578,6 +3605,8 @@ export function RoomBoard({
         kept.delete(source.id);
         return kept;
       });
+      // The slide editor says what a restore did to it.
+      if (restoredSince) return SLIDE_RESTORED_SINCE;
       toastManager.add({ type: "error", title: "Could not save the slide. Try again." });
       return taken;
     });
@@ -3815,11 +3844,22 @@ export function RoomBoard({
     moveNotesTo(boardDeckMoves(deck, slideId, toIndex));
   const slideEditorDeck = slideEditor === null ? undefined : deckOfOpen(slideEditor);
   const presentedDeck = presenting === null ? undefined : deckOfOpen(presenting);
-  const deckSlides = (deck: BoardDeck) =>
+  const deckSlides = (deck: BoardDeck): Array<SlideEditorSlide> =>
     deck.slides.map((slide) => ({
       id: slide.id,
       body: slideBodyOf(slide) ?? "",
       removable: isRoomCardOwnedBy(slide, viewer),
+      ...(slide.restored === undefined
+        ? {}
+        : {
+            restored: {
+              n: slide.restored.n,
+              by:
+                slide.restored.guestId === (viewer ?? undefined)
+                  ? null
+                  : boardPersonName(people, slide.restored.guestId),
+            },
+          }),
     }));
   // Anyone who can see the board can download its decks, as they can its other exports.
   const exportSlides = (noteId: string, kind: SlideExportKind) => {
@@ -8796,11 +8836,11 @@ export function RoomBoard({
             slideId={slideEditor.slideId}
             title={slideEditorDeck.title}
             onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
-            onWrite={(slideId, body) => {
+            onWrite={(slideId, body, against) => {
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
               const before = slide === undefined ? undefined : slideBodyOf(slide);
               if (before !== undefined) editorComments?.follow(slideId, before, body);
-              return writeSlide(slideId, body);
+              return writeSlide(slideId, body, against);
             }}
             comments={editorComments}
             polls={livePresent !== undefined}

@@ -117,9 +117,8 @@ export async function deckHistoryRoute(
   const before = host.room();
   const restored = restoreDeck(before, host.guest.id, deck, version.slides, at, host.newId);
   if (Result.isFailure(restored)) return host.refuse(restored.failure);
-  const next = restored.success.room;
-  if (next !== before) {
-    await host.saveChange(before, next);
+  await host.saveChange(before, restored.success.room);
+  if (restored.success.changed) {
     const slides = deckSlides(host.room().board ?? EMPTY_ROOM_BOARD, deck) ?? [];
     if (slides.length > 0) {
       await history.keep(deck, slides, { by: [host.guest.name], restoredFrom: version.at }, nowMs);

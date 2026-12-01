@@ -158,7 +158,11 @@ import {
   useSlideCommenting,
 } from "./SlideComments";
 import { slideOpenCounts } from "./slideComments.logic";
-import type { SlideDeckHistory } from "./slideHistory.logic";
+import {
+  SLIDE_RESTORED_SINCE,
+  slideRestoredNotice,
+  type SlideDeckHistory,
+} from "./slideHistory.logic";
 
 export interface SlideEditorSlide {
   readonly id: string;
@@ -166,6 +170,11 @@ export interface SlideEditorSlide {
   readonly body: string;
   /** Whether this person may delete it: whoever added it, or the board's owner. */
   readonly removable: boolean;
+  /**
+   * The last restore of the deck that put this slide back: its number, higher with each, and the
+   * name of who restored (null: this person). A later one than the editor saw wins over its changes.
+   */
+  readonly restored?: { readonly n: number; readonly by: string | null } | undefined;
 }
 
 export interface SlideEditorProps {
@@ -176,8 +185,11 @@ export interface SlideEditorProps {
   /** The deck's name (its section's title), shown in the top bar. */
   readonly title: string;
   readonly onOpen: (slideId: string) => void;
-  /** Saves a slide's page to the board; what it answers settles once the board took it or not. */
-  readonly onWrite: (slideId: string, body: string) => Promise<unknown> | void;
+  /**
+   * Saves a slide's page, made from the slide's restore `against`, to the board; what it answers
+   * settles once the board took it or not, as `SLIDE_RESTORED_SINCE` when a restore came since.
+   */
+  readonly onWrite: (slideId: string, body: string, against?: number) => Promise<unknown> | void;
   /** Adds a new slide with this page after `afterSlideId`; the board answers by adding it to `slides`. */
   readonly onAdd: (afterSlideId: string, body: string) => void;
   /** Deletes slides together; answers a way to bring them back, true when it could. */
@@ -399,6 +411,11 @@ export function SlideEditor({
   const wroteRef = useRef<ReadonlyMap<string, { readonly over: string; readonly body: string }>>(
     new Map(),
   );
+  // Each slide's restore as this editor last took it in, once it has; saves say they were made
+  // from it, and a later one wins over everything here.
+  const restoresRef = useRef<ReadonlyMap<string, number> | null>(null);
+  // Saves sent and not answered yet.
+  const pendingRef = useRef(new Set<Promise<unknown>>());
   const [preview, setPreview] = useState<{
     id: number;
     body: string;
@@ -461,6 +478,24 @@ export function SlideEditor({
     noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
   };
 
+  const lostToRestore = useStableCallback((id: string) =>
+    notify(slideRestoredNotice(slides.find((slide) => slide.id === id)?.restored?.by)),
+  );
+  /** Saves a page as made from the slide's restore this editor last took in. */
+  const write = (id: string, page: string) => {
+    const against =
+      restoresRef.current?.get(id) ?? slides.find((slide) => slide.id === id)?.restored?.n ?? 0;
+    const sent = onWrite(id, page, against);
+    if (sent === undefined) return undefined;
+    const pending = pendingRef.current;
+    pending.add(sent);
+    const settled = () => pending.delete(sent);
+    void sent.then((answer) => {
+      settled();
+      if (answer === SLIDE_RESTORED_SINCE) lostToRestore(id);
+    }, settled);
+    return sent;
+  };
   const flush = useStableCallback(() => {
     window.clearTimeout(timerRef.current);
     const owed = owedRef.current;
@@ -468,11 +503,16 @@ export function SlideEditor({
     owedRef.current = null;
     setSaving(false);
     sentRef.current = [...sentRef.current, owed.body].slice(-SENT_KEPT);
-    const sent = onWrite(owed.slideId, owed.body);
+    const sent = write(owed.slideId, owed.body);
     if (sent === undefined) return;
     setSending((count) => count + 1);
     const answered = () => setSending((count) => count - 1);
     void sent.then(answered, answered);
+  });
+  /** Saves what is owed, settled once the board answered every save still on its way. */
+  const flushed = useStableCallback(() => {
+    flush();
+    return Promise.allSettled(pendingRef.current);
   });
   const owe = (id: string, next: string) => {
     owedRef.current = { slideId: id, body: next };
@@ -607,7 +647,7 @@ export function SlideEditor({
           over: slide.body,
           body: next,
         });
-        onWrite(slide.id, next);
+        write(slide.id, next);
       }
     }
     if (full > 0) {
@@ -758,7 +798,7 @@ export function SlideEditor({
       }
       const page = slides.find((slide) => slide.id === id)?.body;
       const next = page === undefined ? null : slideSkipSet(page, skip);
-      if (page !== undefined && next !== null && next !== page) onWrite(id, next);
+      if (page !== undefined && next !== null && next !== page) write(id, next);
     }
   };
   const slideSet = useSlideSet({
@@ -1062,6 +1102,61 @@ export function SlideEditor({
   useEffect(() => {
     tellBadges(badges);
   }, [tellBadges, badges]);
+  /**
+   * A restore of the deck came, which puts slides `ids` back as they were and may delete others:
+   * nothing made here before it stays, is merged in, or can be undone back. Says so when that
+   * loses changes.
+   */
+  const yieldToRestore = useStableCallback((ids: ReadonlySet<string>, by: string | null) => {
+    const hit = (id: string) => ids.has(id) || !slides.some((slide) => slide.id === id);
+    const owed = owedRef.current;
+    const dropped = owed !== null && hit(owed.slideId);
+    const open = hit(stage.slideId);
+    const lost = dropped || (open && selection?.typed === true);
+    if (dropped) {
+      window.clearTimeout(timerRef.current);
+      owedRef.current = null;
+      setSaving(false);
+    }
+    deckChanged();
+    setThemeStepTo(null);
+    historyRef.current = new Map();
+    setHistory(historyRef.current);
+    sentRef.current = [];
+    echoRef.current = null;
+    baseRef.current = null;
+    lastTagRef.current = null;
+    wroteRef.current = new Map([...wroteRef.current].filter(([id]) => !ids.has(id)));
+    if (open) setWorkingBody(null);
+    const page = open ? slides.find((slide) => slide.id === stage.slideId)?.body : undefined;
+    if (page !== undefined) {
+      // Typing or dragging ends with a fresh frame; the element may be gone from the page.
+      if (
+        selection?.editing === true ||
+        movingRef.current ||
+        slideFrame(page) !== slideFrame(shown().base)
+      ) {
+        movingRef.current = false;
+        heldRef.current = false;
+        setStage({ id: stage.id + 1, slideId: stage.slideId, body: page });
+        setSelection(null);
+      } else if (page !== shown().base) show(page);
+      frameStateRef.current = { stageId: stage.id, base: page, shown: slideEditSection(page) };
+    }
+    if (lost) notify(slideRestoredNotice(by));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a restore of the deck, which the board brings, wins over unsaved changes here; ahead of `adopt`, which would merge them in
+  useEffect(() => {
+    const known = restoresRef.current;
+    restoresRef.current = new Map(slides.map((slide) => [slide.id, slide.restored?.n ?? 0]));
+    if (known === null) return;
+    const advanced = slides.filter(
+      (slide) => (slide.restored?.n ?? 0) > (known.get(slide.id) ?? Number.POSITIVE_INFINITY),
+    );
+    const first = advanced[0];
+    if (first === undefined) return;
+    yieldToRestore(new Set(advanced.map((slide) => slide.id)), first.restored?.by ?? null);
+  }, [slides, yieldToRestore]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows in the frame, another document, a version of this slide someone else saved, merged with unsaved edits here
   useEffect(() => {
     adopt(stored);
@@ -1075,13 +1170,25 @@ export function SlideEditor({
     addingRef.current = null;
     open(added.id);
   }, [slides, open]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the open slide was removed from the board: open another, or close
+  // The deck's order while the open slide was in it, to find its neighbours once it is gone.
+  const orderRef = useRef<ReadonlyArray<string>>([]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the open slide was removed from the board: open the nearest one left, or close
   useEffect(() => {
-    if (stored !== undefined) return;
-    const first = slides[0];
-    if (first === undefined) onClose();
-    else onOpen(first.id);
-  }, [stored, slides, onOpen, onClose]);
+    if (stored !== undefined) {
+      orderRef.current = slides.map((slide) => slide.id);
+      return;
+    }
+    const left = new Set(slides.map((slide) => slide.id));
+    const was = orderRef.current;
+    const at = was.indexOf(slideId);
+    const nearest =
+      at === -1
+        ? undefined
+        : [...was.slice(at + 1), ...was.slice(0, at).toReversed()].find((id) => left.has(id));
+    const next = nearest ?? slides[0]?.id;
+    if (next === undefined) onClose();
+    else onOpen(next);
+  }, [stored, slides, slideId, onOpen, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed when the editor goes away
   useEffect(() => () => flush(), [flush]);
   const typed = selection?.typed === true;
@@ -1215,7 +1322,7 @@ export function SlideEditor({
       if (slide.id === slideId) continue;
       const edit = slideTransitionSet(slide.body, transition);
       if (edit.ok && edit.body !== slide.body) {
-        onWrite(slide.id, edit.body);
+        write(slide.id, edit.body);
         changed += 1;
       }
     }
@@ -1375,7 +1482,7 @@ export function SlideEditor({
                     <SlideHistoryButton
                       history={deckHistory}
                       slides={slides}
-                      onBefore={flush}
+                      onBefore={flushed}
                       onRestored={restored}
                       notify={notify}
                     />

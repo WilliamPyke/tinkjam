@@ -84,10 +84,27 @@ function changer(room: CloudRoom, author: GuestId, now: string) {
 }
 
 /**
- * Makes deck `deckId` the version `slides` as `author`: slides added since are deleted, slides
- * deleted since come back, pages are written back, and the order is the version's. A slide added
- * since by someone else, which only they may delete, stays after the rest. A version's slide now in
- * another deck comes back as a copy, so that deck keeps it.
+ * Marks slides `ids` as put back by a restore by `author`, numbered after every restore on the
+ * board before it, so a page made before it is refused (`restoredSince`).
+ */
+function stampRestored(
+  room: CloudRoom,
+  ids: ReadonlySet<string>,
+  author: GuestId,
+  now: string,
+): CloudRoom {
+  const board = room.board ?? EMPTY_ROOM_BOARD;
+  const n = board.notes.reduce((most, note) => Math.max(most, note.restored?.n ?? 0), 0) + 1;
+  const restored = { n, guestId: author };
+  const notes = board.notes.map((note) => (ids.has(note.id) ? { ...note, restored } : note));
+  return { ...room, board: { ...board, notes }, updatedAt: now };
+}
+
+/**
+ * Makes deck `deckId` the version `slides` as `author`, its slides stamped (`stampRestored`) even
+ * when nothing else changed: slides added since by `author` are deleted, others stay after the
+ * rest, slides deleted since come back (as copies when now in another deck), pages are written
+ * back, and the order is the version's. `changed`: whether the deck itself changed.
  */
 export function restoreDeck(
   room: CloudRoom,
@@ -96,7 +113,10 @@ export function restoreDeck(
   slides: ReadonlyArray<DeckSlide>,
   now: string,
   newId: () => string,
-): Result.Result<{ room: CloudRoom; result: CloudDeckRestoreResult }, RoomFailure> {
+): Result.Result<
+  { room: CloudRoom; result: CloudDeckRestoreResult; changed: boolean },
+  RoomFailure
+> {
   const change = changer(room, author, now);
   const deck = () => deckOf(change.board(), deckId);
   const start = deck();
@@ -165,14 +185,23 @@ export function restoreDeck(
   for (const slide of kept) {
     const note = change.board().notes.find((candidate) => candidate.id === slide.card);
     if (note === undefined || boardSlideBody(change.board(), note) === slide.body) continue;
-    if (!change.apply({ type: "artifact.write", noteId: slide.card, body: slide.body })) {
+    const against = note.restored?.n;
+    const write: RoomBoardChange = {
+      type: "artifact.write",
+      noteId: slide.card,
+      body: slide.body,
+      ...(against === undefined ? {} : { against }),
+    };
+    if (!change.apply(write)) {
       return Result.fail(change.refused());
     }
     changed++;
   }
+  const restored = change.room();
   return Result.succeed({
-    room: change.room(),
+    room: stampRestored(restored, wantedIds, author, now),
     result: { changed, added, removed: removing.length, kept: leaving.length - removing.length },
+    changed: restored !== room,
   });
 }
 

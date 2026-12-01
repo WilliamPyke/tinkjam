@@ -41,6 +41,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Add a Poll to a slide in the editor. When you present it live, people following vote and you see the results fill in. They can also ask questions and vote for each other's, and you can show one on screen.",
       "Double-click an image to crop it, and give it a square, rounded or round frame. The Icon tool adds a simple icon in the deck's colours. The Video tool takes a YouTube, Vimeo or Loom link; the video plays when you present.",
       "Images, icons, videos and charts have a Describe field for people who use a screen reader, and a table can have a caption.",
+      "When someone restores a version in History, the deck goes back for everyone at once. If you lost a change you were making, Tinkjam tells you who restored.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

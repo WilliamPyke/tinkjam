@@ -8,6 +8,15 @@ import type {
 
 export type SlideHistoryAnswer<A> = { readonly value: A } | { readonly problem: string };
 
+/** What a slide's save answers when the board refused it as made before a restore of its deck. */
+export const SLIDE_RESTORED_SINCE = "restored-since";
+
+/** Says that this person's last changes gave way to a restore, and who restored, when known. */
+export const slideRestoredNotice = (by: string | null | undefined): string =>
+  by === null || by === undefined
+    ? "This deck was restored to an earlier version. Your last changes were not kept."
+    : `${by} restored an earlier version of this deck. Your last changes were not kept.`;
+
 /** One deck's saved versions, where the board keeps them; absent where it cannot. */
 export interface SlideDeckHistory {
   readonly list: () => Promise<SlideHistoryAnswer<CloudDeckHistory>>;

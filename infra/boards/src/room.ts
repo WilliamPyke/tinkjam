@@ -2,6 +2,7 @@ import {
   GUEST_NAME_MAX_LENGTH,
   roomBoardAgentCard,
   roomBoardGuestCard,
+  ROOM_SLIDE_RESTORED_STATUS,
   type CloudBoardLinkKind,
   type CloudBoardLinkSharing,
   type CloudBoardRole,
@@ -28,7 +29,12 @@ import {
 } from "@t3tools/contracts";
 import { roomBoardAfterChange, roomWithoutGuest } from "@t3tools/shared/guestRoom";
 import { plainLine, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
-import { EMPTY_ROOM_BOARD, ROOM_BOARD_FULL, type RoomBoardScope } from "@t3tools/shared/roomBoard";
+import {
+  EMPTY_ROOM_BOARD,
+  ROOM_BOARD_FULL,
+  roomArtifactSource,
+  type RoomBoardScope,
+} from "@t3tools/shared/roomBoard";
 import * as Result from "effect/Result";
 
 import type { CloudMachineToken } from "./machines.ts";
@@ -150,6 +156,10 @@ const FAILURES = {
   },
   asked: { status: 409, message: "You already asked. The answer will come to your inbox." },
   copies_off: { status: 403, message: "Whoever made this board has not allowed copies." },
+  restored: {
+    status: ROOM_SLIDE_RESTORED_STATUS,
+    message: "Someone restored an earlier version of this deck since this change was made.",
+  },
 } as const;
 
 export type RoomFailureReason = keyof typeof FAILURES;
@@ -497,6 +507,18 @@ export const mentionedMembers = (change: RoomBoardChange): ReadonlyArray<string>
     ? (change.mentions ?? []).flatMap((mention) => mention.memberId ?? [])
     : [];
 
+/**
+ * Whether `change` is a slide's page made before a restore of its deck that came since. A page
+ * that does not say what it was made from counts as made before any.
+ */
+function restoredSince(board: RoomBoard, change: RoomBoardChange): boolean {
+  if (change.type !== "artifact.write") return false;
+  const note = board.notes.find((candidate) => candidate.id === change.noteId);
+  const source = roomArtifactSource(board, change.noteId);
+  const restored = Math.max(note?.restored?.n ?? 0, source?.restored?.n ?? 0);
+  return restored > (change.against ?? 0);
+}
+
 /** A guest's change, applied by the same rules a machine's room uses, authored by that guest. */
 export function changeBoard(
   room: CloudRoom,
@@ -506,6 +528,9 @@ export function changeBoard(
   members?: ReadonlySet<string>,
 ): Result.Result<CloudRoom, RoomFailure> {
   if (needsAnOwner(change)) return Result.fail(roomFailure("rejected", NEEDS_AN_OWNER));
+  if (restoredSince(room.board ?? EMPTY_ROOM_BOARD, change)) {
+    return Result.fail(roomFailure("restored"));
+  }
   const cleaned =
     change.type === "note.put" || change.type === "comment.reply"
       ? // Characters nobody can see have no place in text the whole room reads.
