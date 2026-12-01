@@ -1,4 +1,4 @@
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
@@ -18,7 +18,7 @@ export interface SlidePoint {
 }
 
 /** The slide's box inside a stage: 16:9, as large as fits, centred. */
-const SLIDE_BOX = {
+export const SLIDE_BOX = {
   width: "min(100cqw, calc(100cqh * 16 / 9))",
   aspectRatio: "16 / 9",
 } as const;
@@ -43,6 +43,7 @@ export function SlideStage({
   onSettled,
   onFrame,
   onPointer,
+  overlay,
   className,
   style,
 }: {
@@ -62,6 +63,8 @@ export function SlideStage({
   readonly onFrame?: (message: SlidePresentFrameMessage) => void;
   /** With this, the stage takes the pointer itself (for the laser) and says where it is. */
   readonly onPointer?: ((point: SlidePoint | null, click: boolean) => void) | undefined;
+  /** Drawn over the slide, under the black or white screen: what the pen drew. */
+  readonly overlay?: ReactNode;
   readonly className?: string;
   readonly style?: CSSProperties;
 }) {
@@ -148,6 +151,7 @@ export function SlideStage({
           />
         )}
       </div>
+      {overlay}
       {onPointer === undefined ? null : (
         <div
           className="absolute inset-0 z-[5] cursor-none"

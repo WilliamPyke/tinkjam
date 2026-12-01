@@ -1643,11 +1643,133 @@ const RoomSlidePoint = Schema.Struct({
   y: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
 });
 
+/** The pen's colours while presenting, the same on every screen. */
+export const ROOM_PRESENT_INKS = ["red", "blue", "green", "yellow", "white", "black"] as const;
+export const RoomPresentInk = Schema.Literals(ROOM_PRESENT_INKS);
+export type RoomPresentInk = typeof RoomPresentInk.Type;
+/** A pen's two widths, and the highlighter. */
+export const RoomPresentPen = Schema.Literals(["thin", "thick", "marker"]);
+export type RoomPresentPen = typeof RoomPresentPen.Type;
+
+/** What drawing over a presented slide holds at most; the board host refuses more. */
+export const ROOM_PRESENT_DRAW_LIMITS = {
+  strokesPerSlide: 100,
+  pointsPerStroke: 500,
+  pointsPerBatch: 100,
+  pointsPerDeck: 60_000,
+} as const;
+/** What a poll on a slide holds at most, and what the board host takes from each page. */
+export const ROOM_POLL_LIMITS = {
+  optionsMin: 2,
+  optionsMax: 6,
+  pollsPerSlide: 4,
+  votes: { count: 3, windowMs: 1_000 },
+} as const;
+/** How many questions a presentation holds, and how often one page may ask or upvote. */
+export const ROOM_QUESTION_LIMITS = {
+  textMax: 280,
+  perDeck: 100,
+  asks: { count: 3, windowMs: 60_000 },
+  upvotes: { count: 5, windowMs: 1_000 },
+} as const;
+
+const RoomStrokeId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,24}$/));
+const RoomPollId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,24}$/));
+const RoomQuestionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,24}$/));
+/** Points along a stroke in the slide's own pixels, x then y, flat. */
+const RoomStrokePoints = (most: number) =>
+  Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1920 }))).check(
+    Schema.isMaxLength(most * 2),
+  );
+
+/** A line drawn over a presented slide. */
+export const RoomStroke = Schema.Struct({
+  id: RoomStrokeId,
+  ink: RoomPresentInk,
+  pen: RoomPresentPen,
+  points: RoomStrokePoints(ROOM_PRESENT_DRAW_LIMITS.pointsPerStroke),
+});
+export type RoomStroke = typeof RoomStroke.Type;
+
+const RoomPollOption = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: ROOM_POLL_LIMITS.optionsMax - 1 }),
+);
+
+/** The presentation's own requests and its audience's, beside where it is. */
+const GuestPresentAudienceRequest = [
+  /** The presenter draws: points added to `strokeId` on `slideId`, a new stroke when it is new. */
+  Schema.Struct({
+    type: Schema.Literal("draw"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    slideId: RoomBoardNoteId,
+    strokeId: RoomStrokeId,
+    ink: RoomPresentInk,
+    pen: RoomPresentPen,
+    points: RoomStrokePoints(ROOM_PRESENT_DRAW_LIMITS.pointsPerBatch),
+  }),
+  /** The presenter erases one stroke on `slideId`, or all of them when `strokeId` is null. */
+  Schema.Struct({
+    type: Schema.Literal("erase"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    slideId: RoomBoardNoteId,
+    strokeId: Schema.NullOr(RoomStrokeId),
+  }),
+  /** The presenter opens a poll on the slide shown, or shows its results or closes voting. */
+  Schema.Struct({
+    type: Schema.Literal("poll"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    slideId: RoomBoardNoteId,
+    pollId: RoomPollId,
+    options: Schema.Int.check(
+      Schema.isBetween({
+        minimum: ROOM_POLL_LIMITS.optionsMin,
+        maximum: ROOM_POLL_LIMITS.optionsMax,
+      }),
+    ),
+    shown: Schema.Boolean,
+    closed: Schema.Boolean,
+  }),
+  /** Someone following votes, or changes their vote, while the poll is open. */
+  Schema.Struct({
+    type: Schema.Literal("vote"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    slideId: RoomBoardNoteId,
+    pollId: RoomPollId,
+    option: RoomPollOption,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ask"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    text: TrimmedNonEmptyString.check(Schema.isMaxLength(ROOM_QUESTION_LIMITS.textMax)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("upvote"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    questionId: RoomQuestionId,
+    on: Schema.Boolean,
+  }),
+  /** The presenter marks a question answered, dismisses it, or shows it over the slide or not. */
+  Schema.Struct({
+    type: Schema.Literal("moderate"),
+    stream: TrimmedNonEmptyString,
+    deckId: RoomDeckId,
+    questionId: RoomQuestionId,
+    action: Schema.Literals(["answer", "dismiss", "show", "hide"]),
+  }),
+] as const;
+
 /**
  * Presenting to the others on a cloud board, from one open page: `stream` is the id that page's
  * stream was given. Live only: never kept, and gone with the page.
  */
 export const GuestPresentRequest = Schema.Union([
+  ...GuestPresentAudienceRequest,
   /** Presents `deckId` at `at`; `takeOver` presents it even while someone else does. */
   Schema.Struct({
     type: Schema.Literal("present"),
@@ -1706,6 +1828,69 @@ export const RoomReactionEvent = Schema.Struct({
   reaction: RoomPresentReaction,
 });
 export type RoomReactionEvent = typeof RoomReactionEvent.Type;
+
+/**
+ * What is drawn over one slide of a presentation, for everyone in Present on it: `strokes` is all
+ * of it, sent when the slide is shown, erased or cleared; `add` is points added to one stroke.
+ */
+export const RoomDrawEvent = Schema.Struct({
+  type: Schema.Literal("draw"),
+  deckId: RoomDeckId,
+  slideId: RoomBoardNoteId,
+  strokes: Schema.optional(
+    Schema.Array(RoomStroke).check(Schema.isMaxLength(ROOM_PRESENT_DRAW_LIMITS.strokesPerSlide)),
+  ),
+  add: Schema.optional(RoomStroke),
+});
+export type RoomDrawEvent = typeof RoomDrawEvent.Type;
+
+/** A poll in a presentation. `counts` go to the presenter, and to everyone once shown. */
+export const RoomPoll = Schema.Struct({
+  slideId: RoomBoardNoteId,
+  pollId: RoomPollId,
+  options: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: ROOM_POLL_LIMITS.optionsMax })),
+  shown: Schema.Boolean,
+  closed: Schema.Boolean,
+  votes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  counts: Schema.optional(
+    Schema.Array(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).check(
+      Schema.isMaxLength(ROOM_POLL_LIMITS.optionsMax),
+    ),
+  ),
+  /** The reader's own vote. */
+  mine: Schema.optional(RoomPollOption),
+});
+export type RoomPoll = typeof RoomPoll.Type;
+
+/** A question someone following asked. `by` is null for someone on the view link. */
+export const RoomQuestion = Schema.Struct({
+  id: RoomQuestionId,
+  text: Schema.String.check(Schema.isMaxLength(ROOM_QUESTION_LIMITS.textMax)),
+  by: Schema.NullOr(GuestId),
+  votes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  answered: Schema.optional(Schema.Literal(true)),
+  /** The reader asked it. */
+  asked: Schema.optional(Schema.Literal(true)),
+  /** The reader upvoted it. */
+  upvoted: Schema.optional(Schema.Literal(true)),
+});
+export type RoomQuestion = typeof RoomQuestion.Type;
+
+/**
+ * A presentation's polls and questions as one reader sees them, for everyone in Present on it.
+ * A part left out has not changed since the last.
+ */
+export const RoomAudienceEvent = Schema.Struct({
+  type: Schema.Literal("audience"),
+  deckId: RoomDeckId,
+  polls: Schema.optional(Schema.Array(RoomPoll)),
+  questions: Schema.optional(
+    Schema.Array(RoomQuestion).check(Schema.isMaxLength(ROOM_QUESTION_LIMITS.perDeck)),
+  ),
+  /** The question shown over the slide, or null. */
+  onScreen: Schema.optional(Schema.NullOr(RoomQuestionId)),
+});
+export type RoomAudienceEvent = typeof RoomAudienceEvent.Type;
 
 const ROOM_EDITING_SELECTED_MAX = 50;
 const RoomSlideReach = Schema.Number.check(Schema.isBetween({ minimum: -20_000, maximum: 20_000 }));

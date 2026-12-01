@@ -424,6 +424,9 @@ after they are made:
 - **Chart** adds a bar, horizontal bar, line, pie or donut chart with example data. In **Design**,
   type over the data (labels down, one column per series) or paste it from a spreadsheet, and set
   the title, legend and values. Tables and charts take their colours from the theme.
+- **Poll**, on a board in the cloud, adds a question with two to six options. In **Design**, type
+  the question and options. People following your presentation vote on it (see below); anywhere
+  else the slide shows the question and options, and any results you kept.
 - **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
   before, and how the slide arrives. **Smart move** carries things with the same name (see
   **Layers**) from the slide before to their new place.
@@ -512,6 +515,24 @@ many people follow. One person presents a deck at a time: someone following can 
 over** to present it themselves. People following can send a reaction that floats over the slide
 for everyone in Present. Someone who can only look at the board can follow, but not present to
 others.
+
+**Pen** (D) draws over the slide while you present: pick a colour, a thin or thick pen, or the
+highlighter. With the pen on, a click or tap draws instead of moving on; the arrow keys and the
+controls still move between slides. **Eraser** takes away one line, **Clear** the whole slide's
+drawing, and Esc puts the pen down. Each slide keeps its drawing while you present, and on a board
+in the cloud everyone following sees it as you draw. Drawings are never saved in the deck: they go
+when the presentation ends.
+
+When a slide with a poll is shown, people following, including people on the view link, get its
+options to tap. Each page has one vote and can change it until you choose **Close voting**. You see
+the votes come in; **Show results** shows them to everyone. Following, **Ask a question** sends a
+question (up to 280 characters) to the presenter, and you can upvote other people's. Presenting,
+**Questions** in the controls, and the presenter view, list them with the most upvoted first: mark
+one **Answered**, **Dismiss** it, or **Show on screen** to put it over the slide for everyone. A
+question shows the name of whoever asked, or "Guest" for someone on the view link. Votes and
+questions last only while you present. When you end, choose **Keep the results on the slide** to
+write the final counts into each poll, and **Copy questions** to keep the questions as text. None
+of this goes to anyone's agent.
 
 On a board in the cloud, **History** in the editor's top bar lists saved versions of the deck,
 newest first, with when each was saved and who changed the deck since the one before. Tinkjam

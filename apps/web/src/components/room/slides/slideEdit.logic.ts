@@ -6,6 +6,7 @@ import { roomSlideTableKit } from "@t3tools/shared/roomSlideTable";
 import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged, slideFreeSpot } from "./slideArrange.logic";
 import { type SlideTableState, slideChartOf, slideTableStateOf } from "./slideBlocks.logic";
+import { type SlidePoll, slidePollFromText } from "./slidePoll.logic";
 import { slideBlockFrame } from "./slideBlockFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideEditPage } from "./slideEditFrame";
@@ -344,6 +345,7 @@ export type SlideElementKind =
   | "group"
   | "table"
   | "chart"
+  | "poll"
   | "other"
   | "many";
 export type SlideAlign = "left" | "center" | "right" | "justify";
@@ -407,6 +409,7 @@ export interface SlideSelection {
   readonly background: string;
   readonly table: SlideTableState | null;
   readonly chart: RoomChart | null;
+  readonly poll?: SlidePoll | null;
 }
 
 export type SlideFrameMessage =
@@ -464,6 +467,7 @@ const KINDS: ReadonlyArray<SlideElementKind> = [
   "group",
   "table",
   "chart",
+  "poll",
   "other",
   "many",
 ];
@@ -514,6 +518,7 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
             typeof index === "number" && Number.isInteger(index) && index >= 0 && index < 10_000,
         )
     : [];
+  const poll = slidePollFromText(typeof said.poll === "string" ? said.poll : null);
   return {
     count: Math.round(count),
     kind: count === 0 ? null : kind,
@@ -578,6 +583,7 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
     background: colorOf(said.background),
     table: slideTableStateOf(said.table),
     chart: slideChartOf(said.chart),
+    ...(poll === null ? {} : { poll }),
   };
 }
 

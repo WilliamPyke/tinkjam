@@ -8803,6 +8803,7 @@ export function RoomBoard({
               return writeSlide(slideId, body);
             }}
             comments={editorComments}
+            polls={livePresent !== undefined}
             onAdd={(afterSlideId, body) => {
               const id = addSlideAfter(afterSlideId, body);
               if (id !== null)
@@ -8850,6 +8851,7 @@ export function RoomBoard({
             linkTo={(slideId) =>
               presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })
             }
+            onKeepResults={canEdit ? writeSlide : undefined}
             onShow={(slideId) =>
               setPresenting({ ...presenting, slideId, sectionId: presentedDeck.sectionId })
             }

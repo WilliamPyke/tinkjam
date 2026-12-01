@@ -1062,6 +1062,33 @@ describe("SlideEditor", () => {
     expect(chart?.querySelector("svg")?.getAttribute("aria-label")).toBe("Signups");
     expect(chart?.querySelectorAll("svg circle")).toHaveLength(8);
   });
+  it("adds a poll where presenting goes to the others, and edits its question and options", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    {
+      await using _screen = await render(editor({}));
+      await selectTitle();
+      expect(page.getByRole("button", { name: "Poll", exact: true }).query()).toBeNull();
+    }
+    await using _screen = await render(editor({ onWrite, polls: true }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("button", { name: "Poll", exact: true }));
+    await expect.element(page.getByRole("textbox", { name: "Poll question" })).toBeVisible();
+    await userEvent.fill(page.getByRole("textbox", { name: "Poll question" }), "Lunch?");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("button", { name: "Remove option 3" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Option 1" }), "Pizza");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("textbox", { name: "Option 1" })).toHaveValue("Pizza");
+    await done();
+    const poll = lastSaved(onWrite).querySelector("section > [data-tj-poll]");
+    expect(JSON.parse(poll?.getAttribute("data-tj-poll") ?? "{}")).toMatchObject({
+      question: "Lunch?",
+      options: ["Pizza", "Option B"],
+    });
+    expect(poll?.querySelectorAll("li")).toHaveLength(2);
+    expect(poll?.textContent).toContain("Lunch?");
+  });
 });
 
 describe("SlideEditor with others in the deck", () => {

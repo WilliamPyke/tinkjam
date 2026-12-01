@@ -50,6 +50,9 @@ export function SlidePresenterView({
   tools,
   laser,
   onPointer,
+  overlay,
+  under,
+  side,
   onNotesSize,
   onTiming,
   onResetTimer,
@@ -77,6 +80,12 @@ export function SlidePresenterView({
   readonly tools: ReactNode;
   readonly laser: SlidePoint | null;
   readonly onPointer: ((point: SlidePoint | null, click: boolean) => void) | undefined;
+  /** Drawn over the slide now: what the pen drew. */
+  readonly overlay?: ReactNode;
+  /** Under the slide now: the pen's colours while it is on. */
+  readonly under?: ReactNode;
+  /** Beside the slides: what the audience sends, such as the polls on the slide now. */
+  readonly side?: ReactNode;
   readonly onNotesSize: (size: number) => void;
   readonly onTiming: () => void;
   readonly onResetTimer: () => void;
@@ -146,6 +155,7 @@ export function SlidePresenterView({
               timeScale={timeScale}
               laser={laser}
               onPointer={onPointer}
+              overlay={overlay}
               onSettled={primary ? onSettled : undefined}
               onFrame={(message) => {
                 if (message.type === "key") onFrameKey(message.key);
@@ -173,6 +183,9 @@ export function SlidePresenterView({
           ) : (
             <div className="h-2" />
           )}
+          {under === undefined || under === null ? null : (
+            <div className="flex justify-center">{under}</div>
+          )}
         </section>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           <section aria-label={nextLabel} className="flex flex-col gap-2">
@@ -195,6 +208,7 @@ export function SlidePresenterView({
               />
             )}
           </section>
+          {side}
           <section aria-label="Speaker notes" className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-1">
               <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Notes</h2>

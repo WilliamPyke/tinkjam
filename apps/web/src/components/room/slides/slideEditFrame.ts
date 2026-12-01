@@ -399,7 +399,7 @@ export function slideEditPage(
     const one = selected.length === 1 ? selected[0] : undefined;
     if (one === undefined || isLine(one) || one.hasAttribute(GROUP)) return null;
     const kind = kindOf(one);
-    if (kind === "chart" || kind === "table") return null;
+    if (kind === "chart" || kind === "table" || kind === "poll") return null;
     return textTarget(one);
   };
   /** Whether text is drawn with a line, its own or from the elements around it. */

@@ -230,6 +230,7 @@ import {
   streamsEditing,
   type RoomEditors,
 } from "./editing.ts";
+import { type AudienceChange, audienceEventFor, drawEventFor } from "./audience.ts";
 import {
   EMPTY_SHOWS,
   presentRequest,
@@ -803,6 +804,8 @@ const roomPosted = () =>
     headers: { ...NO_STORE, [GUEST_ROOM_EXPIRES_HEADER]: FAR_EXPIRY },
   });
 const encoder = new TextEncoder();
+// Votes and upvotes from a whole audience reach each of its pages together, this often at most.
+const AUDIENCE_EVERY_MS = 250;
 const nowIso = () => new Date().toISOString();
 // A cloud board has no room thread of its own to name.
 const outlined = (room: CloudRoom) =>
@@ -813,6 +816,9 @@ export class BoardRoom extends DurableObject<Env> {
   private room: CloudRoom | null = null;
   private live: RoomLive = EMPTY_LIVE;
   private shows: RoomShows = EMPTY_SHOWS;
+  /** Decks whose polls or questions changed, told to their audience together a moment later. */
+  private readonly audienceDue = new Map<string, AudienceChange>();
+  private audienceTimer: ReturnType<typeof setTimeout> | null = null;
   private editors: RoomEditors = EMPTY_EDITORS;
   private agents: AgentsLive = EMPTY_AGENTS;
   private agentsShown = "";
@@ -1412,9 +1418,15 @@ export class BoardRoom extends DurableObject<Env> {
     let from: OpenStream | undefined;
     for (const stream of this.streams) if (stream.id === body.value.stream) from = stream;
     if (from === undefined || !owns(from)) return failureResponse(roomFailure("inactive"));
+    const before = this.shows;
     const next = presentRequest(
       this.shows,
-      { stream: from.id, guestId: from.guestId, presents },
+      {
+        stream: from.id,
+        guestId: from.guestId,
+        presents,
+        ...(from.viewHash === null ? {} : { viewLink: true }),
+      },
       body.value,
       Date.now(),
     );
@@ -1427,7 +1439,68 @@ export class BoardRoom extends DurableObject<Env> {
       const watching = streamsInPresent(this.shows, reaction.deckId);
       for (const stream of this.streams) if (watching.has(stream.id)) this.send(stream, frame);
     }
+    const draw = next.success.draw;
+    if (draw !== undefined) {
+      const frame = sseFrame(draw);
+      const watching = streamsInPresent(this.shows, draw.deckId);
+      for (const stream of this.streams) {
+        if (stream !== from && watching.has(stream.id)) this.send(stream, frame);
+      }
+    }
+    if (next.success.audience !== undefined) this.audienceLater(next.success.audience);
+    this.audienceCatchUp(before, from, body.value.deckId);
     return noContent();
+  }
+
+  /**
+   * What a page coming into a presentation, or a presentation coming to a slide, needs of its
+   * audience's: the slide's drawing for everyone in it, and the polls and questions for a newcomer.
+   */
+  private audienceCatchUp(before: RoomShows, from: OpenStream, deckId: string | null) {
+    if (deckId === null) return;
+    const was = before.shows.get(deckId);
+    const show = this.shows.shows.get(deckId);
+    if (show === undefined) return;
+    const watching = streamsInPresent(this.shows, deckId);
+    if (was === undefined || was.slideId !== show.slideId || was.stream !== show.stream) {
+      const frame = sseFrame(drawEventFor(this.shows, deckId, show.slideId));
+      for (const stream of this.streams) if (watching.has(stream.id)) this.send(stream, frame);
+    }
+    if (was?.stream !== show.stream) {
+      this.audienceLater({ deckId, polls: true, questions: true });
+      return;
+    }
+    const followed = before.follows.get(from.id)?.deckId === deckId;
+    if (!followed && this.shows.follows.get(from.id)?.deckId === deckId) {
+      this.send(from, sseFrame(drawEventFor(this.shows, deckId, show.slideId)));
+      this.send(
+        from,
+        sseFrame(audienceEventFor(this.shows, deckId, from.id, { polls: true, questions: true })),
+      );
+    }
+  }
+
+  /** Tells each page in a deck's presentation its polls and questions as it sees them, soon. */
+  private audienceLater(change: AudienceChange) {
+    const due = this.audienceDue.get(change.deckId);
+    this.audienceDue.set(change.deckId, {
+      deckId: change.deckId,
+      polls: change.polls || due?.polls === true,
+      questions: change.questions || due?.questions === true,
+    });
+    this.audienceTimer ??= setTimeout(() => {
+      this.audienceTimer = null;
+      const changes = [...this.audienceDue.values()];
+      this.audienceDue.clear();
+      for (const one of changes) {
+        if (!this.shows.shows.has(one.deckId)) continue;
+        const watching = streamsInPresent(this.shows, one.deckId);
+        for (const stream of this.streams) {
+          if (!watching.has(stream.id)) continue;
+          this.send(stream, sseFrame(audienceEventFor(this.shows, one.deckId, stream.id, one)));
+        }
+      }
+    }, AUDIENCE_EVERY_MS);
   }
 
   /** Where one open page of `guestId`'s is in a slide editor, told to the others in that deck. */

@@ -5,11 +5,18 @@ import {
   ROOM_PRESENT_REACT_LIMIT,
   type RoomPresentReaction,
   type RoomPresenting,
+  type RoomStroke,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import type { Atom } from "effect/reactivity";
 import type { ComponentProps } from "react";
 
+import {
+  NO_AUDIENCE,
+  NO_DRAWINGS,
+  type PresentAudience,
+  type PresentDrawings,
+} from "../../../guest/presentAudience";
 import { Button } from "../../ui/button";
 import { BoardFloat } from "../BoardChrome";
 import type { PresentAt } from "./slidePresent.logic";
@@ -42,6 +49,18 @@ export interface LivePresentLink {
     readonly reaction: string;
     readonly count: number;
   } | null>;
+  /** What is drawn over the slides of the deck this page has in Present. */
+  readonly drawings: Atom.Atom<{
+    readonly deckId: string;
+    readonly drawings: PresentDrawings;
+  } | null>;
+  /** The polls and questions of the deck this page has in Present. */
+  readonly audience: Atom.Atom<{
+    readonly deckId: string;
+    readonly audience: PresentAudience;
+  } | null>;
+  /** Shows on this page, at once, what it drew on a slide. */
+  readonly drawn: (deckId: string, slideId: string, strokes: ReadonlyArray<RoomStroke>) => void;
   readonly send: (request: GuestPresentRequest) => Promise<PresentAnswer>;
   /** One per page, as the board host counts this page's reactions. */
   readonly takeReaction: ReturnType<typeof reactionLimiter>;
@@ -150,6 +169,8 @@ function LinkedSlidePresent({
 }) {
   const { presenting, stream } = useAtomValue(link.presenting);
   const reaction = useAtomValue(link.reaction);
+  const drawn = useAtomValue(link.drawings);
+  const audience = useAtomValue(link.audience);
   const show = presenting.find((one) => one.deckId === deckId) ?? null;
   const send = (request: DistributiveOmit<GuestPresentRequest, "stream">) =>
     stream === null
@@ -181,6 +202,16 @@ function LinkedSlidePresent({
           if (turn.taken) void send({ type: "react", deckId, reaction: sent });
           return turn.wait;
         },
+        drawings: drawn?.deckId === deckId ? drawn.drawings : NO_DRAWINGS,
+        drawn: (slideId, strokes) => link.drawn(deckId, slideId, strokes),
+        draw: (request) => send({ ...request, deckId }),
+        audience: audience?.deckId === deckId ? audience.audience : NO_AUDIENCE,
+        poll: (poll) => void send({ type: "poll", deckId, ...poll }),
+        vote: (slideId, pollId, option) => send({ type: "vote", deckId, slideId, pollId, option }),
+        ask: (text) => send({ type: "ask", deckId, text }),
+        upvote: (questionId, on) => void send({ type: "upvote", deckId, questionId, on }),
+        moderate: (questionId, action) =>
+          void send({ type: "moderate", deckId, questionId, action }),
       }}
     />
   );

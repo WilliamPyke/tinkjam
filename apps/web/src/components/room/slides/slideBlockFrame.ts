@@ -180,6 +180,7 @@ export function slideBlockFrame(
     kind(el: Element): string | null {
       if (tables.is(el)) return "table";
       if (charts.is(el)) return "chart";
+      if (el.hasAttribute("data-tj-poll")) return "poll";
       return null;
     },
     /** `report`: what the panel shows for a table or chart. */
@@ -189,8 +190,14 @@ export function slideBlockFrame(
       const list = host.selected();
       const chartEl =
         list.length === 1 && list[0] !== undefined && charts.is(list[0]) ? list[0] : null;
+      const pollEl =
+        list.length === 1 && list[0]?.hasAttribute("data-tj-poll") === true ? list[0] : null;
       if (table === null)
-        return { table: null, chart: chartEl === null ? null : charts.read(chartEl) };
+        return {
+          table: null,
+          chart: chartEl === null ? null : charts.read(chartEl),
+          poll: pollEl?.getAttribute("data-tj-poll") ?? null,
+        };
       const model = tables.read(table);
       const now = current();
       return {
@@ -432,6 +439,15 @@ export function slideBlockFrame(
         const spec = charts.parse(said.chart);
         if (spec === null) return;
         charts.write(one, spec);
+        host.commit();
+        return;
+      }
+      const poll = said.poll;
+      if (one.hasAttribute("data-tj-poll") && typeof poll === "object" && poll !== null) {
+        const { attr, html } = poll as Readonly<Record<string, unknown>>;
+        if (typeof attr !== "string" || typeof html !== "string") return;
+        one.setAttribute("data-tj-poll", attr);
+        one.innerHTML = html;
         host.commit();
         return;
       }

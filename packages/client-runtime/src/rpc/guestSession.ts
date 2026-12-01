@@ -21,7 +21,9 @@ import {
   ProjectId,
   ProviderInstanceId,
   type RoomAgentsEvent,
+  type RoomAudienceEvent,
   type RoomCursorsEvent,
+  type RoomDrawEvent,
   type RoomEditingEvent,
   type RoomPresentingEvent,
   type RoomReactionEvent,
@@ -83,7 +85,9 @@ export class GuestShareAccess extends Context.Reference<{
       | RoomCursorsEvent
       | RoomPresentingEvent
       | RoomReactionEvent
-      | RoomEditingEvent,
+      | RoomEditingEvent
+      | RoomDrawEvent
+      | RoomAudienceEvent,
   ) => Effect.Effect<void>;
   /** The share ended, or this guest was removed; `detail` is why, where the host named it. */
   readonly ended: (shareId: string, detail?: string) => Effect.Effect<void>;
@@ -597,6 +601,8 @@ export const connectGuestSession = Effect.fn("GuestSession.connect")(function* (
             case "presenting":
             case "reaction":
             case "editing":
+            case "draw":
+            case "audience":
               return [
                 synchronized,
                 [

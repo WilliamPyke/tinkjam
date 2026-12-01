@@ -1,0 +1,307 @@
+import type { RoomPoll } from "@t3tools/contracts";
+import { ChevronDownIcon, ListChecksIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn } from "~/lib/utils";
+
+import type { PresentAudience } from "../../../guest/presentAudience";
+import { Button } from "../../ui/button";
+import { type SlidePoll, slidePollsOf } from "./slidePoll.logic";
+
+const LETTERS = "ABCDEF";
+
+/** Polls in a presentation the board passes on: opened by the presenter, voted on by the others. */
+export interface PresentPollLink {
+  readonly audience?: PresentAudience | undefined;
+  /** The presenter opens a poll, or shows its results or closes voting. */
+  readonly poll?:
+    | ((poll: {
+        readonly slideId: string;
+        readonly pollId: string;
+        readonly options: number;
+        readonly shown: boolean;
+        readonly closed: boolean;
+      }) => void)
+    | undefined;
+  readonly vote?:
+    | ((slideId: string, pollId: string, option: number) => Promise<"ok" | "taken" | "failed">)
+    | undefined;
+}
+
+const read = { body: "", polls: [] as ReadonlyArray<SlidePoll> };
+/** The polls on a slide's page; the page shown is read once, not on every render. */
+export function presentPollsOf(body: string | undefined): ReadonlyArray<SlidePoll> {
+  if (body === undefined) return [];
+  if (read.body !== body) {
+    read.body = body;
+    read.polls = slidePollsOf(body);
+  }
+  return read.polls;
+}
+
+/** The polls on the slide shown, each with what the board says of it; unknown ones are left out. */
+export function presentPollsWith(
+  polls: ReadonlyArray<SlidePoll>,
+  states: ReadonlyArray<RoomPoll>,
+  slideId: string,
+) {
+  return polls.flatMap((poll) => {
+    const state = states.find((one) => one.slideId === slideId && one.pollId === poll.id);
+    return state === undefined ? [] : [{ poll, state }];
+  });
+}
+
+/**
+ * Opens each poll on the slide the presenter shows on the board host, once, so the people
+ * following can vote. A poll whose options changed opens again with the new count.
+ */
+export function usePresentPollsOpen(
+  link: (PresentPollLink & { readonly stream: string | null }) | undefined,
+  presenting: boolean,
+  slideId: string | null,
+  polls: ReadonlyArray<SlidePoll>,
+) {
+  const sent = useRef(new Set<string>());
+  const known = link?.audience?.polls ?? [];
+  const wanted =
+    !presenting || slideId === null
+      ? []
+      : polls.filter((poll) => {
+          const state = known.find((one) => one.slideId === slideId && one.pollId === poll.id);
+          return state === undefined || state.options !== poll.options.length;
+        });
+  // A page that reconnected presents afresh, and opens its polls again.
+  const sentKey = (poll: SlidePoll) =>
+    `${link?.stream}:${slideId}:${poll.id}:${poll.options.length}`;
+  const open = useStableCallback(() => {
+    for (const poll of wanted) {
+      if (slideId === null || sent.current.has(sentKey(poll))) continue;
+      sent.current.add(sentKey(poll));
+      const state = known.find((one) => one.slideId === slideId && one.pollId === poll.id);
+      link?.poll?.({
+        slideId,
+        pollId: poll.id,
+        options: poll.options.length,
+        shown: state?.shown ?? false,
+        closed: state?.closed ?? false,
+      });
+    }
+  });
+  const key = wanted.map(sentKey).join("|");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host the polls on the slide shown, for the people following to vote on
+  useEffect(() => {
+    if (key !== "") open();
+  }, [key, open]);
+}
+
+/** One poll's options as bars: each option's share, filled as votes come. */
+function PollBars({
+  poll,
+  state,
+  voting,
+  onVote,
+}: {
+  readonly poll: SlidePoll;
+  readonly state: RoomPoll;
+  readonly voting: boolean;
+  readonly onVote?: (option: number) => void;
+}) {
+  const counts = state.counts;
+  const total = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
+  return (
+    <ol className="flex flex-col gap-1.5" aria-label={poll.question || "Poll"}>
+      {poll.options.map((option, at) => {
+        const count = counts?.[at];
+        const share = count === undefined || total === 0 ? 0 : Math.round((count / total) * 100);
+        const mine = state.mine === at;
+        const content = (
+          <>
+            {count === undefined ? null : (
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 bg-primary/35 transition-[width] duration-300"
+                style={{ width: `${share}%` }}
+              />
+            )}
+            <span className="relative font-semibold text-white/70">{LETTERS[at]}</span>
+            <span className="relative min-w-0 flex-1 truncate text-left">{option}</span>
+            {count === undefined ? null : (
+              <span className="relative text-white/70 tabular-nums">
+                {share}% · {count}
+              </span>
+            )}
+          </>
+        );
+        return (
+          // oxlint-disable-next-line react/no-array-index-key -- options are places in the poll
+          <li key={at}>
+            {onVote === undefined ? (
+              <div className="relative flex min-h-9 items-center gap-2 overflow-hidden rounded-lg px-3 py-1.5 text-sm ring-1 ring-white/20">
+                {content}
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-pressed={mine}
+                disabled={!voting}
+                className={cn(
+                  "relative flex min-h-12 w-full items-center gap-2 overflow-hidden rounded-lg px-3 py-2 text-base ring-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
+                  mine ? "bg-primary/25 ring-primary" : "ring-white/25 enabled:hover:bg-white/10",
+                )}
+                onClick={() => onVote(at)}
+                data-present-poll-option={at}
+              >
+                {content}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const votesText = (votes: number) => (votes === 1 ? "1 vote" : `${votes} votes`);
+
+/** The presenter's view of the polls on the slide shown: the bars filling, and what they control. */
+export function PresentPollsHost({
+  polls,
+  onPoll,
+  className,
+}: {
+  readonly polls: ReadonlyArray<{ readonly poll: SlidePoll; readonly state: RoomPoll }>;
+  readonly onPoll: (state: RoomPoll, change: { shown?: boolean; closed?: boolean }) => void;
+  readonly className?: string;
+}) {
+  if (polls.length === 0) return null;
+  return (
+    <div className={cn("flex flex-col gap-3", className)} data-present-poll-host>
+      {polls.map(({ poll, state }) => (
+        <section
+          key={poll.id}
+          aria-label={`Poll: ${poll.question || "Poll"}`}
+          className="flex flex-col gap-2 rounded-xl bg-black/80 p-3 text-white ring-1 ring-white/15"
+        >
+          <header className="flex items-baseline gap-2">
+            <h2 className="min-w-0 flex-1 truncate text-sm font-medium">
+              {poll.question || "Poll"}
+            </h2>
+            <span className="shrink-0 text-xs text-white/60 tabular-nums" role="status">
+              {votesText(state.votes)}
+              {state.closed ? " · Closed" : ""}
+            </span>
+          </header>
+          <PollBars poll={poll} state={state} voting={false} />
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="xs"
+              variant="overlay"
+              aria-pressed={state.shown}
+              onClick={() => onPoll(state, { shown: !state.shown })}
+            >
+              {state.shown ? "Hide results" : "Show results"}
+            </Button>
+            <Button
+              size="xs"
+              variant="overlay"
+              onClick={() => onPoll(state, { closed: !state.closed })}
+            >
+              {state.closed ? "Open voting" : "Close voting"}
+            </Button>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The polls on the slide the presenter shows, for someone following: large options to tap, one
+ * vote that can change while voting is open, and the results once the presenter shows them.
+ */
+export function PresentPollsVote({
+  polls,
+  onVote,
+}: {
+  readonly polls: ReadonlyArray<{ readonly poll: SlidePoll; readonly state: RoomPoll }>;
+  /** Whether the board took the vote. */
+  readonly onVote: (state: RoomPoll, option: number) => Promise<boolean>;
+}) {
+  const [hidden, setHidden] = useState<string | null>(null);
+  // A vote shows as chosen at once, and goes back if the board did not take it.
+  const [picked, setPicked] = useState<ReadonlyMap<string, number>>(new Map());
+  const vote = (state: RoomPoll, option: number) => {
+    setPicked((now) => new Map(now).set(state.pollId, option));
+    void onVote(state, option).then((taken) => {
+      if (taken) return;
+      setPicked((now) => {
+        const next = new Map(now);
+        next.delete(state.pollId);
+        return next;
+      });
+    });
+  };
+  const shownKey = polls.map(({ poll }) => poll.id).join("|");
+  if (polls.length === 0) return null;
+  if (hidden === shownKey) {
+    return (
+      <div className="pointer-events-none absolute inset-x-0 bottom-20 z-20 flex justify-center px-4">
+        <Button
+          size="sm"
+          variant="overlay"
+          className="pointer-events-auto"
+          onClick={() => setHidden(null)}
+        >
+          <ListChecksIcon />
+          Poll
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-20 z-20 flex justify-center px-4"
+      data-present-poll-vote
+    >
+      <div className="pointer-events-auto flex max-h-[calc(100dvh-8rem)] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-xl bg-black/85 p-3 text-white shadow-lg ring-1 ring-white/15">
+        {polls.map(({ poll, state: told }) => {
+          const choice = picked.get(poll.id);
+          const state = choice === undefined || told.closed ? told : { ...told, mine: choice };
+          return (
+            <section
+              key={poll.id}
+              aria-label={`Poll: ${poll.question || "Poll"}`}
+              className="flex flex-col gap-2"
+            >
+              <header className="flex items-start gap-2">
+                <h2 className="min-w-0 flex-1 text-base font-medium">{poll.question || "Poll"}</h2>
+                <Button
+                  size="icon-sm"
+                  variant="overlay"
+                  aria-label="Hide poll"
+                  onClick={() => setHidden(shownKey)}
+                >
+                  <ChevronDownIcon />
+                </Button>
+              </header>
+              <PollBars
+                poll={poll}
+                state={state}
+                voting={!state.closed}
+                onVote={(option) => vote(state, option)}
+              />
+              <p className="text-xs text-white/60" role="status">
+                {state.closed
+                  ? "Voting is closed."
+                  : state.mine === undefined
+                    ? "Tap an option to vote."
+                    : "You voted. Tap another option to change your vote."}
+              </p>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

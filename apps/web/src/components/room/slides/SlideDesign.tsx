@@ -67,6 +67,8 @@ import type { RoomChart } from "@t3tools/shared/roomSlideChart";
 
 import type { SlideTableChange } from "./slideBlocks.logic";
 import { SlideChartDesign } from "./SlideChartDesign";
+import type { SlidePoll } from "./slidePoll.logic";
+import { SlidePollDesign } from "./SlidePollDesign";
 import {
   SLIDE_FONT_GROUPS,
   SLIDE_FONTS,
@@ -162,6 +164,7 @@ export interface SlideDesignProps {
   readonly slideExtras?: ReactNode;
   readonly onTable?: ((change: SlideTableChange) => void) | undefined;
   readonly onChart?: ((chart: RoomChart) => void) | undefined;
+  readonly onPoll?: ((poll: SlidePoll) => void) | undefined;
 }
 
 const THEME_HEADING = "var(--tj-heading)";
@@ -196,6 +199,7 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
   group: "Group",
   table: "Table",
   chart: "Chart",
+  poll: "Poll",
   other: "Element",
 };
 
@@ -271,6 +275,7 @@ function SelectionSettings({
   onReplacePicture,
   onTable,
   onChart,
+  onPoll,
 }: SlideDesignProps & { readonly selection: SlideSelection }) {
   const [ratioLocked, setRatioLocked] = useState(false);
   const [toSlide, setToSlide] = useState(false);
@@ -592,6 +597,9 @@ function SelectionSettings({
       ) : null}
       {one && selection.chart !== null && onChart !== undefined ? (
         <SlideChartDesign chart={selection.chart} onChart={onChart} />
+      ) : null}
+      {one && selection.poll != null && onPoll !== undefined ? (
+        <SlidePollDesign poll={selection.poll} onPoll={onPoll} />
       ) : null}
       {text !== null && one ? (
         <TextSettings

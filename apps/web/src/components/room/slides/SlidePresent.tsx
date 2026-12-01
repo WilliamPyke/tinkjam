@@ -6,7 +6,9 @@ import {
   LayoutGridIcon,
   LinkIcon,
   MaximizeIcon,
+  MessageCircleQuestionIcon,
   MinimizeIcon,
+  PenLineIcon,
   PresentationIcon,
   XIcon,
 } from "lucide-react";
@@ -15,6 +17,8 @@ import {
   ROOM_PRESENT_REACTIONS,
   type RoomPresentReaction,
   type RoomPresenting,
+  type RoomQuestion,
+  type RoomStroke,
 } from "@t3tools/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -46,7 +50,31 @@ import {
   slidePresentKey,
 } from "./slidePresent.logic";
 import { NOTES_SIZES, SlidePresenterView } from "./SlidePresenterView";
+import {
+  type PresentDrawLink,
+  PresentInk,
+  type PresentPen,
+  PresentPenBar,
+  type PresentTool,
+  usePresentDrawing,
+} from "./PresentDraw";
+import { PresentEndSheet, presentKeptResults, presentQuestionsText } from "./PresentEnd";
 import { PresentReactions } from "./PresentReactions";
+import {
+  askerName,
+  PresentQuestionOnScreen,
+  PresentQuestionsAsk,
+  PresentQuestionsHost,
+  type PresentQuestionsLink,
+} from "./PresentQuestions";
+import {
+  type PresentPollLink,
+  PresentPollsHost,
+  PresentPollsVote,
+  presentPollsOf,
+  presentPollsWith,
+  usePresentPollsOpen,
+} from "./PresentPoll";
 import { type SlidePoint, SlideStage } from "./SlideStage";
 
 const STILL_MS = 2_000;
@@ -55,6 +83,7 @@ const TOUCH_SHOWN_MS = 4_000;
 const NOTICE_MS = 6_000;
 const NEAR_BOTTOM = 0.8;
 const PROGRESS_KEY = "tinkjam:present-progress";
+const NO_STROKES: ReadonlyArray<RoomStroke> = [];
 const NOTES_SIZE_KEY = "tinkjam:present-notes-size";
 
 const stored = (key: string): string | null => {
@@ -105,7 +134,7 @@ const pressingIn = (target: EventTarget | null) =>
   target.closest("button,a[href],[role=button],[role=switch]") !== null;
 
 /** Presenting to the others on the board, or following whoever presents this deck. */
-export interface SlidePresentLive {
+export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, PresentQuestionsLink {
   /** This deck's presentation now, by anyone; null while nobody presents it. */
   readonly show: RoomPresenting | null;
   readonly me: GuestId | null;
@@ -142,6 +171,7 @@ export function SlidePresent({
   live,
   onShow,
   onClose,
+  onKeepResults,
 }: {
   readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
   /** The slide to start on. One gone from the deck leaves the slide that took its place. */
@@ -154,6 +184,8 @@ export function SlidePresent({
   readonly live?: SlidePresentLive | undefined;
   readonly onShow: (slideId: string) => void;
   readonly onClose: () => void;
+  /** Writes a slide with its polls' final counts kept on it, as the presenter's own edit. */
+  readonly onKeepResults?: ((slideId: string, body: string) => void) | undefined;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const deck = slides.map((slide) => presentSlideOf(slide.id, slide.body));
@@ -187,6 +219,8 @@ export function SlidePresent({
   const [keysShown, setKeysShown] = useState(false);
   const [laserOn, setLaserOn] = useState(false);
   const [laser, setLaser] = useState<SlidePoint | null>(null);
+  const [tool, setTool] = useState<PresentTool | null>(null);
+  const [pen, setPen] = useState<PresentPen>({ ink: "red", pen: "thin" });
   const [cover, setCover] = useState<"black" | "white" | null>(null);
   const [progressOn, setProgressOn] = useState(() => stored(PROGRESS_KEY) !== "off");
   const [typed, setTyped] = useState("");
@@ -244,6 +278,53 @@ export function SlidePresent({
     setLiveNotice(`${nameOf(followed)} stopped presenting`);
   }
   const tracking = mode === "following" && show !== null && !away;
+  // The presenter draws for everyone following; alone, the pen draws for this page only.
+  const drawing = usePresentDrawing(live, live !== undefined && mode !== "alone");
+  const inking = mode === "following" ? null : tool;
+  const atBody = at === null ? undefined : slides.find((one) => one.id === at.slideId)?.body;
+  const slidePolls = presentPollsOf(atBody);
+  usePresentPollsOpen(
+    live,
+    live !== undefined && mode === "presenting",
+    at?.slideId ?? null,
+    slidePolls,
+  );
+  const pollsHere =
+    at === null ? [] : presentPollsWith(slidePolls, live?.audience?.polls ?? [], at.slideId);
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const questions = live?.audience?.questions ?? [];
+  const questionsNew = questions.filter((question) => question.answered !== true).length;
+  const onScreen = questions.find((question) => question.id === live?.audience?.onScreen) ?? null;
+  const asker = (question: RoomQuestion) =>
+    askerName(question, (guestId) => live?.nameOf(guestId) ?? "Someone");
+  const questionsHost =
+    live === undefined || mode !== "presenting" ? null : (
+      <PresentQuestionsHost
+        questions={questions}
+        onScreen={onScreen?.id ?? null}
+        nameOf={asker}
+        onModerate={(questionId, action) => live.moderate?.(questionId, action)}
+        {...(view === "audience" ? { onClose: () => setQuestionsOpen(false) } : {})}
+      />
+    );
+  const questionBanner = (
+    <PresentQuestionOnScreen question={onScreen} name={onScreen === null ? "" : asker(onScreen)} />
+  );
+  const pollHost =
+    live === undefined || mode !== "presenting" || pollsHere.length === 0 ? null : (
+      <PresentPollsHost
+        polls={pollsHere}
+        onPoll={(state, change) =>
+          live.poll?.({
+            slideId: state.slideId,
+            pollId: state.pollId,
+            options: state.options,
+            shown: change.shown ?? state.shown,
+            closed: change.closed ?? state.closed,
+          })
+        }
+      />
+    );
   const presenterAt = tracking ? { slideId: show.slideId, step: show.step } : null;
 
   const stopAdvance = () => {
@@ -299,11 +380,25 @@ export function SlidePresent({
     audience?.close();
     setAudience(null);
   };
-  const leave = useStableCallback(() => {
+  // Ending a presentation people voted or asked in offers to keep what they sent first.
+  const [ending, setEnding] = useState(false);
+  const votedPolls = (live?.audience?.polls ?? []).filter(
+    (poll) => poll.votes > 0 && poll.counts !== undefined,
+  );
+  const questionsAsked = live?.audience?.questions ?? [];
+  const endOffers =
+    live !== undefined &&
+    mode === "presenting" &&
+    ((votedPolls.length > 0 && onKeepResults !== undefined) || questionsAsked.length > 0);
+  const quit = useStableCallback(() => {
     stopAdvance();
     closeAudience();
     if (document.fullscreenElement !== null) void document.exitFullscreen().catch(() => undefined);
     onClose();
+  });
+  const leave = useStableCallback(() => {
+    if (endOffers) setEnding(true);
+    else quit();
   });
   const openAudience = useStableCallback(() => {
     if (audience !== null && !audience.closed) {
@@ -385,9 +480,11 @@ export function SlidePresent({
       case "last":
         return go(presentEnd(deck, "last"), "jump");
       case "leave":
+        if (ending) return setEnding(false);
         if (typed !== "") return setTyped("");
         if (cover !== null) return setCover(null);
         if (laserOn) return setLaserOn(false);
+        if (inking !== null) return setTool(null);
         return leave();
       case "full-screen":
         return toggleFullScreen(doc);
@@ -400,7 +497,12 @@ export function SlidePresent({
       }
       case "laser":
         setLaser(null);
+        setTool(null);
         return setLaserOn((on) => !on);
+      case "draw":
+        if (mode === "following") return;
+        setLaserOn(false);
+        return setTool((now) => (now === null ? "pen" : null));
       case "black":
       case "white":
         return setCover((now) => (now === key ? null : key));
@@ -605,7 +707,8 @@ export function SlidePresent({
     };
   })();
 
-  const strip = stripShown && (!still || stripHeld);
+  // The pen's colours stay in reach while it is on.
+  const strip = (stripShown && (!still || stripHeld)) || inking !== null;
   const holdStrip = (held: boolean) => {
     setStripHeld(held);
     if (held) setStripShown(true);
@@ -627,6 +730,30 @@ export function SlidePresent({
       >
         <CircleDotIcon />
       </ToolButton>
+      {live === undefined || mode !== "presenting" ? null : (
+        <ToolButton
+          label={questionsNew === 0 ? "Questions" : `Questions (${questionsNew})`}
+          pressed={questionsOpen}
+          onClick={() => setQuestionsOpen((open) => !open)}
+        >
+          <MessageCircleQuestionIcon />
+          {questionsNew === 0 ? null : (
+            <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-primary px-1 text-3xs leading-4 text-primary-foreground tabular-nums">
+              {questionsNew}
+            </span>
+          )}
+        </ToolButton>
+      )}
+      {mode === "following" ? null : (
+        <ToolButton
+          label="Pen"
+          shortcut="D"
+          pressed={inking !== null}
+          onClick={() => act("draw", "d", document)}
+        >
+          <PenLineIcon />
+        </ToolButton>
+      )}
       {linkTo === undefined ? null : (
         <ToolButton label="Copy link to present" onClick={copyLink}>
           <LinkIcon />
@@ -638,7 +765,38 @@ export function SlidePresent({
     </>
   );
 
-  const stage = (primary: boolean, doc: () => Document, cursorHidden: boolean) => (
+  const atStrokes = at === null ? NO_STROKES : (drawing.drawings.get(at.slideId) ?? NO_STROKES);
+  const ink = (input: boolean) =>
+    at === null ? null : (
+      <PresentInk
+        strokes={atStrokes}
+        tool={input ? inking : null}
+        pen={pen}
+        onStart={() => {
+          if (drawing.canStart(at.slideId)) return true;
+          setLiveNotice("This slide holds no more drawing. Clear it to draw more.");
+          return false;
+        }}
+        onAdded={(stroke, points) => drawing.added(at.slideId, stroke, points)}
+        onDone={(stroke) => drawing.done(at.slideId, stroke)}
+        onErase={(strokeId) => drawing.erase(at.slideId, strokeId)}
+      />
+    );
+  const penBar =
+    inking === null ? null : (
+      <PresentPenBar
+        tool={inking}
+        pen={pen}
+        canClear={atStrokes.length > 0}
+        onTool={setTool}
+        onPen={setPen}
+        onClear={() => {
+          if (at !== null) drawing.erase(at.slideId, null);
+        }}
+      />
+    );
+
+  const stage = (primary: boolean, doc: () => Document, cursorHidden: boolean, input = false) => (
     <SlideStage
       slides={slides}
       deck={deck}
@@ -654,6 +812,12 @@ export function SlidePresent({
         if (primary || message.type === "key") framed(message, doc());
       }}
       onPointer={laserOn ? pointed : undefined}
+      overlay={
+        <>
+          {ink(input)}
+          {questionBanner}
+        </>
+      }
       className="absolute inset-0"
     />
   );
@@ -706,6 +870,19 @@ export function SlidePresent({
               }
               laser={laserOn ? laser : followedLaser}
               onPointer={laserOn ? pointed : undefined}
+              overlay={
+                <>
+                  {ink(true)}
+                  {questionBanner}
+                </>
+              }
+              under={penBar}
+              side={
+                <>
+                  {pollHost}
+                  {questionsHost}
+                </>
+              }
               onNotesSize={(by) => {
                 const index = NOTES_SIZES.findIndex((size) => size === notesSize);
                 const size = NOTES_SIZES[Math.max(0, Math.min(NOTES_SIZES.length - 1, index + by))];
@@ -731,12 +908,12 @@ export function SlidePresent({
               onFrameKey={(key) => framed({ type: "key", key }, document)}
             />
           ) : (
-            stage(mainPrimary, () => document, still)
+            stage(mainPrimary, () => document, still, true)
           )}
           {view === "audience" && at !== null ? (
             <div
               className={cn(
-                "absolute inset-x-0 bottom-0 z-10 flex justify-center pt-10 pb-6 transition-opacity duration-200",
+                "absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pt-10 pb-6 transition-opacity duration-200",
                 strip ? "opacity-100" : "pointer-events-none opacity-0",
               )}
               onPointerEnter={() => holdStrip(true)}
@@ -744,6 +921,13 @@ export function SlidePresent({
               onFocus={() => holdStrip(true)}
               onBlur={() => holdStrip(false)}
             >
+              {penBar}
+              {live !== undefined && mode === "following" && !questionsOpen ? (
+                <Button size="sm" variant="overlay" onClick={() => setQuestionsOpen(true)}>
+                  <MessageCircleQuestionIcon />
+                  {questions.length === 0 ? "Ask a question" : `Questions (${questions.length})`}
+                </Button>
+              ) : null}
               <div
                 role="toolbar"
                 aria-label="Presenting"
@@ -830,6 +1014,37 @@ export function SlidePresent({
             </div>
           )}
           {live === undefined ? null : <PresentReactions reaction={live.reaction} />}
+          {view === "audience" &&
+          (pollHost !== null || (questionsOpen && questionsHost !== null)) ? (
+            <div className="absolute top-16 right-4 bottom-24 z-20 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto">
+              {pollHost}
+              {questionsOpen ? questionsHost : null}
+            </div>
+          ) : null}
+          {live !== undefined && mode === "following" && questionsOpen ? (
+            <PresentQuestionsAsk
+              questions={questions}
+              nameOf={asker}
+              onAsk={(text) =>
+                (live.ask?.(text) ?? Promise.resolve("failed" as const)).then(
+                  (answer) => answer === "ok",
+                )
+              }
+              onUpvote={(questionId, on) => live.upvote?.(questionId, on)}
+              onClose={() => setQuestionsOpen(false)}
+            />
+          ) : null}
+          {live !== undefined && tracking && at?.slideId === show.slideId ? (
+            <PresentPollsVote
+              polls={pollsHere}
+              onVote={(state, option) =>
+                (
+                  live.vote?.(state.slideId, state.pollId, option) ??
+                  Promise.resolve("failed" as const)
+                ).then((answer) => answer === "ok")
+              }
+            />
+          ) : null}
           {overview ? (
             <SlideOverview
               slides={shownBodies}
@@ -838,6 +1053,34 @@ export function SlidePresent({
               typed={typed}
               onGo={goNumber}
               onClose={() => setOverview(false)}
+            />
+          ) : null}
+          {ending ? (
+            <PresentEndSheet
+              votes={onKeepResults === undefined ? 0 : votedPolls.length}
+              questions={questionsAsked.length}
+              onCopy={() =>
+                navigator.clipboard
+                  .writeText(
+                    presentQuestionsText(title, questionsAsked, (question) =>
+                      question.by === null ? "Guest" : nameOf(question.by),
+                    ),
+                  )
+                  .then(
+                    () => true,
+                    () => false,
+                  )
+              }
+              onEnd={(keep) => {
+                if (keep) {
+                  for (const kept of presentKeptResults(slides, votedPolls)) {
+                    onKeepResults?.(kept.slideId, kept.body);
+                  }
+                }
+                setEnding(false);
+                quit();
+              }}
+              onCancel={() => setEnding(false)}
             />
           ) : null}
           {keysShown ? (

@@ -17,6 +17,7 @@ export type SlidePresentKey =
   | "presenter"
   | "overview"
   | "laser"
+  | "draw"
   | "black"
   | "white"
   | "keys"
@@ -40,6 +41,7 @@ const KEYS: Readonly<Record<string, SlidePresentKey>> = {
   f: "full-screen",
   g: "overview",
   l: "laser",
+  d: "draw",
   b: "black",
   ".": "black",
   w: "white",
@@ -56,6 +58,7 @@ export const SLIDE_PRESENT_KEYS: ReadonlyArray<{ readonly keys: string; readonly
   { keys: "G", does: "All slides" },
   { keys: "P", does: "Presenter view" },
   { keys: "L", does: "Laser pointer" },
+  { keys: "D", does: "Pen" },
   { keys: "B  W", does: "Black or white screen" },
   { keys: "F", does: "Full screen" },
   { keys: "Esc", does: "Stop presenting" },

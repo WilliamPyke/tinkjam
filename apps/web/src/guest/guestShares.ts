@@ -12,9 +12,11 @@ import {
   type RoomAgentActivity,
   type RoomBoxProgress,
   type RoomAgentsEvent,
+  type RoomAudienceEvent,
   type RoomCodeState,
   type RoomCursor,
   type RoomCursorsEvent,
+  type RoomDrawEvent,
   type RoomEditing,
   type RoomEditingEvent,
   type RoomPresenting,
@@ -36,6 +38,14 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { sharedThreadLocationOf } from "./boardAddress";
 import { stopBoardChangeRetries } from "./boardChangeRetries";
 import { linkRefusalNotice, type RefusalNotice } from "./linkRefusal.logic";
+import {
+  NO_AUDIENCE,
+  NO_DRAWINGS,
+  type PresentAudience,
+  type PresentDrawings,
+  withAudienceEvent,
+  withDrawEvent,
+} from "./presentAudience";
 import {
   acceptedGuestLinkHost,
   cloudBoardsHosts,
@@ -412,6 +422,44 @@ export const guestRoomReactionAtom = Atom.family((shareId: string) =>
 );
 
 /**
+ * What is drawn over the slides of the deck this page has in Present, live, and its polls and
+ * questions. Apart from the room and from where the presenter is, so a stroke renders only Present.
+ */
+export const guestRoomDrawingsAtom = Atom.family((shareId: string) =>
+  Atom.make<{ readonly deckId: string; readonly drawings: PresentDrawings } | null>(null).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-drawings:${shareId}`),
+  ),
+);
+export const guestRoomAudienceAtom = Atom.family((shareId: string) =>
+  Atom.make<{ readonly deckId: string; readonly audience: PresentAudience } | null>(null).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-audience:${shareId}`),
+  ),
+);
+
+/** Draws on this page what it drew itself, as the board host passes it on to the others. */
+export function noteDrawn(shareId: string, event: RoomDrawEvent) {
+  appAtomRegistry.update(guestRoomDrawingsAtom(shareId), (current) => ({
+    deckId: event.deckId,
+    drawings: withDrawEvent(
+      current?.deckId === event.deckId ? current.drawings : NO_DRAWINGS,
+      event,
+    ),
+  }));
+}
+
+function noteAudience(shareId: string, event: RoomAudienceEvent) {
+  appAtomRegistry.update(guestRoomAudienceAtom(shareId), (current) => ({
+    deckId: event.deckId,
+    audience: withAudienceEvent(
+      current?.deckId === event.deckId ? current.audience : NO_AUDIENCE,
+      event,
+    ),
+  }));
+}
+
+/**
  * Everyone with a deck open in the slide editor, where and with what selected, as the deck this
  * page edits last heard. Apart from the room, so a pointer moving renders only what draws it.
  */
@@ -464,6 +512,15 @@ function notePresenting(shareId: string, event: RoomPresentingEvent | RoomReacti
   const presenters = event.presenting.map(({ deckId, guestId }) => ({ deckId, guestId }));
   appAtomRegistry.update(guestRoomPresentersAtom(shareId), (current) =>
     JSON.stringify(current) === JSON.stringify(presenters) ? current : presenters,
+  );
+  // What a presentation drew and asked ends with it.
+  const presented = (deckId: string | undefined) =>
+    presenters.some((presenter) => presenter.deckId === deckId);
+  appAtomRegistry.update(guestRoomDrawingsAtom(shareId), (current) =>
+    presented(current?.deckId) ? current : null,
+  );
+  appAtomRegistry.update(guestRoomAudienceAtom(shareId), (current) =>
+    presented(current?.deckId) ? current : null,
   );
 }
 
@@ -583,10 +640,14 @@ export const layerGuestShareAccess = Layer.succeed(
         | RoomCursorsEvent
         | RoomPresentingEvent
         | RoomReactionEvent
-        | RoomEditingEvent,
+        | RoomEditingEvent
+        | RoomDrawEvent
+        | RoomAudienceEvent,
     ) {
       yield* Effect.sync(() => {
         if (event.type === "editing") noteEditing(shareId, event);
+        else if (event.type === "draw") noteDrawn(shareId, event);
+        else if (event.type === "audience") noteAudience(shareId, event);
         else if (event.type === "presenting" || event.type === "reaction") {
           notePresenting(shareId, event);
         } else if (event.type === "cursors") {

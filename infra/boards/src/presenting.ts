@@ -4,10 +4,18 @@ import {
   ROOM_PRESENT_REACT_LIMIT,
   type RoomPresenting,
   type RoomPresentingEvent,
+  type RoomDrawEvent,
   type RoomReactionEvent,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
+import {
+  type AudienceChange,
+  audienceRequest,
+  type DeckAudience,
+  type Sent,
+  take,
+} from "./audience.ts";
 import { roomFailure, type RoomFailure } from "./room.ts";
 
 /**
@@ -22,6 +30,8 @@ export interface PresentFrom {
   readonly guestId: GuestId;
   /** Someone on the board who can change it may present; anyone may follow. */
   readonly presents: boolean;
+  /** The page looks on from the view link: its questions show no name. */
+  readonly viewLink?: boolean;
 }
 
 interface Show {
@@ -44,9 +54,16 @@ export interface RoomShows {
   readonly follows: ReadonlyMap<string, Follow>;
   /** When each kind of request was taken lately, by `kind:stream` or `react-deck:deck`. */
   readonly sent: ReadonlyMap<string, ReadonlyArray<number>>;
+  /** What each deck's presentation drew, and its polls and questions, by deck. */
+  readonly audience: ReadonlyMap<string, DeckAudience>;
 }
 
-export const EMPTY_SHOWS: RoomShows = { shows: new Map(), follows: new Map(), sent: new Map() };
+export const EMPTY_SHOWS: RoomShows = {
+  shows: new Map(),
+  follows: new Map(),
+  sent: new Map(),
+  audience: new Map(),
+};
 
 // A step or the laser moving: as often as a pointer.
 const MOVE_LIMIT = { count: 20, windowMs: 1_000 };
@@ -63,16 +80,10 @@ export interface PresentOutcome {
   readonly changed: boolean;
   /** A reaction to send to everyone in Present on its deck. */
   readonly reaction?: RoomReactionEvent;
-}
-
-type Sent = Map<string, ReadonlyArray<number>>;
-
-/** Takes one request of `key` at `now` within `limit`, or says there were too many. */
-function take(sent: Sent, key: string, limit: typeof MOVE_LIMIT, now: number): boolean {
-  const recent = (sent.get(key) ?? []).filter((at) => at > now - limit.windowMs);
-  if (recent.length >= limit.count) return false;
-  sent.set(key, [...recent, now]);
-  return true;
+  /** Drawing to send to everyone in Present on its deck but the presenter. */
+  readonly draw?: RoomDrawEvent;
+  /** A deck whose polls or questions changed, for everyone in Present on it. */
+  readonly audience?: AudienceChange;
 }
 
 const sameShow = (left: Show | undefined, right: Show) =>
@@ -89,12 +100,14 @@ function withoutShows(live: RoomShows, ended: ReadonlyArray<string>, sent: Sent)
   if (ended.length === 0) return { ...live, sent };
   const shows = new Map(live.shows);
   const follows = new Map(live.follows);
+  const audience = new Map(live.audience);
   for (const deckId of ended) {
     shows.delete(deckId);
+    audience.delete(deckId);
     sent.delete(`react-deck:${deckId}`);
   }
   for (const [stream, follow] of follows) if (ended.includes(follow.deckId)) follows.delete(stream);
-  return { shows, follows, sent };
+  return { shows, follows, sent, audience };
 }
 
 /** Applies one presenting request from `from`, or says why not. */
@@ -138,7 +151,10 @@ export function presentRequest(
       const shows = new Map(rest.shows).set(request.deckId, show);
       const follows = new Map(rest.follows);
       follows.delete(from.stream);
-      return Result.succeed({ shows: { shows, follows, sent }, changed: true });
+      return Result.succeed({
+        shows: { shows, follows, sent, audience: rest.audience },
+        changed: true,
+      });
     }
     case "stop": {
       if (live.shows.get(request.deckId)?.stream !== from.stream)
@@ -183,6 +199,8 @@ export function presentRequest(
         reaction: { type: "reaction", deckId: request.deckId, reaction: request.reaction },
       });
     }
+    default:
+      return audienceRequest(live, from, request, now);
   }
 }
 

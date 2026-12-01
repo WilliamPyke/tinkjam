@@ -4,8 +4,10 @@ import { GuestId, GuestShareId, IsoDateTime, TrimmedNonEmptyString } from "./bas
 import {
   CloudBoardLinkSharing,
   RoomAgentsEvent,
+  RoomAudienceEvent,
   RoomBoard,
   RoomCursorsEvent,
+  RoomDrawEvent,
   RoomEditingEvent,
   RoomPresentingEvent,
   RoomReactionEvent,
@@ -131,6 +133,8 @@ export const GuestStreamEvent = Schema.Union([
   RoomPresentingEvent,
   RoomReactionEvent,
   RoomEditingEvent,
+  RoomDrawEvent,
+  RoomAudienceEvent,
   Schema.Struct({
     type: Schema.Literal("ended"),
     /** Why it ended, where the host can name it; absent from an older host or a lost session. */

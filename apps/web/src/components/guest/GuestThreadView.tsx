@@ -46,8 +46,10 @@ import { flushSync } from "react-dom";
 import {
   endedShareNoticesAtom,
   guestRoomAtom,
+  guestRoomAudienceAtom,
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
+  guestRoomDrawingsAtom,
   guestRoomEditingAtom,
   guestRoomEditorsAtom,
   guestRoomPresentersAtom,
@@ -58,6 +60,7 @@ import {
   guestShareEndpointOf,
   guestShareLocation,
   guestSharesAtom,
+  noteDrawn,
   isCloudShare,
   type JoinedGuestShare,
   markGuestShareOpened,
@@ -1423,6 +1426,10 @@ function useCloudLivePresent(
     presenting: guestRoomPresentingAtom(endpoint.shareId),
     presenters: guestRoomPresentersAtom(endpoint.shareId),
     reaction: guestRoomReactionAtom(endpoint.shareId),
+    drawings: guestRoomDrawingsAtom(endpoint.shareId),
+    audience: guestRoomAudienceAtom(endpoint.shareId),
+    drawn: (deckId, slideId, strokes) =>
+      noteDrawn(endpoint.shareId, { type: "draw", deckId, slideId, strokes }),
     send,
     takeReaction,
   };

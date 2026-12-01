@@ -58,6 +58,7 @@ import {
   slideStepReordered,
 } from "./slideAnimate.logic";
 import { SlideChartTool, SlideTableTool } from "./SlideBlockTools";
+import { SlidePollTool, slidePollChange } from "./SlidePollDesign";
 import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
 import {
   SLIDE_EDIT_MARGIN,
@@ -204,6 +205,8 @@ export interface SlideEditorProps {
   readonly live?: SlideEditLive | undefined;
   /** The board's comment threads on the deck's slides. */
   readonly comments?: SlideCommentsLink | undefined;
+  /** Polls can be added: the board passes a presentation on to the people following it. */
+  readonly polls?: boolean;
 }
 
 const SAVE_DELAY = 1_200;
@@ -339,6 +342,7 @@ export function SlideEditor({
   history: deckHistory,
   live,
   comments,
+  polls = false,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Each kept as state for what is drawn and as a ref for handlers, which may run twice before
@@ -1439,6 +1443,21 @@ export function SlideEditor({
                     />
                   ),
                 },
+                ...(polls
+                  ? [
+                      {
+                        key: "poll",
+                        render: (done: () => void) => (
+                          <SlidePollTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
                 ...(commenting.link === undefined
                   ? []
                   : [
@@ -1796,6 +1815,7 @@ export function SlideEditor({
                   }
                   onTable={(change) => post({ type: "block", table: change })}
                   onChart={(chart) => post({ type: "block", chart })}
+                  onPoll={(poll) => post({ type: "block", poll: slidePollChange(poll) })}
                   onElement={(index, patch, tag) =>
                     applyMotion(slideElementMotionSet(bodyNow(), index, patch), tag ?? null)
                   }
