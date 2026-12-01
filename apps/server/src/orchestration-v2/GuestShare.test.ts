@@ -17,6 +17,7 @@ import {
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
+  ROOM_DECK_ASK_MAX_LENGTH,
   ROOM_TASK_ANSWER_MAX_LENGTH,
   type RoomBoardAgentMark,
   RoomBoardChange,
@@ -1354,6 +1355,25 @@ it.effect("sends a guest's message for an artifact with the card as this board h
     yield* sendGuestMessage(orchestrator, "send-later", later);
     const plain = yield* sentOf("send-later");
     assert.deepEqual(plain?.context?.records, []);
+
+    // A deck is sent whole or not at all: one longer than an ask takes is refused, asked or sent.
+    const slidePage = (fill: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section>${fill}</section></body></html>`;
+    const size = { w: 480, h: 305 };
+    yield* put("deck", { section: true, x: 5000, y: 5000, size: { w: 1200, h: 800 } });
+    for (const [index, id] of ["s1", "s2"].entries()) {
+      yield* put(id, { kind: "artifact", slide: true, x: 5032 + index * 520, y: 5072, size });
+      yield* board({ type: "artifact.write", noteId: id, body: slidePage(id) });
+    }
+    const deckAsk = GuestMessageId.make("guest-message:deck");
+    yield* submit(deckAsk, "deck");
+    const long = slidePage("x".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
+    for (const id of ["s1", "s2"]) yield* board({ type: "artifact.write", noteId: id, body: long });
+    const send = yield* Effect.exit(sendGuestMessage(orchestrator, "send-deck", deckAsk));
+    assert.isTrue(Exit.isFailure(send));
+    assert.isUndefined(yield* sentOf("send-deck"));
+    const asked = yield* Effect.exit(submit(GuestMessageId.make("m:deck-long"), "deck"));
+    assert.isTrue(Exit.isFailure(asked));
     assert.equal(plain?.text, "Message from guest Sam, sent by the owner:\n\nMake it blue");
   }).pipe(Effect.provide(layerTest)),
 );

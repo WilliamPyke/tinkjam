@@ -5,17 +5,21 @@ import {
   ProviderInstanceId,
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_AGENT_TURNS_MAX,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
   ROOM_BOARD_MAX_REACTIONS,
+  ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
+  ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
   ROOM_BOARD_MARK_SELECTOR_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
   ROOM_BOX_REPLY_MAX_LENGTH,
   ROOM_COMMENT_AGENT_REPLY_MAX_LENGTH,
   ROOM_COMMENT_MAX_REACTIONS,
+  ROOM_SLIDE_MAX_LENGTH,
   RoomBoard,
   type RoomBoardAgentMark,
   RoomBoardChange,
@@ -29,6 +33,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { roomBoardWithArtifactFilled } from "./guestRoom.ts";
 import {
   EMPTY_ROOM_BOARD,
+  ROOM_BOARD_ARTIFACTS_FULL,
+  ROOM_BOARD_FULL,
+  ROOM_BOARD_SLIDES_FULL,
   ROOM_COMMENT_THREAD_FULL,
   type RoomBoardScope,
   applyRoomBoardChange,
@@ -389,6 +396,90 @@ describe("applyRoomBoardChange", () => {
     expect(renamed.notes[0]).toMatchObject({ text: "The plan", kind: "artifact", artifact });
     const added = applied(filled, put("a6", { text: "Other" }));
     expect(added.notes.at(-1)?.artifact).toBeUndefined();
+  });
+
+  it("counts slides apart, and keeps what the pages and slides hold within the board's total", () => {
+    // A board with as many cards and pages as it holds still takes slides, up to their own cap.
+    let board = EMPTY_ROOM_BOARD;
+    for (let index = 0; index < ROOM_BOARD_MAX_NOTES; index++) {
+      const kind = index < ROOM_BOARD_MAX_ARTIFACTS ? "artifact" : undefined;
+      board = applied(board, put(`c${index}`, kind === undefined ? {} : { kind }));
+    }
+    expect(apply(board, put("over", { kind: "artifact" }))).toStrictEqual(
+      Result.fail(ROOM_BOARD_FULL),
+    );
+    for (let index = 0; index < ROOM_BOARD_MAX_SLIDES; index++) {
+      board = applied(board, put(`s${index}`, { kind: "artifact", slide: true }));
+    }
+    expect(board.notes.at(-1)).toMatchObject({ kind: "artifact", slide: true });
+    expect(apply(board, put("over", { kind: "artifact", slide: true }))).toStrictEqual(
+      Result.fail(ROOM_BOARD_SLIDES_FULL),
+    );
+    expect(applied(EMPTY_ROOM_BOARD, put("n", { slide: true })).notes[0]?.slide).toBeUndefined();
+
+    const slidePage = (text: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section>${text}</section></body></html>`;
+    const write = (noteId: string, body: string): RoomBoardChange => ({
+      type: "artifact.write",
+      noteId,
+      body,
+    });
+    // A slide's page may be longer than any other page.
+    const long = slidePage("x".repeat(ROOM_ARTIFACT_MAX_LENGTH));
+    expect(
+      applied(board, write("s0", long)).notes.find((note) => note.id === "s0")?.artifact,
+    ).toMatchObject({ body: long });
+    expect(
+      Result.isFailure(apply(board, write("c0", "x".repeat(ROOM_ARTIFACT_MAX_LENGTH + 1)))),
+    ).toBe(true);
+
+    const big = slidePage("x".repeat(ROOM_SLIDE_MAX_LENGTH - slidePage("").length));
+    const version = (body: string, previous?: string) => ({
+      body,
+      turnId: "run:1",
+      updatedAt: at,
+      ...(previous === undefined
+        ? {}
+        : { previous: { body: previous, turnId: "run:0", updatedAt: at } }),
+    });
+    const slideOf = (id: string, artifact?: ReturnType<typeof version>): RoomBoardNote => ({
+      id,
+      text: "",
+      x: 0,
+      y: 0,
+      kind: "artifact",
+      slide: true,
+      ...(artifact === undefined ? {} : { artifact }),
+    });
+    const bigSlides = Array.from({ length: ROOM_BOARD_MAX_ARTIFACT_TOTAL / big.length }, (_, i) =>
+      slideOf(`b${i}`, version(big)),
+    );
+    const full: RoomBoard = { positions: {}, notes: [...bigSlides, slideOf("e")] };
+    expect(apply(full, write("e", slidePage("One more")))).toStrictEqual(
+      Result.fail(ROOM_BOARD_ARTIFACTS_FULL),
+    );
+    expect(roomBoardWithArtifactFilled(full, "e", version(slidePage("One more")))).toBe(full);
+    // A shorter version goes in, keeping the one it replaced while the board has room for it.
+    const short = slidePage("Short");
+    const shorter = applied(full, write("b0", short));
+    expect(shorter.notes[0]?.artifact).toMatchObject({ body: short, previous: { body: big } });
+    // An agent's version is cut to the room left, as a reply too long for a card is.
+    const filled = roomBoardWithArtifactFilled(shorter, "e", { ...version(big), turnId: "run:9" });
+    expect(filled.notes.at(-1)?.artifact).toMatchObject({
+      body: big.slice(0, big.length - short.length),
+      truncated: true,
+    });
+    // With the versions replaced at the total already, the next one replaced is let go.
+    const kept: RoomBoard = {
+      positions: {},
+      notes: [
+        ...bigSlides.map((slide) => ({ ...slide, artifact: version(short, big) })),
+        slideOf("f", version(big)),
+      ],
+    };
+    const dropped = applied(kept, write("f", slidePage("Shorter")));
+    expect(dropped.notes.at(-1)?.artifact?.body).toBe(slidePage("Shorter"));
+    expect(dropped.notes.at(-1)?.artifact?.previous).toBeUndefined();
   });
 
   it("holds a few thread boxes, whose turns no change sets or clears, and drops their arrows", () => {
@@ -1919,5 +2010,15 @@ describe("roomArtifactBody", () => {
     const long = roomArtifactBody(`${"a".repeat(ROOM_ARTIFACT_MAX_LENGTH - 1)}😀 and more`);
     expect(long.truncated).toBe(true);
     expect(long.body).toBe("a".repeat(ROOM_ARTIFACT_MAX_LENGTH - 1));
+    // A slide may be longer than a page.
+    const slide = `<html><head><meta name="tinkjam" content="slide"></head><body>${"a".repeat(ROOM_SLIDE_MAX_LENGTH)}`;
+    expect(roomArtifactBody(slide.slice(0, ROOM_SLIDE_MAX_LENGTH))).toEqual({
+      body: slide.slice(0, ROOM_SLIDE_MAX_LENGTH),
+      truncated: false,
+    });
+    expect(roomArtifactBody(slide)).toEqual({
+      body: slide.slice(0, ROOM_SLIDE_MAX_LENGTH),
+      truncated: true,
+    });
   });
 });

@@ -1,10 +1,11 @@
 import type { slideArranged } from "./slideArrange.logic";
+import type { slideTextKit } from "./slideText.logic";
 
 /**
- * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself and
- * `arranged` (handed in the same way). It selects, moves, resizes and retypes the section's
- * children here at full speed, and posts what is selected and, after each finished change, the
- * section's HTML.
+ * Our script in the slide editor's frame, turned into text, so it uses nothing outside itself,
+ * `arranged` and `textKit` (handed in the same way). It selects, moves, resizes and retypes the
+ * section's children here at full speed, and posts what is selected and, after each finished
+ * change, the section's HTML.
  */
 export function slideEditPage(
   config: {
@@ -12,9 +13,13 @@ export function slideEditPage(
     readonly htmlMax: number;
     readonly width: number;
     readonly height: number;
+    /** Each family the panel offers: what to set, and the stylesheet that loads it. */
+    readonly fonts: Readonly<Record<string, { readonly css: string; readonly href: string }>>;
   },
   arranged: typeof slideArranged,
+  textKit: typeof slideTextKit,
 ): void {
+  const tools = textKit();
   const found =
     document.body.querySelector(":scope > section") ?? document.querySelector("section");
   if (!(found instanceof HTMLElement)) return;
@@ -70,6 +75,8 @@ export function slideEditPage(
     block: HTMLElement;
     before: string | null;
     html: string;
+    /** Typing in a shape that had no text: its style before, to put back if none is typed. */
+    shape: { before: string | null } | null;
   } | null = null;
   let gesture: Gesture | null = null;
   let guides: Array<{ x?: number; y?: number; from: number; to: number }> = [];
@@ -86,6 +93,7 @@ export function slideEditPage(
   const SKIP = /^(TEMPLATE|STYLE|SCRIPT|META|LINK|TITLE|NOSCRIPT|BASE)$/;
   const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   const GROUP = "data-tj-group";
+  const UNDER = "data-tj-under";
   const LOCK = "data-tj-lock";
   const HIDE = "data-tj-hide";
   const LINE = "data-tj-line";
@@ -344,6 +352,65 @@ export function slideEditPage(
     if (range.collapsed || !block.contains(range.commonAncestorContainer)) return null;
     return range;
   };
+  /** The element the cursor or selected words are in while retyping, else the text selected. */
+  const textNow = (): Element | null => {
+    if (editing !== null) {
+      const selection = window.getSelection();
+      const node =
+        selection !== null && selection.rangeCount > 0
+          ? selection.getRangeAt(0).startContainer
+          : null;
+      const el = node instanceof Element ? node : (node?.parentElement ?? null);
+      return el !== null && editing.block.contains(el) ? el : editing.block;
+    }
+    const one = selected.length === 1 ? selected[0] : undefined;
+    if (one === undefined || isLine(one) || one.hasAttribute(GROUP)) return null;
+    return textTarget(one);
+  };
+  /** Whether text is drawn with a line, its own or from the elements around it. */
+  const decorated = (el: Element, line: string) => {
+    for (let at: Element | null = el; at !== null; at = at.parentElement) {
+      if (getComputedStyle(at).textDecorationLine.includes(line)) return true;
+      if (at === section) break;
+    }
+    return false;
+  };
+  const firstFamily = (value: string) =>
+    (value.split(",")[0] ?? "").trim().replace(/^["']|["']$/g, "");
+  /** The text's family, and whether it follows the theme's heading or body font. */
+  const fontOf = (el: Element) => {
+    const family = firstFamily(getComputedStyle(el).fontFamily);
+    for (let at: Element | null = el; at !== null; at = at.parentElement) {
+      const theme = /font(?:-family)?\s*:[^;]*var\(\s*--tj-(heading|body)\b/.exec(
+        at.getAttribute("style") ?? "",
+      )?.[1];
+      if (theme !== undefined) return { family, theme };
+      if (at instanceof HTMLElement && at.style.fontFamily !== "") return { family, theme: null };
+      if (at === section) break;
+    }
+    const root = getComputedStyle(document.documentElement);
+    const theme = ["heading", "body"].find(
+      (name) => family !== "" && firstFamily(root.getPropertyValue("--tj-" + name)) === family,
+    );
+    return { family, theme: theme ?? null };
+  };
+  /** Adds a stylesheet for each offered family the slide sets, once. */
+  const loadFonts = () => {
+    for (const el of [section, ...Array.from(section.querySelectorAll("[style]"))]) {
+      if (!(el instanceof HTMLElement) || el.style.fontFamily === "") continue;
+      const family = firstFamily(el.style.fontFamily);
+      const font = Object.hasOwn(config.fonts, family) ? config.fonts[family] : undefined;
+      if (font === undefined) continue;
+      if (document.head.querySelector('link[data-tj-font="' + CSS.escape(family) + '"]') !== null) {
+        continue;
+      }
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.setAttribute("data-tj-font", family);
+      link.href = font.href;
+      document.head.appendChild(link);
+    }
+  };
   const sizeOf = (el: Element) =>
     el instanceof HTMLElement
       ? { w: el.offsetWidth, h: el.offsetHeight }
@@ -503,15 +570,36 @@ export function slideEditPage(
     const one = selected.length === 1 ? (selected[0] ?? null) : null;
     const kind = one !== null ? kindOf(one) : selected.length > 1 ? "many" : null;
     const box = unionOf(selected);
-    const run = editing === null ? null : selectedRun(editing.block);
-    const runStart = run?.startContainer ?? null;
-    const runHolder =
-      runStart === null ? null : runStart instanceof Element ? runStart : runStart.parentElement;
-    const target =
-      runHolder ?? (one !== null && kind !== "line" && kind !== "group" ? textTarget(one) : null);
+    const target = textNow();
     const text = target === null ? null : getComputedStyle(target);
     const own = one === null ? null : getComputedStyle(one);
     const align = text?.textAlign ?? "";
+    const link =
+      target === null || one === null
+        ? null
+        : (target.closest("a[href]") ?? (editing === null ? one.querySelector("a[href]") : null));
+    const vertical =
+      own === null
+        ? ""
+        : own.display.includes("flex")
+          ? own.flexDirection.startsWith("column")
+            ? own.justifyContent
+            : own.alignItems
+          : own.display.includes("grid")
+            ? own.alignContent + " " + own.alignItems
+            : "";
+    const paragraphs =
+      one === null
+        ? []
+        : /^(UL|OL)$/.test(one.tagName)
+          ? Array.from(one.querySelectorAll("li"))
+          : Array.from(one.children).filter((child) =>
+              /^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(child.tagName),
+            );
+    const firstParagraph =
+      paragraphs.length >= 2 || one?.tagName === "UL" || one?.tagName === "OL"
+        ? (paragraphs[0] ?? null)
+        : null;
     const image = one === null ? null : imageOf(one);
     const line = one !== null && isLine(one) ? one : null;
     const stroke = line === null ? null : strokeOf(line);
@@ -555,14 +643,24 @@ export function slideEditPage(
               size: parseFloat(text.fontSize),
               weight: Number(text.fontWeight) || 400,
               italic: text.fontStyle !== "normal",
-              underline: text.textDecorationLine.includes("underline"),
+              underline: target !== null && decorated(target, "underline"),
+              strike: target !== null && decorated(target, "line-through"),
               color: hex(text.color),
+              font: target === null ? null : fontOf(target),
+              link: link === null || !section.contains(link) ? null : link.getAttribute("href"),
               align:
                 align === "center"
                   ? "center"
                   : align === "right" || align === "end"
                     ? "right"
-                    : "left",
+                    : align === "justify"
+                      ? "justify"
+                      : "left",
+              valign: /center/.test(vertical) ? "middle" : /end/.test(vertical) ? "bottom" : "top",
+              paragraph:
+                firstParagraph === null
+                  ? null
+                  : parseFloat(getComputedStyle(firstParagraph).marginBottom) || 0,
               lineHeight: Number.isFinite(lineHeight) ? Math.round(lineHeight * 100) / 100 : 1.2,
               letterSpacing: parseFloat(text.letterSpacing) || 0,
               list,
@@ -617,6 +715,7 @@ export function slideEditPage(
     });
   };
   const commit = () => {
+    loadFonts();
     const html = serialize();
     const tag = pendingTag;
     pendingTag = null;
@@ -907,7 +1006,17 @@ export function slideEditPage(
     return { dx: sx, dy: sy };
   };
 
-  const startEditing = (el: Element, block: HTMLElement, at?: Point) => {
+  const startEditing = (
+    el: Element,
+    item: HTMLElement,
+    at?: Point,
+    shape: { before: string | null } | null = null,
+  ) => {
+    // A list is retyped whole, so Enter and Tab can add and move its items.
+    let block = item;
+    for (let up = item.parentElement; up !== null && el.contains(up); up = up.parentElement) {
+      if (/^(UL|OL)$/.test(up.tagName)) block = up;
+    }
     selected = [el];
     hovered = null;
     editing = {
@@ -915,6 +1024,7 @@ export function slideEditPage(
       block,
       before: block.getAttribute("contenteditable"),
       html: block.innerHTML,
+      shape,
     };
     try {
       block.contentEditable = "plaintext-only";
@@ -938,17 +1048,45 @@ export function slideEditPage(
   };
   const stopEditing = () => {
     if (editing === null) return;
-    const { block, before, html } = editing;
+    const { root: host, block, before, html, shape } = editing;
     editing = null;
     if (before === null) block.removeAttribute("contenteditable");
     else block.setAttribute("contenteditable", before);
     block.blur();
     window.getSelection()?.removeAllRanges();
-    if (block.innerHTML !== html) commit();
+    if (shape !== null && block.innerText.trim() === "") {
+      block.remove();
+      if (shape.before === null) host.removeAttribute("style");
+      else host.setAttribute("style", shape.before);
+      commit();
+      return;
+    }
+    if (block.innerHTML !== html || shape !== null) commit();
     else {
       report();
       draw();
     }
+  };
+
+  /** Starts typing in a rectangle or ellipse with no text yet, like a note, centred both ways. */
+  const typeInShape = (el: Element): boolean => {
+    if (!(el instanceof HTMLElement) || el.tagName !== "DIV" || el.children.length > 0)
+      return false;
+    if (kindOf(el) !== "shape") return false;
+    const before = el.getAttribute("style");
+    el.style.display = "flex";
+    el.style.flexDirection = "column";
+    el.style.justifyContent = "center";
+    el.style.boxSizing = "border-box";
+    el.style.padding = "24px";
+    el.style.textAlign = "center";
+    el.style.color = "#17141c";
+    el.style.font = "500 34px/1.28 'Instrument Sans',Arial,sans-serif";
+    const inner = document.createElement("div");
+    inner.appendChild(document.createElement("br"));
+    el.appendChild(inner);
+    startEditing(el, inner, undefined, { before });
+    return true;
   };
 
   const remove = () => {
@@ -969,6 +1107,12 @@ export function slideEditPage(
     if (selected.length === 0) return;
     selected = selected.map((el) => cloneAfter(el, 24));
     commit();
+  };
+  // Once the stack is rearranged, what a group's parts were under no longer holds.
+  const forgetUnder = () => {
+    for (const el of Array.from(section.querySelectorAll("[" + UNDER + "]"))) {
+      el.removeAttribute(UNDER);
+    }
   };
   const order = (to: string) => {
     if (selected.length === 0) return;
@@ -996,6 +1140,7 @@ export function slideEditPage(
       const first = items()[0];
       for (const el of ordered) if (first !== undefined && el !== first) first.before(el);
     }
+    forgetUnder();
     commit();
   };
   /** Moves the element at one place in the section's stack to another, both as section indexes. */
@@ -1008,6 +1153,7 @@ export function slideEditPage(
     if (el === undefined || target === undefined || el === target) return;
     if (from < to) target.after(el);
     else target.before(el);
+    forgetUnder();
     commit();
   };
   const nudge = (dx: number, dy: number) => {
@@ -1068,6 +1214,21 @@ export function slideEditPage(
       Math.round(box.b - box.t) +
       "px;margin:0";
     last.after(wrapper);
+    // What sat between them goes under the group; each remembers how much was over it, for Ungroup.
+    const between = items().filter(
+      (el) =>
+        !selected.includes(el) &&
+        el !== wrapper &&
+        (ordered[0]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+        (el.compareDocumentPosition(wrapper) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+    for (const el of ordered) {
+      const over = between.filter(
+        (other) => (el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ).length;
+      if (over > 0) el.setAttribute(UNDER, String(over));
+      else el.removeAttribute(UNDER);
+    }
     for (const el of ordered) {
       const f = frameOf(el);
       const computed = getComputedStyle(el);
@@ -1097,10 +1258,16 @@ export function slideEditPage(
     for (const wrapper of groups) {
       if (!(wrapper instanceof HTMLElement)) continue;
       const offset = pin(wrapper);
+      const below: Array<Element> = [];
+      for (let el = wrapper.previousElementSibling; el !== null; el = el.previousElementSibling) {
+        if (!SKIP.test(el.tagName)) below.push(el);
+      }
       for (const el of Array.from(wrapper.children)) {
         if (SKIP.test(el.tagName)) continue;
         const at = pin(el);
-        wrapper.before(el);
+        const over = Math.min(Number(el.getAttribute(UNDER)) || 0, below.length);
+        el.removeAttribute(UNDER);
+        (over > 0 ? below[over - 1]! : wrapper).before(el);
         const style = styleOf(el);
         if (style !== null) {
           style.left = Math.round(at.left + offset.left) + "px";
@@ -1187,11 +1354,24 @@ export function slideEditPage(
       strip(el);
       scope.appendChild(el);
     }
+    // Each new thing in the middle steps down and right off one already there, so none hides another.
+    const corners = items()
+      .filter((el) => !added.includes(el))
+      .map((el) => frameOf(el));
+    const taken = (x: number, y: number) =>
+      corners.some((f) => Math.abs(f.x - x) < 2 && Math.abs(f.y - y) < 2);
     for (const el of added) {
       const f = frameOf(el);
-      if (place === "centre")
-        shift(el, Math.round((W - f.w) / 2 - f.x), Math.round((H - f.h) / 2 - f.y));
-      else shift(el, 24, 24);
+      if (place === "centre") {
+        let x = Math.round((W - f.w) / 2);
+        let y = Math.round((H - f.h) / 2);
+        for (let step = 0; step < 40 && taken(x, y); step++) {
+          x += 32;
+          y += 32;
+        }
+        shift(el, x - Math.round(f.x), y - Math.round(f.y));
+        corners.push({ ...f, x, y });
+      } else shift(el, 24, 24);
     }
     selected = added;
     commit();
@@ -1221,6 +1401,7 @@ export function slideEditPage(
     section = next;
     scope = section;
     hovered = null;
+    loadFonts();
     selected = [
       ...new Set(
         kept
@@ -1253,9 +1434,144 @@ export function slideEditPage(
     return null;
   };
 
+  const caretOf = (block: HTMLElement): Range | null => {
+    const selection = window.getSelection();
+    if (selection === null || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    return block.contains(range.startContainer) ? range : null;
+  };
+  const placeCaret = (range: Range) => {
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  };
+  const startOf = (el: Node) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const text = walker.nextNode();
+    if (text === null) range.setStart(el, 0);
+    else range.setStart(text, 0);
+    range.collapse(true);
+    return range;
+  };
+  /** Bold, italic, underline or strikethrough on or off, as the text where it starts has it. */
+  const toggle = (what: "bold" | "italic" | "underline" | "strike"): boolean => {
+    const target = textNow();
+    if (target === null) return false;
+    if (editing !== null && selectedRun(editing.block) === null) {
+      // With nothing selected, the word the cursor is in.
+      const caret = caretOf(editing.block);
+      const word = caret === null ? null : tools.wordAt(caret);
+      if (word === null) return true;
+      placeCaret(word);
+    }
+    const style = getComputedStyle(target);
+    applyStyle(
+      what === "bold"
+        ? { weight: (Number(style.fontWeight) || 400) >= 600 ? 400 : 700 }
+        : what === "italic"
+          ? { italic: style.fontStyle === "normal" }
+          : what === "underline"
+            ? { underline: !decorated(target, "underline") }
+            : { strike: !decorated(target, "line-through") },
+    );
+    return true;
+  };
+  /** Ctrl or Cmd with a letter, on text: true when it was ours. */
+  const textKey = (name: string, shift: boolean): boolean => {
+    const letter = name.toLowerCase();
+    if (letter === "b" && !shift) return toggle("bold");
+    if (letter === "i" && !shift) return toggle("italic");
+    if (letter === "u" && !shift) return toggle("underline");
+    if (letter === "x" && shift) return toggle("strike");
+    if (letter === "k" && !shift && textNow() !== null) {
+      say({ type: "link" });
+      return true;
+    }
+    return false;
+  };
+  /** Moves the list item the cursor is in a step in or out; false outside a list. */
+  const listStep = (deeper: boolean): boolean => {
+    if (editing === null) return false;
+    const { block } = editing;
+    const caret = caretOf(block);
+    const item = caret === null ? null : tools.itemOf(caret.startContainer, block);
+    if (caret === null || item === null) return false;
+    const kept = [
+      caret.startContainer,
+      caret.startOffset,
+      caret.endContainer,
+      caret.endOffset,
+    ] as const;
+    if (deeper ? tools.indent(item, block) : tools.outdent(item, block)) {
+      const range = document.createRange();
+      range.setStart(kept[0], kept[1]);
+      range.setEnd(kept[2], kept[3]);
+      placeCaret(range);
+      report();
+      draw();
+    }
+    return true;
+  };
+  /** Enter in a list: a new item, or on an empty one, a step out or the end of the list. */
+  const listEnter = (): boolean => {
+    if (editing === null) return false;
+    const { block } = editing;
+    const caret = caretOf(block);
+    const item = caret === null ? null : tools.itemOf(caret.startContainer, block);
+    if (caret === null || item === null) return false;
+    if (caret.collapsed && tools.ownText(item).trim() === "") {
+      if (tools.depthOf(item, block) > 1) {
+        tools.outdent(item, block);
+        placeCaret(startOf(item));
+      } else {
+        const next = item.nextElementSibling;
+        if (next === null && item.previousElementSibling === null) return true;
+        item.remove();
+        if (next === null) {
+          stopEditing();
+          return true;
+        }
+        placeCaret(startOf(next));
+      }
+    } else placeCaret(startOf(tools.splitItem(item, caret)));
+    report();
+    draw();
+    return true;
+  };
+  /** The link at the cursor changed to `address`, or taken off; or `address` added there. */
+  const linkAtCaret = (block: HTMLElement, address: string) => {
+    const caret = caretOf(block);
+    if (caret === null) return;
+    const holder =
+      caret.startContainer instanceof Element
+        ? caret.startContainer
+        : caret.startContainer.parentElement;
+    const found = holder?.closest("a[href]") ?? null;
+    if (found !== null && block.contains(found)) {
+      const at = tools.charsTo(block, caret.startContainer, caret.startOffset);
+      if (address === "") found.replaceWith(...Array.from(found.childNodes));
+      else found.setAttribute("href", address);
+      tools.tidy(block);
+      placeCaret(tools.rangeAt(block, at, at));
+      return;
+    }
+    if (address === "") return;
+    const link = document.createElement("a");
+    link.setAttribute("href", address);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    link.textContent = address.replace(/^mailto:|^https?:\/\//, "").replace(/\/$/, "");
+    caret.insertNode(link);
+    const after = document.createRange();
+    after.setStartAfter(link);
+    after.collapse(true);
+    placeCaret(after);
+  };
+
   /** A key pressed in the frame, or in the editor around it; true when it was ours. */
   const key = (name: string, shift: boolean, mod: boolean, alt: boolean): boolean => {
     const letter = name.length === 1 ? name.toLowerCase() : name;
+    if (mod && !alt && textKey(name, shift)) return true;
     if (mod && letter === "z") say({ type: shift ? "redo" : "undo" });
     else if (mod && letter === "y") say({ type: "redo" });
     else if (mod && letter === "d") duplicate();
@@ -1301,7 +1617,7 @@ export function slideEditPage(
         return true;
       }
       const block = textTarget(one);
-      if (block === null) return false;
+      if (block === null) return typeInShape(one);
       startEditing(one, block);
     } else return false;
     return true;
@@ -1331,13 +1647,43 @@ export function slideEditPage(
       return;
     }
     const size = text("size", within(1, 2000));
-    const weight = text("weight", (value) => value === 400 || value === 600 || value === 700);
+    const weight = text(
+      "weight",
+      (value) => typeof value === "number" && [300, 400, 500, 600, 700, 800].includes(value),
+    );
     const italic = text("italic", isBoolean);
     const underline = text("underline", isBoolean);
+    const strike = text("strike", isBoolean);
     const ink = text("color", isColor);
+    const font = text(
+      "font",
+      (value) =>
+        value === "var(--tj-heading)" ||
+        value === "var(--tj-body)" ||
+        (typeof value === "string" && Object.hasOwn(config.fonts, value)),
+    );
+    const family =
+      typeof font !== "string"
+        ? undefined
+        : font.startsWith("var(")
+          ? font
+          : config.fonts[font]?.css;
+    const link = text(
+      "link",
+      (value) =>
+        typeof value === "string" &&
+        value.length <= 2048 &&
+        (value === "" || /^(https?:\/\/|mailto:)/i.test(value)),
+    );
+    const valign = text(
+      "valign",
+      (value) => value === "top" || value === "middle" || value === "bottom",
+    );
+    const paragraph = text("paragraph", within(0, 400));
+    const indent = text("indent", (value) => value === 1 || value === -1);
     const align = text(
       "align",
-      (value) => value === "left" || value === "center" || value === "right",
+      (value) => value === "left" || value === "center" || value === "right" || value === "justify",
     );
     const lineHeight = text("lineHeight", within(0.5, 4));
     const letterSpacing = text("letterSpacing", within(-50, 200));
@@ -1386,28 +1732,53 @@ export function slideEditPage(
         }
         if (typeof weight === "number") holder.style.fontWeight = String(weight);
         if (typeof italic === "boolean") holder.style.fontStyle = italic ? "italic" : "normal";
-        if (typeof underline === "boolean") {
-          holder.style.textDecorationLine = underline ? "underline" : "none";
+        if (typeof underline === "boolean" || typeof strike === "boolean") {
+          const lines = new Set(
+            holder.style.textDecorationLine
+              .split(/\s+/)
+              .filter((line) => line === "underline" || line === "line-through"),
+          );
+          if (typeof underline === "boolean") lines[underline ? "add" : "delete"]("underline");
+          if (typeof strike === "boolean") lines[strike ? "add" : "delete"]("line-through");
+          holder.style.textDecorationLine = lines.size > 0 ? [...lines].join(" ") : "none";
         }
+        if (typeof family === "string") holder.style.fontFamily = family;
         if (typeof ink === "string") holder.style.color = ink;
         if (typeof lineHeight === "number") holder.style.lineHeight = String(lineHeight);
         if (typeof letterSpacing === "number") holder.style.letterSpacing = letterSpacing + "px";
       });
       if (typeof align === "string") for (const block of blocks) block.style.textAlign = align;
     };
+    if (editing !== null && typeof indent === "number") {
+      listStep(indent > 0);
+      return;
+    }
+    // The box's own settings: retyping ends first.
+    if (editing !== null && (valign ?? paragraph) !== undefined) stopEditing();
     if (editing !== null) {
       const { block } = editing;
       const run = selectedRun(block);
-      if (run !== null && (size ?? weight ?? italic ?? ink ?? underline) !== undefined) {
-        const span = document.createElement("span");
-        span.appendChild(run.extractContents());
-        run.insertNode(span);
-        const range = document.createRange();
-        range.selectNodeContents(span);
-        window.getSelection()?.removeAllRanges();
-        window.getSelection()?.addRange(range);
-        restyle([span, ...textHolders(span).filter((holder) => holder !== span)], [], span);
+      const css: Record<string, string> = {};
+      if (typeof size === "number") css["font-size"] = Math.max(1, Math.round(size)) + "px";
+      if (typeof weight === "number") css["font-weight"] = String(weight);
+      if (typeof italic === "boolean") css["font-style"] = italic ? "italic" : "normal";
+      if (typeof ink === "string") css["color"] = ink;
+      if (typeof family === "string") css["font-family"] = family;
+      if (
+        run !== null &&
+        (Object.keys(css).length > 0 || (underline ?? strike ?? link) !== undefined)
+      ) {
+        placeCaret(
+          tools.styleRun(block, run, {
+            css,
+            ...(typeof underline === "boolean" ? { underline } : {}),
+            ...(typeof strike === "boolean" ? { strike } : {}),
+            ...(typeof link === "string" ? { link } : {}),
+          }),
+        );
         if (typeof align === "string") block.style.textAlign = align;
+      } else if (typeof link === "string") {
+        linkAtCaret(block, link);
       } else {
         restyle(
           [block, ...textHolders(block).filter((holder) => holder !== block)],
@@ -1418,12 +1789,13 @@ export function slideEditPage(
       commit();
       return;
     }
-    // X and Y move the selection as a whole; W and H size each part of it.
+    // X and Y move the selection as a whole; W and H size each part of it. Locked parts stay put.
     const box = typeof x === "number" || typeof y === "number" ? unionOf(selected) : null;
+    const loose = selected.filter((el) => !isLocked(topOf(el)));
     if (box !== null) {
       const dx = typeof x === "number" ? x - box.l : 0;
       const dy = typeof y === "number" ? y - box.t : 0;
-      for (const el of selected) {
+      for (const el of loose) {
         if (isLine(el)) {
           const ends = endsOf(el);
           setLine(
@@ -1435,7 +1807,7 @@ export function slideEditPage(
       }
     }
     if (typeof w === "number" || typeof h === "number") {
-      for (const el of selected) {
+      for (const el of loose) {
         const style = isLine(el) ? null : styleOf(el);
         if (style === null) continue;
         pin(el);
@@ -1532,6 +1904,51 @@ export function slideEditPage(
         if (typeof fit === "string") image.style.objectFit = fit;
         if (typeof src === "string") image.setAttribute("src", src);
       }
+      if (typeof link === "string" && el instanceof HTMLElement && holders.length > 0) {
+        if (link === "") {
+          for (const found of Array.from(el.querySelectorAll("a[href]"))) {
+            found.replaceWith(...Array.from(found.childNodes));
+          }
+          tools.tidy(el);
+        } else {
+          const all = document.createRange();
+          all.selectNodeContents(el);
+          tools.styleRun(el, all, { link });
+        }
+      }
+      if (
+        typeof valign === "string" &&
+        el instanceof HTMLElement &&
+        (kind === "text" || kind === "note" || kind === "shape")
+      ) {
+        // A flex box stacks each inline child on its own line: the text goes in one block first.
+        const loose = Array.from(el.childNodes).some((node) =>
+          node instanceof Text
+            ? (node.textContent ?? "").trim() !== ""
+            : node instanceof HTMLElement &&
+              (node.tagName === "BR" || getComputedStyle(node).display === "inline"),
+        );
+        if (loose && !/^(UL|OL)$/.test(el.tagName)) {
+          const inner = document.createElement(/^(P|H[1-6])$/.test(el.tagName) ? "span" : "div");
+          inner.style.display = "block";
+          inner.append(...Array.from(el.childNodes));
+          el.appendChild(inner);
+        }
+        style.display = "flex";
+        style.flexDirection = "column";
+        style.justifyContent =
+          valign === "middle" ? "center" : valign === "bottom" ? "flex-end" : "flex-start";
+      }
+      if (typeof paragraph === "number" && el instanceof HTMLElement) {
+        const items = /^(UL|OL)$/.test(el.tagName)
+          ? Array.from(el.querySelectorAll("li"))
+          : Array.from(el.children).filter((child) =>
+              /^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(child.tagName),
+            );
+        for (const item of items) {
+          if (item instanceof HTMLElement) item.style.marginBottom = Math.round(paragraph) + "px";
+        }
+      }
       if (typeof sizing === "string" && el instanceof HTMLElement) {
         pin(el);
         if (sizing === "auto-width") {
@@ -1548,9 +1965,7 @@ export function slideEditPage(
       if (typeof list === "string" && el instanceof HTMLElement && el.parentElement !== null) {
         const lines = (
           el.tagName === "UL" || el.tagName === "OL"
-            ? Array.from(el.children).map((item) =>
-                item instanceof HTMLElement ? item.innerText : "",
-              )
+            ? Array.from(el.querySelectorAll("li")).map((item) => tools.ownText(item))
             : el.innerText.split("\n")
         )
           .map((line) => line.trim())
@@ -1560,6 +1975,27 @@ export function slideEditPage(
         const next = document.createElement(tag);
         for (const name of el.getAttributeNames()) {
           next.setAttribute(name, el.getAttribute(name) ?? "");
+        }
+        if (tag !== "p" && (el.tagName === "UL" || el.tagName === "OL")) {
+          // Bullets to numbers and back: the items stay as they are, nested ones too.
+          next.append(...Array.from(el.childNodes));
+          for (const inner of Array.from(next.querySelectorAll("ul, ol"))) {
+            const made = document.createElement(tag);
+            for (const name of inner.getAttributeNames()) {
+              made.setAttribute(name, inner.getAttribute(name) ?? "");
+            }
+            const depth = tools.depthOf(inner, next);
+            made.style.removeProperty("list-style-type");
+            if (tag === "ol") {
+              made.style.listStyleType =
+                ["decimal", "lower-alpha", "lower-roman"][(depth - 1) % 3] ?? "decimal";
+            }
+            made.append(...Array.from(inner.childNodes));
+            inner.replaceWith(made);
+          }
+          el.replaceWith(next);
+          selected = selected.map((one) => (one === el ? next : one));
+          continue;
         }
         if (tag === "p") {
           lines.forEach((line, index) => {
@@ -1871,8 +2307,8 @@ export function slideEditPage(
       if (block !== null && block.innerText.trim() === "") block = null;
       if (block !== null && block.closest("svg") !== null) block = null;
       block ??= textTarget(el);
-      if (block === null) return;
-      startEditing(el, block, { x: event.clientX, y: event.clientY });
+      if (block === null) typeInShape(el);
+      else startEditing(el, block, { x: event.clientX, y: event.clientY });
     },
     true,
   );
@@ -1968,9 +2404,18 @@ export function slideEditPage(
     "keydown",
     (event) => {
       if (editing !== null) {
+        const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "Escape") {
           event.preventDefault();
           stopEditing();
+        } else if (
+          ((event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            textKey(event.key, event.shiftKey)) ||
+          (plain && event.key === "Tab" && listStep(!event.shiftKey)) ||
+          (plain && event.key === "Enter" && !event.shiftKey && !event.isComposing && listEnter())
+        ) {
+          event.preventDefault();
         }
         return;
       }
@@ -2111,5 +2556,6 @@ export function slideEditPage(
     }
   });
   document.documentElement.appendChild(host);
+  loadFonts();
   say({ type: "ready" });
 }

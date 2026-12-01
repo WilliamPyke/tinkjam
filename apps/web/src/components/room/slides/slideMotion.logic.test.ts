@@ -1,4 +1,4 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -248,7 +248,7 @@ describe("writing an element's motion", () => {
   });
 
   it("refuses to grow a page past the size a slide may be, but lets a long one shrink", () => {
-    const filler = "x".repeat(ROOM_ARTIFACT_MAX_LENGTH - SLIDE.length - 20);
+    const filler = "x".repeat(ROOM_SLIDE_MAX_LENGTH - SLIDE.length - 20);
     const full = SLIDE.replace("<title>Plan</title>", `<title>Plan${filler}</title>`);
     expect(slideElementMotionSet(full, 0, { build: "fade" })).toEqual({
       ok: false,
@@ -256,7 +256,7 @@ describe("writing an element's motion", () => {
     });
     const over = SLIDE.replace(
       "<title>Plan</title>",
-      `<title>${"x".repeat(ROOM_ARTIFACT_MAX_LENGTH)}</title>`,
+      `<title>${"x".repeat(ROOM_SLIDE_MAX_LENGTH)}</title>`,
     );
     expect(bodyOf(slideElementMotionSet(over, 1, { build: null })).length).toBeLessThan(
       over.length,

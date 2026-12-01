@@ -28,6 +28,8 @@ import {
   GUEST_MESSAGE_MAX_ATTACHMENTS,
   GuestAgentActivityRequest,
   GuestCursorRequest,
+  ROOM_BOARD_CHANGE_MAX_BYTES,
+  ROOM_TURN_POST_MAX_BYTES,
   GuestHandoff,
   GuestRedeemRequest,
   GuestRedeemResult,
@@ -382,8 +384,6 @@ const exportRoute = HttpRouter.add(
   }),
 );
 
-// A turn's text and the artifact it fills at their limits, in the widest characters, JSON-escaped.
-const TURN_MAX_BODY_BYTES = 256 * 1024;
 const decodeTurn = Schema.decodeUnknownEffect(GuestTurnRequest);
 
 const roomPosted = (expiresAt: string) =>
@@ -398,7 +398,7 @@ const roomTurnRoute = HttpRouter.add(
   GUEST_ROOM_TURN_ROUTE,
   Effect.gen(function* () {
     const token = yield* bearerToken;
-    const body = yield* readJsonWithin(TURN_MAX_BODY_BYTES).pipe(
+    const body = yield* readJsonWithin(ROOM_TURN_POST_MAX_BYTES).pipe(
       Effect.flatMap(decodeTurn),
       Effect.option,
     );
@@ -551,7 +551,10 @@ const boardRoute = HttpRouter.add(
   GUEST_BOARD_ROUTE,
   Effect.gen(function* () {
     const session = yield* sessionToken;
-    const change = yield* readJson.pipe(Effect.flatMap(decodeBoardChange), Effect.option);
+    const change = yield* readJsonWithin(ROOM_BOARD_CHANGE_MAX_BYTES).pipe(
+      Effect.flatMap(decodeBoardChange),
+      Effect.option,
+    );
     if (change._tag === "None") return yield* badRequest;
     const guestShares = yield* GuestShareService;
     return yield* guestShares

@@ -4,7 +4,7 @@ import {
   type RoomBoard,
   type RoomBoardChange,
 } from "@t3tools/contracts";
-import { isRoomCardOwnedBy } from "@t3tools/shared/roomBoard";
+import { isRoomCardOwnedBy, roomBoardUsage } from "@t3tools/shared/roomBoard";
 import { MessageSquarePlusIcon, MessageSquareTextIcon, XIcon } from "lucide-react";
 import { createContext, type ReactNode, use, useState } from "react";
 import { create } from "zustand";
@@ -58,7 +58,7 @@ const canComment = (
   room: RoomReplyRoom | null,
 ): room is RoomReplyRoom & {
   readonly onChange: (change: RoomBoardChange) => Promise<boolean>;
-} => room?.onChange !== undefined && room.board.notes.length < ROOM_BOARD_MAX_NOTES;
+} => room?.onChange !== undefined && roomBoardUsage(room.board).cards < ROOM_BOARD_MAX_NOTES;
 
 /** Starts a comment on a reply, beside its other actions. Shown only in a shared thread. */
 export function RoomReplyCommentButton({ messageId }: { readonly messageId: string }) {

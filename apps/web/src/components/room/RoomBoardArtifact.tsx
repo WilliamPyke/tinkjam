@@ -1,6 +1,8 @@
 import {
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_NOTE_MAX_LENGTH,
+  ROOM_SLIDE_MAX_LENGTH,
   isRoomBoardUrl,
   type RoomArtifactContent,
   type RoomBoardMark,
@@ -50,6 +52,7 @@ import {
 } from "./roomBoard.logic";
 import { useArtifactProgress, useBoardNow } from "./roomBoardLive";
 import { boardSlidePage } from "./boardSlide.logic";
+import { FrameStandIn } from "./LiveFrames";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 const nothing = () => {};
@@ -105,7 +108,10 @@ export function RoomArtifactBody({
   links,
   title,
   onUse,
+  live = true,
 }: {
+  /** Whether its page's frame is loaded; a stand-in shows while not, unless it is in use. */
+  readonly live?: boolean;
   /** What its page's links open, and where its page starts. */
   readonly links?: ArtifactLinks | undefined;
   /** Whether the viewer clicked its content, which then scrolls and takes the pointer. */
@@ -183,7 +189,15 @@ export function RoomArtifactBody({
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-board-hairline">
       <div ref={bodyRef} className="relative flex min-h-0 flex-1 flex-col">
-        {isBoardHtmlArtifact(artifact.body) ? (
+        {isBoardHtmlArtifact(artifact.body) && !live && !active && marking === undefined ? (
+          <FrameStandIn
+            body={artifact.body}
+            slide={false}
+            name={title}
+            label={artifactFrameName(title, false)}
+            className="min-h-0 w-full flex-1 rounded-b-board"
+          />
+        ) : isBoardHtmlArtifact(artifact.body) ? (
           <ArtifactPage
             key={frame}
             body={artifact.body}
@@ -280,14 +294,7 @@ function ArtifactPage({
     });
   });
   const leave = useStableCallback(() => (marking === undefined ? onRelease() : marking.onStop()));
-  const named = title?.trim() ?? "";
-  const frameName = slide
-    ? named === ""
-      ? "Slide"
-      : `Slide: ${named}`
-    : named === ""
-      ? "Artifact page"
-      : `${named} artifact page`;
+  const frameName = artifactFrameName(title, slide);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears this card's own frame, another document: that its script is ready, or Escape pressed inside it
   useEffect(() => {
     const heard = (event: MessageEvent) => {
@@ -344,6 +351,12 @@ function ArtifactPage({
 }
 
 const NO_PINS: ReadonlyArray<BoardMarkPin> = [];
+
+function artifactFrameName(title: string | undefined, slide: boolean) {
+  const named = title?.trim() ?? "";
+  if (slide) return named === "" ? "Slide" : `Slide: ${named}`;
+  return named === "" ? "Artifact page" : `${named} artifact page`;
+}
 
 interface PressedLink {
   readonly link: BoardPageLink;
@@ -549,7 +562,10 @@ export function RoomArtifactLive({
   links,
   title,
   onUse,
+  live = true,
 }: {
+  /** Whether its page's frame is loaded when nothing keeps it so (marking up, using, an agent writing). */
+  readonly live?: boolean;
   /** What its page's links open, where its page starts, and whether it is a page not yet made. */
   readonly links?: ArtifactLinks | undefined;
   /** Whether the viewer clicked its content to scroll and use it, and what gives the board back. */
@@ -666,6 +682,7 @@ export function RoomArtifactLive({
         links={links}
         title={title}
         onUse={onUse}
+        live={live || progress !== undefined || writingFallback !== null}
       />
       <RoomArtifactMeta author={author} artifact={artifact} people={people} />
     </>
@@ -688,7 +705,10 @@ export function RoomSlideLive({
   onRestore,
   marks,
   links,
+  live = true,
 }: {
+  /** Whether its page's frame is loaded when nothing keeps it so (marking up, an agent writing). */
+  readonly live?: boolean;
   readonly noteId: string;
   readonly body: string;
   readonly title: string;
@@ -724,15 +744,25 @@ export function RoomSlideLive({
         }
       />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-board">
-        <ArtifactPage
-          slide
-          body={body}
-          active={false}
-          marking={marking}
-          links={links}
-          onRelease={nothing}
-          title={title}
-        />
+        {live || marking !== undefined || progress !== undefined || writingFallback !== null ? (
+          <ArtifactPage
+            slide
+            body={body}
+            active={false}
+            marking={marking}
+            links={links}
+            onRelease={nothing}
+            title={title}
+          />
+        ) : (
+          <FrameStandIn
+            body={body}
+            slide
+            name={title}
+            label={artifactFrameName(title, true)}
+            className="min-h-0 w-full flex-1 rounded-b-board"
+          />
+        )}
         {progress !== undefined ? (
           <p role="status" className="pointer-events-none absolute start-2 bottom-2 flex">
             <BoardChip tone="primary">
@@ -756,7 +786,12 @@ function SlideReplyNotice({ artifact }: { readonly artifact: RoomArtifactContent
   const leftOut = artifact?.slidesLeftOut ?? 0;
   const parts = [
     ...(artifact?.truncated === true
-      ? [`Cut short: a slide holds ${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString("en-US")} characters`]
+      ? [
+          // A slide cut before its own limit was cut to what the board had left.
+          artifact.body.length >= ROOM_SLIDE_MAX_LENGTH - 1
+            ? `Cut short: a slide holds ${ROOM_SLIDE_MAX_LENGTH.toLocaleString("en-US")} characters`
+            : `Cut short: a board's pages and slides hold ${ROOM_BOARD_MAX_ARTIFACT_TOTAL.toLocaleString("en-US")} characters in all`,
+        ]
       : []),
     ...(leftOut > 0
       ? [`${leftOut} more ${leftOut === 1 ? "slide" : "slides"} did not fit on the board`]

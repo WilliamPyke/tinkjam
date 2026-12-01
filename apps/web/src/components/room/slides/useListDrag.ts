@@ -27,7 +27,9 @@ export function useListDrag(
     const start = { x: event.clientX, y: event.clientY };
     let moving = false;
     let at = from;
-    const place = (y: number) => {
+    const style = getComputedStyle(list);
+    const across = style.display.endsWith("flex") && style.flexDirection.startsWith("row");
+    const place = (x: number, y: number) => {
       const rows = Array.from(list.querySelectorAll<HTMLElement>(`[data-drag-row="${name}"]`));
       if (mode === "into") {
         return rows.findIndex((row) => {
@@ -37,7 +39,7 @@ export function useListDrag(
       }
       const index = rows.findIndex((row) => {
         const rect = row.getBoundingClientRect();
-        return y < rect.top + rect.height / 2;
+        return across ? x < rect.left + rect.width / 2 : y < rect.top + rect.height / 2;
       });
       return index < 0 ? rows.length : index;
     };
@@ -51,7 +53,7 @@ export function useListDrag(
       }
       moving = true;
       moved.preventDefault();
-      at = place(moved.clientY);
+      at = place(moved.clientX, moved.clientY);
       setDrag({ from, at });
     };
     const stop = (ended: PointerEvent) => {

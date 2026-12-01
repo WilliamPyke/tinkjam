@@ -4,11 +4,33 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   GuestRedeemRequest,
+  ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_SLIDE_MAX_LENGTH,
   RoomBoardAgentAddInput,
   RoomBoardAgentUpdateInput,
+  RoomBoardChange,
 } from "./guestShare.ts";
 
 const isRedeem = Schema.is(GuestRedeemRequest);
+
+describe("artifact.write", () => {
+  const isChange = Schema.is(RoomBoardChange);
+  const write = (body: string) => ({ type: "artifact.write", noteId: "a", body });
+  const slide = (length: number) => {
+    const page = `<!DOCTYPE html><html><head><meta content="slide" name="Tinkjam"></head><body>`;
+    return page + "x".repeat(length - page.length);
+  };
+
+  it("takes a slide longer than any other page, up to a slide's own limit", () => {
+    expect(isChange(write("x".repeat(ROOM_ARTIFACT_MAX_LENGTH)))).toBe(true);
+    expect(isChange(write("x".repeat(ROOM_ARTIFACT_MAX_LENGTH + 1)))).toBe(false);
+    expect(isChange(write(slide(ROOM_SLIDE_MAX_LENGTH)))).toBe(true);
+    expect(isChange(write(slide(ROOM_SLIDE_MAX_LENGTH + 1)))).toBe(false);
+    // A page that only mentions slides past its head is not one.
+    const body = `<html><head></head><body><meta name="tinkjam" content="slide">`;
+    expect(isChange(write(body + "x".repeat(ROOM_ARTIFACT_MAX_LENGTH)))).toBe(false);
+  });
+});
 
 describe("board tool inputs", () => {
   const failure = (exit: Exit.Exit<unknown, Schema.SchemaError>) =>

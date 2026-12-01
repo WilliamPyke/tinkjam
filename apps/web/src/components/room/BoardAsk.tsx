@@ -76,6 +76,7 @@ export function BoardAskPopover({
   left,
   artifactTitle,
   deckSlides,
+  refusal = null,
   suggestions,
   targets,
   initialTarget,
@@ -98,6 +99,8 @@ export function BoardAskPopover({
   readonly artifactTitle: string | null;
   /** With `artifactTitle`, a deck's title: how many slides the reply rewrites. */
   readonly deckSlides?: number | undefined;
+  /** Why this ask cannot be sent, said in it; nothing goes while it is set. */
+  readonly refusal?: string | null;
   readonly suggestions: ReadonlyArray<BoardAskSuggestion>;
   readonly targets: ReadonlyArray<BoardAskTarget>;
   readonly initialTarget: string;
@@ -117,7 +120,7 @@ export function BoardAskPopover({
   const [text, setText] = useState(initialText);
   const [target, setTarget] = useState(initialTarget);
   const send = (message: string) => {
-    if (message.trim() !== "") onSend(target, message.trim());
+    if (refusal === null && message.trim() !== "") onSend(target, message.trim());
   };
   const cardsPart = count === 0 ? "" : count === 1 ? "1 card" : `${count} cards`;
   const heading =
@@ -183,6 +186,7 @@ export function BoardAskPopover({
                 key={suggestion.label}
                 size="micro"
                 variant="outline"
+                disabled={refusal !== null}
                 onClick={() => send(suggestion.prompt)}
               >
                 {suggestion.label}
@@ -201,12 +205,17 @@ export function BoardAskPopover({
             <Button
               size="icon-xs"
               aria-label="Send"
-              disabled={text.trim() === ""}
+              disabled={refusal !== null || text.trim() === ""}
               onClick={() => send(text)}
             >
               <ArrowUpIcon />
             </Button>
           </div>
+          {refusal === null ? null : (
+            <p role="alert" className="text-2xs text-error-foreground">
+              {refusal}
+            </p>
+          )}
           {failed ? (
             <p role="alert" className="text-2xs text-error-foreground">
               Could not send it. Nothing was added to the board. Try again.

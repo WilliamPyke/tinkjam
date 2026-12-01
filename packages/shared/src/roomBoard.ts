@@ -1,6 +1,7 @@
 import {
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_AGENT_TURNS_MAX,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_EDGES,
@@ -8,6 +9,7 @@ import {
   ROOM_BOARD_MAX_PULL_REQUESTS,
   ROOM_BOARD_MAX_REACTIONS,
   ROOM_BOARD_MAX_REPLIES,
+  ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
   ROOM_BOARD_MARK_SELECTOR_MAX_LENGTH,
   ROOM_BOARD_MARK_TEXT_MAX_LENGTH,
@@ -20,6 +22,8 @@ import {
   ROOM_COMMENT_AGENT_REPLY_MAX_LENGTH,
   ROOM_COMMENT_MAX_REACTIONS,
   isRoomBoardUrl,
+  isRoomSlidePage,
+  roomArtifactMaxLength,
   roomPullRequestOf,
   roomBoardCardRef,
   roomBoardNoteRef,
@@ -58,6 +62,11 @@ import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 import { isRoomEmbedPersonFrameUrl, roomEmbedOf } from "./roomEmbed.ts";
 
 export const ROOM_BOARD_FULL = "This board has as many notes as it holds. Remove one first.";
+const ROOM_BOARD_PAGES_FULL = "This board has as many pages as it holds. Remove one first.";
+export const ROOM_BOARD_SLIDES_FULL =
+  "This board has as many slides as it holds. Remove one first.";
+export const ROOM_BOARD_ARTIFACTS_FULL =
+  "The pages and slides on this board hold as much text as it keeps. Remove some first.";
 export const ROOM_COMMENT_THREAD_FULL = `A comment thread holds ${ROOM_BOARD_MAX_REPLIES} replies. Start a new one.`;
 
 export const EMPTY_ROOM_BOARD: RoomBoard = { positions: {}, notes: [] };
@@ -280,6 +289,7 @@ function putNote(
         : { mark: change.mark }),
       ...(kind === "comment" ? { createdAt: at } : {}),
       ...(change.section === true ? { section: true } : {}),
+      ...(kind === "artifact" && change.slide === true ? { slide: true } : {}),
     } satisfies RoomBoardNote);
   const {
     done: _done,
@@ -392,6 +402,69 @@ export const roomTaskStatus = (note: Pick<RoomBoardNote, "done" | "status">): Ro
  */
 export const isRoomCardOwnedBy = (note: Pick<RoomBoardNote, "guestId">, person: string | null) =>
   person === null || (note.guestId ?? null) === person;
+
+/** Whether a card is a slide: an artifact added as one, or one whose page is a slide. */
+const isRoomSlideNote = (note: Pick<RoomBoardNote, "kind" | "slide" | "artifact">) =>
+  note.kind === "artifact" &&
+  (note.slide === true || (note.artifact !== undefined && isRoomSlidePage(note.artifact.body)));
+
+/**
+ * What a board's limits count: its cards other than slides, the artifacts among them (pages), its
+ * slides, and the characters its artifacts show and keep from the versions they replaced.
+ */
+export function roomBoardUsage(board: Pick<RoomBoard, "notes">) {
+  let cards = 0;
+  let pages = 0;
+  let slides = 0;
+  let shown = 0;
+  let replaced = 0;
+  for (const note of board.notes) {
+    if (isRoomSlideNote(note)) slides++;
+    else {
+      cards++;
+      if (note.kind === "artifact") pages++;
+    }
+    shown += note.artifact?.body.length ?? 0;
+    replaced += note.artifact?.previous?.body.length ?? 0;
+  }
+  return { cards, pages, slides, shown, replaced };
+}
+
+/**
+ * `next`, in which only card `noteId`'s artifact changed from `board`, or why the board does not
+ * take it. With no room to keep the version it replaced as well, that version is let go.
+ */
+export function roomArtifactChangeWithinLimits(
+  board: RoomBoard,
+  next: RoomBoard,
+  noteId: string,
+): Result.Result<RoomBoard, string> {
+  const before = roomBoardUsage(board);
+  const after = roomBoardUsage(next);
+  if (after.slides > before.slides && after.slides > ROOM_BOARD_MAX_SLIDES) {
+    return Result.fail(ROOM_BOARD_SLIDES_FULL);
+  }
+  if (after.pages > before.pages && after.pages > ROOM_BOARD_MAX_ARTIFACTS) {
+    return Result.fail(ROOM_BOARD_PAGES_FULL);
+  }
+  if (after.cards > before.cards && after.cards > ROOM_BOARD_MAX_NOTES) {
+    return Result.fail(ROOM_BOARD_FULL);
+  }
+  if (after.shown > before.shown && after.shown > ROOM_BOARD_MAX_ARTIFACT_TOTAL) {
+    return Result.fail(ROOM_BOARD_ARTIFACTS_FULL);
+  }
+  if (after.replaced <= before.replaced || after.replaced <= ROOM_BOARD_MAX_ARTIFACT_TOTAL) {
+    return Result.succeed(next);
+  }
+  return Result.succeed({
+    ...next,
+    notes: next.notes.map((note) => {
+      if (note.id !== noteId || note.artifact?.previous === undefined) return note;
+      const { previous: _previous, ...shown } = note.artifact;
+      return { ...note, artifact: shown };
+    }),
+  });
+}
 
 /**
  * Whether `person` (null for the room's owner) may swap an artifact with the version it replaced:
@@ -632,7 +705,7 @@ export function roomBoardAfterAgentTurn(
       continue;
     }
     if (note !== undefined) continue;
-    if (next.notes.length >= ROOM_BOARD_MAX_NOTES) {
+    if (roomBoardUsage(next).cards >= ROOM_BOARD_MAX_NOTES) {
       left.push(step.id);
       continue;
     }
@@ -726,7 +799,12 @@ export function applyRoomBoardChange(
     }
     case "note.put": {
       const existing = board.notes.find((note) => note.id === change.noteId);
-      if (existing === undefined && board.notes.length >= ROOM_BOARD_MAX_NOTES) {
+      const slide = change.kind === "artifact" && change.slide === true;
+      const usage = existing === undefined ? roomBoardUsage(board) : undefined;
+      if (slide && usage !== undefined && usage.slides >= ROOM_BOARD_MAX_SLIDES) {
+        return Result.fail(ROOM_BOARD_SLIDES_FULL);
+      }
+      if (!slide && usage !== undefined && usage.cards >= ROOM_BOARD_MAX_NOTES) {
         return Result.fail(ROOM_BOARD_FULL);
       }
       const removed = existing === undefined ? removedComment(board, change.noteId, at) : undefined;
@@ -744,11 +822,12 @@ export function applyRoomBoardChange(
         );
       }
       if (
-        existing === undefined &&
         change.kind === "artifact" &&
-        board.notes.filter((note) => note.kind === "artifact").length >= ROOM_BOARD_MAX_ARTIFACTS
+        !slide &&
+        usage !== undefined &&
+        usage.pages >= ROOM_BOARD_MAX_ARTIFACTS
       ) {
-        return Result.fail("This board has as many pages as it holds. Remove one first.");
+        return Result.fail(ROOM_BOARD_PAGES_FULL);
       }
       if (
         existing === undefined &&
@@ -930,8 +1009,10 @@ export function applyRoomBoardChange(
         );
       }
       const { previous, ...shown } = current;
-      return Result.succeed(
+      return roomArtifactChangeWithinLimits(
+        board,
         withNote(board, note, { ...note, artifact: { ...previous, previous: shown } }),
+        note.id,
       );
     }
     case "artifact.write": {
@@ -941,8 +1022,12 @@ export function applyRoomBoardChange(
       const body = sanitizeLinkedPrompt(change.body).text.trim();
       if (body === "") return Result.fail("Write something first.");
       if (note.artifact?.body === body) return Result.succeed(board);
+      if (body.length > roomArtifactMaxLength(body)) {
+        return Result.fail("This page is longer than the board keeps.");
+      }
       const person = author === null ? {} : { guestId: author };
-      return Result.succeed(
+      return roomArtifactChangeWithinLimits(
+        board,
         withNote(board, note, {
           ...note,
           artifact: roomArtifactAfterFill(note.artifact, {
@@ -954,6 +1039,7 @@ export function applyRoomBoardChange(
           }),
           changed: { at, ...person },
         }),
+        note.id,
       );
     }
     // Anyone who may draw a line may copy along it. Nobody wrote a version, so `changed` stays.
@@ -968,8 +1054,10 @@ export function applyRoomBoardChange(
       if (content === undefined && note.viewOf === undefined) return Result.succeed(board);
       // A view stops following, with what it showed as its own, which may be nothing yet.
       const { viewOf: _viewOf, ...own } = note;
-      return Result.succeed(
+      return roomArtifactChangeWithinLimits(
+        board,
         withNote(board, note, { ...own, ...(content === undefined ? {} : { artifact: content }) }),
+        note.id,
       );
     }
     case "artifact.view": {
@@ -1925,12 +2013,18 @@ export function roomArtifactBody(reply: string): {
   readonly truncated: boolean;
 } {
   const full = htmlDocumentBlock(reply) ?? reply.trim();
-  if (full.length <= ROOM_ARTIFACT_MAX_LENGTH) return { body: full, truncated: false };
-  return {
-    body: full.slice(0, ROOM_ARTIFACT_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, ""),
-    truncated: true,
-  };
+  const max = roomArtifactMaxLength(full);
+  if (full.length <= max) return { body: full, truncated: false };
+  return { body: roomArtifactCut(full, max), truncated: true };
 }
+
+/** `body` cut to `max` characters, never through a character. */
+export const roomArtifactCut = (body: string, max: number): string =>
+  body.length <= max ? body : body.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
+/** What an artifact being written shows so far: a reply's body, cut to a page's length. */
+export const roomArtifactDraft = (reply: string): string =>
+  roomArtifactCut(roomArtifactBody(reply).body, ROOM_ARTIFACT_MAX_LENGTH);
 
 /**
  * A finished reply as its thread box keeps it: the page it wrote, when it holds a whole one, so

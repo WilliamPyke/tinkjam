@@ -8,7 +8,8 @@ import { newBoardSlide } from "../boardSlide.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
 import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
-import { slideThemeOf } from "./slideTheme.logic";
+import { slideFurnitureOf } from "./slideFurniture.logic";
+import { slideCustomTheme, slideThemeOf } from "./slideTheme.logic";
 
 // One title over most of the slide (one over all of it would be the slide's background), so a
 // click in the middle selects it. No web fonts: a stylesheet still loading would hold back the
@@ -207,6 +208,10 @@ describe("SlideEditor", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("heading", { name: "Group", exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Lock", exact: true }));
+    // Locked, it can't be moved or resized by typing either.
+    await expect.element(page.getByText("Locked. Unlock it to move or resize it.")).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "X" })).toBeDisabled();
+    await expect.element(page.getByRole("textbox", { name: "Width" })).toBeDisabled();
     await userEvent.click(slideFrame(), { position: onFrame(40, 1060) });
     await userEvent.click(slideFrame());
     await expect.element(page.getByText("Skip this slide when presenting")).toBeVisible();
@@ -219,6 +224,54 @@ describe("SlideEditor", () => {
     // Each keeps its place on the slide, now measured from the group's corner.
     expect([title?.style.left, title?.style.top]).toEqual(["32px", "0px"]);
     expect([subtitle?.style.left, subtitle?.style.top]).toEqual(["0px", "186px"]);
+  });
+
+  it("puts a locked element between grouped ones back in its place on Ungroup", async () => {
+    const locked = FILLED.replace(
+      "<p ",
+      '<div data-tj-lock="" data-tj-name="Locked" style="position:absolute;left:0px;top:0px;width:80px;height:80px;background:#000"></div><p ',
+    );
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: locked, removable: true }] }),
+    );
+    await selectTitle();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.keyboard("{Control>}g{/Control}");
+    await expect.element(page.getByRole("button", { name: "Ungroup" })).toBeVisible();
+    await userEvent.keyboard("{Control>}{Shift>}g{/Shift}{/Control}");
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    // Ctrl-click and Shift-click in Layers take one out of the selection and put it back.
+    const layers = page.getByRole("region", { name: "Layers" });
+    await userEvent.click(layers.getByText("Subtitle"), { modifiers: ["Control"] });
+    await expect.element(page.getByRole("textbox", { name: "X" })).toHaveValue("160");
+    await userEvent.click(layers.getByText("Subtitle"), { modifiers: ["Shift"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await done();
+    const section = lastSaved(onWrite).querySelector("section");
+    expect([...(section?.children ?? [])].map((el) => el.localName)).toEqual(["h1", "div", "p"]);
+    expect(section?.querySelector("[data-tj-under]")).toBeNull();
+  });
+
+  it("puts each new thing from the toolbar a step away from the last, not on top of it", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    const rectangle = page.getByRole("button", { name: "Rectangle", exact: true }).first();
+    await userEvent.click(rectangle);
+    await expect.element(page.getByRole("heading", { name: "Shape", exact: true })).toBeVisible();
+    await userEvent.click(rectangle);
+    await done();
+    const placed = [...lastSaved(onWrite).querySelectorAll<HTMLElement>("section > div")].map(
+      (el) => [el.style.left, el.style.top],
+    );
+    expect(placed).toEqual([
+      ["720px", "380px"],
+      ["752px", "412px"],
+    ]);
   });
 
   it("moves several selected things as one, and gives each the size and opacity typed", async () => {
@@ -241,6 +294,35 @@ describe("SlideEditor", () => {
     expect([title?.style.left, subtitle?.style.left]).toEqual(["132px", "100px"]);
     expect([title?.style.width, subtitle?.style.width]).toEqual(["900px", "900px"]);
     expect([title?.style.opacity, subtitle?.style.opacity]).toEqual(["0.5", "0.5"]);
+  });
+
+  it("keeps the slide and its main controls in a phone-wide window, the side panel over the slide", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(400, 800);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await using _screen = await render(editor({}));
+    const inside = (rect: DOMRect) => {
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+      expect(rect.right).toBeLessThanOrEqual(400);
+      expect(rect.width).toBeGreaterThan(0);
+    };
+    for (const name of ["Back to board", "Present", "Done", "Side panel", "More", "Undo"]) {
+      await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
+      inside(page.getByRole("button", { name, exact: true }).element().getBoundingClientRect());
+    }
+    const slide = slideFrame().element().getBoundingClientRect();
+    inside(slide);
+    expect(slide.width).toBeGreaterThan(300);
+    expect(document.querySelector('aside[aria-label="Slide settings"]')).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Side panel" }));
+    const panel = page.getByRole("complementary", { name: "Slide settings" });
+    await expect.element(panel).toBeVisible();
+    inside(panel.element().getBoundingClientRect());
+    // Over the slide, not beside it: the slide keeps its size.
+    expect(slideFrame().element().getBoundingClientRect().width).toBe(slide.width);
+    inside(page.getByRole("region", { name: "Speaker notes" }).element().getBoundingClientRect());
   });
 
   it("reorders the deck by dragging a slide in the rail", async () => {
@@ -316,7 +398,7 @@ describe("SlideEditor", () => {
     await using _screen = await render(editor({ onAdd, slides: themed }));
     await userEvent.click(page.getByRole("button", { name: "New slide from a layout" }));
     await userEvent.click(page.getByRole("button", { name: "Two columns" }));
-    expect(onAdd).toHaveBeenCalledWith("one", slideLayoutPage("two-columns", "night"));
+    expect(onAdd).toHaveBeenCalledWith("one", slideLayoutPage("two-columns", "night", "plain"));
     await expect.element(page.getByRole("dialog", { name: "New slide" })).not.toBeInTheDocument();
   });
 
@@ -350,6 +432,53 @@ describe("SlideEditor", () => {
       ]),
     );
     expect(onWrite.mock.calls.some(([id]) => id === "own")).toBe(false);
+  });
+
+  it("undoes a whole sitting of theme customising as one step", async () => {
+    const onWrite = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "clean"), removable: true },
+      { id: "two", body: slideLayoutPage("quote", "paper"), removable: true },
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, slides: themed }));
+    await userEvent.click(page.getByRole("button", { name: "Theme: Clean" }));
+    await userEvent.click(page.getByRole("button", { name: "Customise colours and fonts" }));
+    for (const font of ["Lora", "Inter"]) {
+      await userEvent.click(page.getByRole("combobox", { name: "Heading font" }));
+      await userEvent.click(page.getByRole("option", { name: font }));
+    }
+    const lastTheme = () =>
+      slideCustomTheme(
+        slideThemeOf(String(onWrite.mock.calls.findLast(([id]) => id === "two")?.[1])),
+      );
+    expect(lastTheme()?.heading).toBe("Inter");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(slideThemeOf(String(onWrite.mock.calls.at(-1)?.[1]))).toBe("paper");
+  });
+
+  it("turns slide numbers on for the deck and changes a slide's layout, keeping its words", async () => {
+    const onWrite = vi.fn();
+    const themed = [
+      { id: "one", body: slideLayoutPage("title", "clean"), removable: true },
+      { id: "two", body: slideLayoutPage("quote", "clean"), removable: true },
+    ];
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite, slides: themed }));
+    await userEvent.click(page.getByRole("switch", { name: "Slide numbers" }));
+    expect(slideFurnitureOf(String(onWrite.mock.calls.at(-1)?.[1])).numbers).toBe(true);
+    await userEvent.click(page.getByRole("button", { name: "Change layout" }));
+    await userEvent.click(
+      page.getByRole("dialog", { name: "Layout" }).getByRole("button", { name: "Section break" }),
+    );
+    await done();
+    const saved = lastSaved(onWrite);
+    expect(saved.querySelector('[data-tj-name="Title"]')?.textContent).toBe(
+      "New onboarding, six weeks in",
+    );
+    expect(saved.querySelector('[data-tj-name="Panel"]')).not.toBeNull();
+    expect(saved.querySelector("style[data-tj-furniture][data-tj-numbers]")).not.toBeNull();
   });
 
   it("puts someone else's change to another part of the slide together with unsaved edits", async () => {
@@ -391,5 +520,24 @@ describe("SlideEditor", () => {
     const saved = lastSaved(onWrite);
     expect(saved.querySelector<HTMLElement>("section > h1")?.style.fontWeight).toBe("700");
     expect(saved.querySelector("section > p")?.textContent).toBe("Their subtitle");
+  });
+});
+
+describe("SlideEditor rail", () => {
+  it("loads only the thumbnails near the rail's scrolled view, the open slide's always", async () => {
+    await using _desktop = await desktop();
+    const slides = Array.from({ length: 200 }, (_, index) => ({
+      id: `s${index}`,
+      body: newBoardSlide(`Slide ${index + 1}`),
+      removable: true,
+    }));
+    await using _screen = await render(editor({ slides, slideId: "s150" }));
+    const rail = page.getByRole("navigation", { name: "Slides" }).element();
+    const thumb = (id: string) => rail.querySelector(`[data-slide-thumb="${id}"]`);
+    await vi.waitFor(() => expect(thumb("s150")?.querySelector("iframe")).not.toBeNull());
+    await vi.waitFor(() => expect(thumb("s146")?.querySelector("iframe")).not.toBeNull());
+    expect(thumb("s0")?.querySelector("iframe")).toBeNull();
+    expect(thumb("s0")?.querySelector("[data-frame-stand-in]")).not.toBeNull();
+    expect(rail.querySelectorAll("iframe").length).toBeLessThan(30);
   });
 });

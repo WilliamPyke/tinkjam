@@ -37,6 +37,16 @@ const GROUPS: ReadonlyArray<{
     ],
   },
   {
+    title: "Text",
+    keys: [
+      ["Bold, italic, underline", ["Ctrl+B", "Ctrl+I", "Ctrl+U"]],
+      ["Strikethrough", ["Ctrl+Shift+X"]],
+      ["Link", ["Ctrl+K"]],
+      ["List item a step in, or out", ["Tab", "Shift+Tab"]],
+      ["End a list, on an empty item", ["Enter"]],
+    ],
+  },
+  {
     title: "Line up",
     keys: [
       ["Left, centre, right", ["Alt+A", "Alt+H", "Alt+D"]],

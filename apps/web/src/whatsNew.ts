@@ -13,7 +13,7 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-01",
-    title: "Slides: images, live presenting and downloads",
+    title: "Slides: images, live presenting, downloads and your own look",
     items: [
       "In the slide editor, paste an image, drop a file on the slide, or choose Image, then Choose an image file. Replace with a file swaps an image and keeps its place, size and animations.",
       "Start Present on a deck and the others on the board see who is presenting, with a Follow button. Their slides move with yours, laser pointer included. They can look around and come Back to presenter, send a reaction, or Take over.",
@@ -21,6 +21,13 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Choose Ask an agent on a slide, a deck's section or an empty artifact and ask for slides. The reply becomes real slide cards you can edit and present. Nothing is sent until you press Send.",
       "A slide on the board no longer stays blank while its fonts load.",
       "The slide editor has a Back to board button, and the selection bar no longer sits on top of a slide's Edit, Present and Mark up buttons.",
+      "In the slide editor, pick a font, press Ctrl+B, Ctrl+I or Ctrl+U while typing, and link words to a web address with Ctrl+K. Tab moves a list item a step in. Double-click a rectangle or ellipse to type in it.",
+      "Theme has Customise colours and fonts. Change the deck's colours and its two fonts, and every slide follows. It tells you when text will be hard to read.",
+      "With nothing selected, Design has On every slide: slide numbers, a footer and a small logo for the whole deck. Show on this slide leaves them off one slide.",
+      "With nothing selected, Design has Change layout. Your words move to the matching parts of the new layout.",
+      "A board holds up to 200 slides, counted apart from its other cards.",
+      "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
+      "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",
     ],
   },
   {

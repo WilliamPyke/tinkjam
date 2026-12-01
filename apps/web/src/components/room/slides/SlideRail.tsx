@@ -1,16 +1,20 @@
 import { ChevronDownIcon, EllipsisIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import { Group, GroupSeparator } from "../../ui/group";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { boardSlideTitle } from "../boardSlide.logic";
+import { useNearRows } from "../LiveFrames";
 import { slideSkipped } from "./slidePresent.logic";
 import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
 
 const THUMB_WIDTH = 168;
+const STRIP_THUMB_WIDTH = 96;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
 
@@ -46,19 +50,31 @@ export function SlideRail({
     const slide = slides[from];
     if (slide !== undefined && to !== from) onMove(slide.id, to);
   });
+  // In a narrow window the rail is a strip across the top, of smaller slides.
+  const strip = useMediaQuery("max-md");
   const dropAt = drag?.at ?? null;
   const dragging = drag === null ? null : (slides[drag.from]?.id ?? null);
+  const { list: nearList, isLive } = useNearRows(slides.map((slide) => slide.id));
   return (
     <nav
+      ref={nearList}
       aria-label="Slides"
-      className="flex w-56 shrink-0 flex-col overflow-y-auto border-e border-border bg-background"
+      className="flex w-56 shrink-0 flex-col overflow-y-auto border-e border-border bg-background max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:overflow-y-hidden max-md:border-e-0 max-md:border-b"
     >
-      <ol className="flex flex-col gap-1 p-3" data-drag-list>
+      <ol
+        className="flex flex-col gap-1 p-3 max-md:flex-row max-md:gap-2 max-md:p-2"
+        data-drag-list
+      >
         {slides.map((slide, index) => {
           const open = slide.id === openId;
           const skipped = slideSkipped(slide.body);
           return (
-            <li key={slide.id} className="group/slide relative flex gap-2" data-drag-row="slide">
+            <li
+              key={slide.id}
+              data-near-row={slide.id}
+              className="group/slide relative flex gap-2"
+              data-drag-row="slide"
+            >
               {dropAt === index && dragging !== null ? (
                 <span
                   aria-hidden
@@ -79,31 +95,40 @@ export function SlideRail({
               >
                 {index + 1}
               </span>
-              <button
-                type="button"
-                aria-label={`Slide ${index + 1}`}
-                aria-current={open ? "true" : undefined}
-                ref={open ? showInRail : undefined}
-                data-slide-thumb={slide.id}
-                data-slide-skipped={skipped ? "" : undefined}
-                onPointerDown={(event) => begin(event, index)}
-                onClick={() => onOpen(slide.id)}
-                className={cn(
-                  "relative scroll-my-4 cursor-pointer touch-none overflow-hidden rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                  open ? "ring-2 ring-primary" : "ring-border hover:ring-foreground/25",
-                  dragging === slide.id && "opacity-50",
-                )}
-              >
-                <span className={cn("block", skipped && "opacity-40")}>
-                  <SlideThumb body={slide.body} width={THUMB_WIDTH} />
-                </span>
-                {skipped ? (
-                  <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-sm bg-background/90 px-1 py-0.5 text-3xs font-medium text-muted-foreground ring-1 ring-border">
-                    <EyeOffIcon aria-hidden className="size-3" />
-                    Skipped
+              <div className="flex min-w-0 flex-col gap-1">
+                <button
+                  type="button"
+                  aria-label={`Slide ${index + 1}`}
+                  aria-current={open ? "true" : undefined}
+                  ref={open ? showInRail : undefined}
+                  data-slide-thumb={slide.id}
+                  data-slide-skipped={skipped ? "" : undefined}
+                  onPointerDown={(event) => begin(event, index)}
+                  onClick={() => onOpen(slide.id)}
+                  className={cn(
+                    "relative scroll-my-4 cursor-pointer touch-none overflow-hidden max-md:touch-pan-x rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                    open ? "ring-2 ring-primary" : "ring-border hover:ring-foreground/25",
+                    dragging === slide.id && "opacity-50",
+                  )}
+                >
+                  <span className={cn("block", skipped && "opacity-40")}>
+                    <SlideThumb
+                      body={slide.body}
+                      width={strip ? STRIP_THUMB_WIDTH : THUMB_WIDTH}
+                      live={open || isLive(slide.id)}
+                    />
                   </span>
-                ) : null}
-              </button>
+                  {skipped ? (
+                    <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-sm bg-background/90 px-1 py-0.5 text-3xs font-medium text-muted-foreground ring-1 ring-border">
+                      <EyeOffIcon aria-hidden className="size-3" />
+                      Skipped
+                    </span>
+                  ) : null}
+                </button>
+                <span className="w-42 truncate text-xs text-muted-foreground max-md:hidden">
+                  {boardSlideTitle(slide.body) || "Untitled"}
+                </span>
+              </div>
               <div className="absolute top-1 right-1 opacity-0 group-hover/slide:opacity-100 group-focus-within/slide:opacity-100 has-[[data-popup-open]]:opacity-100">
                 <Menu>
                   <MenuTrigger
@@ -148,7 +173,7 @@ export function SlideRail({
           );
         })}
       </ol>
-      <div className="px-3 pb-3 ps-9">
+      <div className="px-3 pb-3 ps-9 max-md:shrink-0 max-md:p-2">
         <Group aria-label="New slide">
           <Button size="sm" variant="outline" onClick={onAdd} data-slide-new>
             <PlusIcon />

@@ -158,7 +158,9 @@ export function SlideLayers({
                       className="h-full min-w-0 flex-1 cursor-default touch-none truncate text-start outline-none focus-visible:underline"
                       aria-pressed={isSelected}
                       onPointerDown={(event) => drag.begin(event, position)}
-                      onClick={(event) => onSelect(layer.index, event.shiftKey)}
+                      onClick={(event) =>
+                        onSelect(layer.index, event.shiftKey || event.ctrlKey || event.metaKey)
+                      }
                       onDoubleClick={() =>
                         setRenaming({ index: layer.index, draft: layer.named ? layer.label : "" })
                       }

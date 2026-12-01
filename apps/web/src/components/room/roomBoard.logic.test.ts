@@ -4260,6 +4260,7 @@ describe("boardMenuEntries", () => {
     canAdd: true,
     canAddThread: true,
     canAddArtifact: true,
+    canAddSlides: true,
     canPaste: false,
   };
   const guest: BoardMenuRights = { ...owner, viewer: sam };
@@ -4269,6 +4270,7 @@ describe("boardMenuEntries", () => {
     canAdd: false,
     canAddThread: false,
     canAddArtifact: false,
+    canAddSlides: false,
   };
   const samsNote: RoomBoardNote = { id: "n", text: "Idea", x: 0, y: 0, guestId: sam };
   const evesLink: RoomBoardNote = {
@@ -4300,9 +4302,17 @@ describe("boardMenuEntries", () => {
       ],
     },
     {
-      name: "no thread box or artifact past their limits, and no paste without the clipboard",
+      name: "no thread box or page past their limits, still slides, and no paste without the clipboard",
       rights: { ...guest, canAddThread: false, canAddArtifact: false },
-      entries: ["add-note", "add-task", "add-section", "add-link", "select-all", "fit"],
+      entries: [
+        "add-note",
+        "add-task",
+        "add-section",
+        "add-link",
+        "add-slides",
+        "select-all",
+        "fit",
+      ],
     },
     {
       name: "notes and tasks only on a team's board",

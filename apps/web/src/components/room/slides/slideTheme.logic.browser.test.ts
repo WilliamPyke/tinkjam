@@ -1,10 +1,17 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SLIDE_LAYOUTS } from "./slideLayouts";
 import {
+  SLIDE_FONTS,
   SLIDE_THEMES,
+  slideContrast,
+  slideCustomStart,
+  slideCustomTheme,
+  slideCustomThemeId,
+  slideCustomWarnings,
   slideDeckTheme,
+  slideThemeFor,
   slideThemeApplies,
   slideThemeHead,
   slideThemeOf,
@@ -94,8 +101,8 @@ describe("slide themes", () => {
     const head = slideThemeHead("clean");
     const shell = (filler: string) =>
       `<html><head></head><body><section>${filler}</section></body></html>`;
-    const page = shell("x".repeat(ROOM_ARTIFACT_MAX_LENGTH - shell("").length - head.length / 2));
-    expect(page.length).toBeLessThanOrEqual(ROOM_ARTIFACT_MAX_LENGTH);
+    const page = shell("x".repeat(ROOM_SLIDE_MAX_LENGTH - shell("").length - head.length / 2));
+    expect(page.length).toBeLessThanOrEqual(ROOM_SLIDE_MAX_LENGTH);
     expect(slideWithTheme(page, "clean")).toEqual({ tooLong: true });
   });
 
@@ -109,6 +116,70 @@ describe("slide themes", () => {
     expect(slideThemeApplies(slideWithTheme(handMade, "clean") as string)).toBe(false);
     for (const layout of SLIDE_LAYOUTS) {
       expect(slideThemeApplies(layout.make("clean")), layout.id).toBe(true);
+    }
+  });
+
+  it("derives a readable custom theme from four colours and two fonts", () => {
+    const custom = {
+      ...slideCustomStart("clean")!,
+      background: "#fdf6e3",
+      text: "#073642",
+      accent: "#d33682",
+      surface: "#eee8d5",
+      heading: "Playfair Display",
+      body: "Inter",
+    };
+    const id = slideCustomThemeId(custom);
+    expect(slideCustomTheme(id)).toEqual(custom);
+    const v = slideThemeFor(id)!.variables;
+    expect(contrast(v["--tj-muted"], v["--tj-bg"])).toBeGreaterThan(4.5);
+    expect(contrast(v["--tj-muted"], v["--tj-surface"])).toBeGreaterThan(4.5);
+    expect(contrast(v["--tj-accent-ink"], v["--tj-accent"])).toBeGreaterThan(4.5);
+    expect(v["--tj-heading"]).toBe('"Playfair Display",Georgia,serif');
+    expect(v["--tj-radius"]).toBe(SLIDE_THEMES[0]!.variables["--tj-radius"]);
+    expect(slideCustomWarnings(custom)).toEqual([]);
+    expect(slideContrast("#000000", "#ffffff")).toBeCloseTo(21);
+  });
+
+  it("warns, without refusing, when custom colours are hard to read", () => {
+    const custom = { ...slideCustomStart("clean")!, text: "#dddddd", accent: "#fafafa" };
+    expect(slideCustomWarnings(custom)).toEqual([
+      "Text will be hard to read on this background.",
+      "Text will be hard to read on panels.",
+      "The accent colour will be hard to see on this background.",
+    ]);
+    expect(slideThemeFor(slideCustomThemeId(custom))).toBeDefined();
+  });
+
+  it("stores a custom theme in the slide's head and reads it back, fonts and all", () => {
+    for (const theme of SLIDE_THEMES) {
+      const start = slideCustomStart(theme.id)!;
+      expect(
+        SLIDE_FONTS.some((font) => font.family === start.heading),
+        theme.id,
+      ).toBe(true);
+      expect(slideCustomThemeId(start)).toBe(theme.id);
+    }
+    const id = slideCustomThemeId({ ...slideCustomStart("night")!, accent: "#ff6600" });
+    const layout = SLIDE_LAYOUTS.find((each) => each.id === "title")!;
+    const page = slideWithTheme(layout.make("clean"), id) as string;
+    expect(slideThemeOf(page)).toBe(id);
+    expect(slideDeckTheme([handMade, page])).toBe(id);
+    expect(page).toBe(layout.make(id));
+    expect(page).toContain("family=Outfit:wght@400..700&family=Instrument+Sans");
+    expect(slideThemeOf(slideWithTheme(page, "night") as string)).toBe("night");
+  });
+
+  it("reads no theme from a custom id it cannot trust", () => {
+    const good = slideCustomThemeId({ ...slideCustomStart("clean")!, accent: "#ff6600" });
+    for (const bad of [
+      good.replace("#ff6600", "red;}body{x:1"),
+      good.replace("Instrument Sans", "Comic Sans"),
+      good.replace(":clean:", ":nope:"),
+      `${good}:extra`,
+    ]) {
+      expect(slideCustomTheme(bad), bad).toBeNull();
+      expect(slideWithTheme(handMade, bad)).toBe(handMade);
     }
   });
 

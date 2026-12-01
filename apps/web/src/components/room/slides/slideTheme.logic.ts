@@ -1,4 +1,4 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 
 type ThemeVariable =
   | "--tj-bg"
@@ -256,8 +256,239 @@ export const SLIDE_THEMES: readonly SlideTheme[] = [
 
 const DEFAULT_THEME = SLIDE_THEMES[0]!;
 
-const knownTheme = (themeId: string | undefined): SlideTheme | undefined =>
-  SLIDE_THEMES.find((theme) => theme.id === themeId);
+interface SlideFont {
+  readonly family: string;
+  /** Google Fonts `css2` family spec. */
+  readonly spec: string;
+  readonly fallback: string;
+  /** The heading weight and letter spacing that suit it. */
+  readonly weight: string;
+  readonly tracking: string;
+}
+
+const MONO = "ui-monospace,monospace";
+const font = (
+  family: string,
+  axes: string,
+  fallback: string,
+  weight = "600",
+  tracking = "-0.025em",
+) => ({ family, spec: `${family}:${axes}`, fallback, weight, tracking }) satisfies SlideFont;
+
+/** The fonts a custom theme can use: a short list that covers plain, friendly, serious and technical. */
+export const SLIDE_FONTS: readonly SlideFont[] = [
+  font("Inter", "wght@400..700", SANS),
+  font("Instrument Sans", "wght@400..700", SANS),
+  font("DM Sans", "wght@400..700", SANS),
+  font("Manrope", "wght@400..800", SANS, "700", "-0.035em"),
+  font("Outfit", "wght@400..700", SANS),
+  font("Work Sans", "wght@400..700", SANS),
+  font("IBM Plex Sans", "wght@400;600;700", SANS, "600", "-0.015em"),
+  font("Space Grotesk", "wght@400..700", SANS, "600", "-0.035em"),
+  font("Bricolage Grotesque", "wght@400..700", SANS, "650", "-0.03em"),
+  font("Fraunces", "wght@400..700", SERIF, "500", "-0.02em"),
+  font("Newsreader", "wght@400..600", SERIF, "500", "-0.02em"),
+  font("Instrument Serif", "ital@0;1", SERIF, "400", "-0.01em"),
+  font("Playfair Display", "wght@400..700", SERIF, "600", "-0.015em"),
+  font("Lora", "wght@400..700", SERIF, "600", "-0.015em"),
+  font("JetBrains Mono", "wght@400..700", MONO, "600", "-0.035em"),
+];
+
+const fontOf = (family: string | undefined) => SLIDE_FONTS.find((each) => each.family === family);
+
+/** What a person picks when customising a theme; the rest of the theme is worked out from these. */
+export interface SlideCustomTheme {
+  /** The built-in theme it started from, for its shapes, notes and "Reset". */
+  readonly base: string;
+  readonly background: string;
+  readonly text: string;
+  readonly accent: string;
+  readonly surface: string;
+  readonly heading: string;
+  readonly body: string;
+}
+
+const CUSTOM = "custom";
+const HEX = /^#[0-9a-f]{6}$/;
+
+const rgbOf = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+const hexOf = (rgb: readonly number[]) =>
+  `#${rgb
+    .map((channel) =>
+      Math.round(Math.min(255, Math.max(0, channel)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+
+/** `a` moved `amount` (0 to 1) of the way towards `b`. */
+const mixed = (a: string, b: string, amount: number) => {
+  const from = rgbOf(a);
+  const to = rgbOf(b);
+  return hexOf(from.map((channel, index) => channel + (to[index]! - channel) * amount));
+};
+
+const luminance = (hex: string) => {
+  const [r, g, b] = rgbOf(hex).map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+
+/** The WCAG contrast ratio of two `#rrggbb` colours, from 1 to 21. */
+export const slideContrast = (a: string, b: string): number => {
+  const [light, dark] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
+};
+
+/** Text that reads on `background`: the theme's own text or background colour, else black or white. */
+const inkOn = (background: string, choices: readonly string[]) => {
+  const best = (colors: readonly string[]) =>
+    colors.reduce((a, b) => (slideContrast(b, background) > slideContrast(a, background) ? b : a));
+  const own = best(choices);
+  return slideContrast(own, background) >= 4.5 ? own : best(["#ffffff", "#000000"]);
+};
+
+/** Muted text: as far towards the background as it can go and still read on both backgrounds. */
+const mutedOf = (text: string, background: string, surface: string) => {
+  for (const amount of [0.34, 0.28, 0.22, 0.16, 0.1, 0.05]) {
+    const muted = mixed(text, background, amount);
+    if (slideContrast(muted, background) >= 4.6 && slideContrast(muted, surface) >= 4.6)
+      return muted;
+  }
+  return text;
+};
+
+const cleanHex = (value: string) => {
+  const hex = value.trim().toLowerCase();
+  const long = /^#[0-9a-f]{3}$/.test(hex) ? `#${hex.slice(1).replace(/./g, "$&$&")}` : hex;
+  return HEX.test(long) ? long : null;
+};
+
+/** The id a custom theme is stored and passed around by. */
+export const slideCustomThemeId = (custom: SlideCustomTheme): string => {
+  const base = SLIDE_THEMES.find((theme) => theme.id === custom.base) ?? DEFAULT_THEME;
+  const start = slideCustomStart(base.id);
+  if (
+    start !== null &&
+    (["background", "text", "accent", "surface", "heading", "body"] as const).every(
+      (field) => start[field] === custom[field],
+    )
+  ) {
+    return base.id;
+  }
+  return [
+    CUSTOM,
+    base.id,
+    custom.background,
+    custom.text,
+    custom.accent,
+    custom.surface,
+    custom.heading,
+    custom.body,
+  ].join(":");
+};
+
+/** The choices behind a custom theme's id; null for a built-in theme or anything unreadable. */
+export const slideCustomTheme = (themeId: string | undefined): SlideCustomTheme | null => {
+  const parts = themeId?.split(":");
+  if (parts?.length !== 8 || parts[0] !== CUSTOM) return null;
+  const [, base, ...rest] = parts;
+  const colors = rest.slice(0, 4).map((each) => cleanHex(each!));
+  const [heading, body] = rest.slice(4);
+  if (
+    !SLIDE_THEMES.some((theme) => theme.id === base) ||
+    colors.some((color) => color === null) ||
+    fontOf(heading) === undefined ||
+    fontOf(body) === undefined
+  ) {
+    return null;
+  }
+  const [background, text, accent, surface] = colors as string[];
+  return {
+    base: base!,
+    background: background!,
+    text: text!,
+    accent: accent!,
+    surface: surface!,
+    heading: heading!,
+    body: body!,
+  };
+};
+
+const familyOf = (stack: string) => /^"([^"]+)"/.exec(stack)?.[1];
+
+/** Where customising starts from: the theme's own choices. */
+export const slideCustomStart = (themeId: string | undefined): SlideCustomTheme | null => {
+  const custom = slideCustomTheme(themeId);
+  if (custom !== null) return custom;
+  const theme = SLIDE_THEMES.find((each) => each.id === themeId);
+  if (theme === undefined) return null;
+  const v = theme.variables;
+  return {
+    base: theme.id,
+    background: v["--tj-bg"],
+    text: v["--tj-ink"],
+    accent: v["--tj-accent"],
+    surface: v["--tj-surface"],
+    heading: familyOf(v["--tj-heading"]) ?? "Outfit",
+    body: familyOf(v["--tj-body"]) ?? "Instrument Sans",
+  };
+};
+
+const customTheme = (themeId: string, custom: SlideCustomTheme): SlideTheme => {
+  const base = SLIDE_THEMES.find((theme) => theme.id === custom.base) ?? DEFAULT_THEME;
+  const v = base.variables;
+  const heading = fontOf(custom.heading)!;
+  const body = fontOf(custom.body)!;
+  const sameHeading = familyOf(v["--tj-heading"]) === heading.family;
+  const { background, text, accent, surface } = custom;
+  return {
+    id: themeId,
+    name: "Custom",
+    fonts: [...new Set([heading.spec, body.spec])],
+    variables: {
+      ...v,
+      "--tj-bg": background,
+      "--tj-paper": background === v["--tj-bg"] ? v["--tj-paper"] : background,
+      "--tj-ink": text,
+      "--tj-muted": mutedOf(text, background, surface),
+      "--tj-accent": accent,
+      "--tj-accent-ink": inkOn(accent, [text, background]),
+      "--tj-surface": surface,
+      "--tj-line": mixed(background, text, 0.14),
+      "--tj-heading": `"${heading.family}",${heading.fallback}`,
+      "--tj-body": `"${body.family}",${body.fallback}`,
+      "--tj-heading-weight": sameHeading ? v["--tj-heading-weight"] : heading.weight,
+      "--tj-tracking": sameHeading ? v["--tj-tracking"] : heading.tracking,
+    },
+  };
+};
+
+/** What to tell someone about colours that will be hard to read, in plain words. */
+export const slideCustomWarnings = (custom: SlideCustomTheme): string[] => [
+  ...(slideContrast(custom.text, custom.background) < 4.5
+    ? ["Text will be hard to read on this background."]
+    : []),
+  ...(slideContrast(custom.text, custom.surface) < 4.5
+    ? ["Text will be hard to read on panels."]
+    : []),
+  ...(slideContrast(custom.accent, custom.background) < 3
+    ? ["The accent colour will be hard to see on this background."]
+    : []),
+];
+
+const knownTheme = (themeId: string | undefined): SlideTheme | undefined => {
+  const builtIn = SLIDE_THEMES.find((theme) => theme.id === themeId);
+  if (builtIn !== undefined || themeId === undefined) return builtIn;
+  const custom = slideCustomTheme(themeId);
+  return custom === null ? undefined : customTheme(themeId, custom);
+};
+
+/** The theme with this id, built-in or custom, when it is one. */
+export const slideThemeFor = knownTheme;
 
 /** The theme with this id, or the default one. */
 const slideThemeById = (themeId: string | undefined): SlideTheme =>
@@ -347,12 +578,13 @@ interface Span {
 }
 
 /**
- * Finds our theme blocks, our fonts links and where the head ends, in the page's own text. Comments
+ * Finds our theme, fonts and furniture blocks and where the head ends, in the page's own text. Comments
  * and the text inside scripts, styles and titles are stepped over, so a look-alike there is kept.
  */
-const headSpans = (body: string) => {
+export const headSpans = (body: string) => {
   const themes: Span[] = [];
   const fonts: Span[] = [];
+  const furniture: Span[] = [];
   let headEnd = -1;
   const tokens =
     /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<link\b[^>]*>|<\/head\s*>|<body\b/gi;
@@ -365,12 +597,17 @@ const headSpans = (body: string) => {
       break;
     }
     if (/^<style\b/i.test(text) && /\sdata-tj-theme\b/i.test(opening)) themes.push(span);
-    else if (/^<link\b/i.test(text) && /\sdata-tj-fonts\b/i.test(opening)) fonts.push(span);
+    else if (/^<style\b/i.test(text) && /\sdata-tj-furniture\b/i.test(opening)) {
+      furniture.push(span);
+    } else if (/^<link\b/i.test(text) && /\sdata-tj-fonts\b/i.test(opening)) fonts.push(span);
   }
-  return { themes, fonts, headEnd };
+  return { themes, fonts, furniture, headEnd };
 };
 
-const splice = (body: string, edits: readonly (Span & { readonly text: string })[]): string =>
+export const splice = (
+  body: string,
+  edits: readonly (Span & { readonly text: string })[],
+): string =>
   [...edits]
     .toSorted((a, b) => b.start - a.start)
     .reduce((page, edit) => page.slice(0, edit.start) + edit.text + page.slice(edit.end), body);
@@ -400,5 +637,5 @@ export const slideWithTheme = (body: string, themeId: string): string | { tooLon
   ) {
     return body;
   }
-  return page.length > ROOM_ARTIFACT_MAX_LENGTH ? { tooLong: true } : page;
+  return page.length > ROOM_SLIDE_MAX_LENGTH ? { tooLong: true } : page;
 };

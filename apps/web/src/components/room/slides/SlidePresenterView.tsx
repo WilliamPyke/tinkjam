@@ -150,6 +150,9 @@ export function SlidePresenterView({
               onFrame={(message) => {
                 if (message.type === "key") onFrameKey(message.key);
                 else if (message.type === "click" && primary) onNext();
+                else if (message.type === "link") {
+                  window.open(message.href, "_blank", "noopener,noreferrer");
+                }
               }}
               className="absolute inset-0 m-auto max-h-full rounded-md ring-1 ring-white/10"
               style={{ width: "min(100cqw, calc(100cqh * 16 / 9))", aspectRatio: "16 / 9" }}

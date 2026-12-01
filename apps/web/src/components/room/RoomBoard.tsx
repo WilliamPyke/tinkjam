@@ -2,6 +2,7 @@ import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   type GuestId,
   ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
@@ -10,6 +11,7 @@ import {
   roomPullRequestOf,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
+  ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
@@ -100,8 +102,10 @@ import {
   canRestoreRoomArtifact,
   canUndoRoomAgentTurn,
   isRoomCardOwnedBy,
+  ROOM_BOARD_ARTIFACTS_FULL,
   roomArtifactSource,
   roomBoardAfterAgentTurn,
+  roomBoardUsage,
   roomBoardNoteOfRef,
   roomBoxCodeWindows,
   roomBoxIdOfRef,
@@ -139,6 +143,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -365,6 +370,7 @@ import {
   BOARD_ASK_NEW_BOX,
   boardAskCards,
   boardAskDeck,
+  boardAskDeckRefusal,
   boardAskDefaultTarget,
   boardAskLines,
   boardAskSuggestions,
@@ -531,9 +537,11 @@ import {
   boardSlideCardSize,
   boardSlideCardWidthFor,
   boardSlideTitle,
+  isBoardSlide,
 } from "./boardSlide.logic";
 import { SlideEditor } from "./slides/SlideEditor";
 import type { SlidePictureUpload } from "./slides/slidePicture";
+import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
 import {
   SLIDE_STARTER_DECKS,
   type SlideStarterDeck,
@@ -542,6 +550,12 @@ import {
 } from "./slides/slideLayouts";
 import { slideSkipped } from "./slides/slidePresent.logic";
 import { slideDeckTheme } from "./slides/slideTheme.logic";
+import {
+  slideDeckNumbered,
+  slideDeckNumbers,
+  slideFurnished,
+  slideWithNumber,
+} from "./slides/slideFurniture.logic";
 import { presentAskCleared, presentAskedInAddress, presentLinkOf } from "./slides/presentLink";
 import {
   LiveSlidePresent,
@@ -552,6 +566,7 @@ import {
 import { useSlideExport } from "./slides/SlideExport";
 import type { SlideExportKind } from "./slides/slideExport.logic";
 import { RoomSlideLive, RoomSlideMeta } from "./RoomBoardArtifact";
+import { useBoardLiveFrames } from "./LiveFrames";
 
 const guestCardId = (guest: ThreadGuest) => roomBoardGuestCard(guest.id);
 const agentCardId = (guest: ThreadGuest) => roomBoardAgentCard(guest.id);
@@ -563,14 +578,18 @@ const noteRef = (id: string) => boardEditKey({ kind: "note", id });
 /** What a slide card shows and does beside a page card's own. */
 interface BoardSlideCard {
   readonly body: string;
+  /** The page as its tile shows it, its number filled in. */
+  readonly page: string;
   /** Its place in its deck, from 1. */
   readonly number: number;
   readonly title: string;
   /** Opens the slide editor on it. Absent for whoever may not change the board. */
   readonly onEdit: (() => void) | undefined;
   readonly onPresent: () => void;
-  /** Adds a slide after it. Absent where none can be added. */
-  readonly onAddAfter: (() => void) | undefined;
+  /** Adds a slide after it, from a layout's page when one was picked. */
+  readonly onAddAfter: ((body?: string) => void) | undefined;
+  /** Reads its deck's theme when the layouts offered where it ends open. */
+  readonly themeId: (() => string | undefined) | undefined;
   /** Whether it ends its deck, where a hover offers the next slide. */
   readonly last: boolean;
   /** Left out when presenting. */
@@ -1458,6 +1477,11 @@ export function RoomBoard({
   // How each card held now looked before the drag or the typing began, for undo.
   const gestureFrom = useRef(new Map<string, BoardValue>());
   const batch = useRef<Array<BoardStep> | null>(null);
+  const deletedSlideBodies = useRef(new Map<string, string>());
+  // A slide written here shows at once, until the board brings any newer version of it.
+  const [slideDrafts, setSlideDrafts] = useState<
+    ReadonlyMap<string, { readonly body: string; readonly base: string | undefined }>
+  >(() => new Map());
   const unrecorded = useRef(false);
   const [history, setHistory] = useState(NO_HISTORY);
   // Cards whose deleting Undo could not take back, waiting for a yes.
@@ -1596,6 +1620,7 @@ export function RoomBoard({
     pagesShown,
     touchFirst(),
   );
+  const liveFrames = useBoardLiveFrames(shown.notes, view, surfaceSize);
   const showEmbed = (noteId: string) => {
     setEmbedsOpened((opened) => [...opened.filter((id) => id !== noteId), noteId].slice(-8));
     setPagesShown((pages) => (pages.has(noteId) ? pages : new Set(pages).add(noteId)));
@@ -2282,6 +2307,10 @@ export function RoomBoard({
     }
     typingSaves.current.set(key, pending);
   };
+  const slideContentRestorable = (note: RoomBoardNote) =>
+    note.artifact?.body !== undefined && isBoardSlide(note.artifact.body);
+  const noteRestorable = (note: RoomBoardNote) =>
+    boardNoteRestorable(note) || slideContentRestorable(note);
   // `after` names the queue a change waits in: a line to a new card goes once the card is there.
   const send = (
     target: BoardTarget,
@@ -2302,7 +2331,7 @@ export function RoomBoard({
       !(
         target.kind === "note" &&
         value === null &&
-        (before === null || !("text" in before) || !boardNoteRestorable(before))
+        (before === null || !("text" in before) || !noteRestorable(before))
       ) && !(value !== null && "kind" in value && value.kind === "comment");
     if (undoable && !unrecorded.current) remember({ target, before, after: value });
     const queue = after ?? boardChangeQueueKey(shown, target, value);
@@ -2691,7 +2720,7 @@ export function RoomBoard({
           `[data-board-item="${CSS.escape(noteRef(id))}"]`,
         )?.offsetHeight,
     );
-    const changes = boardHistoryChanges(shown, steps, direction);
+    const changes = boardHistoryChanges(shown, steps, direction, slideContentRestorable);
     setHistory((current) =>
       direction === "undo"
         ? {
@@ -2711,10 +2740,43 @@ export function RoomBoard({
       });
       return;
     }
+    if (direction === "redo") {
+      for (const { target, after } of steps) {
+        if (target.kind !== "note" || after !== null) continue;
+        const note = shown.notes.find((candidate) => candidate.id === target.id);
+        const body = slideDrafts.get(target.id)?.body ?? note?.artifact?.body;
+        if (body !== undefined && isBoardSlide(body)) {
+          deletedSlideBodies.current.set(target.id, body);
+        }
+      }
+    }
+    const restoredSlides =
+      direction === "undo"
+        ? steps.flatMap(({ target, before, after }) => {
+            if (
+              target.kind !== "note" ||
+              after !== null ||
+              before === null ||
+              !("text" in before)
+            ) {
+              return [];
+            }
+            const body = deletedSlideBodies.current.get(target.id) ?? before.artifact?.body;
+            return body !== undefined && isBoardSlide(body) ? [{ id: target.id, body }] : [];
+          })
+        : [];
     const queues = boardHistoryQueues(changes);
     withFlag(unrecorded, () => {
       changes.forEach(({ target, value }, index) => send(target, value, queues[index]));
     });
+    if (onChange !== undefined) {
+      for (const { id, body } of restoredSlides) {
+        deletedSlideBodies.current.delete(id);
+        setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
+        const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
+        void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
+      }
+    }
   };
   // A toast's Undo takes back its own deleting, while it is still the newest step.
   const undoDeletion = useStableCallback((steps: BoardHistoryEntry) => {
@@ -2858,7 +2920,7 @@ export function RoomBoard({
         (inGroup(target) ? selectedNotes : [note]).map(noteNow),
         viewer,
         randomUUID,
-      ).slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - shown.notes.length));
+      ).slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - roomBoardUsage(shown).cards));
       if (copies.length > 0) {
         // The copies start over their originals, which stay behind to snap to.
         const box = drawnBounds(copies.map(({ from }) => noteRef(from)));
@@ -3070,9 +3132,9 @@ export function RoomBoard({
     setFollowing(null);
     setView((current) => zoomBoardAt(current, center, factor));
   };
-  const full = shown.notes.length >= ROOM_BOARD_MAX_NOTES;
-  const artifactsFull =
-    shown.notes.filter((note) => note.kind === "artifact").length >= ROOM_BOARD_MAX_ARTIFACTS;
+  const usage = roomBoardUsage(shown);
+  const full = usage.cards >= ROOM_BOARD_MAX_NOTES;
+  const artifactsFull = usage.pages >= ROOM_BOARD_MAX_ARTIFACTS;
   const threadsFull =
     shown.notes.filter((note) => note.kind === "thread").length >= ROOM_BOARD_MAX_THREADS;
   // Why the toolbar cannot add a card for this person now, said on its disabled buttons.
@@ -3102,6 +3164,17 @@ export function RoomBoard({
     (artifactsFull
       ? `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} pages at most. Delete one to add another.`
       : null);
+  // Slides count apart from the board's other cards, so a full board can still take a slide.
+  const cannotAddSlides =
+    room === null || !canEdit
+      ? cannotAdd
+      : usage.slides >= ROOM_BOARD_MAX_SLIDES
+        ? `The board holds ${ROOM_BOARD_MAX_SLIDES} slides at most. Delete one to add another.`
+        : usage.shown >= ROOM_BOARD_MAX_ARTIFACT_TOTAL
+          ? ROOM_BOARD_ARTIFACTS_FULL
+          : null;
+  // A new deck is a section too, which is a card like any other.
+  const cannotAddDeck = cannotAdd ?? cannotAddSlides;
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;
   // A cloud board has no machine to read code or pull requests from; its tools show disabled.
@@ -3378,10 +3451,6 @@ export function RoomBoard({
     reveal({ x: value.x, y: value.y, width: size.w, height: size.h }, true);
     return id;
   };
-  // A slide written here shows at once, until the board brings any newer version of it.
-  const [slideDrafts, setSlideDrafts] = useState<
-    ReadonlyMap<string, { readonly body: string; readonly base: string | undefined }>
-  >(() => new Map());
   const roomSlideBodyOf = (id: string) => {
     const note = shown.notes.find((candidate) => candidate.id === id);
     return note === undefined ? undefined : roomArtifactSource(shown, note.id)?.artifact?.body;
@@ -3411,9 +3480,13 @@ export function RoomBoard({
         };
   const slideDecks = boardDecks(slideBoard);
   const slidePlaces = new Map(
-    slideDecks.flatMap((deck) =>
-      deck.slides.map((slide, index) => [slide.id, { deck, number: index + 1 }] as const),
-    ),
+    slideDecks.flatMap((deck) => {
+      const shownNumbers = slideDeckNumbers(deck.slides.map((slide) => slideBodyOf(slide) ?? ""));
+      return deck.slides.map(
+        (slide, index) =>
+          [slide.id, { deck, number: index + 1, shown: shownNumbers[index] ?? null }] as const,
+      );
+    }),
   );
   // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
   // when that slide goes.
@@ -3455,6 +3528,15 @@ export function RoomBoard({
     const source = note === undefined ? undefined : (roomArtifactSource(shown, note.id) ?? note);
     const write = source === undefined ? undefined : writeOf(source);
     if (source === undefined || write === undefined) return;
+    const grows = body.length - (source.artifact?.body.length ?? 0);
+    if (grows > 0 && usage.shown + grows > ROOM_BOARD_MAX_ARTIFACT_TOTAL) {
+      toastManager.add({
+        type: "error",
+        title: "Could not save the slide",
+        description: ROOM_BOARD_ARTIFACTS_FULL,
+      });
+      return;
+    }
     const base = roomSlideBodyOf(source.id);
     setSlideDrafts((drafts) => new Map(drafts).set(source.id, { body, base }));
     void write(body).then((taken) => {
@@ -3471,21 +3553,20 @@ export function RoomBoard({
   // A new slide in a deck, after one of its slides, written at once: a board edit, nothing more.
   const addSlideAfter = (afterId: string, chosen?: string) => {
     if (!canEdit || onChange === undefined) return null;
-    if (full || artifactsFull) {
-      toastManager.add({
-        type: "info",
-        title: "This board is full",
-        description: "Remove a card first, then add the slide again.",
-      });
-      return null;
-    }
     const deck = boardDeckOf(slideBoard, afterId);
+    const deckBodies = deck.slides.map((slide) => slideBodyOf(slide) ?? "");
     const body =
       chosen ??
-      slideDefaultPage(
-        deck.slides.length,
-        slideDeckTheme(deck.slides.map((slide) => slideBodyOf(slide) ?? "")),
-      );
+      slideFurnished(slideDefaultPage(deck.slides.length, slideDeckTheme(deckBodies)), deckBodies);
+    const refusal =
+      cannotAddSlides ??
+      (usage.shown + body.length > ROOM_BOARD_MAX_ARTIFACT_TOTAL
+        ? ROOM_BOARD_ARTIFACTS_FULL
+        : null);
+    if (refusal !== null) {
+      toastManager.add({ type: "info", title: "This board is full", description: refusal });
+      return null;
+    }
     const spot = boardDeckSpot(slideBoard, deck, afterId);
     const section =
       spot.grow === undefined
@@ -3505,6 +3586,7 @@ export function RoomBoard({
         x: spot.x,
         y: spot.y,
         kind: "artifact",
+        slide: true,
         size: spot.size,
         ...(viewer === null ? {} : { guestId: viewer }),
       }),
@@ -3518,9 +3600,22 @@ export function RoomBoard({
   };
   // A section titled "Slides" holding a starter deck, four slides to a row, room for one more.
   const addSlides = (wanted?: BoardPoint, starter: SlideStarterDeck = SLIDE_STARTER_DECKS[0]!) => {
-    if (!canEdit || onChange === undefined || full || artifactsFull) return null;
-    const room = ROOM_BOARD_MAX_ARTIFACTS - shown.notes.filter((n) => n.kind === "artifact").length;
-    const pages = slideStarterPages(starter).slice(0, Math.max(1, room));
+    if (!canEdit || onChange === undefined || cannotAddDeck !== null) return null;
+    let left = ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown;
+    const pages: Array<string> = [];
+    for (const page of slideStarterPages(starter).slice(0, ROOM_BOARD_MAX_SLIDES - usage.slides)) {
+      left -= page.length;
+      if (left < 0) break;
+      pages.push(page);
+    }
+    if (pages.length === 0) {
+      toastManager.add({
+        type: "info",
+        title: "This board is full",
+        description: ROOM_BOARD_ARTIFACTS_FULL,
+      });
+      return null;
+    }
     const pad = 32;
     const title = 40;
     const gap = 24;
@@ -3554,6 +3649,7 @@ export function RoomBoard({
           x: at.x + pad + (index % columns) * (BOARD_SLIDE_CARD_SIZE.w + gap),
           y: at.y + title + pad + Math.floor(index / columns) * (BOARD_SLIDE_CARD_SIZE.h + gap),
           kind: "artifact",
+          slide: true,
           size: BOARD_SLIDE_CARD_SIZE,
           ...(viewer === null ? {} : { guestId: viewer }),
         }),
@@ -3628,11 +3724,19 @@ export function RoomBoard({
     const writes = canEdit && onChange !== undefined;
     return {
       body,
+      page: slideWithNumber(body, place?.shown ?? null),
       number: place?.number ?? 1,
       title: boardSlideTitle(body),
       onEdit: writes ? () => openSlideEditor(note.id) : undefined,
       onPresent: () => presentSlides(note.id),
-      onAddAfter: writes && !full && !artifactsFull ? () => void addSlideAfter(note.id) : undefined,
+      onAddAfter:
+        writes && cannotAddSlides === null
+          ? (body) => void addSlideAfter(note.id, body)
+          : undefined,
+      themeId:
+        place === undefined
+          ? undefined
+          : () => slideDeckTheme(place.deck.slides.map((slide) => slideBodyOf(slide) ?? "")),
       last: place?.deck.slides.at(-1)?.id === note.id,
       skipped: slideSkipped(body),
     };
@@ -3675,7 +3779,7 @@ export function RoomBoard({
     made: ReadonlyArray<{ readonly note: RoomBoardNote; readonly rect: BoardRect }>,
     around?: BoardPoint,
   ) => {
-    const copies = made.slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - shown.notes.length));
+    const copies = made.slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - roomBoardUsage(shown).cards));
     const bounds = boardBounds(copies.map(({ rect }) => rect));
     if (!canEdit || bounds === null) return;
     const spot =
@@ -4362,7 +4466,7 @@ export function RoomBoard({
     cannotAddThread === null
       ? Math.max(
           0,
-          Math.min(ROOM_BOARD_MAX_THREADS - threadCount, ROOM_BOARD_MAX_NOTES - shown.notes.length),
+          Math.min(ROOM_BOARD_MAX_THREADS - threadCount, ROOM_BOARD_MAX_NOTES - usage.cards),
         )
       : 0;
   const openRun = (notes: ReadonlyArray<RoomBoardNote>) => {
@@ -5312,11 +5416,49 @@ export function RoomBoard({
       },
     ),
   ];
+  const slideDeletions = (chosen: ReadonlyArray<string>) => {
+    const deleting = new Set(chosen);
+    const decks = new Map<BoardDeck, Array<string>>();
+    for (const id of deleting) {
+      const place = slidePlaces.get(id);
+      if (
+        place === undefined ||
+        (place.deck.sectionId !== undefined && deleting.has(place.deck.sectionId))
+      ) {
+        continue;
+      }
+      decks.set(place.deck, [...(decks.get(place.deck) ?? []), id]);
+    }
+    return [...decks].map(([deck, noteIds]) => ({
+      moves: boardDeckGapMoves(deck, noteIds),
+      shrink: boardDeckShrink(slideBoard, deck, noteIds),
+    }));
+  };
   const removeNotes = (chosen: ReadonlyArray<string>, offerUndo = true) => {
+    const closing = slideDeletions(chosen);
     const noteIds = withCommentsOn(chosen);
-    const { edgeIds } = boardDeletion(shown, noteIds);
-    for (const id of edgeIds) send({ kind: "edge", id }, null);
-    for (const id of noteIds) send({ kind: "note", id }, null);
+    for (const id of noteIds) {
+      const note = shown.notes.find((candidate) => candidate.id === id);
+      const body = slideDrafts.get(id)?.body ?? note?.artifact?.body;
+      if (body !== undefined && isBoardSlide(body)) deletedSlideBodies.current.set(id, body);
+    }
+    const { edgeIds } = boardDeletion(shown, noteIds, noteRestorable);
+    const sendDeletion = () => {
+      for (const id of edgeIds) send({ kind: "edge", id }, null);
+      for (const id of noteIds) send({ kind: "note", id }, null);
+      for (const { moves, shrink } of closing) {
+        moveNotesTo(moves);
+        const section =
+          shrink === undefined
+            ? undefined
+            : shown.notes.find((note) => note.id === shrink.sectionId);
+        if (section !== undefined && shrink !== undefined) {
+          changeNote(section, (current) => ({ ...current, size: shrink.size }));
+        }
+      }
+    };
+    if (offerUndo) sendDeletion();
+    else withFlag(unrecorded, sendDeletion);
     const steps = batch.current;
     if (steps === null || !offerUndo) return;
     const toast = toastManager.add({
@@ -5332,8 +5474,9 @@ export function RoomBoard({
     });
   };
   const deleteNow = (noteIds: ReadonlyArray<string>) => {
-    if (boardDeletion(shown, withCommentsOn(noteIds)).undoable) removeNotes(noteIds);
-    else setConfirmingDelete(noteIds);
+    if (boardDeletion(shown, withCommentsOn(noteIds), noteRestorable).undoable) {
+      removeNotes(noteIds);
+    } else setConfirmingDelete(noteIds);
   };
   // A section with cards over it asks whether they go with it; they stay unless chosen.
   const deleteNotes = (noteIds: ReadonlyArray<string>) => {
@@ -5581,6 +5724,7 @@ export function RoomBoard({
         canAdd: cannotAdd === null,
         canAddThread: cannotAddThread === null,
         canAddArtifact: cannotAddArtifact === null,
+        canAddSlides: cannotAddDeck === null,
         canPaste: contextMenu.canPaste,
         marksStart: canEdit && (marksStart ?? viewer === null),
       },
@@ -6754,13 +6898,13 @@ export function RoomBoard({
                   ) : null}
                   {cards === undefined ? (
                     <Menu>
-                      <WhyNot reason={cannotAddArtifact}>
+                      <WhyNot reason={cannotAddDeck}>
                         <Tooltip>
                           <TooltipTrigger
                             delay={200}
                             render={
                               <MenuTrigger
-                                disabled={cannotAddArtifact !== null}
+                                disabled={cannotAddDeck !== null}
                                 render={
                                   <Button size="icon" variant="ghost-strong" aria-label="Slides" />
                                 }
@@ -7862,7 +8006,7 @@ export function RoomBoard({
                             }
                           : note.kind === "artifact"
                             ? {
-                                live: true,
+                                live: liveFrames.has(note.id),
                                 active: embedInUse === note.id,
                                 onUse: () => {
                                   if (view.zoom < BOARD_EMBED_MIN_ZOOM)
@@ -8263,17 +8407,8 @@ export function RoomBoard({
               onRemove={(slideId) => {
                 const at = slideEditorDeck.slides.findIndex((slide) => slide.id === slideId);
                 const next = slideEditorDeck.slides[at + 1] ?? slideEditorDeck.slides[at - 1];
-                // The editor asked first, and Undo could not bring a slide's page back.
-                const shrink = boardDeckShrink(slideBoard, slideEditorDeck, slideId);
+                // The editor asked first, so the board's deleting toast does not offer Undo again.
                 removeNotes([slideId], false);
-                moveNotesTo(boardDeckGapMoves(slideEditorDeck, slideId));
-                const section =
-                  shrink === undefined
-                    ? undefined
-                    : shown.notes.find((note) => note.id === shrink.sectionId);
-                if (section !== undefined && shrink !== undefined) {
-                  changeNote(section, (current) => ({ ...current, size: shrink.size }));
-                }
                 if (next === undefined) setSlideEditor(null);
                 else setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
               }}
@@ -8295,7 +8430,7 @@ export function RoomBoard({
               link={livePresent}
               deckId={deckIdOf(presentedDeck)}
               follow={presenting.follow === true}
-              slides={deckSlides(presentedDeck)}
+              slides={slideDeckNumbered(deckSlides(presentedDeck))}
               slideId={presenting.slideId}
               title={presentedDeck.title}
               linkTo={(slideId) => presentLinkOf(slideId, window.location.href, viewLink)}
@@ -8600,6 +8735,7 @@ export function RoomBoard({
             left={askCards.left}
             artifactTitle={askDeck?.title ?? askCards.artifact?.text.trim() ?? null}
             deckSlides={askDeck?.slides.length}
+            refusal={boardAskDeckRefusal(shown, askDeck)}
             suggestions={boardAskSuggestions(
               askNotes.filter((note) =>
                 askCards.cards.some((card) => card.ref === noteRef(note.id)),
@@ -9105,6 +9241,7 @@ function BoardNote({
   const canDelete = canEdit && mine;
   const size = boardNoteSize(note);
   const [quoteOpen, setQuoteOpen] = useState(false);
+  const [slideLayoutsOpen, setSlideLayoutsOpen] = useState(false);
   // The day the card was drawn on, which its due day is read against.
   const [today] = useState(() => boardPlanToday(new Date()));
   // The board renders every card again as it pans: handlers that keep their identity let each
@@ -9627,7 +9764,7 @@ function BoardNote({
         {slideCard !== undefined ? (
           <RoomSlideLive
             noteId={(artifactSource ?? note).id}
-            body={slideCard.body}
+            body={slideCard.page}
             title={slideCard.title}
             artifact={(artifactSource ?? note).artifact}
             writingFallback={artifactWriting}
@@ -9637,6 +9774,7 @@ function BoardNote({
             onRestore={onRestore}
             marks={artifactMarks}
             links={artifactLinks}
+            live={embed?.live !== false || selected}
           />
         ) : artifact ? (
           <RoomArtifactLive
@@ -9656,6 +9794,7 @@ function BoardNote({
             onUse={embed?.onUse}
             marks={artifactMarks}
             links={artifactLinks}
+            live={embed?.live !== false || selected}
           />
         ) : null}
         {code || pullRequest ? codeWindow : null}
@@ -9718,21 +9857,57 @@ function BoardNote({
           onPointerDown={stopPointer}
           data-slide-add-after
         >
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label="Add slide"
-                  onClick={slideCard.onAddAfter}
-                />
-              }
-            >
-              <PlusIcon />
-            </TooltipTrigger>
-            <TooltipPopup side="top">Add slide</TooltipPopup>
-          </Tooltip>
+          <Group aria-label="Add slide">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label="Add slide"
+                    onClick={() => slideCard.onAddAfter?.()}
+                  />
+                }
+              >
+                <PlusIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="top">Add slide</TooltipPopup>
+            </Tooltip>
+            <GroupSeparator />
+            <Popover open={slideLayoutsOpen} onOpenChange={setSlideLayoutsOpen}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          size="icon-sm"
+                          variant="outline"
+                          aria-label="New slide from a layout"
+                          aria-expanded={slideLayoutsOpen}
+                        />
+                      }
+                    />
+                  }
+                >
+                  <ChevronDownIcon />
+                </TooltipTrigger>
+                <TooltipPopup side="top">New slide from a layout</TooltipPopup>
+              </Tooltip>
+              <PopoverPopup side="bottom" align="end" sideOffset={8} padding="none">
+                {slideLayoutsOpen ? (
+                  <SlideLayoutPicker
+                    themeId={slideCard.themeId?.()}
+                    onPick={(body) => {
+                      setSlideLayoutsOpen(false);
+                      slideCard.onAddAfter?.(body);
+                    }}
+                    onClose={() => setSlideLayoutsOpen(false)}
+                  />
+                ) : null}
+              </PopoverPopup>
+            </Popover>
+          </Group>
         </span>
       ) : null}
       <ItemHandles

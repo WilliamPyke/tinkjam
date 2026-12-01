@@ -42,10 +42,11 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { roomBoxOn } from "@t3tools/shared/guestRoom";
 import {
-  roomArtifactBody,
+  roomArtifactDraft,
   roomArtifactRequestOf,
   roomArtifactSource,
   roomBoardCardIdentity,
+  roomBoardUsage,
   roomBoardNoteOfRef,
   roomBoxExcerpt,
   roomBoxReply,
@@ -55,7 +56,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
-import { roomDeckAsk } from "@t3tools/shared/roomSlides";
+import { roomDeckAsk, roomDeckAskFits } from "@t3tools/shared/roomSlides";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -67,6 +68,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
+  deckTooLong,
   guestMessageForAgent,
   roomBoxContextRecord,
   roomPersonName,
@@ -498,6 +500,8 @@ const make = Effect.gen(function* () {
     }
     // A section of slides asked about is a deck: the reply rewrites its slides.
     const deck = artifact === undefined ? roomDeckAsk(share.board, input.artifactId) : undefined;
+    // The reply removes the slides it leaves out, so the agent sees the whole deck or nothing.
+    if (deck !== undefined && !roomDeckAskFits(deck.slides)) return yield* fail("deck_too_long");
     const comment = share.board?.notes.find(
       (note) => note.id === input.commentId && note.kind === "comment",
     );
@@ -626,7 +630,7 @@ const make = Effect.gen(function* () {
     }
     const notes = share.board?.notes ?? [];
     if (
-      notes.length >= ROOM_BOARD_MAX_NOTES ||
+      roomBoardUsage({ notes }).cards >= ROOM_BOARD_MAX_NOTES ||
       notes.filter((note) => note.kind === "thread").length >= ROOM_BOARD_MAX_THREADS
     ) {
       return yield* fail("board_full");
@@ -747,6 +751,8 @@ const make = Effect.gen(function* () {
       }
     }
     const attachments = message.attachments ?? [];
+    // The deck may have grown since the guest asked; it is never sent cut short.
+    if (deckTooLong(share, message.artifactId)) return yield* fail("deck_too_long");
     const box = guestBoxOf(share, message);
     if (box === undefined) return yield* sendInRoom(room.id, input, attachments, creationSource);
     const built = guestMessageForAgent(share, room.id, message.id, message, box.id);
@@ -907,7 +913,7 @@ const make = Effect.gen(function* () {
       .trim()
       .slice(-ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH)
       .replace(/^[\uDC00-\uDFFF]/, "");
-    if (run.artifactId !== undefined) run.draft = roomArtifactBody(text).body;
+    if (run.artifactId !== undefined) run.draft = roomArtifactDraft(text);
     return true;
   };
 

@@ -6,9 +6,11 @@ import {
   GuestId,
   GuestShareId,
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
+  ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_REMOVED_MAX,
   SharedThreadExport,
@@ -17,6 +19,7 @@ import {
   type RoomBoardChange,
   type RoomBoardNote,
 } from "@t3tools/contracts";
+import { roomBoardUsage } from "@t3tools/shared/roomBoard";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -350,60 +353,102 @@ describe("a person's own machine on a cloud board", () => {
 
 describe("a cloud board's storage", () => {
   // Characters that take three bytes each, the most a UTF-16 unit takes in UTF-8, and ones JSON
-  // writes as six (``), the most a character grows to in the kept room.
+  // writes as six (``), the most a character grows to in the kept room. A page loses those as
+  // it is written, so the longest it keeps is a quote, which JSON writes as two.
   it.each([
-    ["the most bytes", "€"],
-    ["the most characters", ""],
-  ])("keeps the largest board the limits allow, with %s, in values under 128 KiB", (_, unit) => {
-    const wide = (length: number) => unit.repeat(length);
-    const comment = (id: string): RoomBoardNote => ({
-      id,
-      text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
-      x: 0,
-      y: 0,
-      kind: "comment",
-      replies: Array.from({ length: ROOM_BOARD_MAX_REPLIES }, (_, reply) => ({
-        id: `reply-${reply}`,
-        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
-        at: NOW,
-      })),
-    });
-    const notes: Array<RoomBoardNote> = Array.from({ length: ROOM_BOARD_MAX_NOTES }, (_, index) => {
-      if (index >= ROOM_BOARD_MAX_ARTIFACTS) return comment(`note-${index}`);
-      const version = { body: wide(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
-      return {
-        id: `note-${index}`,
+    ["the most bytes", "€", "€"],
+    ["the most characters", "", '"'],
+  ])(
+    "keeps the largest board the limits allow, with %s, in values under 128 KiB",
+    (_, unit, kept) => {
+      const wide = (length: number) => unit.repeat(length);
+      const page = (length: number) => kept.repeat(length);
+      const comment = (id: string): RoomBoardNote => ({
+        id,
         text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
         x: 0,
         y: 0,
-        kind: "artifact",
-        artifact: { ...version, previous: version },
+        kind: "comment",
+        replies: Array.from({ length: ROOM_BOARD_MAX_REPLIES }, (_, reply) => ({
+          id: `reply-${reply}`,
+          text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+          at: NOW,
+        })),
+      });
+      const notes: Array<RoomBoardNote> = Array.from(
+        { length: ROOM_BOARD_MAX_NOTES },
+        (_, index) => {
+          if (index >= ROOM_BOARD_MAX_ARTIFACTS) return comment(`note-${index}`);
+          const version = { body: page(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
+          return {
+            id: `note-${index}`,
+            text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+            x: 0,
+            y: 0,
+            kind: "artifact",
+            artifact: { ...version, previous: version },
+          };
+        },
+      );
+      // The slides share what the pages leave of the board's total, shown and replaced alike.
+      const slideLength =
+        (ROOM_BOARD_MAX_ARTIFACT_TOTAL - ROOM_BOARD_MAX_ARTIFACTS * ROOM_ARTIFACT_MAX_LENGTH) /
+        ROOM_BOARD_MAX_SLIDES;
+      const head = `<html><head><meta name="tinkjam" content="slide"></head><body>`;
+      const slide = { body: head + page(slideLength - head.length), updatedAt: NOW, turnId: "t" };
+      for (let index = 0; index < ROOM_BOARD_MAX_SLIDES; index++) {
+        notes.push({
+          id: `slide-${index}`,
+          text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+          x: 0,
+          y: 0,
+          kind: "artifact",
+          slide: true,
+          artifact: { ...slide, previous: slide },
+        });
+      }
+      expect(roomBoardUsage({ notes })).toEqual({
+        cards: ROOM_BOARD_MAX_NOTES,
+        pages: ROOM_BOARD_MAX_ARTIFACTS,
+        slides: ROOM_BOARD_MAX_SLIDES,
+        shown: ROOM_BOARD_MAX_ARTIFACT_TOTAL,
+        replaced: ROOM_BOARD_MAX_ARTIFACT_TOTAL,
+      });
+      const removed = Array.from({ length: ROOM_BOARD_REMOVED_MAX }, (_, index) => ({
+        note: comment(`gone-${index}`),
+        at: NOW,
+      }));
+      const room: CloudRoom = {
+        ...twoPeople(),
+        board: { positions: {}, notes, removed },
+        turns: Array.from({ length: GUEST_TURN_LIMIT }, (_, index) => ({
+          id: `turn-${index}`,
+          guestId: ada,
+          prompt: wide(GUEST_TURN_PROMPT_MAX_LENGTH),
+          reply: wide(GUEST_TURN_REPLY_MAX_LENGTH),
+          postedAt: NOW,
+        })),
       };
-    });
-    const removed = Array.from({ length: ROOM_BOARD_REMOVED_MAX }, (_, index) => ({
-      note: comment(`gone-${index}`),
-      at: NOW,
-    }));
-    const room: CloudRoom = {
-      ...twoPeople(),
-      board: { positions: {}, notes, removed },
-      turns: Array.from({ length: GUEST_TURN_LIMIT }, (_, index) => ({
-        id: `turn-${index}`,
-        guestId: ada,
-        prompt: wide(GUEST_TURN_PROMPT_MAX_LENGTH),
-        reply: wide(GUEST_TURN_REPLY_MAX_LENGTH),
-        postedAt: NOW,
-      })),
-    };
-    const chunks = roomChunks(room);
-    // A quarter left over for what grows that this board does not fill: marks, reactions, names.
-    expect(chunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.75);
-    for (const chunk of chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(ROOM_CHUNK_CHARS);
-      expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
-    }
-    expect(roomOfChunks(chunks)).toEqual(room);
-  });
+      const chunks = roomChunks(room);
+      // A quarter left over for what grows that this board does not fill: marks, reactions, names.
+      expect(chunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.75);
+      for (const chunk of chunks) {
+        expect(chunk.length).toBeLessThanOrEqual(ROOM_CHUNK_CHARS);
+        expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
+      }
+      expect(roomOfChunks(chunks)).toEqual(room);
+      // Every change sends the board to everyone on it, without the bodies of versions replaced.
+      const sent = viewFor(room, null).board ?? { notes: [] };
+      expect(sent.notes.every((note) => (note.artifact?.previous?.body ?? "") === "")).toBe(true);
+      expect(sent.notes.map(({ artifact: _artifact, ...rest }) => rest)).toEqual(
+        notes.map(({ artifact: _artifact, ...rest }) => rest),
+      );
+      expect(roomBoardUsage(sent)).toMatchObject({
+        shown: ROOM_BOARD_MAX_ARTIFACT_TOTAL,
+        replaced: 0,
+      });
+    },
+  );
 
   it("reads and writes the pieces in runs one storage call takes", () => {
     const keys = Array.from({ length: ROOM_MAX_CHUNKS + 1 }, (_, index) => index);

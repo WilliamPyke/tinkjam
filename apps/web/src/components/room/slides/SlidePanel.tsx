@@ -27,7 +27,7 @@ export function SlidePanel(props: SlidePanelProps) {
   return (
     <aside
       aria-label="Slide settings"
-      className="flex w-70 shrink-0 flex-col border-s border-border bg-background"
+      className="flex w-70 shrink-0 flex-col border-s border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:max-w-[calc(100%-2rem)] max-md:shadow-lg"
       data-slide-panel
     >
       <div

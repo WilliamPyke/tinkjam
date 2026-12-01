@@ -1,6 +1,7 @@
 import { boardSlidePage } from "../boardSlide.logic";
 import { type SlideSectionCues, slideMotionOf } from "./slideMotion.logic";
 import { slidePageWithMotion } from "./slideMotionPage";
+import { slideLinkAddress } from "./slideText.logic";
 
 /** What tells the messages between Present and a slide's frame from the slide's own. */
 const SLIDE_PRESENT_MESSAGE = "tinkjam-present";
@@ -81,7 +82,9 @@ export type SlidePresentFrameMessage =
   /** The pointer moved, `y` down the frame from 0 to 1. */
   | { readonly type: "move"; readonly y: number }
   /** A click on the slide that pressed nothing of the slide's own. */
-  | { readonly type: "click" };
+  | { readonly type: "click" }
+  /** A click on a link: an `http:`, `https:` or `mailto:` address to open in a new tab. */
+  | { readonly type: "link"; readonly href: string };
 
 /** What a presented slide's frame posted: untrusted, so only a known key, a move or a click. */
 export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | null {
@@ -93,6 +96,10 @@ export function slidePresentMessage(data: unknown): SlidePresentFrameMessage | n
     return { type: "move", y: Math.min(1, Math.max(0, y)) };
   }
   if (said.type === "click") return { type: "click" };
+  if (said.type === "link") {
+    const href = typeof said.href === "string" ? slideLinkAddress(said.href) : null;
+    return href === null ? null : { type: "link", href };
+  }
   if (said.type !== "key" || typeof said.key !== "string" || said.key.length > 16) return null;
   return slidePresentKey({ key: said.key, altKey: false, ctrlKey: false, metaKey: false }) === null
     ? null
@@ -161,6 +168,13 @@ function slidePresentFrame(config: {
     if (event.defaultPrevented || event.button !== 0 || from === null) return;
     if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 6) return;
     const target = event.target instanceof Element ? event.target : null;
+    // The frame may not open pages itself: Present opens the link, in a new tab.
+    const link = target === null ? null : target.closest("a[href]");
+    if (link instanceof HTMLAnchorElement && /^(https?:|mailto:)/i.test(link.href)) {
+      event.preventDefault();
+      say({ type: "link", href: link.href });
+      return;
+    }
     if (target !== null && target.closest(interactive) !== null) return;
     const selected = window.getSelection();
     if (selected !== null && !selected.isCollapsed) return;

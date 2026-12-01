@@ -4,6 +4,7 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import { boardSlideTitle } from "../boardSlide.logic";
+import { useNearRows } from "../LiveFrames";
 import { SlideThumb } from "./SlideThumb";
 
 /** Every slide shown, as a grid to jump from. */
@@ -23,6 +24,7 @@ export function SlideOverview({
   readonly onGo: (number: number) => void;
   readonly onClose: () => void;
 }) {
+  const { list: nearList, isLive } = useNearRows(slides.map((slide) => slide.id));
   return (
     <div
       role="dialog"
@@ -45,9 +47,12 @@ export function SlideOverview({
           <XIcon />
         </Button>
       </div>
-      <ol className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,248px)] justify-center gap-x-4 gap-y-5 overflow-y-auto scrollbar-gutter-both px-6 pb-8">
+      <ol
+        ref={nearList}
+        className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,248px)] justify-center gap-x-4 gap-y-5 overflow-y-auto scrollbar-gutter-both px-6 pb-8"
+      >
         {slides.map((slide, index) => (
-          <li key={slide.id}>
+          <li key={slide.id} data-near-row={slide.id}>
             <button
               type="button"
               aria-current={slide.id === current ? "true" : undefined}
@@ -63,7 +68,11 @@ export function SlideOverview({
               }}
             >
               <span className="block overflow-hidden rounded-md">
-                <SlideThumb body={slide.body} width={240} />
+                <SlideThumb
+                  body={slide.body}
+                  width={240}
+                  live={slide.id === current || index === selected || isLive(slide.id)}
+                />
               </span>
               <span className="mt-1.5 flex items-baseline gap-2 px-0.5 text-xs">
                 <span className="tabular-nums text-white/55">{index + 1}</span>

@@ -1,11 +1,19 @@
 import { slideThemeHead } from "./slideTheme.logic";
 
+/** Sample copy shows what a layout is for; plain copy says what goes where, for a slide of one's own. */
+export type SlideLayoutCopy = "sample" | "plain";
+
 export interface SlideLayout {
   readonly id: string;
   readonly name: string;
   readonly group: string;
-  readonly make: (themeId: string | undefined) => string;
+  readonly make: (themeId: string | undefined, copy?: SlideLayoutCopy) => string;
 }
+
+const words =
+  (copy: SlideLayoutCopy | undefined) =>
+  (sample: string, plain: string): string =>
+    copy === "plain" ? plain : sample;
 
 const SHARED = [
   "body{margin:0}",
@@ -147,9 +155,10 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
     id: "title",
     name: "Title",
     group: "Start",
-    make: (themeId) =>
-      page("New onboarding, six weeks in", themeId, [
-        kicker("Product review · March"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("New onboarding, six weeks in", "Title"), themeId, [
+        kicker(say("Product review · March", "Label")),
         el(
           "div",
           "Shape",
@@ -163,67 +172,84 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           "Title",
           "tj-d",
           { x: col(0), y: 300, w: span(10) },
-          "New onboarding, six weeks in",
+          say("New onboarding, six weeks in", "Title"),
         ),
         el(
           "p",
           "Subtitle",
           "tj-l",
           { x: col(0), y: 628, w: span(7) },
-          "What we shipped, what changed for new teams, and what we do next.",
+          say("What we shipped, what changed for new teams, and what we do next.", "Subtitle"),
         ),
-        footer("Maya Chen, Product lead", "Onboarding team"),
-      ]),
+        footer(say("Maya Chen, Product lead", "Name and role"), say("Onboarding team", "Team")),
+      ]);
+    },
   },
   {
     id: "title-picture",
     name: "Title with picture",
     group: "Start",
-    make: (themeId) =>
-      page("Setup now takes four minutes", themeId, [
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Setup now takes four minutes", "Title"), themeId, [
         picture("Picture", { x: 1008, y: 0, w: 912, h: 1080 }, "border-radius:0"),
-        kicker("Product review · March"),
+        kicker(say("Product review · March", "Label")),
         el(
           "h1",
           "Title",
           "tj-t",
           { x: col(0), y: 300, w: span(5) + 60 },
-          "Setup now takes four minutes",
+          say("Setup now takes four minutes", "Title"),
         ),
         el(
           "p",
           "Subtitle",
           "tj-l",
           { x: col(0), y: 628, w: span(5) },
-          "We cut eleven steps to four and moved invites to the end.",
+          say("We cut eleven steps to four and moved invites to the end.", "Subtitle"),
         ),
-        el("p", "Byline", "tj-s", { x: col(0), y: 900, w: span(5) }, "Maya Chen, Product lead"),
-      ]),
+        el(
+          "p",
+          "Byline",
+          "tj-s",
+          { x: col(0), y: 900, w: span(5) },
+          say("Maya Chen, Product lead", "Name and role"),
+        ),
+      ]);
+    },
   },
   {
     id: "section",
     name: "Section break",
     group: "Start",
-    make: (themeId) =>
-      page("What we learned", themeId, [
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("What we learned", "Section title"), themeId, [
         el("div", "Panel", "", { x: 0, y: 0, w: 696, h: 1080 }, "", "background:var(--tj-accent)"),
         el(
           "p",
           "Number",
           "tj-n",
           { x: col(0), y: 128, w: 440 },
-          "02",
+          say("02", "01"),
           "font-size:200px;color:var(--tj-accent-ink)",
         ),
-        el("h1", "Title", "tj-d", { x: col(5), y: 380, w: span(7) }, "What we learned"),
+        el(
+          "h1",
+          "Title",
+          "tj-d",
+          { x: col(5), y: 380, w: span(7) },
+          say("What we learned", "Section title"),
+        ),
         el(
           "p",
           "Subtitle",
           "tj-l",
           { x: col(5), y: 708, w: span(6) },
-          "Five things the interviews and the numbers agree on.",
+          say("Five things the interviews and the numbers agree on.", "What this part covers"),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "blank",
@@ -235,103 +261,137 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
     id: "title-body",
     name: "Title and body",
     group: "Text",
-    make: (themeId) =>
-      page("New teams stalled before they saw the board", themeId, [
-        kicker("Why we changed it"),
-        title("New teams stalled before they saw the board"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("New teams stalled before they saw the board", "Title"), themeId, [
+        kicker(say("Why we changed it", "Label")),
+        title(say("New teams stalled before they saw the board", "Title")),
         el(
           "div",
           "Body",
           "tj-b",
           { x: col(0), y: 452, w: span(8) },
-          list([
-            "Setup asked eleven questions before showing anything.",
-            "Half of new teams stopped at the invite step.",
-            "People who reached the board stayed, so the board had to come first.",
-          ]),
+          list(
+            copy === "plain"
+              ? ["First point", "Second point", "Third point"]
+              : [
+                  "Setup asked eleven questions before showing anything.",
+                  "Half of new teams stopped at the invite step.",
+                  "People who reached the board stayed, so the board had to come first.",
+                ],
+          ),
           "font-size:40px",
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "two-columns",
     name: "Two columns",
     group: "Text",
-    make: (themeId) =>
-      page("Setup, before and after", themeId, [
-        kicker("What changed"),
-        title("Setup, before and after"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Setup, before and after", "Title"), themeId, [
+        kicker(say("What changed", "Label")),
+        title(say("Setup, before and after", "Title")),
         column(
           "Column 1",
           { x: col(0), y: 520, w: span(6) },
-          "Before",
-          "Eleven steps",
-          "Three of them asked for teammates before anyone had seen the product. Half of new teams stopped at step four.",
+          say("Before", "Label"),
+          say("Eleven steps", "Heading"),
+          say(
+            "Three of them asked for teammates before anyone had seen the product. Half of new teams stopped at step four.",
+            "A sentence or two about this side.",
+          ),
         ),
         column(
           "Column 2",
           { x: col(6), y: 520, w: span(6) },
-          "After",
-          "Four steps",
-          "People land on a sample board they can change. Invites wait until there is something worth sharing.",
+          say("After", "Label"),
+          say("Four steps", "Heading"),
+          say(
+            "People land on a sample board they can change. Invites wait until there is something worth sharing.",
+            "A sentence or two about this side.",
+          ),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "three-columns",
     name: "Three columns",
     group: "Text",
-    make: (themeId) =>
-      page("Three things we changed", themeId, [
-        kicker("The redesign"),
-        title("Three things we changed"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Three things we changed", "Title"), themeId, [
+        kicker(say("The redesign", "Label")),
+        title(say("Three things we changed", "Title")),
         column(
           "Column 1",
           { x: col(0), y: 520, w: span(4) },
           "01",
-          "Fewer steps",
-          "Four screens instead of eleven. Anything optional moved to settings.",
+          say("Fewer steps", "Heading"),
+          say(
+            "Four screens instead of eleven. Anything optional moved to settings.",
+            "A sentence or two about this point.",
+          ),
         ),
         column(
           "Column 2",
           { x: col(4), y: 520, w: span(4) },
           "02",
-          "A board to start",
-          "New teams begin on a sample board, not an empty page.",
+          say("A board to start", "Heading"),
+          say(
+            "New teams begin on a sample board, not an empty page.",
+            "A sentence or two about this point.",
+          ),
         ),
         column(
           "Column 3",
           { x: col(8), y: 520, w: span(4) },
           "03",
-          "Invites later",
-          "We ask for teammates once there is something to show them.",
+          say("Invites later", "Heading"),
+          say(
+            "We ask for teammates once there is something to show them.",
+            "A sentence or two about this point.",
+          ),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "statement",
     name: "Big statement",
     group: "Text",
-    make: (themeId) =>
-      page("Teams that finish setup in one go come back", themeId, [
-        kicker("What the numbers say"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Teams that finish setup in one go come back", "Statement"), themeId, [
+        kicker(say("What the numbers say", "Label")),
         el(
           "h1",
           "Statement",
           "tj-t",
           { x: col(0), y: 300, w: span(11) },
-          "Teams that finish setup in one sitting are three times as likely to come back.",
+          say(
+            "Teams that finish setup in one sitting are three times as likely to come back.",
+            "One sentence you want people to remember.",
+          ),
           "font-size:112px",
         ),
-        footer("2,400 new teams, January and February", "Source: product analytics"),
-      ]),
+        footer(
+          say("2,400 new teams, January and February", "What it is based on"),
+          say("Source: product analytics", "Source"),
+        ),
+      ]);
+    },
   },
   {
     id: "quote",
     name: "Quote",
     group: "Text",
-    make: (themeId) =>
-      page("Quote from an interview", themeId, [
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Quote from an interview", "Quote"), themeId, [
         el(
           "p",
           "Quote mark",
@@ -345,7 +405,10 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           "Quote",
           "tj-h",
           { x: col(0), y: 352, w: span(10) },
-          "I just wanted to see the board before I asked my team to join it.",
+          say(
+            "I just wanted to see the board before I asked my team to join it.",
+            "What they said, in their own words.",
+          ),
           "font-size:80px;line-height:1.14",
         ),
         el(
@@ -353,64 +416,66 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           "Person",
           "",
           { x: col(0), y: 792, w: span(8) },
-          '<span class="tj-a">SR</span><span class="tj-s"><b style="display:block;color:var(--tj-ink)">Sam Rivera</b>Design lead at a 40-person studio</span>',
+          `<span class="tj-a">${say("SR", "AB")}</span><span class="tj-s"><b style="display:block;color:var(--tj-ink)">${say("Sam Rivera", "Name")}</b>${say("Design lead at a 40-person studio", "Role")}</span>`,
           "display:flex;align-items:center;gap:28px",
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "big-number",
     name: "Big number",
     group: "Numbers",
-    make: (themeId) =>
-      page("68% finish setup on day one", themeId, [
-        kicker("Six weeks in"),
-        el(
-          "p",
-          "Number",
-          "tj-n",
-          { x: col(0) - 12, y: 196, w: span(8) },
-          "68%",
-          "font-size:400px;line-height:1;color:var(--tj-accent)",
-        ),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      const number = say("68%", "00%");
+      const label = say("of new teams finish setup on their first day", "What the number counts");
+      return page(`${number} ${label}`, themeId, [
+        kicker(say("Six weeks in", "Label")),
         el(
           "h2",
-          "Label",
+          "Number",
           "tj-h",
-          { x: col(0), y: 640, w: span(7) },
-          "of new teams finish setup on their first day",
+          { x: col(0) - 12, y: 196, w: span(8) },
+          `<span class="tj-n" style="display:block;font-size:400px;line-height:1;color:var(--tj-accent)">${number}</span><span style="display:block;width:${span(7)}px;margin:44px 0 0 12px">${label}</span>`,
         ),
         el(
           "p",
           "Note",
           "tj-b",
           { x: col(0), y: 812, w: span(7) },
-          "Measured across 2,400 new teams over six weeks.",
+          say("Measured across 2,400 new teams over six weeks.", "Where the number comes from."),
         ),
         el(
           "div",
           "Before",
           "tj-c",
           { x: col(8), y: 640, w: span(4) },
-          '<p class="tj-s">Before the redesign</p><p class="tj-n" style="font-size:96px;margin-top:12px">41%</p>',
+          `<p class="tj-s">${say("Before the redesign", "To compare with")}</p><p class="tj-n" style="font-size:96px;margin-top:12px">${say("41%", "00%")}</p>`,
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "three-numbers",
     name: "Three numbers",
     group: "Numbers",
-    make: (themeId) =>
-      page("The numbers so far", themeId, [
-        kicker("Six weeks in"),
-        title("The numbers so far"),
-        ...(
-          [
-            ["4 min", "to finish setup, down from 19"],
-            ["68%", "of teams finish setup on day one, up from 41%"],
-            ["2.3×", "more teammates invited in the first week"],
-          ] as const
-        ).map(([number, label], index) =>
+    make: (themeId, copy) => {
+      const say = words(copy);
+      const numbers =
+        copy === "plain"
+          ? (Array.from({ length: 3 }, () => ["00", "What the number counts"]) as ReadonlyArray<
+              readonly [string, string]
+            >)
+          : ([
+              ["4 min", "to finish setup, down from 19"],
+              ["68%", "of teams finish setup on day one, up from 41%"],
+              ["2.3×", "more teammates invited in the first week"],
+            ] as const);
+      return page(say("The numbers so far", "Title"), themeId, [
+        kicker(say("Six weeks in", "Label")),
+        title(say("The numbers so far", "Title")),
+        ...numbers.map(([number, label], index) =>
           el(
             "div",
             `Number ${index + 1}`,
@@ -419,25 +484,30 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
             `<p class="tj-n" style="color:var(--tj-accent)">${number}</p><p class="tj-b" style="margin-top:24px">${label}</p>`,
           ),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "bar-chart",
     name: "Bar chart",
     group: "Numbers",
-    make: (themeId) =>
-      page(
-        "Day-one setup keeps climbing",
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(
+        say("Day-one setup keeps climbing", "Title"),
         themeId,
         [
-          kicker("Teams finishing setup on day one"),
-          title("Day-one setup keeps climbing"),
+          kicker(say("Teams finishing setup on day one", "Label")),
+          title(say("Day-one setup keeps climbing", "Title")),
           el(
             "p",
             "Note",
             "tj-b",
             { x: col(0), y: 452, w: span(4) },
-            "The jump in week three is when the sample board shipped. It has held since.",
+            say(
+              "The jump in week three is when the sample board shipped. It has held since.",
+              "What the chart shows.",
+            ),
           ),
           el(
             "div",
@@ -454,7 +524,7 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
               `Bar ${index + 1}`,
               "tj-bar",
               { x: col(5) + index * 168, y: 870 - height, w: 114, h: height },
-              `<b>${value}%</b><span>${label}</span>`,
+              `<b>${value}%</b><span>${say(label, `Bar ${index + 1}`)}</span>`,
               index === BARS.length - 1 ? "background:var(--tj-accent)" : "",
             );
           }),
@@ -465,19 +535,21 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           ".tj-bar b{bottom:100%;margin-bottom:12px;font:600 30px var(--tj-heading)}",
           ".tj-bar span{top:100%;margin-top:22px;font-size:24px;color:var(--tj-muted)}",
         ].join("\n"),
-      ),
+      );
+    },
   },
   {
     id: "timeline",
     name: "Timeline",
     group: "Numbers",
-    make: (themeId) =>
-      page(
-        "From pilot to every new team",
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(
+        say("From pilot to every new team", "Title"),
         themeId,
         [
-          kicker("Rollout"),
-          title("From pilot to every new team"),
+          kicker(say("Rollout", "Label")),
+          title(say("From pilot to every new team", "Title")),
           el(
             "div",
             "Line",
@@ -492,7 +564,7 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
               `Step ${index + 1}`,
               later ? "tj-m tj-later" : "tj-m",
               { x: col(index * 3), y: 570, w: span(3) },
-              `<p class="tj-k">${date}</p><h3 class="tj-h" style="font-size:42px;margin:12px 0 14px">${heading}</h3><p class="tj-s">${text}</p>`,
+              `<p class="tj-k">${say(date, "Date")}</p><h3 class="tj-h" style="font-size:42px;margin:12px 0 14px">${say(heading, "Milestone")}</h3><p class="tj-s">${say(text, "What happens then.")}</p>`,
             ),
           ),
         ],
@@ -501,119 +573,139 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           ".tj-m::before{content:'';position:absolute;left:0;top:0;width:32px;height:32px;box-sizing:border-box;border-radius:50%;background:var(--tj-accent)}",
           ".tj-later::before{background:var(--tj-bg);border:4px solid var(--tj-accent)}",
         ].join("\n"),
-      ),
+      );
+    },
   },
   {
     id: "team",
     name: "Team of three",
     group: "People and things",
-    make: (themeId) =>
-      page("The onboarding team", themeId, [
-        kicker("Who worked on it"),
-        title("The onboarding team"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("The onboarding team", "Title"), themeId, [
+        kicker(say("Who worked on it", "Label")),
+        title(say("The onboarding team", "Title")),
         ...PEOPLE.map(([initials, name, role, text], index) =>
           el(
             "div",
             `Person ${index + 1}`,
             "tj-c",
             { x: col(index * 4), y: 420, w: span(4), h: 532 },
-            `<span class="tj-a" style="width:120px;height:120px;font-size:42px;background:var(--tj-note-${index + 1});color:var(--tj-note-ink)">${initials}</span><h3 class="tj-h" style="margin-top:48px">${name}</h3><p class="tj-k" style="margin:8px 0 24px">${role}</p><p class="tj-b">${text}</p>`,
+            `<span class="tj-a" style="width:120px;height:120px;font-size:42px;background:var(--tj-note-${index + 1});color:var(--tj-note-ink)">${say(initials, "AB")}</span><h3 class="tj-h" style="margin-top:48px">${say(name, "Name")}</h3><p class="tj-k" style="margin:8px 0 24px">${say(role, "Role")}</p><p class="tj-b">${say(text, "What they do.")}</p>`,
           ),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "comparison",
     name: "Comparison",
     group: "People and things",
-    make: (themeId) =>
-      page("Where should invites go?", themeId, [
-        kicker("Decision needed"),
-        title("Where should invites go?"),
+    make: (themeId, copy) => {
+      const say = words(copy);
+      const points = ["First point", "Second point", "Third point"];
+      return page(say("Where should invites go?", "Title"), themeId, [
+        kicker(say("Decision needed", "Label")),
+        title(say("Where should invites go?", "Title")),
         el(
           "div",
           "Option 1",
           "tj-c tj-b",
           { x: col(0), y: 452, w: span(6), h: 440 },
-          `<p class="tj-k" style="color:var(--tj-muted)">Option A</p><h3 class="tj-h" style="margin:16px 0 12px;color:var(--tj-ink)">Ask during setup</h3>${list(["More invites sent on day one", "Half of people skip the step", "Teammates arrive to an empty board"])}`,
+          `<p class="tj-k" style="color:var(--tj-muted)">Option A</p><h3 class="tj-h" style="margin:16px 0 12px;color:var(--tj-ink)">${say("Ask during setup", "Heading")}</h3>${list(copy === "plain" ? points : ["More invites sent on day one", "Half of people skip the step", "Teammates arrive to an empty board"])}`,
         ),
         el(
           "div",
           "Option 2",
           "tj-c tj-b",
           { x: col(6), y: 452, w: span(6), h: 440 },
-          `<p class="tj-k">Option B · We recommend</p><h3 class="tj-h" style="margin:16px 0 12px;color:var(--tj-ink)">Ask after the first plan</h3>${list(["Fewer invites, twice as many accepted", "Teammates arrive to a real plan", "One more screen to design"])}`,
+          `<p class="tj-k">${say("Option B · We recommend", "Option B")}</p><h3 class="tj-h" style="margin:16px 0 12px;color:var(--tj-ink)">${say("Ask after the first plan", "Heading")}</h3>${list(copy === "plain" ? points : ["Fewer invites, twice as many accepted", "Teammates arrive to a real plan", "One more screen to design"])}`,
           "box-shadow:inset 0 0 0 4px var(--tj-accent)",
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "picture-caption",
     name: "Picture with caption",
     group: "People and things",
-    make: (themeId) =>
-      page("Every new team starts here", themeId, [
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(say("Every new team starts here", "Caption"), themeId, [
         picture("Picture", { x: col(0), y: 128, w: span(8), h: 824 }),
-        el("p", "Label", "tj-k", { x: col(8), y: 596, w: span(4) }, "The sample board"),
+        el(
+          "p",
+          "Label",
+          "tj-k",
+          { x: col(8), y: 596, w: span(4) },
+          say("The sample board", "Label"),
+        ),
         el(
           "h2",
           "Caption",
           "tj-h",
           { x: col(8), y: 644, w: span(4) },
-          "Every new team starts here",
+          say("Every new team starts here", "Caption"),
         ),
         el(
           "p",
           "Body",
           "tj-b",
           { x: col(8), y: 800, w: span(4) },
-          "Six notes, a short plan and an agent, ready to change.",
+          say(
+            "Six notes, a short plan and an agent, ready to change.",
+            "A sentence about the picture.",
+          ),
         ),
-      ]),
+      ]);
+    },
   },
   {
     id: "sticky-wall",
     name: "Sticky-note wall",
     group: "People and things",
-    make: (themeId) =>
-      page(
-        "What new teams told us",
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(
+        say("What new teams told us", "Title"),
         themeId,
         [
-          kicker("From 24 interviews"),
-          title("What new teams told us"),
+          kicker(say("From 24 interviews", "Label")),
+          title(say("What new teams told us", "Title")),
           ...NOTES.map((text, index) =>
             el(
               "div",
               `Note ${index + 1}`,
               "tj-note",
               { x: col((index % 4) * 3), y: index < 4 ? 344 : 664, w: span(3), h: 288 },
-              text,
+              say(text, "Note"),
               `background:var(--tj-note-${((index + Math.floor(index / 4)) % 4) + 1})`,
             ),
           ),
         ],
         ".tj-note{padding:36px;font:500 34px/1.3 var(--tj-body);color:var(--tj-note-ink);border-radius:min(var(--tj-radius),8px);box-shadow:0 2px 3px rgb(0 0 0/8%),0 14px 28px -14px rgb(0 0 0/30%);text-wrap:pretty}",
-      ),
+      );
+    },
   },
   {
     id: "next-steps",
     name: "Next steps",
     group: "End",
-    make: (themeId) =>
-      page(
-        "What happens this month",
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page(
+        say("What happens this month", "Title"),
         themeId,
         [
-          kicker("Next steps"),
-          title("What happens this month"),
+          kicker(say("Next steps", "Label")),
+          title(say("What happens this month", "Title")),
           ...STEPS.map(([text, owner, done], index) =>
             el(
               "div",
               `Step ${index + 1}`,
               "tj-row",
               { x: col(0), y: 380 + index * 136, w: span(12), h: 112 },
-              `<span class="${done ? "tj-box tj-on" : "tj-box"}"></span><span>${text}</span><span class="tj-s" style="margin-left:auto">${owner}</span>`,
+              `<span class="${done && copy !== "plain" ? "tj-box tj-on" : "tj-box"}"></span><span>${say(text, "A step")}</span><span class="tj-s" style="margin-left:auto">${say(owner, "Who · when")}</span>`,
             ),
           ),
         ],
@@ -623,14 +715,16 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           ".tj-on{background:var(--tj-accent)}",
           ".tj-on::after{content:'';display:block;width:10px;height:20px;margin:5px 0 0 13px;border:solid var(--tj-accent-ink);border-width:0 4px 4px 0;transform:rotate(45deg)}",
         ].join("\n"),
-      ),
+      );
+    },
   },
   {
     id: "thank-you",
     name: "Thank you",
     group: "End",
-    make: (themeId) =>
-      page("Thank you", themeId, [
+    make: (themeId, copy) => {
+      const say = words(copy);
+      return page("Thank you", themeId, [
         el(
           "div",
           "Shape",
@@ -652,10 +746,14 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = [
           "Subtitle",
           "tj-l",
           { x: col(0), y: 600, w: span(7) },
-          "Questions? Leave a note on the board or find us in #onboarding.",
+          say(
+            "Questions? Leave a note on the board or find us in #onboarding.",
+            "Where people can reach you",
+          ),
         ),
-        footer("Maya Chen, Product lead", "maya@example.com"),
-      ]),
+        footer(say("Maya Chen, Product lead", "Name and role"), say("maya@example.com", "Email")),
+      ]);
+    },
   },
 ];
 
@@ -663,37 +761,49 @@ const layoutById = (layoutId: string): SlideLayout =>
   SLIDE_LAYOUTS.find((layout) => layout.id === layoutId) ?? SLIDE_LAYOUTS[0]!;
 
 /** A new slide from the layout with this id (the first layout when none has it), in this theme. */
-export const slideLayoutPage = (layoutId: string, themeId?: string): string =>
-  layoutById(layoutId).make(themeId);
+export const slideLayoutPage = (
+  layoutId: string,
+  themeId?: string,
+  copy: SlideLayoutCopy = "sample",
+): string => layoutById(layoutId).make(themeId, copy);
 
 /** The slide a plain "New slide" adds: a title to start a deck, then a title and body. */
 export const slideDefaultPage = (deckLength: number, themeId: string | undefined): string =>
-  layoutById(deckLength === 0 ? "title" : "title-body").make(themeId);
+  layoutById(deckLength === 0 ? "title" : "title-body").make(themeId, "plain");
 
 export interface SlideStarterDeck {
   readonly id: string;
   readonly name: string;
   readonly description: string;
   readonly layouts: readonly string[];
+  readonly copy: SlideLayoutCopy;
 }
 
 /** Decks a new set of slides can start from, each a run of layouts. */
 export const SLIDE_STARTER_DECKS: readonly SlideStarterDeck[] = [
-  { id: "blank", name: "Blank deck", description: "A title slide", layouts: ["title"] },
+  {
+    id: "blank",
+    name: "Blank deck",
+    description: "A title slide",
+    layouts: ["title"],
+    copy: "plain",
+  },
   {
     id: "review",
     name: "Product review",
     description: "Six slides: results, numbers, a timeline",
     layouts: ["title", "title-body", "three-numbers", "bar-chart", "timeline", "next-steps"],
+    copy: "sample",
   },
   {
     id: "workshop",
     name: "Workshop",
     description: "Five slides: sections, ideas, a choice",
     layouts: ["title", "section", "sticky-wall", "comparison", "thank-you"],
+    copy: "sample",
   },
 ];
 
 /** The pages of a starter deck, in order, in this theme. */
 export const slideStarterPages = (deck: SlideStarterDeck, themeId?: string): string[] =>
-  deck.layouts.map((layoutId) => layoutById(layoutId).make(themeId));
+  deck.layouts.map((layoutId) => layoutById(layoutId).make(themeId, deck.copy));

@@ -241,6 +241,14 @@ describe("SlidePresent", () => {
   });
 
   it("leaves out a skipped slide and counts only the slides shown", async () => {
+    // A full-screen window can't be resized: this one stays a phone's width.
+    if (document.fullscreenElement !== null) await document.exitFullscreen();
+    using _windowed = vi.spyOn(document, "fullscreenEnabled", "get").mockReturnValue(false);
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(360, 740);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     const shown = present(
       [
         { id: "a", body: slide("A") },
@@ -252,6 +260,10 @@ describe("SlidePresent", () => {
     await using _screen = await shown.screen;
     const view = page.getByRole("dialog", { name: "Presenting Pitch" });
     await expect.element(view.getByText(/^1 \/ 2/)).toBeInTheDocument();
+    // Its controls fit a phone-wide window.
+    const bar = view.getByRole("toolbar", { name: "Presenting" }).element().getBoundingClientRect();
+    expect(bar.left).toBeGreaterThanOrEqual(0);
+    expect(bar.right).toBeLessThanOrEqual(360);
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(view.getByText(/^2 \/ 2/)).toBeInTheDocument();
     await vi.waitFor(() => expect(showing(view.element())).toEqual(["b"]));

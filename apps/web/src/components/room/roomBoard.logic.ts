@@ -1907,6 +1907,7 @@ export function boardChangeOf(
     // Said either way, so hiding a page and undoing either clear it; only link cards say it.
     ...(value.kind === "link" ? { framed: value.framed === true } : {}),
     ...(value.section === true ? { section: true } : {}),
+    ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
     ...(value.kind === "task"
       ? {
@@ -4078,13 +4079,14 @@ export function boardCommentsOn(
 export function boardDeletion(
   board: RoomBoard,
   noteIds: ReadonlyArray<string>,
+  restorable: (note: RoomBoardNote) => boolean = boardNoteRestorable,
 ): { readonly edgeIds: ReadonlyArray<string>; readonly undoable: boolean } {
   const notes = board.notes.filter((note) => noteIds.includes(note.id));
   const lost = new Set(
-    notes.filter((note) => !boardNoteRestorable(note)).map((note) => roomBoardNoteRef(note.id)),
+    notes.filter((note) => !restorable(note)).map((note) => roomBoardNoteRef(note.id)),
   );
   const kept = new Set(
-    notes.filter((note) => boardNoteRestorable(note)).map((note) => roomBoardNoteRef(note.id)),
+    notes.filter((note) => restorable(note)).map((note) => roomBoardNoteRef(note.id)),
   );
   const edgeIds = (board.edges ?? [])
     .filter(
@@ -4145,6 +4147,7 @@ export function boardHistoryChanges(
   board: RoomBoard,
   entry: BoardHistoryEntry,
   direction: "undo" | "redo",
+  serverContentRestorable: (note: RoomBoardNote) => boolean = () => false,
 ): Array<{ readonly target: BoardTarget; readonly value: BoardValue }> | null {
   const steps = direction === "undo" ? entry.toReversed() : entry;
   const changes: Array<{ readonly target: BoardTarget; readonly value: BoardValue }> = [];
@@ -4157,7 +4160,14 @@ export function boardHistoryChanges(
     }
     // The board keeps a removed comment thread, so deleting it again loses nothing.
     const commentThread = now !== null && "text" in now && now.kind === "comment";
-    if (to === null && hasServerContent(now) && !commentThread) return null;
+    if (
+      to === null &&
+      hasServerContent(now) &&
+      !commentThread &&
+      !(now !== null && "text" in now && serverContentRestorable(now))
+    ) {
+      return null;
+    }
     changes.push({ target, value: withColorOf(to, from) });
   }
   return changes;
@@ -4521,6 +4531,8 @@ export interface BoardMenuRights {
   readonly canAdd: boolean;
   readonly canAddThread: boolean;
   readonly canAddArtifact: boolean;
+  /** Slides count apart from pages and other cards. */
+  readonly canAddSlides: boolean;
   /** The browser lets the page read the clipboard without asking. */
   readonly canPaste: boolean;
   /** The viewer says where new visitors start: the room's owner, or a cloud board's maker. */
@@ -4546,7 +4558,7 @@ export function boardMenuEntries(
     add("add-link", rights.canAdd);
     add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-artifact", rights.canAddArtifact && rights.roomBoard);
-    add("add-slides", rights.canAddArtifact && rights.roomBoard);
+    add("add-slides", rights.canAddSlides && rights.roomBoard);
     add("paste", rights.canEdit && rights.canPaste);
     add("select-all", rights.canEdit);
     add("fit", true);

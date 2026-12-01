@@ -4,6 +4,7 @@ import {
   ArrowUpRightIcon,
   CircleAlertIcon,
   CircleIcon,
+  EllipsisIcon,
   ImageIcon,
   KeyboardIcon,
   MinusIcon,
@@ -29,6 +30,7 @@ import {
   useState,
 } from "react";
 
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 
@@ -43,8 +45,9 @@ import {
 } from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut } from "../../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
+import { boardSlideTitle } from "../boardSlide.logic";
 import {
   type SlideCueKind,
   slideCueMoved,
@@ -91,7 +94,7 @@ import {
   slideNotesSet,
   slideTransitionSet,
 } from "./slideMotion.logic";
-import { SlideExportMenu } from "./SlideExport";
+import { SLIDE_EXPORT_CHOICES, SlideExportMenu } from "./SlideExport";
 import type { SlideExportKind } from "./slideExport.logic";
 import { SlideNotes } from "./SlideNotes";
 import { slideSkipped } from "./slidePresent.logic";
@@ -106,13 +109,26 @@ import {
 } from "./slidePicture";
 import { SlideRail } from "./SlideRail";
 import { SlideShortcuts } from "./SlideShortcuts";
+import { slideThemeFonts } from "./slideText.logic";
+import { SlideDeckFurniture, SlideLayoutChange } from "./SlideDeckLook";
 import {
-  SLIDE_THEMES,
+  type SlideLook,
+  slideDeckFurniture,
+  slideDeckNumbered,
+  slideDeckNumbers,
+  slideFurnitureHiddenSet,
+  slideLookOf,
+  slideShowsNumber,
+  slideFurnished,
+  slideWithLook,
+  slideWithNumber,
+} from "./slideFurniture.logic";
+import { slideWithLayout } from "./slideLayoutChange.logic";
+import {
   slideDeckTheme,
   slideThemeApplies,
   slideThemeColors,
   slideThemeOf,
-  slideWithTheme,
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
 
@@ -178,11 +194,13 @@ interface Owed {
   readonly body: string;
 }
 
-/** The last deck-wide theme change: each changed slide's theme before it, and the one chosen. */
+/** The last deck-wide look change: each changed slide's look before it, and the one chosen. */
 interface ThemeStep {
-  readonly before: ReadonlyMap<string, string>;
-  readonly to: string;
+  readonly before: ReadonlyMap<string, SlideLook>;
+  readonly to: SlideLook;
   readonly undone: boolean;
+  /** Changes made in one sitting of the same panel, undone as one. */
+  readonly session?: string | null;
 }
 
 const MOTION_REFUSALS: Readonly<Record<string, string>> = {
@@ -281,11 +299,16 @@ export function SlideEditor({
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [tab, setTab] = useState<SlidePanelTab>("design");
   const [panelOpen, setPanelOpen] = useState(readPanelOpen);
+  // A narrow window has no room beside the slide: the panel opens over it, only when asked for.
+  const narrow = useMediaQuery("max-md");
+  const [panelOver, setPanelOver] = useState(false);
+  const panelShown = narrow ? panelOver : panelOpen;
   const [zoom, setZoom] = useState<number | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [menu, setMenu] = useState<{ x: number; y: number; on: boolean } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [relayout, setRelayout] = useState(false);
   const [themeStep, setThemeStep] = useState<ThemeStep | null>(null);
   const themeStepRef = useRef<ThemeStep | null>(null);
   // Pages written here to slides that are not open, until the board's copy catches up.
@@ -311,8 +334,20 @@ export function SlideEditor({
   const layers = slideLayersOf(body);
   const deckBodies = () => slides.map((slide) => (slide.id === slideId ? body : slide.body));
   const deckTheme = slideDeckTheme(deckBodies());
+  const deckFurniture = slideDeckFurniture(deckBodies());
+  const openNumber = slideShowsNumber(body)
+    ? (slideDeckNumbers(deckBodies())[slides.findIndex((slide) => slide.id === slideId)] ?? null)
+    : null;
+  // The frame draws the slide's number; it loads afresh when the slide moves to another place.
+  const [numbered, setNumbered] = useState({ stageId: stage.id, number: openNumber });
+  if (numbered.stageId !== stage.id) setNumbered({ stageId: stage.id, number: openNumber });
+  else if (numbered.number !== openNumber && stage.slideId === slideId) {
+    setStage({ id: stage.id + 1, slideId, body });
+    setSelection(null);
+  }
   const openTheme = body.includes("data-tj-theme") ? slideThemeOf(body) : undefined;
   const themeColors = openTheme === undefined ? NO_COLORS : slideThemeColors(openTheme);
+  const [linkAsked, setLinkAsked] = useState(0);
   // The page the frame's section came from and the section it shows: for handlers only.
   const frameStateRef = useRef<{ stageId: number; base: string; shown: string } | null>(null);
   const shown = () => {
@@ -433,16 +468,16 @@ export function SlideEditor({
     applyPage(edit.body, tag);
   };
   /**
-   * Puts slides of the deck in another theme (`themeOf` says which, by slide), the open one shown
+   * Puts slides of the deck in another look (`lookOf` says which, by slide), the open one shown
    * and saved like any change and the rest saved at once. Their undo histories follow, so undoing
-   * an older change on a slide keeps its new theme. Answers each changed slide's theme before.
+   * an older change on a slide keeps its new look. Answers each changed slide's look before.
    */
-  const restyleDeck = (themeOf: (slideId: string) => string | undefined) => {
-    const before = new Map<string, string>();
+  const restyleDeck = (lookOf: (slideId: string) => SlideLook | undefined) => {
+    const before = new Map<string, SlideLook>();
     let full = 0;
     for (const slide of slides) {
-      const themeId = themeOf(slide.id);
-      if (themeId === undefined) continue;
+      const look = lookOf(slide.id);
+      if (look === undefined) continue;
       const open = slide.id === stage.slideId;
       const wrote = wroteRef.current.get(slide.id);
       const current = open
@@ -450,17 +485,17 @@ export function SlideEditor({
         : wrote !== undefined && wrote.over === slide.body
           ? wrote.body
           : slide.body;
-      const next = slideWithTheme(current, themeId);
+      const next = slideWithLook(current, look);
       if (typeof next !== "string") {
         full += 1;
         continue;
       }
       if (next === current) continue;
-      before.set(slide.id, slideThemeOf(current) ?? SLIDE_THEMES[0]!.id);
+      before.set(slide.id, slideLookOf(current));
       const kept = historyRef.current.get(slide.id);
       if (kept !== undefined) {
         const restyled = (page: string) => {
-          const done = slideWithTheme(page, themeId);
+          const done = slideWithLook(page, look);
           return typeof done === "string" ? done : page;
         };
         setHistoryOf(slide.id, {
@@ -487,15 +522,25 @@ export function SlideEditor({
     }
     return before;
   };
-  const chooseTheme = (themeId: string) => {
+  /** Changes the look of every slide that follows the theme; one sitting of a panel is one step. */
+  const changeLook = (look: SlideLook, session: string | null = null) => {
     const applies = new Set(
       slides
         .filter((slide) => slideThemeApplies(slide.id === slideId ? body : slide.body))
         .map((slide) => slide.id),
     );
-    const before = restyleDeck((id) => (applies.has(id) ? themeId : undefined));
-    setThemeStepTo(before.size === 0 ? null : { before, to: themeId, undone: false });
+    const before = restyleDeck((id) => (applies.has(id) ? look : undefined));
+    const step = themeStepRef.current;
+    if (session !== null && step !== null && !step.undone && step.session === session) {
+      const all = new Map(step.before);
+      for (const [id, was] of before) if (!all.has(id)) all.set(id, was);
+      setThemeStepTo({ before: all, to: { ...step.to, ...look }, undone: false, session });
+      return;
+    }
+    setThemeStepTo(before.size === 0 ? null : { before, to: look, undone: false, session });
   };
+  const chooseTheme = (themeId: string) => changeLook({ theme: themeId });
+  const furnished = (page: string) => slideFurnished(page, deckBodies());
   const undo = () => {
     const step = themeStepRef.current;
     if (step !== null && !step.undone) {
@@ -665,6 +710,10 @@ export function SlideEditor({
       });
     } else if (message.type === "pan") panBy(message.dx, message.dy);
     else if (message.type === "unheard") shellKey(message.key, message.shift, message.mod);
+    else if (message.type === "link") {
+      setTab("design");
+      setLinkAsked((asked) => asked + 1);
+    }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears the slide's own frame, another document
   useEffect(() => {
@@ -930,6 +979,10 @@ export function SlideEditor({
       DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),
   };
   const togglePanel = () => {
+    if (narrow) {
+      setPanelOver(!panelOver);
+      return;
+    }
     const next = !panelOpen;
     setPanelOpen(next);
     try {
@@ -950,8 +1003,8 @@ export function SlideEditor({
           onDrop={dropped}
           data-slide-editor
         >
-          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
-            <div className="flex min-w-24 flex-1 items-center gap-2">
+          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 max-md:h-auto max-md:flex-wrap max-md:px-2 max-md:pt-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-24">
               <Button
                 size="sm"
                 variant="ghost-muted"
@@ -961,7 +1014,7 @@ export function SlideEditor({
                 }}
               >
                 <ArrowLeftIcon />
-                Back to board
+                <span className="max-md:sr-only">Back to board</span>
               </Button>
               <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
                 {title.trim() || "Slides"}
@@ -974,7 +1027,7 @@ export function SlideEditor({
                 {saving ? "Saving…" : "Saved"}
               </span>
             </div>
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-0.5 max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:overflow-x-auto max-md:border-t max-md:border-border max-md:px-2 max-md:py-1">
               <Tip label="Undo  Ctrl+Z">
                 <Button
                   size="icon-sm"
@@ -1068,30 +1121,65 @@ export function SlideEditor({
                 onUpload={uploadPicture === undefined ? undefined : (file) => void addPicture(file)}
               />
             </div>
-            <div className="flex flex-1 items-center justify-end gap-1.5">
-              <SlideThemeMenu themeId={deckTheme} bodies={deckBodies} onChoose={chooseTheme} />
-              <Tip label="Keyboard shortcuts  ?">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Keyboard shortcuts"
-                  onClick={() => setShortcutsOpen(true)}
-                >
-                  <KeyboardIcon />
-                </Button>
-              </Tip>
-              <Tip label={panelOpen ? "Hide the side panel" : "Show the side panel"}>
+            <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
+              <SlideThemeMenu
+                themeId={deckTheme}
+                bodies={deckBodies}
+                onChoose={chooseTheme}
+                onCustomise={(themeId, session) => changeLook({ theme: themeId }, session)}
+              />
+              {narrow ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More" />}>
+                    <EllipsisIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={() => setShortcutsOpen(true)}>
+                      <KeyboardIcon />
+                      Keyboard shortcuts
+                    </MenuItem>
+                    {onExport === undefined ? null : (
+                      <>
+                        <MenuSeparator />
+                        {SLIDE_EXPORT_CHOICES.map((choice) => (
+                          <MenuItem
+                            key={choice.kind}
+                            onClick={() => {
+                              flush();
+                              onExport(choice.kind);
+                            }}
+                          >
+                            Download as {choice.label}
+                          </MenuItem>
+                        ))}
+                      </>
+                    )}
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <Tip label="Keyboard shortcuts  ?">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Keyboard shortcuts"
+                    onClick={() => setShortcutsOpen(true)}
+                  >
+                    <KeyboardIcon />
+                  </Button>
+                </Tip>
+              )}
+              <Tip label={panelShown ? "Hide the side panel" : "Show the side panel"}>
                 <Button
                   size="icon-sm"
                   variant="ghost"
                   aria-label="Side panel"
-                  aria-pressed={panelOpen}
+                  aria-pressed={panelShown}
                   onClick={togglePanel}
                 >
                   <PanelRightIcon />
                 </Button>
               </Tip>
-              {onExport === undefined ? null : (
+              {onExport === undefined || narrow ? null : (
                 <SlideExportMenu
                   onExport={(kind) => {
                     flush();
@@ -1108,7 +1196,7 @@ export function SlideEditor({
                 }}
               >
                 <PlayIcon />
-                Present
+                <span className="max-md:sr-only">Present</span>
               </Button>
               <Button
                 size="sm"
@@ -1121,7 +1209,7 @@ export function SlideEditor({
               </Button>
             </div>
           </header>
-          <div className="relative flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1 max-md:flex-col">
             {picking ? (
               <>
                 <div
@@ -1129,12 +1217,12 @@ export function SlideEditor({
                   className="absolute inset-0 z-30"
                   onPointerDown={() => setPicking(false)}
                 />
-                <div className="absolute inset-y-3 left-58 z-30 flex max-w-[calc(100%-15rem)]">
+                <div className="absolute inset-y-3 left-58 z-30 flex max-w-[calc(100%-15rem)] max-md:inset-x-3 max-md:max-w-none">
                   <SlideLayoutPicker
                     themeId={deckTheme}
                     onPick={(page) => {
                       setPicking(false);
-                      add(slideId, page);
+                      add(slideId, furnished(page));
                     }}
                     onClose={() => {
                       setPicking(false);
@@ -1144,14 +1232,41 @@ export function SlideEditor({
                 </div>
               </>
             ) : null}
+            {relayout ? (
+              <>
+                <div
+                  aria-hidden
+                  className="absolute inset-0 z-30"
+                  onPointerDown={() => setRelayout(false)}
+                />
+                <div className="absolute inset-y-3 right-72 z-30 flex max-w-[calc(100%-19rem)]">
+                  <SlideLayoutPicker
+                    title="Layout"
+                    themes={false}
+                    themeId={deckTheme}
+                    onPick={(page) => {
+                      setRelayout(false);
+                      applyPage(slideWithLayout(bodyNow(), page));
+                      focusFrame();
+                    }}
+                    onClose={() => {
+                      setRelayout(false);
+                      focusFrame();
+                    }}
+                  />
+                </div>
+              </>
+            ) : null}
             <SlideRail
-              slides={slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide))}
+              slides={slideDeckNumbered(
+                slides.map((slide) => (slide.id === slideId ? { ...slide, body } : slide)),
+              )}
               openId={slideId}
               onOpen={open}
               onDuplicate={duplicate}
               onRemove={setDeleting}
               onMove={onMove}
-              onAdd={() => add(slideId, slideDefaultPage(slides.length, deckTheme))}
+              onAdd={() => add(slideId, furnished(slideDefaultPage(slides.length, deckTheme)))}
               onPickLayout={() => setPicking((was) => !was)}
               picking={picking}
             />
@@ -1183,7 +1298,12 @@ export function SlideEditor({
                     height: (SLIDE_HEIGHT + SLIDE_EDIT_MARGIN * 2) * scale,
                   }}
                 >
-                  <SlideFrame key={stage.id} body={stage.body} scale={scale} frameRef={frameRef} />
+                  <SlideFrame
+                    key={stage.id}
+                    body={slideWithNumber(stage.body, openNumber)}
+                    scale={scale}
+                    frameRef={frameRef}
+                  />
                 </div>
                 {preview === null ? null : (
                   <div
@@ -1264,13 +1384,19 @@ export function SlideEditor({
                 onCommit={(notes) => applyMotion(slideNotesSet(bodyNow(), notes), "notes")}
               />
             </div>
-            {panelOpen ? (
+            {panelShown ? (
               <SlideThemeColors value={themeColors}>
                 <SlidePanel
                   tab={tab}
                   onTab={setTab}
                   selection={selection}
-                  slide={{ name: slideNameOf(body), skipped: slideSkipped(body) }}
+                  themeFonts={slideThemeFonts(openTheme)}
+                  linkAsked={linkAsked}
+                  slide={{
+                    name: slideNameOf(body),
+                    heading: boardSlideTitle(body),
+                    skipped: slideSkipped(body),
+                  }}
                   motion={motion}
                   layers={layers}
                   onStyle={style}
@@ -1281,6 +1407,18 @@ export function SlideEditor({
                   onFlag={(flag) => post({ type: "flag", flag })}
                   onName={(name) => applyPage(slideNameSet(bodyNow(), name))}
                   onSkip={(skip) => applyPage(slideSkipSet(bodyNow(), skip))}
+                  slideExtras={
+                    <>
+                      <SlideLayoutChange body={body} onPick={() => setRelayout(true)} />
+                      <SlideDeckFurniture
+                        body={body}
+                        furniture={deckFurniture}
+                        onFurniture={(furniture) => changeLook({ furniture })}
+                        onHidden={(hidden) => applyPage(slideFurnitureHiddenSet(bodyNow(), hidden))}
+                        uploadPicture={uploadPicture}
+                      />
+                    </>
+                  }
                   onReplacePicture={
                     uploadPicture === undefined ? undefined : (file) => void addPicture(file, true)
                   }
@@ -1304,11 +1442,16 @@ export function SlideEditor({
                   onPlay={playOne}
                   onPlayAll={playAll}
                   onSelect={(index) => selectOnly([index])}
-                  onLayerSelect={(index, more) =>
+                  onLayerSelect={(index, more) => {
+                    const now = selection?.inGroup === true ? [] : (selection?.indexes ?? []);
                     selectOnly(
-                      more ? [...new Set([...(selection?.indexes ?? []), index])] : [index],
-                    )
-                  }
+                      !more
+                        ? [index]
+                        : now.includes(index)
+                          ? now.filter((other) => other !== index)
+                          : [...now, index],
+                    );
+                  }}
                   onRename={(index, name) => post({ type: "name", index, name })}
                   onRestack={(from, to) => post({ type: "restack", from, to })}
                   onLayerFlag={(flag, index, on) =>

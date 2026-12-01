@@ -63,6 +63,7 @@ import {
   GuestShareId,
   GuestTurnRequest,
   isCloudBoardViewCredential,
+  ROOM_TURN_POST_MAX_BYTES,
   RoomBoardAgentChangeRequest,
   RoomBoardChange,
   RoomBoardChangesRequest,
@@ -380,7 +381,7 @@ async function forward(env: Env, shareId: string, request: Request, url: URL, ma
 // The same caps as a machine's guest routes.
 const MACHINE_ROUTES: Readonly<Record<string, number>> = {
   [`GET ${GUEST_EXPORT_ROUTE}`]: 0,
-  [`POST ${GUEST_ROOM_TURN_ROUTE}`]: 256 * 1024,
+  [`POST ${GUEST_ROOM_TURN_ROUTE}`]: ROOM_TURN_POST_MAX_BYTES,
   [`POST ${GUEST_ROOM_ACTIVITY_ROUTE}`]: JSON_MAX_BODY_BYTES,
   [`GET ${GUEST_ROOM_UPDATES_ROUTE}`]: 0,
   [`GET ${GUEST_ROOM_ARTIFACT_ROUTE}`]: 0,

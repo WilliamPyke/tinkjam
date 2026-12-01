@@ -421,6 +421,8 @@ export function SlidePresent({
     } else if (message.type === "click") {
       if (cover !== null) setCover(null);
       else goNext();
+    } else if (message.type === "link") {
+      (doc.defaultView ?? window).open(message.href, "_blank", "noopener,noreferrer");
     } else {
       moved(message.y);
     }
@@ -722,12 +724,15 @@ export function SlidePresent({
               <div
                 role="toolbar"
                 aria-label="Presenting"
-                className="flex items-center gap-1 rounded-full bg-black/75 p-1 text-white/80 shadow-sm ring-1 ring-white/15"
+                className="flex max-w-[calc(100vw-1rem)] items-center gap-1 rounded-full bg-black/75 p-1 text-white/80 shadow-sm ring-1 ring-white/15 max-sm:gap-0"
               >
                 <ToolButton label="Back" shortcut="←" disabled={place?.atStart} onClick={goBack}>
                   <ChevronLeftIcon />
                 </ToolButton>
-                <span className="min-w-16 text-center text-xs tabular-nums" aria-live="polite">
+                <span
+                  className="min-w-16 text-center text-xs tabular-nums max-sm:min-w-10"
+                  aria-live="polite"
+                >
                   {place === null ? "" : `${place.number} / ${place.total}`}
                   {place !== null && place.steps > 0 ? (
                     <span className="text-white/45">
@@ -739,7 +744,7 @@ export function SlidePresent({
                 <ToolButton label="Next" shortcut="→" disabled={place?.atEnd} onClick={goNext}>
                   <ChevronRightIcon />
                 </ToolButton>
-                <div className="mx-1 h-4 w-px bg-white/15" />
+                <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
                 {tools}
                 <ToolButton label="Presenter view" shortcut="P" onClick={togglePresenter}>
                   <PresentationIcon />
@@ -751,7 +756,7 @@ export function SlidePresent({
                 >
                   {fullScreen ? <MinimizeIcon /> : <MaximizeIcon />}
                 </ToolButton>
-                <div className="mx-1 h-4 w-px bg-white/15" />
+                <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
                 <ToolButton label="Stop presenting" shortcut="Esc" onClick={leave}>
                   <XIcon />
                 </ToolButton>

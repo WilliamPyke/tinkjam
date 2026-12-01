@@ -349,7 +349,8 @@ Several boxes can point at one artifact, and the last turn to finish wins. The a
 box wrote it, from which prompt and cards, on which model, and for whom. Each artifact keeps the
 version it replaced. The owner, whoever added the artifact, and whoever asked for or whose agent
 wrote either version can go back to it with **Restore previous**, and forward again with **Back to
-latest**. A board holds up to 6 artifacts, each up to 16,000 characters, and a longer reply is cut.
+latest**. A board holds up to 24 pages of up to 16,000 characters each, and 200 slides of up to
+100,000 characters each, with up to 1,000,000 characters across all of them. A longer reply is cut.
 
 You can also write an artifact yourself: choose **Edit** on it, or **Write it yourself** while it
 is empty, and type Markdown or paste a whole HTML page. It saves when you click away or press
@@ -365,7 +366,8 @@ fills the artifact.
 
 Slides are artifacts shown as 16:9 tiles. A **deck** is the slides inside one section, read left
 to right, then top to bottom; slides outside every section make one deck together. Drag a slide
-onto another in its deck to change the order.
+onto another in its deck to change the order. After the last slide in a deck, **Add slide**
+adds a Title and body slide; the arrow beside it picks a layout.
 
 To start one, pick the **Slides** tool and choose **Blank deck** or a starter deck. Choose **Edit**
 on a slide to open the slide editor, where everyone's changes save for the whole board a moment
@@ -375,7 +377,24 @@ after they are made:
   the deck's theme, which is the first themed slide's. **Theme** in the top bar changes every slide
   that uses it, as one step Undo takes back. Slides written by hand or by an agent keep their own
   look.
-- Double-click text to retype it, one paragraph or list item at a time.
+- To use your own colours and fonts, open **Theme** and choose **Customise colours and fonts**. It
+  starts from the deck's theme and changes the slides as you go; everything you change before
+  closing it is one Undo step. It warns you when text will be hard to read. **Reset to** goes back
+  to the theme you started from.
+- **Design** with nothing selected has **On every slide**: slide numbers, a footer and a small logo
+  for the whole deck. Numbers count the slides an audience sees, so skipped slides are left out.
+  Turn off **Show on this slide** to leave them off one slide, such as the title.
+- **Change layout**, also under **Design** with nothing selected, puts the slide in another layout.
+  Your words move to the matching parts of the new one, and anything with no place in it stays
+  where it was. Slides not made from a layout do not have it.
+- Double-click text to retype it; a whole list is retyped at once. Double-click a rectangle or
+  ellipse to type in it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
+  word the cursor is in. In a list, Tab and Shift+Tab move an item a step in or out, and Enter on
+  an empty item ends the list.
+- **Design** sets the font (the theme's two fonts first: text in them changes with the theme),
+  weight, alignment, where text sits in its box, and the space between list items. **Link**
+  (Ctrl+K) links the selected words, or the whole text, to a web or email address; links open in
+  a new tab only while presenting.
 - To add an image, paste it, drop an image file on the slide, or choose **Image** and then
   **Choose an image file**. Large photos are made smaller first; SVG files become plain images.
   With an image selected, **Design** fills its box with it or fits it inside, and **Replace with a
@@ -386,8 +405,13 @@ after they are made:
 - **Animate** sets how each thing appears, is emphasised or leaves, on a click or after the one
   before, and how the slide arrives. **Smart move** carries things with the same name (see
   **Layers**) from the slide before to their new place.
-- **Design** with nothing selected names the slide or skips it when presenting. Speaker notes go
+- **Design** with nothing selected names the slide or skips it when presenting. A slide goes by its
+  first heading until you name it; clear the name to go back to the heading. Speaker notes go
   under the slide.
+- A locked element can't be moved or resized, on the slide or by typing its position and size.
+  Unlock it first.
+- In a narrow window the slides run across the top, and the side panel button opens Design,
+  Animate and Layers over the slide.
 
 Your agent can make and change slides. Choose **Ask an agent** on an artifact and ask for slides
 ("make a 6-slide deck about our Q3 launch"), or pick **Make slides**. The first slide fills the
@@ -396,15 +420,18 @@ gets a section around its new deck. Ask about one slide ("tighten this slide") a
 replaces that slide; any extra slides in the reply go after it. To change a whole deck, select its
 section, or two or more of its slides, and ask ("make the whole deck shorter"): each slide is
 rewritten in place, new slides go where the reply puts them, and slides the reply leaves out are
-removed (only those you could remove yourself). Slides agents write use the deck's theme and open
-in the slide editor like any other. A slide cut at 16,000 characters, or slides the board had no
-room for, are named on the slide.
+removed (only those you could remove yourself). A deck whose slides hold more than 150,000
+characters is too long to ask about whole: ask about one slide at a time, or move some slides into
+a section of their own. Slides agents write use the deck's theme and open in the slide editor like
+any other. A slide cut short, or slides the board had no room for, are named on the slide.
 
 **Present** shows the deck full window from the slide you are on: arrow keys or Space step through
 it, P opens the presenter view with your notes, the next step and a timer, and Esc leaves. **Copy
 link to present** gives a link that opens straight into Present; copied by someone who opened the
-board from its view link, it lets anyone it is sent to watch. A slide holds up to 16,000
-characters, and a page's own scripts run only while presenting, never in the editor.
+board from its view link, it lets anyone it is sent to watch. A slide holds up to 100,000
+characters, and a page's own scripts run only while presenting, never in the editor. A board holds
+up to 200 slides, apart from its other cards, and its pages and slides together hold up to
+1,000,000 characters.
 
 On a board in the cloud, presenting is live. Everyone else on the board sees "Ada is presenting
 Pitch deck" with **Follow**, and a link to present opens already following. Following, your
@@ -527,7 +554,7 @@ everyone sees a card land where it was dropped and a note once its author clicks
 Anyone in the room can move, resize, connect and edit any card, and tick or assign any task; each
 card names who added it. Only that person and the owner can delete a card, a comment included, or
 rename an agent box. A board holds up to 50 notes, tasks, links, comments, comment threads,
-artifacts and agent boxes of 280 characters, and 100 lines. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
+artifacts and agent boxes of 280 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
 prompts, and then only that person's own agent, or the owner's once the owner sends a guest's
 message.
 

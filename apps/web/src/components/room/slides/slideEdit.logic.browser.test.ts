@@ -1,4 +1,4 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -20,8 +20,9 @@ import {
   slideSkipSet,
   slideStillDocument,
 } from "./slideEdit.logic";
-import { newBoardSlide } from "../boardSlide.logic";
+import { boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
 import { slideSkipped } from "./slidePresent.logic";
+import { slideFontsUsed, slideLinkAddress, slideTextKit } from "./slideText.logic";
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -102,6 +103,25 @@ describe("slidePageWithSection", () => {
     expect(doc.querySelectorAll("template")).toHaveLength(0);
   });
 
+  it("loads the fonts picked on the slide, and no others", () => {
+    const plain = newBoardSlide();
+    const lora = slidePageWithSection(
+      plain,
+      slideEditSection(plain).replace("Outfit,Arial,sans-serif", "Lora,Georgia,serif"),
+    );
+    const links = (page: string | null) =>
+      Array.from(parsed(page ?? "").head.querySelectorAll("link[data-tj-font]"), (link) =>
+        link.getAttribute("href"),
+      );
+    expect(links(lora)).toEqual([
+      "https://fonts.googleapis.com/css2?family=Lora:wght@400..700&display=swap",
+    ]);
+    // A font change alone does not reload the editing frame: it loads fonts by itself.
+    expect(slideFrame(lora ?? "")).toBe(slideFrame(plain));
+    const dropped = slidePageWithSection(lora ?? "", slideEditSection(plain));
+    expect(links(dropped)).toEqual([]);
+  });
+
   it("takes nothing but one section", () => {
     expect(slidePageWithSection(PAGE, "<div>Not a slide</div>")).toBeNull();
     expect(slidePageWithSection(PAGE, "<section></section><section></section>")).toBeNull();
@@ -142,7 +162,7 @@ describe("slideFrame", () => {
 describe("slideFits", () => {
   it("refuses a page longer than a slide holds", () => {
     expect(slideFits(newBoardSlide())).toBe(true);
-    const full = newBoardSlide().replace("Subtitle", "x".repeat(ROOM_ARTIFACT_MAX_LENGTH));
+    const full = newBoardSlide().replace("Subtitle", "x".repeat(ROOM_SLIDE_MAX_LENGTH));
     expect(slideFits(full)).toBe(false);
   });
 });
@@ -199,8 +219,13 @@ describe("slideFrameMessage", () => {
           weight: 600,
           italic: false,
           underline: false,
+          strike: false,
           color: "#17141c",
+          font: { family: "", theme: null },
+          link: null,
           align: "center",
+          valign: "top",
+          paragraph: null,
           lineHeight: 1.2,
           letterSpacing: 0,
           list: null,
@@ -223,7 +248,14 @@ describe("slideFrameMessage", () => {
     const odd = selection({
       kind: "script",
       box: { x: 1e9, y: "20", width: 1, height: 1 },
-      text: { size: 1e6, weight: 500, color: "red", align: "justify" },
+      text: {
+        size: 1e6,
+        weight: 500,
+        color: "red",
+        align: "sideways",
+        font: { family: '"Lora"><b', theme: "title" },
+        link: "javascript:alert(1)",
+      },
       fill: "url(javascript:x)",
       background: 12,
       indexes: [2, -1, 1.5, "3", 4],
@@ -232,7 +264,13 @@ describe("slideFrameMessage", () => {
     expect(odd?.type === "selection" && odd.selection).toMatchObject({
       kind: null,
       box: null,
-      text: { size: 2_000, color: "", align: "left" },
+      text: {
+        size: 2_000,
+        color: "",
+        align: "left",
+        font: { family: "Lorab", theme: null },
+        link: null,
+      },
       fill: "",
       background: "",
       indexes: [2, 4],
@@ -257,7 +295,7 @@ describe("slideFrameMessage", () => {
       slideFrameMessage({
         source: SLIDE_EDIT_SOURCE,
         type: "section",
-        html: "x".repeat(ROOM_ARTIFACT_MAX_LENGTH * 4 + 1),
+        html: "x".repeat(ROOM_SLIDE_MAX_LENGTH * 4 + 1),
       }),
     ).toBeNull();
     expect(
@@ -333,6 +371,22 @@ describe("slideMerged", () => {
     expect(slideMerged(base, mine, slide("Loose words"))).toBeNull();
   });
 
+  it("keeps the fonts both people picked", () => {
+    const head = (font: string) => `<link rel="stylesheet" data-tj-font="${font}" href="x">`;
+    const mine = slide(
+      [A.replace("left:10px", "left:10px;font-family:Lora"), B, C].join("\n"),
+    ).replace("<title>", `${head("Lora")}<title>`);
+    const theirs = slide(
+      [A, B, C.replace("left:10px", "left:10px;font-family:Caveat")].join("\n"),
+    ).replace("<title>", `${head("Caveat")}<title>`);
+    const merged = parsed(slideMerged(base, mine, theirs) ?? "");
+    expect(
+      Array.from(merged.head.querySelectorAll("link[data-tj-font]"), (link) =>
+        link.getAttribute("data-tj-font"),
+      ),
+    ).toEqual(["Lora", "Caveat"]);
+  });
+
   it("takes the one side that changed, and a change made twice once", () => {
     const mine = slide([A.replace("Title", "Same"), B, C].join("\n"));
     expect(slideMerged(base, base, mine)).toBe(mine);
@@ -346,7 +400,7 @@ describe("slideLayersOf and the slide's own settings", () => {
   it("names each element from its name, its words or its kind, top-most last", () => {
     const page = newBoardSlide().replace(
       "</section>",
-      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><script>1</script></section>',
+      '<img data-tj-name="Logo" src="https://example.com/a.png" style="position:absolute" data-tj-lock=""><svg data-tj-line=""><line/><path data-tj-tip="1"/></svg><div data-tj-group="" data-tj-hide="" style="visibility:hidden"><p>x</p></div><div style="background:#fff"></div><div style="border-radius:50%"></div><script>1</script></section>',
     );
     expect(
       slideLayersOf(page).map(({ index, label, kind, locked, hidden }) => [
@@ -362,7 +416,8 @@ describe("slideLayersOf and the slide's own settings", () => {
       [2, "Logo", "image", true, false],
       [3, "Arrow", "line", false, false],
       [4, "Group", "group", false, true],
-      [5, "Shape", "shape", false, false],
+      [5, "Rectangle", "shape", false, false],
+      [6, "Ellipse", "shape", false, false],
     ]);
   });
 
@@ -374,16 +429,23 @@ describe("slideLayersOf and the slide's own settings", () => {
       slidePageWithSection(page, slideEditSection(page).replace("Subtitle", "Why now")) ?? "";
     expect(slideSkipped(edited)).toBe(true);
     expect(slideSkipped(slideSkipSet(edited, false) ?? "")).toBe(false);
-    // A name of its own stays; one that was the heading follows the retyped heading.
-    expect(slideNameOf(slideNameFollowed(page, edited.replace(">Title<", ">Launch<")))).toBe(
-      "The ask",
-    );
+    // A typed name wins over the heading and stays through a retyped heading.
+    expect(boardSlideTitle(page)).toBe("The ask");
+    const relabelled = slideNameFollowed(page, edited.replace(">Title<", ">Launch<"));
+    expect(slideNameOf(relabelled)).toBe("The ask");
+    expect(boardSlideTitle(relabelled)).toBe("The ask");
+    // Cleared, the slide goes by its heading again, and follows it.
+    const cleared = slideNameSet(relabelled, " ") ?? "";
+    expect(slideNameOf(cleared)).toBe("");
+    expect(boardSlideTitle(cleared)).toBe("Launch");
     const plain = newBoardSlide("Title");
     const retyped = slidePageWithSection(
       plain,
       slideEditSection(plain).replace(">Title<", ">Launch day<"),
     )!;
-    expect(slideNameOf(slideNameFollowed(plain, retyped))).toBe("Launch day");
+    const followed = slideNameFollowed(plain, retyped);
+    expect(slideNameOf(followed)).toBe("");
+    expect(parsed(followed).title).toBe("Launch day");
     // Only the frame's own markers are dropped: a page's names, locks and motion stay.
     const marked = newBoardSlide().replace(
       "<h1 ",
@@ -402,5 +464,144 @@ describe("slideLayersOf and the slide's own settings", () => {
     ).toContain("script-src 'nonce-n0nce'");
     expect(Array.from(doc.scripts, (script) => script.getAttribute("nonce"))).toEqual(["n0nce"]);
     expect(doc.querySelector("[onclick]")).toBeNull();
+  });
+});
+
+describe("slideLinkAddress", () => {
+  it("takes web and email addresses, and nothing that could run", () => {
+    expect(slideLinkAddress(" example.com/plan ")).toBe("https://example.com/plan");
+    expect(slideLinkAddress("http://example.com")).toBe("http://example.com/");
+    expect(slideLinkAddress("example.com:8080")).toBe("https://example.com:8080/");
+    expect(slideLinkAddress("sam@example.com")).toBe("mailto:sam@example.com");
+    expect(slideLinkAddress("mailto:sam@example.com")).toBe("mailto:sam@example.com");
+    for (const bad of [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "data:text/html,x",
+      "ftp://example.com",
+      "vbscript:x",
+      "plan",
+      "example.com/a b",
+      'https://example.com/"><script>',
+      `https://example.com/${"a".repeat(3_000)}`,
+    ]) {
+      expect(slideLinkAddress(bad)).toBeNull();
+    }
+  });
+});
+
+describe("slideTextKit", () => {
+  const kit = slideTextKit();
+  /** Text on the page, so styles are worked out; taken off at the end of the test. */
+  const mount = (html: string) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = html;
+    document.body.append(holder);
+    const root = holder.firstElementChild;
+    if (!(root instanceof HTMLElement)) throw new Error("nothing mounted");
+    return { root, [Symbol.dispose]: () => holder.remove() };
+  };
+  const words = (root: HTMLElement, word: string) => {
+    const at = (root.textContent ?? "").indexOf(word);
+    return kit.rangeAt(root, at, at + word.length);
+  };
+
+  it("styles part of the text and styles it back to how it was", () => {
+    using text = mount("<p>Hello big world</p>");
+    const { root } = text;
+    const range = kit.styleRun(root, words(root, "big"), { css: { "font-weight": "700" } });
+    expect(root.innerHTML).toBe('Hello <span style="font-weight: 700;">big</span> world');
+    expect(range.toString()).toBe("big");
+    kit.styleRun(root, range, { css: { "font-weight": "400" } });
+    expect(root.innerHTML).toBe("Hello big world");
+  });
+
+  it("joins runs that overlap into one", () => {
+    using text = mount("<p>Hello big world</p>");
+    const { root } = text;
+    kit.styleRun(root, words(root, "Hello big"), { css: { "font-weight": "700" } });
+    kit.styleRun(root, words(root, "big world"), { css: { "font-weight": "700" } });
+    expect(root.innerHTML).toBe('<span style="font-weight: 700;">Hello big world</span>');
+    kit.styleRun(root, words(root, "big"), { css: { "font-family": '"Lora", Georgia, serif' } });
+    expect(slideFontsUsed(root)).toEqual(["Lora"]);
+  });
+
+  it("takes a line off one word of underlined text, and keeps the other line", () => {
+    using text = mount('<p style="text-decoration-line: underline">one two three</p>');
+    const { root } = text;
+    kit.styleRun(root, words(root, "two"), { underline: false });
+    expect(root.getAttribute("style")).toBe("");
+    expect(root.innerHTML).toBe(
+      '<span style="text-decoration-line: underline;">one </span>two<span style="text-decoration-line: underline;"> three</span>',
+    );
+    kit.styleRun(root, words(root, "two"), { underline: true, strike: true });
+    expect(root.querySelector("span:nth-child(2)")?.getAttribute("style")).toBe(
+      "text-decoration-line: underline line-through;",
+    );
+  });
+
+  it("puts a link on words and takes it off", () => {
+    using text = mount('<p>Hello <span style="font-style: italic;">big</span> world</p>');
+    const { root } = text;
+    kit.styleRun(root, words(root, "big world"), { link: "https://example.com/" });
+    const link = root.querySelector("a");
+    expect(link?.textContent).toBe("big world");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    kit.styleRun(root, words(root, "big world"), { link: "" });
+    expect(root.innerHTML).toBe('Hello <span style="font-style: italic;">big</span> world');
+  });
+
+  it("nests list items a step at a time, and brings them back out", () => {
+    using text = mount("<ul><li>One</li><li>Two</li><li>Three</li></ul>");
+    const { root } = text;
+    const item = (name: string) =>
+      Array.from(root.querySelectorAll("li")).find((li) => kit.ownText(li) === name)!;
+    const outline = () =>
+      Array.from(
+        root.querySelectorAll("li"),
+        (li) => "-".repeat(kit.depthOf(li, root)) + kit.ownText(li),
+      );
+    expect(kit.indent(item("One"), root)).toBe(false);
+    expect(kit.indent(item("Two"), root)).toBe(true);
+    expect(kit.indent(item("Three"), root)).toBe(true);
+    expect(outline()).toEqual(["-One", "--Two", "--Three"]);
+    expect(root.querySelectorAll("ul")).toHaveLength(1);
+    expect(kit.indent(item("Three"), root)).toBe(true);
+    expect(outline()).toEqual(["-One", "--Two", "---Three"]);
+    expect(kit.indent(item("Three"), root)).toBe(false);
+    expect(kit.outdent(item("Two"), root)).toBe(true);
+    expect(outline()).toEqual(["-One", "-Two", "--Three"]);
+    expect(kit.outdent(item("One"), root)).toBe(false);
+    expect(kit.outdent(item("Three"), root)).toBe(true);
+    expect(outline()).toEqual(["-One", "-Two", "-Three"]);
+    expect(root.querySelectorAll("ul")).toHaveLength(0);
+  });
+
+  it("numbers a nested list by letters, and takes the items after an item out with it", () => {
+    using text = mount("<ol><li>A</li><li>B</li><li>C</li><li>D</li></ol>");
+    const { root } = text;
+    const items = Array.from(root.querySelectorAll("li"));
+    for (const li of items.slice(1)) kit.indent(li, root);
+    expect(root.querySelector("ol ol")?.getAttribute("style")).toContain("lower-alpha");
+    kit.outdent(items[2]!, root);
+    expect(
+      Array.from(
+        root.querySelectorAll("li"),
+        (li) => "-".repeat(kit.depthOf(li, root)) + kit.ownText(li),
+      ),
+    ).toEqual(["-A", "--B", "-C", "--D"]);
+  });
+
+  it("breaks an item in two at the cursor, and leaves an empty one ready to type in", () => {
+    using text = mount("<ul><li>Hello <b>big</b> world</li></ul>");
+    const { root } = text;
+    const first = root.querySelector("li")!;
+    const next = kit.splitItem(first, kit.rangeAt(root, 7, 7));
+    expect(first.innerHTML).toBe("Hello <b>b</b>");
+    expect(next.innerHTML).toBe("<b>ig</b> world");
+    const last = kit.splitItem(next, kit.rangeAt(root, 15, 15));
+    expect(kit.ownText(last)).toBe("");
+    expect(last.querySelector("br")).not.toBeNull();
   });
 });

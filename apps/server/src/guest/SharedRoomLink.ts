@@ -30,6 +30,7 @@ import {
   ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH,
   type RoomBoxProgress,
   ROOM_BOX_PROMPT_MAX_LENGTH,
+  ROOM_DECK_ASK_MAX_LENGTH,
   ROOM_TASK_CONTEXT_KIND,
   ROOM_UPDATES_MAX_CHARS,
   RoomTaskContextPayload,
@@ -59,6 +60,7 @@ import {
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import {
   roomArtifactBody,
+  roomArtifactDraft,
   roomArtifactRequestOf,
   roomBoxExcerpt,
   roomBoxReply,
@@ -70,7 +72,7 @@ import {
   roomRunPromptText,
   roomRunReplyText,
 } from "@t3tools/shared/roomBoard";
-import { roomReplySlides, roomTurnPostWithin } from "@t3tools/shared/roomSlides";
+import { roomDeckAskFits, roomReplySlides, roomTurnPostWithin } from "@t3tools/shared/roomSlides";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -129,6 +131,8 @@ const SETTLED_RUN = new Set(["completed", "interrupted", "failed", "cancelled", 
 const UNFINISHED_RUN = new Set(["interrupted", "failed", "cancelled"]);
 // Well over the largest catch-up an honest room sends, so a declared size past it is refused unread.
 const MAX_UPDATES_BYTES = 512 * 1024;
+// A deck one ask takes, each character JSON-escaped; past it, the deck cannot be one an ask takes.
+const MAX_ARTIFACT_BYTES = 64 * 1024 + ROOM_DECK_ASK_MAX_LENGTH * 6;
 const decodeUpdates = Schema.decodeUnknownEffect(Schema.toCodecJson(RoomUpdates));
 const decodeRoomTask = Schema.decodeUnknownOption(RoomTaskContextPayload);
 const decodeArtifact = Schema.decodeUnknownEffect(RoomArtifactRead);
@@ -610,8 +614,8 @@ const make = Effect.gen(function* () {
     if (response.status === 404) return null;
     if (response.status === 429) return yield* fail("too_fast");
     if (response.status !== 200) return yield* fail("unreachable");
-    if (Number(response.headers["content-length"] ?? "0") > MAX_UPDATES_BYTES) {
-      return yield* fail("invalid_response");
+    if (Number(response.headers["content-length"] ?? "0") > MAX_ARTIFACT_BYTES) {
+      return yield* fail("deck_too_long");
     }
     const read = yield* response.json.pipe(
       Effect.flatMap(decodeArtifact),
@@ -629,6 +633,8 @@ const make = Effect.gen(function* () {
       ...(body === "" ? {} : { body }),
       ...(deck === undefined || deck.length === 0 ? {} : { deck }),
     };
+    // The reply removes the slides it leaves out, so the agent sees the whole deck or nothing.
+    if (deck !== undefined && !roomDeckAskFits(deck)) return yield* fail("deck_too_long");
     return artifact;
   }, Effect.scoped);
 
@@ -989,7 +995,7 @@ const make = Effect.gen(function* () {
       ...(phase === "writing" && preview !== "" ? { preview } : {}),
       ...(artifactId === undefined || live.text.trim() === ""
         ? {}
-        : { draft: roomArtifactBody(live.text).body }),
+        : { draft: roomArtifactDraft(live.text) }),
     };
   };
 

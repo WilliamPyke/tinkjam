@@ -1,4 +1,5 @@
 import { boardSlidePage, boardSlideTitle } from "../boardSlide.logic";
+import { slideWithNumber } from "./slideFurniture.logic";
 import { slideExportFrame, type SlideExportFrameConfig } from "./slideExportFrame";
 import { slidePageWithMotion } from "./slideMotionPage";
 import { SLIDE_PRESENT_HIDDEN, presentSlideOf } from "./slidePresent.logic";
@@ -51,7 +52,7 @@ export function slideExportList(
     if (read.skip) continue;
     items.push({
       id: slide.id,
-      body: slide.body,
+      body: slideWithNumber(slide.body, items.length + 1),
       number: items.length + 1,
       title: boardSlideTitle(slide.body),
       text: slideExportText(slide.body),

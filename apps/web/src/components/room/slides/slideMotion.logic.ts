@@ -1,4 +1,4 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 
 /**
  * Motion lives in the slide's own page as `data-tj-*` attributes, so it needs nothing new from a
@@ -973,7 +973,7 @@ export type SlideMotionEdit =
     };
 
 const finished = (before: string, after: string): SlideMotionEdit =>
-  after.length > ROOM_ARTIFACT_MAX_LENGTH && after.length > before.length
+  after.length > ROOM_SLIDE_MAX_LENGTH && after.length > before.length
     ? { ok: false, reason: "too-long" }
     : { ok: true, body: after === before ? before : after };
 

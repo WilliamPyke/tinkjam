@@ -25,6 +25,11 @@ describe("sanitizeLinkedPrompt", () => {
       text: "a\nb\nc",
       hiddenCharacters: 0,
     });
+    // Half a pair goes; a whole one stays.
+    expect(sanitizeLinkedPrompt("a\uD800b\uDC00c\u{1F600}")).toEqual({
+      text: "abc\u{1F600}",
+      hiddenCharacters: 2,
+    });
   });
 
   it("keeps emoji sequences intact", () => {

@@ -1,6 +1,7 @@
 import {
   GUEST_AGENT_PROMPT_MAX_LENGTH,
   GUEST_TURN_LIMIT,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOX_PROGRESS_DETAIL_MAX_LENGTH,
   ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH,
@@ -35,7 +36,11 @@ import {
   applyRoomBoardChange,
   roomArtifactAfterFill,
   roomArtifactBody,
+  roomArtifactChangeWithinLimits,
+  roomArtifactCut,
+  roomArtifactDraft,
   roomArtifactSource,
+  roomBoardUsage,
   roomBoardWithAgentChange,
   roomBoardWithBoxRunDone,
   roomBoardWithCardsSent,
@@ -115,11 +120,21 @@ export function roomBoardWithArtifactFilled(
   if (note === undefined || sameTurn(note.artifact) || sameTurn(note.artifact?.previous)) {
     return board;
   }
+  // Cut to what the board has room for, as a reply longer than one artifact holds is.
+  const room =
+    ROOM_BOARD_MAX_ARTIFACT_TOTAL - roomBoardUsage(board).shown + (note.artifact?.body.length ?? 0);
+  if (room <= 0) return board;
+  const fits =
+    content.body.length <= room
+      ? content
+      : { ...content, body: roomArtifactCut(content.body, room), truncated: true };
   const filled: RoomBoardNote = {
     ...note,
-    artifact: roomArtifactAfterFill(note.artifact, content),
+    artifact: roomArtifactAfterFill(note.artifact, fits),
   };
-  return { ...board, notes: board.notes.map((other) => (other === note ? filled : other)) };
+  const next = { ...board, notes: board.notes.map((other) => (other === note ? filled : other)) };
+  const kept = roomArtifactChangeWithinLimits(board, next, note.id);
+  return Result.isSuccess(kept) ? kept.success : board;
 }
 
 /**
@@ -531,7 +546,7 @@ export function guestActivityFromRequest(
     const draft =
       artifactId === undefined || request.draft === undefined
         ? ""
-        : roomArtifactBody(sanitizeLinkedPrompt(request.draft).text).body;
+        : roomArtifactDraft(sanitizeLinkedPrompt(request.draft).text);
     const model = roomOneLine(request.model ?? "", 120);
     const boxPrompt = roomOneLine(request.prompt ?? "", ROOM_BOX_PROMPT_MAX_LENGTH);
     return {

@@ -253,6 +253,7 @@ const GUEST_ACCESS_MESSAGES = {
   team_member_required:
     "This thread is shared with a team. Open it from the team's page in Tinkjam while signed in.",
   artifact_gone: GUEST_FAILURE.artifactGone,
+  deck_too_long: GUEST_FAILURE.deckTooLong,
   box_gone: GUEST_FAILURE.boxGone,
   box_not_yours: GUEST_FAILURE.boxNotYours,
 } as const;
@@ -284,6 +285,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "removed",
       "team_member_required",
       "artifact_gone",
+      "deck_too_long",
       "box_gone",
       "box_not_yours",
     ]),
@@ -305,6 +307,7 @@ const GUEST_FAILURE_REASONS = new Map<unknown, GuestShareAccessError["reason"]>(
   [GUEST_FAILURE.boardFull, "board_full"],
   [GUEST_FAILURE.removed, "removed"],
   [GUEST_FAILURE.artifactGone, "artifact_gone"],
+  [GUEST_FAILURE.deckTooLong, "deck_too_long"],
   [GUEST_FAILURE.boxGone, "box_gone"],
   [GUEST_FAILURE.boxNotYours, "box_not_yours"],
 ]);

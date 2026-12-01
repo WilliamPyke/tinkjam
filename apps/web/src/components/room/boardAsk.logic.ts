@@ -1,10 +1,11 @@
-import type {
-  RoomBoard,
-  RoomBoardAgentTurn,
-  RoomBoardEdge,
-  RoomBoardNote,
+import {
+  ROOM_DECK_TOO_LONG,
+  type RoomBoard,
+  type RoomBoardAgentTurn,
+  type RoomBoardEdge,
+  type RoomBoardNote,
 } from "@t3tools/contracts";
-import { boardSectionDeck } from "@t3tools/shared/roomSlides";
+import { boardSectionDeck, roomDeckAskFits } from "@t3tools/shared/roomSlides";
 
 import {
   BOARD_PROMPT_MAX_CARDS,
@@ -73,6 +74,13 @@ export function boardAskDeck(
   const sections = new Set(slides.map((slide) => boardDeckOf(board, slide.id).sectionId));
   return sections.size === 1 ? sectionDeck([...sections][0]) : null;
 }
+
+/** Why an ask cannot rewrite `deck`: its slides are more than one ask gives an agent. */
+export const boardAskDeckRefusal = (board: RoomBoard, deck: BoardDeck | null): string | null =>
+  deck === null ||
+  roomDeckAskFits(deck.slides.map((slide) => ({ body: boardSlideBody(board, slide) ?? "" })))
+    ? null
+    : ROOM_DECK_TOO_LONG;
 
 export interface BoardAskSuggestion {
   readonly label: string;

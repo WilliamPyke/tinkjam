@@ -22,6 +22,7 @@ import { toastManager } from "../ui/toast";
 
 import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
 import { RoomBoard, RoomCursors } from "./RoomBoard";
+import { slideLayoutPage } from "./slides/slideLayouts";
 import { RoomLiveContext, createRoomLiveStore } from "./roomBoardLive";
 import { rememberRoomBoardView } from "./roomBoardNavigation";
 
@@ -2082,6 +2083,106 @@ describe("RoomBoard slides", () => {
     expect(puts.find((change) => change.noteId === "deck")).toMatchObject({
       size: { w: 1_100, h: 100 + BOARD_SLIDE_CARD_SIZE.h * 2 + 24 + 32 - 40 },
     });
+  });
+
+  it("closes a deck gap when a slide card is deleted on the board, one undo bringing it back", async () => {
+    await using _viewport = await boardSizedViewport(1_600, 800);
+    const body = slideLayoutPage("title-body", "night");
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_600, h: 420 } },
+      slide("a", "Launch", 32),
+      {
+        ...slide("b", "Who it is for", 540),
+        artifact: { body, turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
+      },
+      slide("c", "Plan", 1_048),
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const card = screen.container.querySelector('[data-board-item="note:b"] > div');
+    if (card === null) throw new Error("The board did not draw slide b");
+    await userEvent.click(card);
+    await userEvent.keyboard("{Delete}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: "b" }),
+    );
+    expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+      { type: "note.remove", noteId: "b" },
+      expect.objectContaining({ type: "note.put", noteId: "c", x: 540, y: 100 }),
+    ]);
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ type: "artifact.write" })),
+    );
+    expect(onChange.mock.calls.slice(2).map(([change]) => change)).toEqual([
+      expect.objectContaining({ type: "note.put", noteId: "c", x: 1_048, y: 100 }),
+      expect.objectContaining({ type: "note.put", noteId: "b", x: 540, y: 100 }),
+      expect.objectContaining({ type: "artifact.write", noteId: "b", body }),
+    ]);
+  });
+
+  it("opens the layout picker beside Add slide, adding the pick at the end in the deck's theme", async () => {
+    await using _viewport = await boardSizedViewport(1_600, 900);
+    const themed = (id: string, title: string, x: number): RoomBoardNote => ({
+      ...slide(id, title, x),
+      artifact: {
+        body: slideLayoutPage("title", "night"),
+        turnId: "t",
+        updatedAt: "2026-11-30T00:00:00.000Z",
+      },
+    });
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_600, h: 420 } },
+      themed("a", "Launch", 32),
+      themed("b", "Who it is for", 540),
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const card = screen.container.querySelector('[data-board-item="note:b"]');
+    if (!(card instanceof HTMLElement)) throw new Error("The board did not draw slide b");
+    await userEvent.hover(card);
+    const arrow = card.querySelector('[aria-label="New slide from a layout"]');
+    if (!(arrow instanceof HTMLElement))
+      throw new Error("The board did not draw the layouts arrow");
+    await userEvent.click(arrow);
+    await expect.element(page.getByRole("dialog", { name: "New slide" })).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Blank" }));
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "artifact.write",
+          body: slideLayoutPage("blank", "night"),
+        }),
+      ),
+    );
+    const added = onChange.mock.calls
+      .map(([change]) => change)
+      .find((change) => change.type === "note.put" && change.kind === "artifact");
+    expect(added).toMatchObject({ x: 1_044, y: 100 });
+  });
+
+  it("loads only the slides near the view of a 200-slide board, and at most 40 zoomed out", async () => {
+    const slides = Array.from({ length: 200 }, (_, index) => ({
+      ...slide(`s${index}`, `Slide ${index + 1}`, (index % 20) * (BOARD_SLIDE_CARD_SIZE.w + 24)),
+      y: Math.floor(index / 20) * (BOARD_SLIDE_CARD_SIZE.h + 24),
+    }));
+    const liveAt = async (zoom: number) => {
+      const key = `slides-test:zoom-${zoom}`;
+      rememberRoomBoardView(key, { x: 0, y: 0, zoom });
+      await using screen = await renderBoard(slides, key).screen;
+      const frames = () => screen.container.querySelectorAll("iframe[title^='Slide']").length;
+      const standIns = () =>
+        screen.container.querySelectorAll("[role='img'][aria-label^='Slide']").length;
+      await vi.waitFor(() => expect(frames() + standIns()).toBe(200));
+      await vi.waitFor(() => expect(frames()).toBeGreaterThan(0));
+      return frames();
+    };
+    // Within one screen of the view at full size: the first 4 columns of 4 rows.
+    expect(await liveAt(1)).toBe(16);
+    expect(await liveAt(0.5)).toBe(40);
+    expect(await liveAt(0.2)).toBe(40);
   });
 });
 

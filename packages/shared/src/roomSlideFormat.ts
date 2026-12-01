@@ -1,28 +1,7 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
-
-const SLIDE_META = /<meta\b[^>]*>/gi;
-const attributeOf = (tag: string, name: string): string | undefined => {
-  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(
-    tag,
-  );
-  return found === null ? undefined : (found[1] ?? found[2] ?? found[3] ?? "").trim();
-};
+import { ROOM_SLIDE_MAX_LENGTH, isRoomSlidePage } from "@t3tools/contracts";
 
 /** Whether an artifact's body is a slide: an HTML page whose head says so. */
-export function isBoardSlide(body: string): boolean {
-  if (!/^\s*(?:<!doctype html|<html)/i.test(body)) return false;
-  const headEnd = body.search(/<\/head\s*>|<body[\s>]/i);
-  const head = headEnd === -1 ? body : body.slice(0, headEnd);
-  for (const tag of head.match(SLIDE_META) ?? []) {
-    if (
-      attributeOf(tag, "name")?.toLowerCase() === "tinkjam" &&
-      attributeOf(tag, "content")?.toLowerCase() === "slide"
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
+export const isBoardSlide = isRoomSlidePage;
 
 /**
  * The default theme's fonts link and theme block, and the layout block, as the web app's slide
@@ -79,7 +58,7 @@ ${ROOM_SLIDE_LAYOUT_CSS}
 /** How an agent writes Tinkjam slides: the format the slide editor, themes and Present read. */
 export const ROOM_SLIDE_FORMAT = [
   "How a Tinkjam slide is written (the slide editor, themes and Present rely on it):",
-  `- A slide is one complete HTML document of at most ${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString("en-US")} characters, so keep each well under that. A longer one is cut and breaks. No scripts, and no images as data URLs.`,
+  `- A slide is one complete HTML document. Keep each under about 15,000 characters: everyone on the board loads every slide, and a board holds only so much. One over ${ROOM_SLIDE_MAX_LENGTH.toLocaleString("en-US")} is cut and breaks. No scripts, and no images as data URLs.`,
   '- Its <head> has <meta name="tinkjam" content="slide">, a <title> naming the slide, the theme\'s <link data-tj-fonts> and <style data-tj-theme> block, and the <style data-tj-layout> block. Copy those unchanged from the slide you revise or the deck\'s first slide; a new deck starts from the example below. Speaker notes go in <meta name="tinkjam-notes" content="...">.',
   '- Its <body> holds exactly one <section>, 1920 by 1080 pixels. Each thing on the slide (a title, a paragraph, a list, a chart, a shape) is its own direct child of the section, placed with style="position:absolute;left:...px;top:...px;width:...px" (and a height where it needs one) inside 128px margins, with a short data-tj-name such as "Title", "Subtitle" or "Chart". People select, move and rename these in the editor.',
   "- Colours and fonts come from the theme, never fixed values, so changing the deck's theme restyles the slide: var(--tj-ink) text, var(--tj-muted) quieter text, var(--tj-accent) emphasis with var(--tj-accent-ink) on it, var(--tj-surface) panels, var(--tj-line) rules, var(--tj-paper) the background, var(--tj-note-1) to var(--tj-note-4) soft fills, var(--tj-heading) and var(--tj-body) fonts, var(--tj-radius) corners.",

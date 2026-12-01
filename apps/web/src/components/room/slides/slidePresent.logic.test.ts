@@ -263,6 +263,11 @@ describe("keys and frame messages", () => {
       y: 0,
     });
     expect(slidePresentMessage({ source, type: "click", x: 1 })).toEqual({ type: "click" });
+    expect(slidePresentMessage({ source, type: "link", href: "https://example.com/a" })).toEqual({
+      type: "link",
+      href: "https://example.com/a",
+    });
+    expect(slidePresentMessage({ source, type: "link", href: "javascript:alert(1)" })).toBeNull();
     expect(slidePresentMessage({ source: "other", type: "click" })).toBeNull();
     expect(slidePresentMessage("click")).toBeNull();
   });

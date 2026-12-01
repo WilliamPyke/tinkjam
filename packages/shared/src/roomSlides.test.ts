@@ -1,7 +1,12 @@
 import {
   GuestId,
-  ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_NOTES,
+  ROOM_BOARD_MAX_SLIDES,
+  ROOM_DECK_ASK_MAX_LENGTH,
+  ROOM_SLIDE_MAX_LENGTH,
+  ROOM_TURN_POST_MAX_BYTES,
   type RoomArtifactSlide,
   type RoomBoard,
   type RoomBoardNote,
@@ -13,9 +18,12 @@ import {
   boardDeckOf,
   boardSectionDeck,
   roomBoardWithSlides,
+  roomDeckAsk,
+  roomDeckAskFits,
   roomReplySlides,
   roomTurnPostWithin,
 } from "./roomSlides.ts";
+import { roomBoardUsage } from "./roomBoard.ts";
 import { roomAfterGuestTurn, guestTurnFromRequest } from "./guestRoom.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
@@ -98,29 +106,38 @@ describe("roomReplySlides", () => {
   });
 
   it("cuts a slide over the limit and says so, and counts slides past what a board holds", () => {
-    const long = page("Long", "x".repeat(ROOM_ARTIFACT_MAX_LENGTH));
+    const long = page("Long", "x".repeat(ROOM_SLIDE_MAX_LENGTH));
     const [cut] = roomReplySlides(`\`\`\`html\n${long}\n\`\`\``).slides;
-    expect(cut?.body.length).toBe(ROOM_ARTIFACT_MAX_LENGTH);
+    expect(cut?.body.length).toBe(ROOM_SLIDE_MAX_LENGTH);
     expect(cut?.truncated).toBe(true);
     const many = Array.from(
-      { length: ROOM_BOARD_MAX_ARTIFACTS + 2 },
+      { length: ROOM_BOARD_MAX_SLIDES + 2 },
       (_, index) => `\`\`\`html\n${page(`S${index}`)}\n\`\`\``,
     ).join("\n");
     const read = roomReplySlides(many);
-    expect(read.slides).toHaveLength(ROOM_BOARD_MAX_ARTIFACTS);
+    expect(read.slides).toHaveLength(ROOM_BOARD_MAX_SLIDES);
     expect(read.leftOut).toBe(2);
   });
 });
 
 describe("roomTurnPostWithin", () => {
   it("drops slides from the end until the post fits, counting them as left out", () => {
-    const big = page("Big", "y".repeat(15_000));
+    const big = page("Big", "y".repeat(90_000));
     const slides = Array.from({ length: 20 }, () => ({ body: big }));
-    const post = roomTurnPostWithin({ id: "t", artifact: { noteId: "n", body: big, slides } });
+    const artifact: {
+      noteId: string;
+      body: string;
+      slides: Array<RoomArtifactSlide>;
+      slidesLeftOut?: number;
+    } = { noteId: "n", body: big, slides };
+    const post = roomTurnPostWithin({ id: "t", artifact });
     const kept = post.artifact?.slides?.length ?? 0;
     expect(kept).toBeLessThan(20);
     expect(post.artifact?.slidesLeftOut).toBe(20 - kept);
-    expect(new TextEncoder().encode(JSON.stringify(post)).length).toBeLessThanOrEqual(240 * 1024);
+    expect(kept).toBeGreaterThan(1);
+    expect(new TextEncoder().encode(JSON.stringify(post)).length).toBeLessThan(
+      ROOM_TURN_POST_MAX_BYTES,
+    );
     const small = { id: "t", artifact: { noteId: "n", body: "b", slides: [{ body: page("A") }] } };
     expect(roomTurnPostWithin(small)).toBe(small);
   });
@@ -209,10 +226,30 @@ describe("roomBoardWithSlides", () => {
     expect(board.notes.find((n) => n.id === "doc")?.size).toEqual(BOARD_SLIDE_CARD_SIZE);
   });
 
-  it("counts slides past the board's pages on the first slide written", () => {
+  it("adds slides as slides, apart from the board's cards and pages, up to the slides it holds", () => {
+    const filler = (index: number): RoomBoardNote => ({
+      id: `card-${index}`,
+      text: "",
+      x: 9000,
+      y: index * 300,
+      ...(index < ROOM_BOARD_MAX_ARTIFACTS ? { kind: "artifact" as const } : {}),
+    });
+    const crowded = boardOf(
+      ...deckBoard().notes,
+      ...Array.from({ length: ROOM_BOARD_MAX_NOTES - 1 }, (_, index) => filler(index)),
+    );
+    const added = roomBoardWithSlides(
+      crowded,
+      "a",
+      reply({ body: page("A2") }, { body: page("New") }),
+      fill,
+    );
+    expect(deckOrder(added)).toHaveLength(4);
+    expect(added.notes.at(-1)).toMatchObject({ kind: "artifact", slide: true });
+
     const full = boardOf(
       slide("a", 0, 0),
-      ...Array.from({ length: ROOM_BOARD_MAX_ARTIFACTS - 2 }, (_, index) =>
+      ...Array.from({ length: ROOM_BOARD_MAX_SLIDES - 2 }, (_, index) =>
         slide(`other-${index}`, 5000 + index * 600, 5000),
       ),
     );
@@ -222,8 +259,49 @@ describe("roomBoardWithSlides", () => {
       reply({ body: page("A2") }, { body: page("Fits") }, { body: page("No room") }),
       fill,
     );
-    expect(board.notes.filter((n) => n.kind === "artifact")).toHaveLength(ROOM_BOARD_MAX_ARTIFACTS);
+    expect(roomBoardUsage(board).slides).toBe(ROOM_BOARD_MAX_SLIDES);
     expect(board.notes.find((n) => n.id === "a")?.artifact?.slidesLeftOut).toBe(1);
+  });
+
+  it("keeps what the board's pages and slides show within its total", () => {
+    const filler = page("Filler", "z".repeat(90_000));
+    const heavy = Array.from(
+      { length: Math.floor(ROOM_BOARD_MAX_ARTIFACT_TOTAL / filler.length) - 1 },
+      (_, index): RoomBoardNote => ({
+        ...slide(`heavy-${index}`, 9000 + index * 600, 9000),
+        artifact: { body: filler, turnId: "old", updatedAt: AT },
+      }),
+    );
+    const near = boardOf(...deckBoard().notes, ...heavy);
+    const left = ROOM_BOARD_MAX_ARTIFACT_TOTAL - roomBoardUsage(near).shown;
+    // A new slide goes whole or not at all; the one asked about is cut to the room left.
+    const big = page("A2", "w".repeat(left + 10_000));
+    const board = roomBoardWithSlides(near, "a", reply({ body: big }, { body: page("New") }), fill);
+    expect(roomBoardUsage(board).shown).toBeLessThanOrEqual(ROOM_BOARD_MAX_ARTIFACT_TOTAL);
+    expect(board.notes.find((n) => n.id === "a")?.artifact).toMatchObject({
+      truncated: true,
+      slidesLeftOut: 1,
+    });
+    expect(deckOrder(board)).toHaveLength(3);
+  });
+
+  it("asks about a whole deck, and removes nothing from one too long to have been asked about", () => {
+    const long = page("Long", "l".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
+    const longDeck: RoomBoard = {
+      ...deckBoard(),
+      notes: deckBoard().notes.map((n) =>
+        n.kind === "artifact"
+          ? { ...n, artifact: { body: long, turnId: "old", updatedAt: AT } }
+          : n,
+      ),
+    };
+    const asked = roomDeckAsk(longDeck, "deck");
+    expect(asked?.slides).toHaveLength(3);
+    expect(roomDeckAskFits(asked!.slides)).toBe(false);
+    expect(roomDeckAskFits(roomDeckAsk(deckBoard(), "deck")!.slides)).toBe(true);
+    const board = roomBoardWithSlides(longDeck, "deck", reply({ id: "a", body: page("A2") }), fill);
+    expect(titles(board, ["a"])).toEqual(["A2"]);
+    expect(board.notes.filter((n) => n.kind === "artifact")).toHaveLength(3);
   });
 
   it("changes nothing for the same turn again", () => {

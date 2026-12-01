@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { GuestMessageId, ThreadId } from "./baseSchemas.ts";
 import { RoomBoardContextCard } from "./composerContext.ts";
-import { GUEST_MESSAGE_MAX_LENGTH, RoomBoardNote } from "./guestShare.ts";
+import { GUEST_MESSAGE_MAX_LENGTH, ROOM_DECK_TOO_LONG, RoomBoardNote } from "./guestShare.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 /**
@@ -76,6 +76,7 @@ const ROOM_BOX_ERROR_MESSAGES = {
   already_on_board: "This thread is already on the board.",
   board_full: "This board has as many thread boxes as it holds. Remove one first.",
   artifact_changed: "Someone changed the artifact the reply rewrites. Look at it again, then send.",
+  deck_too_long: ROOM_DECK_TOO_LONG,
 } as const;
 
 export class RoomBoxError extends Schema.TaggedError<RoomBoxError>()("RoomBoxError", {
@@ -89,6 +90,7 @@ export class RoomBoxError extends Schema.TaggedError<RoomBoxError>()("RoomBoxErr
     "already_on_board",
     "board_full",
     "artifact_changed",
+    "deck_too_long",
   ]),
 }) {
   override get message(): string {

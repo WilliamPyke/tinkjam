@@ -15,7 +15,7 @@ const slideNumbersText = (numbers: ReadonlyArray<number>): string =>
     : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
 
 /** What each kind of file is, as the menus say it. */
-const SLIDE_EXPORT_CHOICES: ReadonlyArray<{
+export const SLIDE_EXPORT_CHOICES: ReadonlyArray<{
   readonly kind: SlideExportKind;
   readonly label: string;
   readonly detail: string;

@@ -1,9 +1,17 @@
-import { ROOM_ARTIFACT_MAX_LENGTH } from "@t3tools/contracts";
+import { ROOM_SLIDE_MAX_LENGTH } from "@t3tools/contracts";
 
 import { boardSlideTitle } from "../boardSlide.logic";
 import { slideArranged } from "./slideArrange.logic";
 import { slideEditPage } from "./slideEditFrame";
 import { slidePageWithMotion } from "./slideMotionPage";
+import {
+  SLIDE_FONT_LINKS,
+  slideFontFamilyOf,
+  slideFontLinksDropped,
+  slideFontLinksSync,
+  slideLinkAddress,
+  slideTextKit,
+} from "./slideText.logic";
 
 /** What tells the slide editor's messages from a slide page's own. */
 export const SLIDE_EDIT_SOURCE = "tinkjam-slide-edit";
@@ -14,7 +22,7 @@ export const SLIDE_FULL = "This slide is full. Remove something first.";
 export const SLIDE_EDIT_MARGIN = 240;
 
 /** The longest section a frame may send: more than a slide can hold, so the editor can say so. */
-const SECTION_MAX_LENGTH = ROOM_ARTIFACT_MAX_LENGTH * 4;
+const SECTION_MAX_LENGTH = ROOM_SLIDE_MAX_LENGTH * 4;
 const FRAME_REACH = 20_000;
 const KEEP = "data-tj-keep";
 const SCRIPT = "data-tj-script";
@@ -137,7 +145,8 @@ export function slideEditDocument(body: string, nonce: string): string {
     htmlMax: SECTION_MAX_LENGTH,
     width: SLIDE_WIDTH,
     height: SLIDE_HEIGHT,
-  })},${slideArranged.toString()})}catch(error){}`;
+    fonts: SLIDE_FONT_LINKS,
+  })},${slideArranged.toString()},${slideTextKit.toString()})}catch(error){}`;
   doc.body.append(script);
   return serialize(doc);
 }
@@ -161,6 +170,8 @@ export function slideFrame(body: string): string {
   for (const extra of Array.from(doc.querySelectorAll('title, meta[name="tinkjam-notes" i]'))) {
     extra.remove();
   }
+  // The frame loads the fonts its section uses by itself.
+  slideFontLinksDropped(doc.head);
   return serialize(doc);
 }
 
@@ -231,12 +242,14 @@ export function slidePageWithSection(base: string, sectionHtml: string): string 
       el.setAttribute(name, value);
     }
   }
-  own.replaceWith(doc.importNode(next, true));
+  const placed = doc.importNode(next, true);
+  own.replaceWith(placed);
+  slideFontLinksSync(doc, placed);
   return serialize(doc);
 }
 
 /** Whether a page fits in a slide. */
-export const slideFits = (body: string) => body.length <= ROOM_ARTIFACT_MAX_LENGTH;
+export const slideFits = (body: string) => body.length <= ROOM_SLIDE_MAX_LENGTH;
 
 const escapeAttribute = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -301,7 +314,8 @@ export type SlideElementKind =
   | "group"
   | "other"
   | "many";
-export type SlideAlign = "left" | "center" | "right";
+export type SlideAlign = "left" | "center" | "right" | "justify";
+export type SlideVerticalAlign = "top" | "middle" | "bottom";
 export type SlideList = "none" | "bullets" | "numbers";
 export type SlideSizing = "auto-width" | "auto-height" | "fixed";
 
@@ -325,9 +339,17 @@ export interface SlideSelection {
     readonly weight: number;
     readonly italic: boolean;
     readonly underline: boolean;
+    readonly strike: boolean;
     /** `#rrggbb`, or empty when it cannot be told. */
     readonly color: string;
+    /** The first family it is set in; `theme` when that is the theme's heading or body font. */
+    readonly font: { readonly family: string; readonly theme: "heading" | "body" | null };
+    /** The address of the link at the cursor, or in the element; null for none. */
+    readonly link: string | null;
     readonly align: SlideAlign;
+    readonly valign: SlideVerticalAlign;
+    /** Space after each list item or paragraph; null where the text has only one. */
+    readonly paragraph: number | null;
     readonly lineHeight: number;
     readonly letterSpacing: number;
     /** Null where the element's markup is too rich to turn into a list and back. */
@@ -352,7 +374,7 @@ export interface SlideSelection {
 }
 
 export type SlideFrameMessage =
-  | { readonly type: "ready" | "undo" | "redo" | "paste" | "full" }
+  | { readonly type: "ready" | "undo" | "redo" | "paste" | "full" | "link" }
   | { readonly type: "section"; readonly html: string; readonly tag: string | null }
   | { readonly type: "copy"; readonly html: string }
   /** An image file pasted or dropped on the slide; null when what was dropped was no image. */
@@ -417,6 +439,8 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
         };
   const text = recordOf(said.text);
   const size = text === null ? null : numberIn(text.size, 1, 2_000);
+  const font = recordOf(text?.font);
+  const family = typeof font?.family === "string" ? font.family.slice(0, 100) : "";
   const weight = text === null ? null : numberIn(text.weight, 1, 1_000);
   const border = recordOf(said.border);
   const flip = recordOf(said.flip);
@@ -453,8 +477,19 @@ function selectionOf(said: Readonly<Record<string, unknown>>): SlideSelection | 
             weight: Math.round(weight),
             italic: text.italic === true,
             underline: text.underline === true,
+            strike: text.strike === true,
             color: colorOf(text.color),
-            align: text.align === "center" || text.align === "right" ? text.align : "left",
+            font: {
+              family: slideFontFamilyOf(family).replace(/[^\p{L}\p{N} _-]/gu, ""),
+              theme: oneOf(["heading", "body"] as const, font?.theme),
+            },
+            link:
+              typeof text.link === "string" && text.link.length <= 2_048
+                ? slideLinkAddress(text.link)
+                : null,
+            align: oneOf(["center", "right", "justify"] as const, text.align) ?? "left",
+            valign: oneOf(["middle", "bottom"] as const, text.valign) ?? "top",
+            paragraph: text.paragraph === null ? null : numberIn(text.paragraph, 0, 400),
             lineHeight: Math.round((numberIn(text.lineHeight, 0.5, 4) ?? 1.2) * 100) / 100,
             letterSpacing: Math.round((numberIn(text.letterSpacing, -50, 200) ?? 0) * 10) / 10,
             list: oneOf(["none", "bullets", "numbers"] as const, text.list),
@@ -499,7 +534,8 @@ export function slideFrameMessage(data: unknown): SlideFrameMessage | null {
     type === "undo" ||
     type === "redo" ||
     type === "paste" ||
-    type === "full"
+    type === "full" ||
+    type === "link"
   ) {
     return { type };
   }
@@ -600,7 +636,11 @@ export function slideLayersOf(body: string): Array<SlideLayer> {
               ? words.length > LABEL_MAX_LENGTH
                 ? `${words.slice(0, LABEL_MAX_LENGTH - 1).trimEnd()}…`
                 : words
-              : "Shape";
+              : tag === "svg"
+                ? "Shape"
+                : /^50%/.test((el as HTMLElement).style.borderRadius)
+                  ? "Ellipse"
+                  : "Rectangle";
     return [
       {
         index,
@@ -633,29 +673,44 @@ export const slideSkipSet = (body: string, skip: boolean) =>
     else section.removeAttribute("data-tj-skip");
   });
 
-export const slideNameOf = (body: string) => parse(body).title.trim();
+const NAMED = "data-tj-named";
 
-/** Names the slide: its page's `<title>`. */
-export const slideNameSet = (body: string, name: string) =>
+/** The name someone typed for the slide; empty when it goes by its heading. */
+export const slideNameOf = (body: string) => {
+  const title = parse(body).head.querySelector("title");
+  return title?.hasAttribute(NAMED) === true ? (title.textContent ?? "").trim() : "";
+};
+
+/** The page with its `<title>` set to this text, marked as typed or not. */
+const withTitle = (body: string, text: string, typed: boolean) =>
   pageWithEditedSection(body, (_section, doc) => {
-    const clean = name
-      .replace(/[\p{Cc}\s]+/gu, " ")
-      .trim()
-      .slice(0, 120);
     let title = doc.head.querySelector("title");
     if (title === null) {
       title = doc.createElement("title");
       doc.head.append(title);
     }
-    title.textContent = clean;
+    title.textContent = text;
+    title.toggleAttribute(NAMED, typed);
   });
 
-/** The edited page, its name kept the same as its first heading when it was before the edit. */
+/** Names the slide: its page's `<title>`, kept over its heading. An empty name follows the heading. */
+export const slideNameSet = (body: string, name: string) => {
+  const clean = name
+    .replace(/[\p{Cc}\s]+/gu, " ")
+    .trim()
+    .slice(0, 120);
+  if (clean !== "") return withTitle(body, clean, true);
+  const plain = withTitle(body, "", false);
+  return plain === null ? null : withTitle(plain, boardSlideTitle(plain), false);
+};
+
+/** The edited page, its `<title>` following its first heading unless someone named the slide. */
 export const slideNameFollowed = (before: string, after: string): string => {
   const heading = boardSlideTitle(after);
-  const was = boardSlideTitle(before);
-  if (heading === was || heading === "" || slideNameOf(before) !== was) return after;
-  return slideNameSet(after, heading) ?? after;
+  if (heading === boardSlideTitle(before) || heading === "" || slideNameOf(before) !== "") {
+    return after;
+  }
+  return withTitle(after, heading, false) ?? after;
 };
 
 interface Hunk {
@@ -769,10 +824,14 @@ const partsOf = (body: string): PageParts | null => {
   if (!(outside instanceof HTMLElement)) return null;
   const ownSection = outside.querySelector(":scope > section") ?? outside.querySelector("section");
   ownSection?.replaceWith(doc.createElement("section"));
+  const head = doc.head.cloneNode(true);
+  if (!(head instanceof Element)) return null;
+  // Font links follow the slide's elements, so they are made again after merging.
+  slideFontLinksDropped(head);
   return {
     doc,
     section,
-    head: doc.head.outerHTML,
+    head: head.outerHTML,
     outside: outside.outerHTML,
     attributes: new Map(
       section.getAttributeNames().map((name) => [name, section.getAttribute(name) ?? ""]),
@@ -808,7 +867,7 @@ export function slideMerged(base: string, mine: string, theirs: string): string 
   if (elements === null) return null;
   const into = outside.value === m.outside ? m : t;
   const doc = into.doc;
-  if (head.value !== doc.head.outerHTML) {
+  if (head.value !== into.head) {
     const source = head.value === m.head ? m.doc.head : t.doc.head;
     doc.head.replaceWith(doc.importNode(source, true));
   }
@@ -816,5 +875,6 @@ export function slideMerged(base: string, mine: string, theirs: string): string 
   for (const name of section.getAttributeNames()) section.removeAttribute(name);
   for (const [name, value] of attributes) section.setAttribute(name, value);
   section.innerHTML = `\n${elements.join("\n")}\n`;
+  slideFontLinksSync(doc, section);
   return serialize(doc);
 }

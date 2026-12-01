@@ -340,6 +340,64 @@ export const RoomBoardMark = Schema.Struct({
 export type RoomBoardMark = typeof RoomBoardMark.Type;
 export const ROOM_ARTIFACT_MAX_LENGTH = 16_000;
 export const ROOM_BOARD_MAX_ARTIFACTS = 24;
+/** A slide's page may be longer than another artifact's, for a table or a lot of text. */
+export const ROOM_SLIDE_MAX_LENGTH = 100_000;
+/** Slides one board holds. They count apart from its pages and its other cards. */
+export const ROOM_BOARD_MAX_SLIDES = 200;
+/**
+ * The characters the pages and slides on one board show, all together; the versions they replaced
+ * are kept up to as many again. Every change sends the whole board to everyone on it, so this,
+ * more than any count, keeps a board quick to open and to change.
+ */
+export const ROOM_BOARD_MAX_ARTIFACT_TOTAL = 1_000_000;
+/** The JSON body of one board change at most: a slide at its longest, each character escaped. */
+export const ROOM_BOARD_CHANGE_MAX_BYTES = 64 * 1024 + ROOM_SLIDE_MAX_LENGTH * 6;
+/** The JSON body of a turn a person's machine posts at most, with the slide it may fill. */
+export const ROOM_TURN_POST_MAX_BYTES = 256 * 1024 + ROOM_SLIDE_MAX_LENGTH * 6;
+/**
+ * The characters of slides one ask may give an agent to rewrite as a deck. The agent writes the
+ * whole deck back in one reply, which models cap well below what they can read; and a guest's
+ * machine reads the deck from the room in one response of at most 512 KiB.
+ */
+export const ROOM_DECK_ASK_MAX_LENGTH = 150_000;
+export const ROOM_DECK_TOO_LONG =
+  "This deck is too long for an agent to rewrite at once. Ask about one slide at a time, or move some slides into a section of their own.";
+
+const ROOM_SLIDE_META = /<meta\b[^>]*>/gi;
+const roomHtmlAttribute = (tag: string, name: string): string | undefined => {
+  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(
+    tag,
+  );
+  return found === null ? undefined : (found[1] ?? found[2] ?? found[3] ?? "").trim();
+};
+
+/** Whether an artifact's body is a slide: an HTML page whose head says so. */
+export function isRoomSlidePage(body: string): boolean {
+  if (!/^\s*(?:<!doctype html|<html)/i.test(body)) return false;
+  const headEnd = body.search(/<\/head\s*>|<body[\s>]/i);
+  const head = headEnd === -1 ? body : body.slice(0, headEnd);
+  for (const tag of head.match(ROOM_SLIDE_META) ?? []) {
+    if (
+      roomHtmlAttribute(tag, "name")?.toLowerCase() === "tinkjam" &&
+      roomHtmlAttribute(tag, "content")?.toLowerCase() === "slide"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The longest body an artifact may hold: a slide's, or any other page's. */
+export const roomArtifactMaxLength = (body: string): number =>
+  isRoomSlidePage(body) ? ROOM_SLIDE_MAX_LENGTH : ROOM_ARTIFACT_MAX_LENGTH;
+
+const RoomArtifactBody = Schema.String.check(
+  Schema.isMaxLength(ROOM_SLIDE_MAX_LENGTH),
+  Schema.makeFilter(
+    (body: string) => body.length <= ROOM_ARTIFACT_MAX_LENGTH || isRoomSlidePage(body),
+    { expected: `at most ${ROOM_ARTIFACT_MAX_LENGTH} characters, unless it is a slide` },
+  ),
+);
 /** What hosts from before the larger cap hold: they refuse another page. */
 export const ROOM_BOARD_LEGACY_MAX_ARTIFACTS = 6;
 /** Thread boxes one board holds, the room thread's own card not counted. */
@@ -392,7 +450,7 @@ export const RoomBoxModel = Schema.Struct({
 export type RoomBoxModel = typeof RoomBoxModel.Type;
 
 const RoomArtifactVersionFields = {
-  body: Schema.String.check(Schema.isMaxLength(ROOM_ARTIFACT_MAX_LENGTH)),
+  body: RoomArtifactBody,
   /** The body was longer than the board keeps. */
   truncated: Schema.optional(Schema.Boolean),
   /** The guest whose agent wrote this version, on their own machine. Absent: the owner's agent. */
@@ -445,7 +503,7 @@ export type RoomArtifactSlide = typeof RoomArtifactSlide.Type;
 /** What a reply of slides carries besides its first one: every slide, and those left out. */
 export const RoomArtifactSlidesFields = {
   slides: Schema.optional(
-    Schema.Array(RoomArtifactSlide).check(Schema.isMaxLength(ROOM_BOARD_MAX_ARTIFACTS)),
+    Schema.Array(RoomArtifactSlide).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
   slidesLeftOut: RoomArtifactVersionFields.slidesLeftOut,
 };
@@ -743,6 +801,11 @@ export const RoomBoardNote = Schema.Struct({
    * so a client that predates it still reads the board and shows it as a note.
    */
   section: Schema.optional(Schema.Literal(true)),
+  /**
+   * An artifact card added as a slide, which counts as one before its page is written. Set when it
+   * is added, never after. A card whose page is a slide is one without it.
+   */
+  slide: Schema.optional(Schema.Literal(true)),
   /** What an agent wrote into an artifact. No board change sets it. */
   artifact: Schema.optional(RoomArtifactContent),
   /**
@@ -1206,6 +1269,7 @@ export const RoomBoardChange = Schema.Union([
     /** Absent keeps what it had, as an older client's edit does; false clears it. */
     framed: Schema.optional(Schema.Boolean),
     section: RoomBoardNote.fields.section,
+    slide: RoomBoardNote.fields.slide,
     /** Absent keeps those it had whose `@Name` the text still has. */
     mentions: RoomBoardNote.fields.mentions,
   }),
@@ -1253,7 +1317,7 @@ export const RoomBoardChange = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("artifact.write"),
     noteId: RoomBoardNote.fields.id,
-    body: Schema.String.check(Schema.isMaxLength(ROOM_ARTIFACT_MAX_LENGTH)),
+    body: RoomArtifactBody,
   }),
   /**
    * Gives the empty artifact `noteId`, or a view, artifact `fromNoteId`'s version as its own, as it
@@ -2137,7 +2201,7 @@ export const RoomArtifactRead = Schema.Struct({
   deck: Schema.optional(
     Schema.Array(
       Schema.Struct({ id: RoomBoardNoteId, body: RoomArtifactContent.fields.body }),
-    ).check(Schema.isMaxLength(ROOM_BOARD_MAX_ARTIFACTS)),
+    ).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
   ),
 });
 export type RoomArtifactRead = typeof RoomArtifactRead.Type;

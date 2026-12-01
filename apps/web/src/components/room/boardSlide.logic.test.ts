@@ -17,7 +17,7 @@ import {
   newBoardSlide,
   slideWithLateStylesheets,
 } from "./boardSlide.logic";
-import { SLIDE_LAYOUTS } from "./slides/slideLayouts";
+import { SLIDE_LAYOUTS, slideLayoutPage } from "./slides/slideLayouts";
 import { slideThemeHead } from "./slides/slideTheme.logic";
 
 const SLIDE = BOARD_SLIDE_CARD_SIZE;
@@ -86,7 +86,7 @@ describe("a slide's page and name", () => {
     expect(boardSlidePage(body, "black")).toContain('"black":true');
   });
 
-  it("names a slide by its first heading, else its title", () => {
+  it("names a slide by a name typed for it, else its first heading, else its title", () => {
     expect(boardSlideTitle(newBoardSlide("Who it is for"))).toBe("Who it is for");
     expect(
       boardSlideTitle(
@@ -97,6 +97,14 @@ describe("a slide's page and name", () => {
       boardSlideTitle(`<!doctype html><html><head><title>Only this</title></head><body></body>`),
     ).toBe("Only this");
     expect(boardSlideTitle(`<!doctype html><html><body><section></section>`)).toBe("");
+    expect(
+      boardSlideTitle(
+        `<!doctype html><html><head><title data-tj-named="">The ask</title></head><body><section><h1>Launch</h1></section>`,
+      ),
+    ).toBe("The ask");
+    expect(boardSlideTitle(slideLayoutPage("big-number"))).toBe(
+      "68% of new teams finish setup on their first day",
+    );
   });
 
   it("writes the title it is given as text", () => {
@@ -257,6 +265,21 @@ describe("boardDeckGapMoves", () => {
     ]);
     expect(boardDeckGapMoves(deck, "d")).toEqual([]);
     expect(boardDeckGapMoves(deck, "zzz")).toEqual([]);
+
+    const several = boardDeckOf(
+      boardOf(
+        slide("a", 0, 0),
+        slide("b", 500, 0),
+        slide("c", 1_000, 0),
+        slide("d", 1_500, 0),
+        slide("e", 2_000, 0),
+      ),
+      "a",
+    );
+    expect(boardDeckGapMoves(several, ["b", "d"])).toEqual([
+      { noteId: "c", x: 500, y: 0 },
+      { noteId: "e", x: 1_000, y: 0 },
+    ]);
   });
 });
 
@@ -276,6 +299,7 @@ describe("boardDeckShrink", () => {
       size: { w: 2_000, h: height - (SLIDE.h + 24) },
     });
     expect(boardDeckShrink(board, deck, "c")).toEqual(boardDeckShrink(board, deck, "a"));
+    expect(boardDeckShrink(board, deck, ["a", "c"])).toEqual(boardDeckShrink(board, deck, "a"));
     const withNote = boardOf(...board.notes, {
       id: "note",
       text: "Keep me",

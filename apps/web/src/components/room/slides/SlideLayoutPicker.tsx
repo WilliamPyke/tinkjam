@@ -5,7 +5,7 @@ import { Button } from "~/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 
 import { SLIDE_LAYOUTS, type SlideLayout } from "./slideLayouts";
-import { SLIDE_THEMES } from "./slideTheme.logic";
+import { SLIDE_THEMES, slideThemeFor } from "./slideTheme.logic";
 
 const GROUPS = [...new Set(SLIDE_LAYOUTS.map((layout) => layout.group))].map((group) => ({
   group,
@@ -30,7 +30,7 @@ function LayoutThumb({ layout, themeId }: { layout: SlideLayout; themeId: string
           aria-hidden
           className="pointer-events-none absolute top-0 left-0 h-[1080px] w-[1920px] origin-top-left scale-10 border-0"
           sandbox=""
-          srcDoc={layout.make(themeId)}
+          srcDoc={layout.make(themeId, "plain")}
           tabIndex={-1}
           title={layout.name}
         />
@@ -70,16 +70,25 @@ export function SlideLayoutPicker({
   onPick,
   onTheme,
   onClose,
+  title = "New slide",
+  themes = true,
 }: {
   themeId: string | undefined;
   onPick: (body: string) => void;
   onTheme?: (themeId: string) => void;
   onClose: () => void;
+  title?: string;
+  /** Offers the themes too; off where the slide keeps the deck's. */
+  themes?: boolean;
 }) {
   const [chosenTheme, setChosenTheme] = useState<string>();
   const [active, setActive] = useState(SLIDE_LAYOUTS[0]!.id);
-  const shownTheme =
-    chosenTheme ?? SLIDE_THEMES.find((theme) => theme.id === themeId)?.id ?? SLIDE_THEMES[0]!.id;
+  const deckTheme = slideThemeFor(themeId);
+  const shownTheme = chosenTheme ?? deckTheme?.id ?? SLIDE_THEMES[0]!.id;
+  const offered =
+    deckTheme === undefined || SLIDE_THEMES.includes(deckTheme)
+      ? SLIDE_THEMES
+      : [...SLIDE_THEMES, deckTheme];
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
@@ -102,53 +111,55 @@ export function SlideLayoutPicker({
   return (
     <div
       role="dialog"
-      aria-label="New slide"
-      className="flex max-h-full w-[632px] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+      aria-label={title}
+      className="flex max-h-full w-[632px] max-w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
       onKeyDown={onKeyDown}
     >
       <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-        <h2 className="font-medium text-sm">New slide</h2>
+        <h2 className="font-medium text-sm">{title}</h2>
         <Button aria-label="Close" size="icon-sm" variant="ghost" onClick={onClose}>
           <XIcon />
         </Button>
       </div>
-      <div className="border-b px-4 py-3">
-        <p className="mb-2 text-muted-foreground text-xs">Theme</p>
-        <ToggleGroup
-          aria-label="Theme"
-          className="flex-wrap"
-          size="sm"
-          value={[shownTheme]}
-          variant="pill"
-          onValueChange={(value) => {
-            const next = value[0];
-            if (typeof next !== "string") return;
-            setChosenTheme(next);
-            onTheme?.(next);
-          }}
-        >
-          {SLIDE_THEMES.map((theme) => (
-            <ToggleGroupItem key={theme.id} value={theme.id}>
-              <span
-                aria-hidden
-                className="grid size-4 place-items-center rounded-full border border-foreground/12"
-                style={{ background: theme.variables["--tj-bg"] }}
-              >
+      {themes ? (
+        <div className="border-b px-4 py-3">
+          <p className="mb-2 text-muted-foreground text-xs">Theme</p>
+          <ToggleGroup
+            aria-label="Theme"
+            className="flex-wrap"
+            size="sm"
+            value={[shownTheme]}
+            variant="pill"
+            onValueChange={(value) => {
+              const next = value[0];
+              if (typeof next !== "string") return;
+              setChosenTheme(next);
+              onTheme?.(next);
+            }}
+          >
+            {offered.map((theme) => (
+              <ToggleGroupItem key={theme.id} value={theme.id}>
                 <span
-                  className="size-2 rounded-full"
-                  style={{ background: theme.variables["--tj-accent"] }}
-                />
-              </span>
-              {theme.name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
+                  aria-hidden
+                  className="grid size-4 place-items-center rounded-full border border-foreground/12"
+                  style={{ background: theme.variables["--tj-bg"] }}
+                >
+                  <span
+                    className="size-2 rounded-full"
+                    style={{ background: theme.variables["--tj-accent"] }}
+                  />
+                </span>
+                {theme.name}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {GROUPS.map(({ group, layouts }) => (
           <section key={group} aria-label={group}>
             <h3 className="pt-4 pb-2 font-medium text-muted-foreground text-xs">{group}</h3>
-            <div className="grid grid-cols-[repeat(3,192px)] gap-3">
+            <div className="grid grid-cols-[repeat(3,192px)] gap-3 max-md:grid-cols-[repeat(auto-fill,192px)]">
               {layouts.map((layout) => (
                 <button
                   key={layout.id}
@@ -157,7 +168,7 @@ export function SlideLayoutPicker({
                   className="group flex flex-col gap-1.5 rounded-lg text-left outline-none"
                   data-layout={layout.id}
                   tabIndex={layout.id === active ? 0 : -1}
-                  onClick={() => onPick(layout.make(shownTheme))}
+                  onClick={() => onPick(layout.make(shownTheme, "plain"))}
                   onFocus={() => setActive(layout.id)}
                 >
                   <span className="relative block overflow-hidden rounded-md after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-foreground/10 after:ring-inset group-hover:after:ring-foreground/24 group-focus-visible:after:ring-2 group-focus-visible:after:ring-primary">

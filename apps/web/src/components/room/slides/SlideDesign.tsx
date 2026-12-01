@@ -5,11 +5,15 @@ import {
   AlignEndHorizontalIcon,
   AlignEndVerticalIcon,
   AlignHorizontalDistributeCenterIcon,
+  AlignJustifyIcon,
   AlignLeftIcon,
   AlignRightIcon,
   AlignStartHorizontalIcon,
   AlignStartVerticalIcon,
   AlignVerticalDistributeCenterIcon,
+  AlignVerticalJustifyCenterIcon,
+  AlignVerticalJustifyEndIcon,
+  AlignVerticalJustifyStartIcon,
   ArrowDownToLineIcon,
   ArrowDownIcon,
   ArrowUpToLineIcon,
@@ -20,20 +24,34 @@ import {
   FlipVertical2Icon,
   GroupIcon,
   ItalicIcon,
+  Link2OffIcon,
   LinkIcon,
   ListIcon,
+  ListIndentDecreaseIcon,
+  ListIndentIncreaseIcon,
   ListOrderedIcon,
   LockIcon,
   RotateCwIcon,
+  StrikethroughIcon,
   Trash2Icon,
   UnderlineIcon,
   UngroupIcon,
   UnlinkIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../../ui/select";
 import { Switch } from "../../ui/switch";
 import { Toggle } from "../../ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
@@ -42,8 +60,18 @@ import {
   type SlideList,
   type SlideSelection,
   type SlideSizing,
+  type SlideVerticalAlign,
   slideImageAddress,
 } from "./slideEdit.logic";
+import {
+  SLIDE_FONT_GROUPS,
+  SLIDE_FONTS,
+  SLIDE_WEIGHTS,
+  type SlideWeight,
+  slideFontPreviewHref,
+  slideFontWeights,
+  slideLinkAddress,
+} from "./slideText.logic";
 import {
   ChoiceField,
   ColorField,
@@ -57,11 +85,20 @@ import {
 /** A change the panel asks the frame to make to what is selected, or to the slide. */
 export interface SlideStyleChange {
   readonly size?: number;
-  readonly weight?: 400 | 600 | 700;
+  readonly weight?: SlideWeight;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  readonly strike?: boolean;
+  /** An offered family by name, or the theme's `var(--tj-heading)` or `var(--tj-body)`. */
+  readonly font?: string;
+  /** An address from `slideLinkAddress`, or empty to take the link off. */
+  readonly link?: string;
   readonly color?: string;
   readonly align?: SlideAlign;
+  readonly valign?: SlideVerticalAlign;
+  readonly paragraph?: number;
+  /** A list item a step in (1) or out (-1), where the cursor is. */
+  readonly indent?: 1 | -1;
   readonly lineHeight?: number;
   readonly letterSpacing?: number;
   readonly list?: SlideList;
@@ -100,7 +137,12 @@ export type SlideArrangeHow =
 
 export interface SlideDesignProps {
   readonly selection: SlideSelection | null;
-  readonly slide: { readonly name: string; readonly skipped: boolean };
+  /** The slide theme's heading and body families; null for a slide with no theme. */
+  readonly themeFonts: { readonly heading: string; readonly body: string } | null;
+  /** Goes up each time the slide asks for the link field (Ctrl+K). */
+  readonly linkAsked: number;
+  /** `name` is one someone typed, or empty; `heading` names the slide without one. */
+  readonly slide: { readonly name: string; readonly heading: string; readonly skipped: boolean };
   readonly onStyle: (change: SlideStyleChange, tag?: string | null) => void;
   readonly onArrange: (how: SlideArrangeHow, against: "slide" | "selection") => void;
   readonly onOrder: (to: "forward" | "backward" | "front" | "back") => void;
@@ -111,18 +153,32 @@ export interface SlideDesignProps {
   readonly onSkip: (skip: boolean) => void;
   /** Puts an image file in place of the selected image; absent where images go by address only. */
   readonly onReplacePicture?: ((file: File) => void) | undefined;
+  /** More about the slide, shown under its own settings when nothing is selected. */
+  readonly slideExtras?: ReactNode;
 }
 
-const WEIGHTS = [
-  { value: "400", label: "Regular" },
-  { value: "600", label: "Semibold" },
-  { value: "700", label: "Bold" },
-] as const;
+const THEME_HEADING = "var(--tj-heading)";
+const THEME_BODY = "var(--tj-body)";
 
-const weightOf = (weight: number) =>
-  WEIGHTS.reduce((best, choice) =>
-    Math.abs(Number(choice.value) - weight) < Math.abs(Number(best.value) - weight) ? choice : best,
-  ).value;
+const GROUP_NAMES: Readonly<Record<string, string>> = {
+  Sans: "Sans serif",
+  Serif: "Serif",
+  Mono: "Monospace",
+  Display: "Display",
+};
+
+const previewed = new Set<string>();
+
+/** Loads just enough of each family to draw its own name in the font list. */
+const previewFonts = (families: ReadonlyArray<string>) => {
+  const href = slideFontPreviewHref(families);
+  if (previewed.has(href)) return;
+  previewed.add(href);
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  document.head.append(link);
+};
 
 const KIND_NAMES: Readonly<Record<string, string>> = {
   text: "Text",
@@ -143,7 +199,14 @@ const SIZINGS: ReadonlyArray<{ readonly value: SlideSizing; readonly label: stri
 /** The Design tab: what is selected, or the slide itself when nothing is. */
 export function SlideDesign(props: SlideDesignProps) {
   const { selection } = props;
-  if (selection === null || selection.count === 0) return <SlideSettings {...props} />;
+  if (selection === null || selection.count === 0) {
+    return (
+      <>
+        <SlideSettings {...props} />
+        {props.slideExtras}
+      </>
+    );
+  }
   return <SelectionSettings {...props} selection={selection} />;
 }
 
@@ -161,7 +224,7 @@ function SlideSettings({ selection, slide, onStyle, onName, onSkip }: SlideDesig
           size="compact"
           aria-label="Slide name"
           value={draft ?? slide.name}
-          placeholder="Untitled"
+          placeholder={slide.heading || "Untitled"}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
@@ -188,6 +251,8 @@ function SlideSettings({ selection, slide, onStyle, onName, onSkip }: SlideDesig
 
 function SelectionSettings({
   selection,
+  themeFonts,
+  linkAsked,
   onStyle,
   onArrange,
   onOrder,
@@ -203,6 +268,7 @@ function SelectionSettings({
   const title = one ? (KIND_NAMES[kind ?? "other"] ?? "Element") : `${selection.count} selected`;
   const against = one || toSlide ? "slide" : "selection";
   const ratio = box === null || box.height === 0 ? 1 : box.width / box.height;
+  const fixed = selection.locked;
   return (
     <>
       <PanelSection
@@ -326,6 +392,7 @@ function SelectionSettings({
             label="X"
             prefix="X"
             value={box === null ? null : Math.round(box.x)}
+            disabled={fixed}
             least={-20_000}
             most={20_000}
             onCommit={(x, tag) => onStyle({ x }, tag)}
@@ -334,6 +401,7 @@ function SelectionSettings({
             label="Y"
             prefix="Y"
             value={box === null ? null : Math.round(box.y)}
+            disabled={fixed}
             least={-20_000}
             most={20_000}
             onCommit={(y, tag) => onStyle({ y }, tag)}
@@ -347,6 +415,7 @@ function SelectionSettings({
               prefix="W"
               value={box === null || !one ? null : Math.round(box.width)}
               mixed={!one}
+              disabled={fixed}
               least={1}
               most={20_000}
               onCommit={(w, tag) =>
@@ -358,6 +427,7 @@ function SelectionSettings({
               prefix="H"
               value={box === null || !one ? null : Math.round(box.height)}
               mixed={!one}
+              disabled={fixed}
               least={1}
               most={20_000}
               onCommit={(h, tag) =>
@@ -369,6 +439,7 @@ function SelectionSettings({
                 size="xs"
                 variant="ghost"
                 aria-label="Keep shape"
+                disabled={fixed}
                 pressed={ratioLocked}
                 onPressedChange={setRatioLocked}
               >
@@ -377,6 +448,9 @@ function SelectionSettings({
             </Tip>
           </div>
         )}
+        {fixed ? (
+          <p className="text-xs text-muted-foreground">Locked. Unlock it to move or resize it.</p>
+        ) : null}
         {one && selection.rotation !== null ? (
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
             <NumberField
@@ -502,7 +576,15 @@ function SelectionSettings({
           ) : null}
         </FieldRow>
       </PanelSection>
-      {text !== null && one ? <TextSettings text={text} onStyle={onStyle} /> : null}
+      {text !== null && one ? (
+        <TextSettings
+          text={text}
+          editing={selection.editing}
+          themeFonts={themeFonts}
+          linkAsked={linkAsked}
+          onStyle={onStyle}
+        />
+      ) : null}
       {one && selection.line !== null ? (
         <PanelSection title="Line">
           <FieldRow>
@@ -611,137 +693,410 @@ function AlignButton({
 
 function TextSettings({
   text,
+  editing,
+  themeFonts,
+  linkAsked,
   onStyle,
-}: {
+}: Pick<SlideDesignProps, "themeFonts" | "linkAsked" | "onStyle"> & {
   readonly text: NonNullable<SlideSelection["text"]>;
-  readonly onStyle: SlideDesignProps["onStyle"];
+  readonly editing: boolean;
 }) {
+  const weights = SLIDE_WEIGHTS.filter((choice) =>
+    slideFontWeights(text.font.family, text.font.theme !== null).includes(choice.value),
+  );
+  const weight = weights.reduce<(typeof SLIDE_WEIGHTS)[number] | null>(
+    (best, choice) =>
+      best === null || Math.abs(choice.value - text.weight) < Math.abs(best.value - text.weight)
+        ? choice
+        : best,
+    null,
+  );
+  const lists = text.list !== null && text.list !== "none";
+  const sizing = (
+    <ChoiceField
+      label="Text box"
+      value={text.sizing}
+      choices={SIZINGS}
+      onPick={(next) => onStyle({ sizing: next })}
+    />
+  );
   return (
-    <PanelSection title="Text">
-      <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
-        <NumberField
-          label="Text size"
-          prefix="Size"
-          value={text.size}
-          least={4}
-          most={800}
-          onCommit={(size, tag) => onStyle({ size }, tag)}
-        />
-        <ChoiceField
-          label="Text weight"
-          value={weightOf(text.weight)}
-          choices={WEIGHTS}
-          onPick={(weight) =>
-            onStyle({ weight: Number(weight) === 700 ? 700 : Number(weight) === 600 ? 600 : 400 })
-          }
-        />
-      </div>
-      <div className="flex items-center justify-between gap-2">
-        <ColorField
-          label="Text colour"
-          value={text.color}
-          onPick={(color, tag) => onStyle({ color }, tag)}
-        />
-        <div className="flex items-center gap-0.5">
-          <Tip label="Italic">
-            <Toggle
-              size="xs"
-              variant="ghost"
-              aria-label="Italic"
-              pressed={text.italic}
-              onPressedChange={(italic) => onStyle({ italic })}
-            >
-              <ItalicIcon />
-            </Toggle>
-          </Tip>
-          <Tip label="Underline">
-            <Toggle
-              size="xs"
-              variant="ghost"
-              aria-label="Underline"
-              pressed={text.underline}
-              onPressedChange={(underline) => onStyle({ underline })}
-            >
-              <UnderlineIcon />
-            </Toggle>
-          </Tip>
-        </div>
-        <ToggleGroup
-          variant="default"
-          size="xs"
-          aria-label="Alignment"
-          value={[text.align]}
-          onValueChange={(value) => {
-            const align = value[0];
-            if (align === "left" || align === "center" || align === "right") onStyle({ align });
-          }}
-        >
-          <ToggleGroupItem value="left" aria-label="Align text left">
-            <AlignLeftIcon />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="center" aria-label="Align text centre">
-            <AlignCenterIcon />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="right" aria-label="Align text right">
-            <AlignRightIcon />
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-      <FieldRow>
-        <NumberField
-          label="Line height"
-          prefix="Line"
-          value={text.lineHeight}
-          least={0.5}
-          most={4}
-          step={0.05}
-          decimals={2}
-          onCommit={(lineHeight, tag) => onStyle({ lineHeight }, tag)}
-        />
-        <NumberField
-          label="Letter spacing"
-          prefix="Letter"
-          value={text.letterSpacing}
-          least={-50}
-          most={200}
-          step={0.5}
-          decimals={1}
-          onCommit={(letterSpacing, tag) => onStyle({ letterSpacing }, tag)}
-        />
-      </FieldRow>
-      <div className="flex items-center justify-between gap-2">
-        <ToggleGroup
-          variant="default"
-          size="xs"
-          aria-label="List"
-          disabled={text.list === null}
-          value={[text.list ?? "none"]}
-          onValueChange={(value) => {
-            const list = value[0] ?? "none";
-            if (list === "none" || list === "bullets" || list === "numbers") onStyle({ list });
-          }}
-        >
-          <Tip label="Bullets">
-            <ToggleGroupItem value="bullets" aria-label="Bullets">
-              <ListIcon />
-            </ToggleGroupItem>
-          </Tip>
-          <Tip label="Numbers">
-            <ToggleGroupItem value="numbers" aria-label="Numbers">
-              <ListOrderedIcon />
-            </ToggleGroupItem>
-          </Tip>
-        </ToggleGroup>
-        <div className="w-36">
+    <>
+      <PanelSection title="Text">
+        <FontField font={text.font} themeFonts={themeFonts} onStyle={onStyle} />
+        <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
+          <NumberField
+            label="Text size"
+            prefix="Size"
+            value={text.size}
+            least={4}
+            most={800}
+            onCommit={(size, tag) => onStyle({ size }, tag)}
+          />
           <ChoiceField
-            label="Text box"
-            value={text.sizing}
-            choices={SIZINGS}
-            onPick={(sizing) => onStyle({ sizing })}
+            label="Text weight"
+            value={String(weight?.value ?? 400)}
+            choices={weights.map((choice) => ({
+              value: String(choice.value),
+              label: choice.label,
+            }))}
+            onPick={(value) => {
+              const picked = SLIDE_WEIGHTS.find((choice) => String(choice.value) === value);
+              if (picked !== undefined) onStyle({ weight: picked.value });
+            }}
           />
         </div>
-      </div>
-    </PanelSection>
+        <div className="flex items-center justify-between gap-2">
+          <ColorField
+            label="Text colour"
+            value={text.color}
+            onPick={(color, tag) => onStyle({ color }, tag)}
+          />
+          <div className="flex items-center gap-0.5">
+            <Tip label="Italic  Ctrl+I">
+              <Toggle
+                size="xs"
+                variant="ghost"
+                aria-label="Italic"
+                pressed={text.italic}
+                onPressedChange={(italic) => onStyle({ italic })}
+              >
+                <ItalicIcon />
+              </Toggle>
+            </Tip>
+            <Tip label="Underline  Ctrl+U">
+              <Toggle
+                size="xs"
+                variant="ghost"
+                aria-label="Underline"
+                pressed={text.underline}
+                onPressedChange={(underline) => onStyle({ underline })}
+              >
+                <UnderlineIcon />
+              </Toggle>
+            </Tip>
+            <Tip label="Strikethrough  Ctrl+Shift+X">
+              <Toggle
+                size="xs"
+                variant="ghost"
+                aria-label="Strikethrough"
+                pressed={text.strike}
+                onPressedChange={(strike) => onStyle({ strike })}
+              >
+                <StrikethroughIcon />
+              </Toggle>
+            </Tip>
+            <LinkField link={text.link} linkAsked={linkAsked} onStyle={onStyle} />
+          </div>
+        </div>
+        <FieldRow>
+          <NumberField
+            label="Line height"
+            prefix="Line"
+            value={text.lineHeight}
+            least={0.5}
+            most={4}
+            step={0.05}
+            decimals={2}
+            onCommit={(lineHeight, tag) => onStyle({ lineHeight }, tag)}
+          />
+          <NumberField
+            label="Letter spacing"
+            prefix="Letter"
+            value={text.letterSpacing}
+            least={-50}
+            most={200}
+            step={0.5}
+            decimals={1}
+            onCommit={(letterSpacing, tag) => onStyle({ letterSpacing }, tag)}
+          />
+        </FieldRow>
+      </PanelSection>
+      <PanelSection title="Paragraph">
+        <div className="flex items-center justify-between gap-2">
+          <ToggleGroup
+            variant="default"
+            size="xs"
+            aria-label="Alignment"
+            value={[text.align]}
+            onValueChange={(value) => {
+              const align = value[0];
+              if (
+                align === "left" ||
+                align === "center" ||
+                align === "right" ||
+                align === "justify"
+              ) {
+                onStyle({ align });
+              }
+            }}
+          >
+            <ToggleGroupItem value="left" aria-label="Align text left">
+              <AlignLeftIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="center" aria-label="Align text centre">
+              <AlignCenterIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="right" aria-label="Align text right">
+              <AlignRightIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="justify" aria-label="Justify text">
+              <AlignJustifyIcon />
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <ToggleGroup
+            variant="default"
+            size="xs"
+            aria-label="Position in the box"
+            value={[text.valign]}
+            onValueChange={(value) => {
+              const valign = value[0];
+              if (valign === "top" || valign === "middle" || valign === "bottom") {
+                onStyle({ valign });
+              }
+            }}
+          >
+            <ToggleGroupItem value="top" aria-label="Text at the top">
+              <AlignVerticalJustifyStartIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="middle" aria-label="Text in the middle">
+              <AlignVerticalJustifyCenterIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="bottom" aria-label="Text at the bottom">
+              <AlignVerticalJustifyEndIcon />
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <ToggleGroup
+            variant="default"
+            size="xs"
+            aria-label="List"
+            disabled={text.list === null}
+            value={[text.list ?? "none"]}
+            onValueChange={(value) => {
+              const list = value[0] ?? "none";
+              if (list === "none" || list === "bullets" || list === "numbers") onStyle({ list });
+            }}
+          >
+            <Tip label="Bullets">
+              <ToggleGroupItem value="bullets" aria-label="Bullets">
+                <ListIcon />
+              </ToggleGroupItem>
+            </Tip>
+            <Tip label="Numbers">
+              <ToggleGroupItem value="numbers" aria-label="Numbers">
+                <ListOrderedIcon />
+              </ToggleGroupItem>
+            </Tip>
+          </ToggleGroup>
+          <div className="flex items-center gap-0.5">
+            <Tip label="Step out  Shift+Tab">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Step out"
+                disabled={!lists || !editing}
+                onClick={() => onStyle({ indent: -1 })}
+              >
+                <ListIndentDecreaseIcon />
+              </Button>
+            </Tip>
+            <Tip label="Step in  Tab">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Step in"
+                disabled={!lists || !editing}
+                onClick={() => onStyle({ indent: 1 })}
+              >
+                <ListIndentIncreaseIcon />
+              </Button>
+            </Tip>
+          </div>
+        </div>
+        {text.paragraph === null ? (
+          sizing
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
+            <NumberField
+              label="Space between paragraphs"
+              prefix="Space"
+              value={text.paragraph}
+              least={0}
+              most={400}
+              onCommit={(paragraph, tag) => onStyle({ paragraph }, tag)}
+            />
+            {sizing}
+          </div>
+        )}
+      </PanelSection>
+    </>
+  );
+}
+
+/** The font: the theme's two first, then each offered family, each drawn in its own face. */
+function FontField({
+  font,
+  themeFonts,
+  onStyle,
+}: Pick<SlideDesignProps, "themeFonts" | "onStyle"> & {
+  readonly font: NonNullable<SlideSelection["text"]>["font"];
+}) {
+  const value =
+    font.theme === "heading" ? THEME_HEADING : font.theme === "body" ? THEME_BODY : font.family;
+  const families = [
+    ...(themeFonts === null ? [] : [themeFonts.heading, themeFonts.body]),
+    ...SLIDE_FONTS.map((one) => one.family),
+  ];
+  return (
+    <Select
+      value={value}
+      onOpenChange={(open) => {
+        if (open) previewFonts(families);
+      }}
+      onValueChange={(next) => {
+        if (next === value || typeof next !== "string") return;
+        if (
+          next === THEME_HEADING ||
+          next === THEME_BODY ||
+          SLIDE_FONTS.some((one) => one.family === next)
+        ) {
+          onStyle({ font: next });
+        }
+      }}
+    >
+      <SelectTrigger size="xs" aria-label="Font">
+        <SelectValue>
+          {font.family === "" ? "Font" : font.family}
+          {font.theme === null ? null : (
+            <span className="text-muted-foreground">
+              {font.theme === "heading" ? " · Theme heading" : " · Theme body"}
+            </span>
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {themeFonts === null ? null : (
+          <SelectGroup>
+            <SelectGroupLabel>Theme</SelectGroupLabel>
+            <SelectItem value={THEME_HEADING}>
+              <FontName family={themeFonts.heading} note="Heading" />
+            </SelectItem>
+            <SelectItem value={THEME_BODY}>
+              <FontName family={themeFonts.body} note="Body" />
+            </SelectItem>
+          </SelectGroup>
+        )}
+        {SLIDE_FONT_GROUPS.map((group) => (
+          <SelectGroup key={group}>
+            <SelectGroupLabel>{GROUP_NAMES[group] ?? group}</SelectGroupLabel>
+            {SLIDE_FONTS.filter((one) => one.group === group).map((one) => (
+              <SelectItem key={one.family} value={one.family}>
+                <FontName family={one.family} />
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+function FontName({ family, note }: { readonly family: string; readonly note?: string }) {
+  return (
+    <span className="flex items-baseline justify-between gap-3">
+      <span style={{ fontFamily: `"${family}",system-ui,sans-serif` }}>{family}</span>
+      {note === undefined ? null : <span className="text-xs text-muted-foreground">{note}</span>}
+    </span>
+  );
+}
+
+/** Link: an address for the selected words, or the whole text; Ctrl+K opens it too. */
+function LinkField({
+  link,
+  linkAsked,
+  onStyle,
+}: Pick<SlideDesignProps, "linkAsked" | "onStyle"> & {
+  readonly link: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(linkAsked);
+  const [draft, setDraft] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const show = (next: boolean) => {
+    setOpen(next);
+    if (next) {
+      setDraft(link === null ? "" : link.replace(/^mailto:/, ""));
+      setProblem(null);
+    }
+  };
+  if (asked !== linkAsked) {
+    setAsked(linkAsked);
+    show(true);
+  }
+  const apply = () => {
+    const address = slideLinkAddress(draft);
+    if (address === null) {
+      setProblem("Type a web address, such as example.com, or an email address.");
+      return;
+    }
+    setOpen(false);
+    onStyle({ link: address });
+  };
+  return (
+    <Popover open={open} onOpenChange={show}>
+      <Tip label="Link  Ctrl+K">
+        <PopoverTrigger
+          render={<Toggle size="xs" variant="ghost" aria-label="Link" pressed={link !== null} />}
+        >
+          <LinkIcon />
+        </PopoverTrigger>
+      </Tip>
+      <PopoverPopup padding="compact" align="end">
+        <form
+          className="flex w-64 flex-col gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply();
+          }}
+        >
+          <p className="text-xs font-medium text-muted-foreground">Link</p>
+          <Input
+            nativeInput
+            size="compact"
+            aria-label="Link address"
+            placeholder="example.com"
+            autoFocus
+            value={draft}
+            aria-invalid={problem !== null}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          {problem === null ? null : (
+            <p className="text-xs text-destructive-foreground">{problem}</p>
+          )}
+          <div className="flex justify-end gap-1.5">
+            {link === null ? null : (
+              <Button
+                size="compact"
+                variant="ghost"
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onStyle({ link: "" });
+                }}
+              >
+                <Link2OffIcon />
+                Remove link
+              </Button>
+            )}
+            <Button size="compact" type="submit" disabled={draft.trim() === ""}>
+              {link === null ? "Add link" : "Save"}
+            </Button>
+          </div>
+        </form>
+      </PopoverPopup>
+    </Popover>
   );
 }
 

@@ -690,6 +690,32 @@ const CLOUD_MODEL = { driver: null, name: "Cloud board" } as const;
 /** The name a view from the view link carries: it is nobody on the board. */
 export const VIEWER_NAME = "Viewer";
 
+const shownBoards = new WeakMap<RoomBoard, RoomBoard>();
+
+/**
+ * The board as browsers get it: each artifact's replaced version without its body. Restoring it
+ * happens here, and the board goes to everyone with each change, so that body stays here.
+ */
+export function boardShown(board: RoomBoard): RoomBoard {
+  const known = shownBoards.get(board);
+  if (known !== undefined) return known;
+  const shown = board.notes.some((note) => (note.artifact?.previous?.body ?? "") !== "")
+    ? {
+        ...board,
+        notes: board.notes.map((note) =>
+          note.artifact?.previous === undefined || note.artifact.previous.body === ""
+            ? note
+            : {
+                ...note,
+                artifact: { ...note.artifact, previous: { ...note.artifact.previous, body: "" } },
+              },
+        ),
+      }
+    : board;
+  shownBoards.set(board, shown);
+  return shown;
+}
+
 /**
  * The board as `guest` sees it, or as someone looking on from the view link (`null`). Whoever can
  * only look gets no way to bring an agent; whoever can edit gets the links to hand on.
@@ -728,7 +754,7 @@ export function viewFor(
     expiresAt: FAR_EXPIRY,
     messages: [],
     turns: room.turns ?? [],
-    ...(room.board === undefined ? {} : { board: room.board }),
+    ...(room.board === undefined ? {} : { board: boardShown(room.board) }),
     cloud: true,
     ...(edits ? { machines: true } : { viewOnly: true }),
     ...(room.maker === undefined ? {} : { maker: room.maker }),

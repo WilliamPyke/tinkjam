@@ -128,7 +128,7 @@ describe("storing and serving", () => {
       joined.set(chunk, at);
       at += chunk.byteLength;
     }
-    expect(Buffer.compare(joined, bytes)).toBe(0);
+    expect(joined.every((byte, index) => byte === bytes[index])).toBe(true);
   });
 
   it("answers only as an image that can run nothing", () => {

@@ -12,6 +12,7 @@ import {
 import { RoomBoardContextCard } from "./composerContext.ts";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
+  ROOM_DECK_TOO_LONG,
   RoomArtifactRead,
   RoomBoardNote,
   RoomCodeDiffSummary,
@@ -220,6 +221,7 @@ const SHARED_THREAD_JOIN_MESSAGES = {
   too_fast: "The room was asked too often. Try again in a minute.",
   thread_unavailable:
     "This thread cannot go on the board. It may be archived or deleted, or in a room already.",
+  deck_too_long: ROOM_DECK_TOO_LONG,
 } as const;
 
 export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinError>()(
@@ -236,6 +238,7 @@ export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinEr
       "room_ended",
       "too_fast",
       "thread_unavailable",
+      "deck_too_long",
     ]),
   },
 ) {
