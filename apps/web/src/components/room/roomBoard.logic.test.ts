@@ -59,6 +59,7 @@ import {
   boardArtifactAuthor,
   boardArtifactVersionNote,
   boardArtifactViewSource,
+  boardDrawnLineEnds,
   boardCommentAgentAuthor,
   boardCommentAskBoxes,
   boardCommentPromptCard,
@@ -2905,6 +2906,14 @@ describe("boardPromptContext", () => {
     ]);
     // A box the section has no line to is offered none of it.
     expect(boardPromptContext(tray, people, [], "other").cards).toEqual([]);
+    // A line drawn from a box out to a section or a note is stored going in, so it carries them.
+    expect(boardDrawnLineEnds(tray, "note:other", "note:tray")).toEqual({
+      from: "note:tray",
+      to: "note:other",
+    });
+    expect(boardDrawnLineEnds(tray, "note:other", "note:out").to).toBe("note:other");
+    expect(boardDrawnLineEnds(tray, "note:out", "note:tray").to).toBe("note:tray");
+    expect(boardDrawnLineEnds(tray, "note:other", "note:box").to).toBe("note:box");
     // Only the cards a prompt took read as sent; one moved in since goes, one moved out is gone.
     const sent = roomBoardWithCardsSent(tray, "box", undefined, ["note:in1"], sentAt);
     const moved: RoomBoard = {

@@ -3115,6 +3115,29 @@ export function boardArtifactViewSource(
   return (shown.find((note) => note === pickedSource) ?? shown[0])?.id ?? null;
 }
 
+/**
+ * The ends a line drawn from `from` to `to` is stored with. A prompt carries cards along lines
+ * into its box, so one drawn from a box out to a note, task, link or section goes in the other way
+ * round. A line from a box means something of its own only into an artifact or a code window.
+ */
+export function boardDrawnLineEnds(
+  board: RoomBoard,
+  from: string,
+  to: string,
+): { readonly from: string; readonly to: string } {
+  const target = roomBoardNoteOfRef(board, to);
+  const carried =
+    target !== undefined &&
+    target.pinnedTo === undefined &&
+    (target.section === true ||
+      target.kind === undefined ||
+      target.kind === "task" ||
+      target.kind === "link");
+  return carried && roomBoxIdOfRef(board, from) !== undefined
+    ? { from: to, to: from }
+    : { from, to };
+}
+
 const STATUS_RANK: Readonly<Record<BoardPromptCardStatus, number>> = {
   sent: 0,
   new: 1,

@@ -276,6 +276,7 @@ import {
   boardLineSlots,
   boardLineControlSpot,
   boardLineEnds,
+  boardDrawnLineEnds,
   boardNoteRestorable,
   boardThreadBoxes,
   BOARD_COMMENT_ASK_TEXT,
@@ -5548,7 +5549,8 @@ export function RoomBoard({
     return id;
   };
   /** Draws a line between two cards, unless one is there or the board holds no more. */
-  const addEdge = (from: string, to: string) => {
+  const addEdge = (start: string, end: string) => {
+    const { from, to } = boardDrawnLineEnds(shown, start, end);
     if (to === from || edges.length >= ROOM_BOARD_MAX_EDGES) return;
     if (edges.some((edge) => edge.from === from && edge.to === to)) return;
     putEdge(from, to, lastBoardLineShape(lineBoard));
