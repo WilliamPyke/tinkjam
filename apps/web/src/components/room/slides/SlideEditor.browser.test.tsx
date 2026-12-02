@@ -56,6 +56,19 @@ const editor = (props: Partial<SlideEditorProps>) => (
   />
 );
 
+/** The board's undo for the deck's slides: each change is a step, which goes back and forth. */
+const boardSteps = () => {
+  let made = 0;
+  return {
+    mark: (change: () => void) => {
+      change();
+      made += 1;
+      return `step-${made}`;
+    },
+    travel: vi.fn((_mark: string, _direction: "undo" | "redo") => true),
+  };
+};
+
 const slideFrame = () => page.getByTitle("Slide", { exact: true }).last();
 
 /** Clicks the middle of the slide until its frame has loaded and the title is selected. */
@@ -1906,16 +1919,40 @@ describe("SlideEditor rail", () => {
     expect(rail.querySelectorAll("iframe").length).toBeLessThan(30);
   });
 
+  it("undoes and redoes a new slide in order with an edit to the open slide", async () => {
+    const deckSteps = boardSteps();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ deckSteps }));
+    await selectTitle();
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    const redo = page.getByRole("button", { name: "Redo", exact: true });
+    await expect.element(undo).toBeEnabled();
+    await userEvent.click(page.getByRole("button", { name: "New slide", exact: true }));
+    await userEvent.click(undo);
+    expect(deckSteps.travel).toHaveBeenLastCalledWith("step-1", "undo");
+    await userEvent.click(undo);
+    expect(deckSteps.travel).toHaveBeenCalledOnce();
+    await expect.element(undo).toBeDisabled();
+    // Redo does again what was undone last first: the edit, then the new slide.
+    await userEvent.click(redo);
+    expect(deckSteps.travel).toHaveBeenCalledOnce();
+    await userEvent.click(redo);
+    expect(deckSteps.travel).toHaveBeenLastCalledWith("step-1", "redo");
+    await expect.element(redo).toBeDisabled();
+  });
+
   it("picks slides with Shift-click and deletes them as one step Undo brings back, then duplicates them", async () => {
     const slides = [...deck, { id: "three", body: newBoardSlide("Three"), removable: true }];
-    const bringBack = vi.fn(() => true);
-    const onRemove = vi.fn((_ids: ReadonlyArray<string>) => bringBack);
+    const onRemove = vi.fn();
     const onAddSlides = vi.fn((_after: string, _pages: ReadonlyArray<string>) => ({
       added: ["n1", "n2"],
       why: null,
     }));
+    const deckSteps = boardSteps();
     await using _desktop = await desktop();
-    await using _screen = await render(editor({ slides, onRemove, onAddSlides }));
+    await using _screen = await render(editor({ slides, onRemove, onAddSlides, deckSteps }));
     await userEvent.click(page.getByRole("button", { name: "Slide 2", exact: true }), {
       modifiers: ["Shift"],
     });
@@ -1925,9 +1962,10 @@ describe("SlideEditor rail", () => {
     await userEvent.click(asked.getByRole("button", { name: "Delete" }));
     expect(onRemove).toHaveBeenCalledWith(["one", "two"]);
     await userEvent.click(page.getByRole("button", { name: "Undo", exact: true }));
-    expect(bringBack).toHaveBeenCalledOnce();
+    expect(deckSteps.travel).toHaveBeenLastCalledWith("step-1", "undo");
     await userEvent.click(page.getByRole("button", { name: "Redo", exact: true }));
-    expect(onRemove).toHaveBeenCalledTimes(2);
+    expect(deckSteps.travel).toHaveBeenLastCalledWith("step-1", "redo");
+    expect(onRemove).toHaveBeenCalledOnce();
     await userEvent.click(page.getByRole("button", { name: "Slide 1 actions" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Duplicate 2 slides" }));
     expect(onAddSlides).toHaveBeenCalledWith("two", [FILLED, deck[1]!.body]);

@@ -1547,6 +1547,8 @@ export function RoomBoard({
   // How each card held now looked before the drag or the typing began, for undo.
   const gestureFrom = useRef(new Map<string, BoardValue>());
   const batch = useRef<Array<BoardStep> | null>(null);
+  // The slide editor's name for the change being made, which the next entry carries.
+  const marking = useRef<string | null>(null);
   const deletedSlideBodies = useRef(new Map<string, string>());
   // Pages pasted here, which undo can take off and redo write again, as slides.
   const pastedPages = useRef(new Set<string>());
@@ -2490,11 +2492,16 @@ export function RoomBoard({
     if (batch.current === null) {
       const steps: Array<BoardStep> = [];
       const seen = boardAgentTurnsSeen(shown);
+      const mark = marking.current;
       batch.current = steps;
       queueMicrotask(() => {
         batch.current = null;
         setHistory((current) => ({
-          undo: boardHistoryRemember(current.undo, { steps, seen }),
+          undo: boardHistoryRemember(current.undo, {
+            steps,
+            seen,
+            ...(mark === null ? {} : { mark }),
+          }),
           redo: [],
         }));
       });
@@ -2825,30 +2832,37 @@ export function RoomBoard({
       }
     },
   );
-  const travel = (direction: "undo" | "redo") => {
-    if (!canEdit) return;
-    // An undo pressed while arrow-key nudges are still settling takes the nudge back, not an
-    // older step: the nudge never reached the room, so it is simply as if it never happened.
-    if (direction === "undo" && nudgeTimer.current !== null) {
-      clearTimeout(nudgeTimer.current);
-      nudgeTimer.current = null;
-      nudged.current.clear();
-      cancelGesture();
-      return;
-    }
+  /**
+   * Takes the newest step back or does it again. With `mark`, only the slide editor's step of that
+   * name, and only while it is the newest: answers whether it went.
+   */
+  const travel = (direction: "undo" | "redo", mark?: string): boolean => {
+    if (!canEdit) return false;
     const stack = direction === "undo" ? history.undo : history.redo;
-    const newer =
-      direction === "undo" ? boardAgentTurnToUndo(shown, viewer, stack.at(-1)) : undefined;
-    if (newer !== undefined) {
-      undoAgentTurn(newer, true);
-      setHistory((current) => ({
-        ...current,
-        redo: boardHistoryWith(current.redo, { turnId: newer.id, seen: newer.at }),
-      }));
-      return;
+    if (mark === undefined) {
+      // An undo pressed while arrow-key nudges are still settling takes the nudge back, not an
+      // older step: the nudge never reached the room, so it is simply as if it never happened.
+      if (direction === "undo" && nudgeTimer.current !== null) {
+        clearTimeout(nudgeTimer.current);
+        nudgeTimer.current = null;
+        nudged.current.clear();
+        cancelGesture();
+        return true;
+      }
+      const newer =
+        direction === "undo" ? boardAgentTurnToUndo(shown, viewer, stack.at(-1)) : undefined;
+      if (newer !== undefined) {
+        undoAgentTurn(newer, true);
+        setHistory((current) => ({
+          ...current,
+          redo: boardHistoryWith(current.redo, { turnId: newer.id, seen: newer.at }),
+        }));
+        return true;
+      }
     }
     const item = stack.at(-1);
-    if (item === undefined) return;
+    if (item === undefined) return false;
+    if (mark !== undefined && !("steps" in item && item.mark === mark)) return false;
     const now = { ...item, seen: boardAgentTurnsSeen(shown) };
     if ("turnId" in item) {
       const turn = shown.agentTurns?.find((candidate) => candidate.id === item.turnId);
@@ -2869,14 +2883,14 @@ export function RoomBoard({
           title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
           description: "The board no longer keeps that agent's work.",
         });
-        return;
+        return false;
       }
       undoAgentTurn(turn, direction === "undo");
-      return;
+      return true;
     }
     if ("pages" in item) {
       travelPages(item, now, direction);
-      return;
+      return true;
     }
     const steps = boardEntryWithAttached(
       shown,
@@ -2901,12 +2915,15 @@ export function RoomBoard({
           },
     );
     if (changes === null) {
-      toastManager.add({
-        type: "info",
-        title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
-        description: "Someone changed that card since, so it was left as it is.",
-      });
-      return;
+      // The slide editor says so itself.
+      if (mark === undefined) {
+        toastManager.add({
+          type: "info",
+          title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
+          description: "Someone changed that card since, so it was left as it is.",
+        });
+      }
+      return false;
     }
     // A slide card taken off keeps its page here, so the step taken back the other way can
     // write it again: a card put back on the board comes without its page.
@@ -2944,6 +2961,19 @@ export function RoomBoard({
         void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
       }
     }
+    return true;
+  };
+  /** Makes a change of the slide editor's as one step named for its own Undo; null when none. */
+  const markSlideStep = (change: () => void): string | null => {
+    const mark = randomUUID();
+    const before = batch.current;
+    marking.current = mark;
+    try {
+      change();
+    } finally {
+      marking.current = null;
+    }
+    return batch.current !== null && batch.current !== before ? mark : null;
   };
   // A toast's Undo takes back its own deleting, while it is still the newest step.
   const undoDeletion = useStableCallback((steps: BoardHistoryEntry): boolean => {
@@ -3676,6 +3706,8 @@ export function RoomBoard({
         readonly fromEditor: boolean;
         readonly fromLink?: boolean;
         readonly follow?: boolean;
+        /** The step to start on, going on with a presentation this person's page left. */
+        readonly step?: number;
       })
     | null
   >(null);
@@ -7232,6 +7264,10 @@ export function RoomBoard({
                 setSlideEditor(null);
                 setPresenting({ ...slideOpen(slideId), fromEditor: false, follow: true });
               }}
+              onGoOn={(slideId, step) => {
+                setSlideEditor(null);
+                setPresenting({ ...slideOpen(slideId), fromEditor: false, step });
+              }}
             />
             {following === null ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs">
@@ -9174,12 +9210,15 @@ export function RoomBoard({
               const left = deck.filter((slide) => !slideIds.includes(slide.id));
               const next = left.find((slide) => deck.indexOf(slide) > at) ?? left.at(-1);
               // The editor's Undo brings them back, so the board's deleting toast does not offer it.
-              const steps = removeNotes(slideIds, "quietly");
+              removeNotes(slideIds, "quietly");
               if (next === undefined) setSlideEditor(null);
               else if (slideIds.includes(slideEditor.slideId)) {
                 setSlideEditor({ slideId: next.id, sectionId: slideEditorDeck.sectionId });
               }
-              return steps === undefined ? undefined : () => undoDeletion(steps);
+            }}
+            deckSteps={{
+              mark: markSlideStep,
+              travel: (mark, direction) => travel(direction, mark),
             }}
             onMove={(slideId, toIndex) => moveSlide(slideEditorDeck, slideId, toIndex)}
             onArrange={(order) => moveNotesTo(boardDeckOrderMoves(slideEditorDeck, order))}
@@ -9233,6 +9272,7 @@ export function RoomBoard({
             follow={presenting.follow === true}
             slides={slideDeckNumbered(deckSlides(presentedDeck))}
             slideId={presenting.slideId}
+            step={presenting.step}
             title={presentedDeck.title}
             linkTo={(slideId) =>
               presentLinkFor(slideId, { ...presentLinks, cloud: presentLinks !== undefined })

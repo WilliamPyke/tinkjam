@@ -548,7 +548,11 @@ and not offered once the slide has changed since or its deck was restored:
 - In the slides on the left, Shift-click or Ctrl-click picks several slides, and Ctrl+A picks
   them all. Drag them to move them together, or use a slide's **...** menu to duplicate, skip,
   copy, cut or delete them. Paste (Ctrl+V) puts copied slides after the open slide, in this deck's
-  theme unless they were made by hand. Tinkjam says when some did not fit on the board.
+  theme unless they were made by hand. Tinkjam says when some did not fit on the board. Only
+  whoever added a slide, or the board owner, can delete it; the menu says so under **Delete**.
+- The editor's Undo and Redo (Ctrl+Z, Ctrl+Shift+Z) cover adding, duplicating, deleting, moving and
+  pasting slides as well as changes to a slide, newest first. A deleted slide comes back as it was,
+  with your comments on it. If someone else changed those slides since, Undo skips it and says so.
 - **All slides** (G), below the slides on the left, shows the whole deck as a grid for working with
   many slides at once; double-click a slide to open it. Deleting slides is one step Undo brings
   back.
@@ -692,7 +696,9 @@ If the presenter's connection drops, the presentation waits for them for about a
 following stay on the last slide and see "Ada's connection dropped". They can still vote, ask and
 upvote, and anyone who can change the board can **Take over**. When the presenter's connection
 comes back, their Present carries on by itself, with its votes, questions and drawings, and
-everyone following moves with them again. If they are not back in time, the presentation ends:
+everyone following moves with them again. If the presenter's page was closed or reloaded, the board
+shows them "You were presenting Pitch deck": **Go on** presents again from where they were, with
+everyone still following, and **End** ends it for everyone. If they are not back in time, the presentation ends:
 its votes, questions and drawings are gone, and the presenter can choose **Present again**. A
 connection that keeps dropping gets about five minutes of waiting in all. When your own
 connection drops while you follow, you follow again by yourself, and your vote and questions are

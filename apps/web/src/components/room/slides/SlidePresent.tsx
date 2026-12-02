@@ -179,6 +179,7 @@ export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, Pres
 export function SlidePresent({
   slides,
   slideId,
+  step = 0,
   title,
   timeScale = 1,
   linkTo,
@@ -190,6 +191,8 @@ export function SlidePresent({
   readonly slides: ReadonlyArray<{ readonly id: string; readonly body: string }>;
   /** The slide to start on. One gone from the deck leaves the slide that took its place. */
   readonly slideId: string;
+  /** The step of that slide to start on, as where a presentation this person left had got to. */
+  readonly step?: number | undefined;
   readonly title: string;
   /** Multiplies every motion's duration, and the wait before a slide moves on by itself. */
   readonly timeScale?: number;
@@ -208,7 +211,7 @@ export function SlidePresent({
     (slide) => slides.find((candidate) => candidate.id === slide.id) ?? [],
   );
 
-  const [wanted, setWanted] = useState<PresentAt | null>(() => presentStart(deck, slideId));
+  const [wanted, setWanted] = useState<PresentAt | null>(() => presentStart(deck, slideId, step));
   const [lastIndex, setLastIndex] = useState(0);
   const wantedIndex = wanted === null ? -1 : deck.findIndex((one) => one.id === wanted.slideId);
   if (wantedIndex !== -1 && wantedIndex !== lastIndex) setLastIndex(wantedIndex);

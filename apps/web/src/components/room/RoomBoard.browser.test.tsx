@@ -2042,7 +2042,7 @@ describe("RoomBoard slides", () => {
     artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: "2026-11-30T00:00:00.000Z" },
   });
 
-  it("shows slides as numbered tiles that open in the editor, which adds the next slide after the open one", async () => {
+  it("shows slides as numbered tiles that open in the editor, which adds the next slide after the open one, and undoes and redoes adding it", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
       { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_100, h: 420 } },
@@ -2086,6 +2086,19 @@ describe("RoomBoard slides", () => {
     expect(puts.find((change) => change.noteId === "deck")).toMatchObject({
       size: { w: 1_100, h: 100 + BOARD_SLIDE_CARD_SIZE.h * 2 + 24 + 32 - 40 },
     });
+
+    // The editor's Undo takes the board's step back; its Redo puts the slide back with its page.
+    const added = puts.find((change) => change.kind === "artifact" && change.noteId !== "b");
+    await userEvent.click(page.getByRole("button", { name: "Undo", exact: true }));
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: added?.noteId }),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Redo", exact: true }));
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: "artifact.write", noteId: added?.noteId }),
+      ),
+    );
   });
 
   it("closes a deck gap when a slide card is deleted on the board, one undo bringing it back", async () => {

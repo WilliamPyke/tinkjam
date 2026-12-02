@@ -4315,7 +4315,12 @@ export const boardHistoryWith = <Entry>(
  * did again. `seen` is when the newest agent turn the board had then last changed it.
  */
 export type BoardHistoryItem =
-  | { readonly steps: BoardHistoryEntry; readonly seen: string }
+  | {
+      readonly steps: BoardHistoryEntry;
+      readonly seen: string;
+      /** Names a change the slide editor made, which its own Undo and Redo take back and do again. */
+      readonly mark?: string;
+    }
   | { readonly turnId: string; readonly seen: string }
   | { readonly pages: ReadonlyArray<BoardPageStep>; readonly seen: string };
 
@@ -4346,7 +4351,7 @@ export function boardHistoryPages(
  */
 export function boardHistoryRemember(
   history: ReadonlyArray<BoardHistoryItem>,
-  item: { readonly steps: BoardHistoryEntry; readonly seen: string },
+  item: Extract<BoardHistoryItem, { readonly steps: BoardHistoryEntry }>,
 ): ReadonlyArray<BoardHistoryItem> {
   const last = history.at(-1);
   const added = last !== undefined && "steps" in last && last.steps.length === 1 && last.steps[0];

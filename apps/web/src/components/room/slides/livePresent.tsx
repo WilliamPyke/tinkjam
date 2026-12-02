@@ -306,13 +306,15 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 
 /**
  * "Ada is presenting Pitch deck" for each deck someone else presents, with a way to follow, in
- * the board's own notices. Reads who presents apart from the board, so it alone re-renders.
+ * the board's own notices, and "You were presenting Pitch deck" for one this person's page left
+ * while it waits for them. Reads who presents apart from the board, so it alone re-renders.
  */
 export function PresentingNotices({
   link,
   decks,
   presentingDeckId,
   onFollow,
+  onGoOn,
 }: {
   readonly link: LivePresentLink | undefined;
   readonly decks: ReadonlyArray<{
@@ -323,6 +325,8 @@ export function PresentingNotices({
   /** The deck this person has in Present, which needs no notice. */
   readonly presentingDeckId: string | null;
   readonly onFollow: (slideId: string) => void;
+  /** Presents again a deck this person's page left, from the slide and step it had got to. */
+  readonly onGoOn: (slideId: string, step: number) => void;
 }) {
   if (link === undefined) return null;
   return (
@@ -331,6 +335,7 @@ export function PresentingNotices({
       decks={decks}
       presentingDeckId={presentingDeckId}
       onFollow={onFollow}
+      onGoOn={onGoOn}
     />
   );
 }
@@ -340,14 +345,30 @@ function PresentersNotices({
   decks,
   presentingDeckId,
   onFollow,
+  onGoOn,
 }: Parameters<typeof PresentingNotices>[0] & { readonly link: LivePresentLink }) {
   const presenters = useAtomValue(link.presenters);
   return presenters.flatMap(({ deckId, guestId, away }) => {
     const deck = decks.find((candidate) => deckIdOf(candidate) === deckId);
     const first = deck?.slides[0];
+    if (deckId === presentingDeckId || first === undefined) return [];
+    // This person's page that presented is gone: the presentation waits a while for them.
+    if (guestId === link.me) {
+      return away && link.canPresent
+        ? [
+            <PresentLeftNotice
+              key={deckId}
+              link={link}
+              deckId={deckId}
+              title={deck?.title ?? ""}
+              slideIds={deck?.slides.map((slide) => slide.id) ?? []}
+              onGoOn={onGoOn}
+            />,
+          ]
+        : [];
+    }
     // A presenter whose page is gone may be back in a moment; until then there is nothing to follow.
-    if (guestId === link.me || deckId === presentingDeckId || first === undefined || away)
-      return [];
+    if (away) return [];
     return [
       <BoardFloat key={deckId} className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-presenting>
         {link.nameOf(guestId)} is presenting {deck?.title}
@@ -357,4 +378,50 @@ function PresentersNotices({
       </BoardFloat>,
     ];
   });
+}
+
+/**
+ * "You were presenting Pitch deck", for a presentation this person's page left: going on takes it
+ * back where it was, with everyone following; ending it tells them it ended.
+ */
+function PresentLeftNotice({
+  link,
+  deckId,
+  title,
+  slideIds,
+  onGoOn,
+}: {
+  readonly link: LivePresentLink;
+  readonly deckId: string;
+  readonly title: string;
+  readonly slideIds: ReadonlyArray<string>;
+  readonly onGoOn: (slideId: string, step: number) => void;
+}) {
+  const { presenting, stream } = useAtomValue(link.presenting);
+  const show = presenting.find((one) => one.deckId === deckId);
+  const first = slideIds[0];
+  if (show === undefined || first === undefined) return null;
+  const there = slideIds.includes(show.slideId);
+  return (
+    <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-presenting>
+      You were presenting {title}
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => onGoOn(there ? show.slideId : first, there ? show.step : 0)}
+      >
+        Go on
+      </Button>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={stream === null}
+        onClick={() => {
+          if (stream !== null) void link.send({ type: "stop", deckId, stream });
+        }}
+      >
+        End
+      </Button>
+    </BoardFloat>
+  );
 }

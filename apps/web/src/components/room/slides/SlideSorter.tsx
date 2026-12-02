@@ -15,11 +15,12 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import { boardSlideTitle } from "../boardSlide.logic";
+import { WhyNot } from "../RoomBoardWhy";
 import { RailPeople, type SlideEditLive } from "./liveEditing";
 import { slideSkipped } from "./slidePresent.logic";
 import { Tip } from "./SlideFields";
 import { SLIDE_GRID_THUMB_WIDTH, SlideGrid } from "./SlideGrid";
-import { type SlideRailSet, slidePickHow } from "./SlideRail";
+import { slideDeleteBlocked, type SlideRailSet, slidePickHow } from "./SlideRail";
 import { SlideCommentCount } from "./SlideComments";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
@@ -85,10 +86,12 @@ export function SlideSorter({
   const allSkipped =
     picked.length > 0 &&
     picked.every((id) => slideSkipped(slides.find((slide) => slide.id === id)?.body ?? ""));
-  const removable =
-    picked.length < slides.length &&
-    slides.some((slide) => picked.includes(slide.id) && slide.removable);
   const count = picked.length;
+  const blocked = slideDeleteBlocked(
+    count,
+    slides.length,
+    slides.some((slide) => picked.includes(slide.id) && slide.removable),
+  );
   return (
     <div
       role="region"
@@ -140,17 +143,29 @@ export function SlideSorter({
               <ClipboardPasteIcon />
             </Button>
           </Tip>
-          <Tip label="Delete  Del">
-            <Button
-              size="icon-sm"
-              variant="ghost-destructive"
-              aria-label={count > 1 ? `Delete ${count} slides` : "Delete slide"}
-              disabled={!removable}
-              onClick={() => onRemove(first)}
-            >
-              <Trash2Icon />
-            </Button>
-          </Tip>
+          {blocked === null ? (
+            <Tip label="Delete  Del">
+              <Button
+                size="icon-sm"
+                variant="ghost-destructive"
+                aria-label={count > 1 ? `Delete ${count} slides` : "Delete slide"}
+                onClick={() => onRemove(first)}
+              >
+                <Trash2Icon />
+              </Button>
+            </Tip>
+          ) : (
+            <WhyNot reason={blocked}>
+              <Button
+                size="icon-sm"
+                variant="ghost-destructive"
+                aria-label={count > 1 ? `Delete ${count} slides` : "Delete slide"}
+                disabled
+              >
+                <Trash2Icon />
+              </Button>
+            </WhyNot>
+          )}
           <span aria-hidden className="mx-1 h-5 w-px bg-border" />
           <Button size="sm" variant="outline" onClick={onClose}>
             <XIcon />

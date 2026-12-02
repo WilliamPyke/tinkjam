@@ -21,6 +21,14 @@ const STRIP_THUMB_WIDTH = 96;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
 
+/** Why `count` slides of a deck of `total` cannot be deleted, or null when they can. */
+export const slideDeleteBlocked = (count: number, total: number, anyRemovable: boolean) =>
+  count >= total
+    ? "A deck keeps at least one slide."
+    : anyRemovable
+      ? null
+      : `Only whoever added ${count === 1 ? "it" : "them"}, or the board owner, can delete ${count === 1 ? "it" : "them"}.`;
+
 /** How a click picks slides: Shift picks a run, Ctrl or Cmd adds one or takes it away. */
 export const slidePickHow = (event: {
   readonly shiftKey: boolean;
@@ -111,6 +119,7 @@ export function SlideRail({
           const isPicked = picked.length > 1 && picked.includes(slide.id);
           const count = many(slide.id) ? picked.length : 1;
           const several = count > 1 ? ` ${count} slides` : "";
+          const blocked = slideDeleteBlocked(count, slides.length, count > 1 || slide.removable);
           return (
             <li
               key={slide.id}
@@ -227,14 +236,18 @@ export function SlideRail({
                     <MenuSeparator />
                     <MenuItem
                       variant="destructive"
-                      disabled={count >= slides.length || (count === 1 && !slide.removable)}
+                      disabled={blocked !== null}
+                      aria-describedby={blocked === null ? undefined : `slide-delete-why-${index}`}
                       onClick={() => onRemove(slide.id)}
                     >
                       Delete{several}
                     </MenuItem>
-                    {slide.removable || count > 1 ? null : (
-                      <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
-                        Only whoever added it, or the board owner, can delete it.
+                    {blocked === null ? null : (
+                      <p
+                        id={`slide-delete-why-${index}`}
+                        className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground"
+                      >
+                        {blocked}
                       </p>
                     )}
                   </MenuPopup>

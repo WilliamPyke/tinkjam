@@ -223,12 +223,23 @@ export interface SlideEditorProps {
   readonly onWrite: (slideId: string, body: string, against?: number) => Promise<unknown> | void;
   /** Adds a new slide with this page after `afterSlideId`; the board answers by adding it to `slides`. */
   readonly onAdd: (afterSlideId: string, body: string) => void;
-  /** Deletes slides together; answers a way to bring them back, true when it could. */
-  readonly onRemove: (slideIds: ReadonlyArray<string>) => (() => boolean) | undefined;
+  /** Deletes slides together. */
+  readonly onRemove: (slideIds: ReadonlyArray<string>) => void;
   /** Moves a slide to this index in the deck. */
   readonly onMove: (slideId: string, toIndex: number) => void;
   /** Puts these slides of the deck in this order, in the places they hold. */
   readonly onArrange?: ((order: ReadonlyArray<string>) => void) | undefined;
+  /**
+   * The board's own undo for adding, deleting and moving the deck's slides: `mark` makes a change
+   * as one named step (null when it made none), which `travel` takes back or does again while it
+   * is still the board's newest. Absent: those changes cannot be undone here.
+   */
+  readonly deckSteps?:
+    | {
+        readonly mark: (change: () => void) => string | null;
+        readonly travel: (mark: string, direction: "undo" | "redo") => boolean;
+      }
+    | undefined;
   /** Adds slides with these pages after `afterSlideId`, as many as the board has room for. */
   readonly onAddSlides?:
     | ((afterSlideId: string, pages: ReadonlyArray<string>) => SlidesAdded)
@@ -282,9 +293,14 @@ const TABLE_MENU = [
   { op: "remove-column", label: "Delete column" },
 ] as const;
 
+/** A page undo or redo puts back, and when it was kept, to order it among the deck's steps. */
+interface Kept {
+  readonly body: string;
+  readonly at: number;
+}
 interface History {
-  readonly past: ReadonlyArray<string>;
-  readonly future: ReadonlyArray<string>;
+  readonly past: ReadonlyArray<Kept>;
+  readonly future: ReadonlyArray<Kept>;
 }
 const NO_HISTORY: History = { past: [], future: [] };
 const NO_COLORS: ReturnType<typeof slideThemeColors> = [];
@@ -294,18 +310,23 @@ interface Owed {
   readonly body: string;
 }
 
-/** Slides deleted in the editor, as the last step to undo. */
+/** A change to the deck's slides, named on the board's history, which undoes it. */
 interface DeckStep {
-  readonly ids: ReadonlyArray<string>;
-  readonly undo: () => boolean;
-  readonly undone: boolean;
+  readonly mark: string;
+  readonly at: number;
 }
+interface DeckSteps {
+  readonly undo: ReadonlyArray<DeckStep>;
+  readonly redo: ReadonlyArray<DeckStep>;
+}
+const NO_DECK_STEPS: DeckSteps = { undo: [], redo: [] };
 
 /** The last deck-wide look change: each changed slide's look before it, and the one chosen. */
 interface ThemeStep {
   readonly before: ReadonlyMap<string, SlideLook>;
   readonly to: SlideLook;
   readonly undone: boolean;
+  readonly at: number;
   /** Changes made in one sitting of the same panel, undone as one. */
   readonly session?: string | null;
 }
@@ -384,6 +405,7 @@ export function SlideEditor({
   onRemove,
   onMove,
   onArrange,
+  deckSteps,
   onAddSlides,
   onPresent,
   onExport,
@@ -451,8 +473,11 @@ export function SlideEditor({
   const [relayout, setRelayout] = useState(false);
   const [themeStep, setThemeStep] = useState<ThemeStep | null>(null);
   const themeStepRef = useRef<ThemeStep | null>(null);
-  const [deckStep, setDeckStep] = useState<DeckStep | null>(null);
-  const deckStepRef = useRef<DeckStep | null>(null);
+  const [deckStepsNow, setDeckSteps] = useState<DeckSteps>(NO_DECK_STEPS);
+  const deckStepsRef = useRef<DeckSteps>(NO_DECK_STEPS);
+  // Orders the slide's own steps, the deck's and the look's, so Undo always takes the newest.
+  const clockRef = useRef(0);
+  const tick = () => ++clockRef.current;
   // Pages written here to slides that are not open, until the board's copy catches up.
   const wroteRef = useRef<ReadonlyMap<string, { readonly over: string; readonly body: string }>>(
     new Map(),
@@ -616,19 +641,27 @@ export function SlideEditor({
     if (document.visibilityState === "hidden") flush();
     else saveTimer().owed();
   };
-  const setDeckStepTo = (next: DeckStep | null) => {
-    deckStepRef.current = next;
-    setDeckStep(next);
+  const setDeckStepsTo = (next: DeckSteps) => {
+    deckStepsRef.current = next;
+    setDeckSteps(next);
   };
   const setThemeStepTo = (next: ThemeStep | null) => {
     themeStepRef.current = next;
     setThemeStep(next);
-    if (next !== null && deckStepRef.current !== null) setDeckStepTo(null);
+  };
+  /** A new look for the deck: nothing undone before it can be done again. */
+  const newThemeStep = (next: ThemeStep | null) => {
+    setThemeStepTo(next);
+    if (next !== null && deckStepsRef.current.redo.length > 0) {
+      setDeckStepsTo({ ...deckStepsRef.current, redo: [] });
+    }
   };
   const change = (next: string, remember: boolean, tag: string | null = null) => {
     const id = stage.slideId;
     if (remember && themeStepRef.current !== null) setThemeStepTo(null);
-    if (remember && deckStepRef.current !== null) setDeckStepTo(null);
+    if (remember && deckStepsRef.current.redo.length > 0) {
+      setDeckStepsTo({ ...deckStepsRef.current, redo: [] });
+    }
     if (baseRef.current?.slideId !== id) baseRef.current = { slideId: id, body: storedNow() };
     if (remember) {
       const now = Date.now();
@@ -642,7 +675,10 @@ export function SlideEditor({
       lastTagRef.current = tag === null ? null : { tag, at: now, slideId: id };
       if (!joined) {
         const kept = historyRef.current.get(id) ?? NO_HISTORY;
-        setHistoryOf(id, { past: [...kept.past, bodyNow()].slice(-HISTORY_MAX), future: [] });
+        setHistoryOf(id, {
+          past: [...kept.past, { body: bodyNow(), at: tick() }].slice(-HISTORY_MAX),
+          future: [],
+        });
       }
     }
     setWorkingBody({ slideId: id, body: next });
@@ -724,9 +760,9 @@ export function SlideEditor({
       before.set(slide.id, slideLookOf(current));
       const kept = historyRef.current.get(slide.id);
       if (kept !== undefined) {
-        const restyled = (page: string) => {
-          const done = slideWithLook(page, look);
-          return typeof done === "string" ? done : page;
+        const restyled = (page: Kept) => {
+          const done = slideWithLook(page.body, look);
+          return typeof done === "string" ? { ...page, body: done } : page;
         };
         setHistoryOf(slide.id, {
           past: kept.past.map(restyled),
@@ -764,93 +800,137 @@ export function SlideEditor({
     if (session !== null && step !== null && !step.undone && step.session === session) {
       const all = new Map(step.before);
       for (const [id, was] of before) if (!all.has(id)) all.set(id, was);
-      setThemeStepTo({ before: all, to: { ...step.to, ...look }, undone: false, session });
+      setThemeStepTo({ ...step, before: all, to: { ...step.to, ...look } });
       return;
     }
-    setThemeStepTo(before.size === 0 ? null : { before, to: look, undone: false, session });
+    newThemeStep(
+      before.size === 0 ? null : { before, to: look, undone: false, at: tick(), session },
+    );
   };
   const chooseTheme = (themeId: string) => changeLook({ theme: themeId });
   /** The deck's guides changed: every slide keeps them, as one step. */
   const changeGuides = (guides: SlideGuides) => {
     const before = restyleDeck(() => ({ guides }));
-    setThemeStepTo(
-      before.size === 0 ? null : { before, to: { guides }, undone: false, session: null },
+    newThemeStep(
+      before.size === 0
+        ? null
+        : { before, to: { guides }, undone: false, at: tick(), session: null },
     );
   };
   /** Every slide in the deck gets the open slide's background, as one step. */
   const backgroundToAll = () => {
     const background = slideBackgroundOf(bodyNow());
     const before = restyleDeck(() => ({ background }));
-    setThemeStepTo(
-      before.size === 0 ? null : { before, to: { background }, undone: false, session: null },
+    newThemeStep(
+      before.size === 0
+        ? null
+        : { before, to: { background }, undone: false, at: tick(), session: null },
     );
   };
   const furnished = (page: string) => slideFurnished(page, deckBodies());
+  /** Takes a change to the deck's slides back on the board, or does it again. */
+  const travelDeck = (step: DeckStep, direction: "undo" | "redo") => {
+    flush();
+    const steps = deckStepsRef.current;
+    const went = deckSteps?.travel(step.mark, direction) === true;
+    const rest = steps[direction].slice(0, -1);
+    const moved = { mark: step.mark, at: tick() };
+    if (!went) {
+      setDeckStepsTo({ ...steps, [direction]: rest });
+      notify(
+        `That cannot be ${direction === "undo" ? "undone" : "redone"}: the slides changed since.`,
+      );
+    } else if (direction === "undo") setDeckStepsTo({ undo: rest, redo: [...steps.redo, moved] });
+    else setDeckStepsTo({ undo: [...steps.undo, moved], redo: rest });
+  };
+  // Undo takes the newest of the open slide's own steps, the deck's and the look's; Redo the one
+  // undone last.
   const undo = () => {
-    const deleted = deckStepRef.current;
-    if (deleted !== null && !deleted.undone) {
-      if (deleted.undo()) setDeckStepTo({ ...deleted, undone: true });
-      else {
-        setDeckStepTo(null);
-        notify("Those slides cannot come back: the board changed since.");
-      }
-      return;
-    }
+    const deck = deckStepsRef.current.undo.at(-1);
     const step = themeStepRef.current;
-    if (step !== null && !step.undone) {
-      restyleDeck((id) => step.before.get(id));
-      setThemeStepTo({ ...step, undone: true });
-      return;
-    }
+    const theme = step !== null && !step.undone ? step : undefined;
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const previous = kept?.past.at(-1);
+    const newest = Math.max(deck?.at ?? -1, theme?.at ?? -1, previous?.at ?? -1);
+    if (deck !== undefined && deck.at === newest) {
+      travelDeck(deck, "undo");
+      return;
+    }
+    if (theme !== undefined && theme.at === newest) {
+      restyleDeck((slideId) => theme.before.get(slideId));
+      setThemeStepTo({ ...theme, undone: true, at: tick() });
+      return;
+    }
     if (kept === undefined || previous === undefined) return;
     lastTagRef.current = null;
-    setHistoryOf(id, { past: kept.past.slice(0, -1), future: [...kept.future, bodyNow()] });
-    show(previous);
-    change(previous, false);
+    setHistoryOf(id, {
+      past: kept.past.slice(0, -1),
+      future: [...kept.future, { body: bodyNow(), at: tick() }],
+    });
+    show(previous.body);
+    change(previous.body, false);
   };
-  // The theme change was the latest step: Redo brings the slide's own steps back first.
   const redo = () => {
+    const deck = deckStepsRef.current.redo.at(-1);
     const step = themeStepRef.current;
+    const theme = step !== null && step.undone ? step : undefined;
     const id = stage.slideId;
     const kept = historyRef.current.get(id);
     const next = kept?.future.at(-1);
-    const deleted = deckStepRef.current;
-    if ((kept === undefined || next === undefined) && deleted?.undone === true) {
-      flush();
-      const again = onRemove(deleted.ids);
-      setDeckStepTo(again === undefined ? null : { ids: deleted.ids, undo: again, undone: false });
+    const newest = Math.max(deck?.at ?? -1, theme?.at ?? -1, next?.at ?? -1);
+    if (deck !== undefined && deck.at === newest) {
+      travelDeck(deck, "redo");
       return;
     }
-    if (kept === undefined || next === undefined) {
-      if (step === null || !step.undone) return;
-      restyleDeck((slideId) => (step.before.has(slideId) ? step.to : undefined));
-      setThemeStepTo({ ...step, undone: false });
+    if (theme !== undefined && theme.at === newest) {
+      restyleDeck((slideId) => (theme.before.has(slideId) ? theme.to : undefined));
+      setThemeStepTo({ ...theme, undone: false, at: tick() });
       return;
     }
+    if (kept === undefined || next === undefined) return;
     lastTagRef.current = null;
-    setHistoryOf(id, { past: [...kept.past, bodyNow()], future: kept.future.slice(0, -1) });
-    show(next);
-    change(next, false);
+    setHistoryOf(id, {
+      past: [...kept.past, { body: bodyNow(), at: tick() }],
+      future: kept.future.slice(0, -1),
+    });
+    show(next.body);
+    change(next.body, false);
   };
   const open = useStableCallback((id: string) => {
     flush();
     if (id !== slideId) onOpen(id);
   });
-  // Another change to the deck's order or slides: deleted slides are no longer the step to undo.
-  const deckChanged = () => {
-    if (deckStepRef.current !== null) setDeckStepTo(null);
+  /**
+   * Changes the deck's slides as one step Undo takes back, newest of all: nothing undone before it
+   * can be done again. Answers whether it is a step.
+   */
+  const deckStep = (made: () => void) => {
+    if (deckSteps === undefined) {
+      made();
+      return false;
+    }
+    const mark = deckSteps.mark(made);
+    if (mark === null) return false;
+    lastTagRef.current = null;
+    if (themeStepRef.current?.undone === true) setThemeStepTo(null);
+    const all = new Map(
+      [...historyRef.current].map(([id, kept]) => [id, { past: kept.past, future: [] }] as const),
+    );
+    historyRef.current = all;
+    setHistory(all);
+    setDeckStepsTo({
+      undo: [...deckStepsRef.current.undo, { mark, at: tick() }].slice(-HISTORY_MAX),
+      redo: [],
+    });
+    return true;
   };
-  const moveSlide = (id: string, toIndex: number) => {
-    deckChanged();
-    onMove(id, toIndex);
-  };
+  // Nothing made here before a restore can be undone back.
+  const forgetDeckSteps = () => setDeckStepsTo(NO_DECK_STEPS);
+  const moveSlide = (id: string, toIndex: number) => deckStep(() => onMove(id, toIndex));
   const add = (after: string, page: string) => {
-    deckChanged();
     addingRef.current = slides.map((slide) => slide.id);
-    onAdd(after, page);
+    deckStep(() => onAdd(after, page));
   };
   const duplicate = (id: string) =>
     add(
@@ -891,14 +971,9 @@ export function SlideEditor({
           .find((slide) => !going.includes(slide.id));
       if (neighbour !== undefined) open(neighbour.id);
     } else flush();
-    const bringBack = onRemove(going);
-    if (bringBack !== undefined) {
-      setThemeStepTo(null);
-      setDeckStepTo({ ids: going, undo: bringBack, undone: false });
-    }
+    const undoable = deckStep(() => onRemove(going));
     const count = going.length === 1 ? "Slide" : `${going.length} slides`;
-    const back =
-      bringBack === undefined ? "" : ` Undo brings ${going.length === 1 ? "it" : "them"} back.`;
+    const back = undoable ? ` Undo brings ${going.length === 1 ? "it" : "them"} back.` : "";
     const stayed =
       others === 0
         ? ""
@@ -921,19 +996,16 @@ export function SlideEditor({
     openId: slideId,
     pageOf: (id) => (id === slideId ? body : (slides.find((slide) => slide.id === id)?.body ?? "")),
     open,
-    onArrange:
-      onArrange === undefined
-        ? undefined
-        : (order) => {
-            deckChanged();
-            onArrange(order);
-          },
+    onArrange: onArrange === undefined ? undefined : (order) => deckStep(() => onArrange(order)),
     onAddSlides:
       onAddSlides === undefined
         ? undefined
         : (after, pages) => {
-            deckChanged();
-            return onAddSlides(after, pages);
+            let added: SlidesAdded = { added: [], why: null };
+            deckStep(() => {
+              added = onAddSlides(after, pages);
+            });
+            return added;
           },
     duplicateOne: duplicate,
     remove: (ids) => removeSlides(ids),
@@ -1184,7 +1256,7 @@ export function SlideEditor({
   });
   // A restored version wins: nothing of this person's from before it stays, or comes back as theirs.
   const restored = useStableCallback(() => {
-    deckChanged();
+    forgetDeckSteps();
     setThemeStepTo(null);
     historyRef.current = new Map();
     setHistory(historyRef.current);
@@ -1281,7 +1353,7 @@ export function SlideEditor({
       owedRef.current = null;
       setSaving(false);
     }
-    deckChanged();
+    forgetDeckSteps();
     setThemeStepTo(null);
     historyRef.current = new Map();
     setHistory(historyRef.current);
@@ -1583,10 +1655,11 @@ export function SlideEditor({
   };
   const kept = history.get(slideId) ?? NO_HISTORY;
   const canUndo =
-    (deckStep !== null && !deckStep.undone) ||
+    deckStepsNow.undo.length > 0 ||
     (themeStep !== null && !themeStep.undone) ||
     kept.past.length > 0;
-  const canRedo = deckStep?.undone === true || themeStep?.undone === true || kept.future.length > 0;
+  const canRedo =
+    deckStepsNow.redo.length > 0 || themeStep?.undone === true || kept.future.length > 0;
   const menuAnchor = {
     getBoundingClientRect: () =>
       DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),

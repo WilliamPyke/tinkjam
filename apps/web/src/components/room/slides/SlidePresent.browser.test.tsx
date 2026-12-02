@@ -388,6 +388,31 @@ describe("SlidePresent", () => {
     expect(calls.following).toHaveBeenCalledWith(true);
   });
 
+  it("takes back this person's own presentation where it was, once their old page is gone", async () => {
+    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    const slides = [
+      { id: "a", body: slide("A") },
+      { id: "b", body: slide("B", "", TWO_STEPS) },
+    ];
+    const left = { ...ada("b", 1), guestId: GuestId.make("me"), away: true as const };
+    await using _screen = await render(
+      <SlidePresent
+        slides={slides}
+        slideId="b"
+        step={1}
+        title="Pitch"
+        timeScale={0}
+        live={liveWith(left, calls)}
+        onShow={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await vi.waitFor(() =>
+      expect(calls.present).toHaveBeenLastCalledWith({ slideId: "b", step: 1 }, null, false),
+    );
+    expect(calls.following).not.toHaveBeenCalled();
+  });
+
   it("plays a slide's steps, then moves to the next slide, which moves on by itself", async () => {
     using pages = listen();
     const shown = present(
