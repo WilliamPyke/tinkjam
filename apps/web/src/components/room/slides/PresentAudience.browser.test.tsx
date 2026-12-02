@@ -93,6 +93,7 @@ function liveWith(show: RoomPresenting | null, extra: Partial<SlidePresentLive>)
     reaction: null,
     present: async () => "ok" as const,
     stop: () => {},
+    leave: () => {},
     following: () => {},
     react: () => 0,
     ...extra,

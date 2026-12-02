@@ -116,6 +116,8 @@ export interface PresentOutcome {
   readonly draw?: RoomDrawEvent;
   /** A deck whose polls or questions changed, for everyone in Present on it. */
   readonly audience?: AudienceChange;
+  /** The presenting page is going away: its stream ends as if it dropped (`withoutStream`). */
+  readonly left?: true;
 }
 
 const sameShow = (left: Show | undefined, right: Show) =>
@@ -234,6 +236,14 @@ export function presentRequest(
         shows: withoutShows(live, [request.deckId], sent),
         changed: true,
       });
+    }
+    case "leave": {
+      if (!take(sent, `leave:${from.stream}`, FOLLOW_LIMIT, now)) {
+        return Result.fail(roomFailure("too_fast"));
+      }
+      // Only a page presenting now goes: one that is not has nothing waiting on it.
+      const presenting = [...live.shows.values()].some((show) => show.stream === from.stream);
+      return Result.succeed(presenting ? { ...unchanged(), left: true } : unchanged());
     }
     case "follow": {
       if (!take(sent, `follow:${from.stream}`, FOLLOW_LIMIT, now)) {

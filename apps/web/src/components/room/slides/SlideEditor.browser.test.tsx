@@ -1,5 +1,6 @@
 import { GuestId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -11,7 +12,7 @@ import { newBoardSlide } from "../boardSlide.logic";
 import type { LiveEditLink } from "./liveEditing";
 import { SLIDE_CLIP_MIME, slideClipWrite } from "./slideClipboard.logic";
 import { SLIDE_EDIT_MARGIN, SLIDE_WIDTH } from "./slideEdit.logic";
-import { SlideEditor, type SlideEditorProps } from "./SlideEditor";
+import { SlideEditor, type SlideEditorProps, type SlideEditorSlide } from "./SlideEditor";
 import { SLIDE_RESTORED_SINCE } from "./slideHistory.logic";
 import { slideDraftHash, slideDraftKey } from "./slideSave.logic";
 import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
@@ -68,6 +69,84 @@ const boardSteps = () => {
     travel: vi.fn((_mark: string, _direction: "undo" | "redo") => true),
   };
 };
+
+/**
+ * A board that keeps its deck: it takes saves, adds a slide and opens it, and takes the editor's
+ * slide steps back and forth. `seen` hears the deck after each change.
+ */
+function DeckBoard({
+  initial,
+  seen,
+}: {
+  readonly initial: ReadonlyArray<SlideEditorSlide>;
+  readonly seen: (slides: ReadonlyArray<SlideEditorSlide>, open: string) => void;
+}) {
+  const [state, setState] = useState({ slides: initial, open: initial[0]!.id });
+  const now = useRef(state);
+  const added = useRef(new Map<string, ReadonlyArray<string>>());
+  const gone = useRef(new Map<string, { slide: SlideEditorSlide; at: number }>());
+  const set = (next: typeof state) => {
+    now.current = next;
+    setState(next);
+    seen(next.slides, next.open);
+  };
+  const remove = (id: string) => {
+    const at = now.current.slides.findIndex((slide) => slide.id === id);
+    gone.current.set(id, { slide: now.current.slides[at]!, at });
+    set({ ...now.current, slides: now.current.slides.filter((slide) => slide.id !== id) });
+  };
+  const putBack = (id: string) => {
+    const kept = gone.current.get(id)!;
+    set({ ...now.current, slides: now.current.slides.toSpliced(kept.at, 0, kept.slide) });
+  };
+  return (
+    <SlideEditor
+      slides={state.slides}
+      slideId={state.open}
+      title="Launch deck"
+      onOpen={(id) => set({ ...now.current, open: id })}
+      onWrite={(id, body) =>
+        set({
+          ...now.current,
+          slides: now.current.slides.map((slide) => (slide.id === id ? { ...slide, body } : slide)),
+        })
+      }
+      onAdd={(after, body) => {
+        const id = `new-${now.current.slides.length}`;
+        const at = now.current.slides.findIndex((slide) => slide.id === after) + 1;
+        const slide = {
+          id,
+          body: body.replace(/<link rel="stylesheet"[^>]*>/, ""),
+          removable: true,
+        };
+        set({ slides: now.current.slides.toSpliced(at, 0, slide), open: id });
+      }}
+      onRemove={vi.fn()}
+      onMove={vi.fn()}
+      onPresent={vi.fn()}
+      onClose={vi.fn()}
+      deckSteps={{
+        mark: (change) => {
+          const before = now.current.slides.map((slide) => slide.id);
+          change();
+          const mark = `step-${added.current.size + 1}`;
+          added.current.set(
+            mark,
+            now.current.slides.map((slide) => slide.id).filter((id) => !before.includes(id)),
+          );
+          return mark;
+        },
+        travel: (mark, direction) => {
+          for (const id of added.current.get(mark) ?? []) {
+            if (direction === "undo") remove(id);
+            else putBack(id);
+          }
+          return true;
+        },
+      }}
+    />
+  );
+}
 
 const slideFrame = () => page.getByTitle("Slide", { exact: true }).last();
 
@@ -301,15 +380,54 @@ describe("SlideEditor", () => {
     await done();
     const saved = lastSaved(onWrite);
     const at = (name: string) => saved.querySelector(`[data-tj-name="${name}"]`);
-    expect([at("Title")?.textContent, at("Title")?.hasAttribute("data-tj-prompt")]).toEqual([
+    expect([at("Title")?.textContent, at("Title")?.getAttribute("data-tj-prompt")]).toEqual([
       "Our plan",
-      false,
+      "Title",
     ]);
     expect(at("Subtitle")?.textContent).toBe("Ship it");
     expect([at("Label")?.textContent, at("Label")?.getAttribute("data-tj-prompt")]).toEqual([
       "Label",
       "Label",
     ]);
+  });
+
+  it("brings back the hint of a placeholder that was typed over and then emptied", async () => {
+    const onWrite = vi.fn();
+    const plain = slideLayoutPage("title-body", undefined, "plain").replace(
+      /<link rel="stylesheet"[^>]*>/,
+      "",
+    );
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: plain, removable: true }] }),
+    );
+    const title = () => {
+      const saved = lastSaved(onWrite).querySelector('[data-tj-name="Title"]');
+      return [saved?.textContent, saved?.getAttribute("data-tj-prompt")];
+    };
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(400, 215) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("Plan");
+    await userEvent.click(slideFrame(), { position: onFrame(1650, 800) });
+    await done();
+    expect(title()).toEqual(["Plan", "Title"]);
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+    await userEvent.click(slideFrame(), { position: onFrame(1650, 800) });
+    await done();
+    expect(title()).toEqual(["Title", "Title"]);
+
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("Plan{Escape}");
+    await done();
+    expect(title()).toEqual(["Plan", "Title"]);
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}{Escape}");
+    await done();
+    expect(title()).toEqual(["Title", "Title"]);
   });
 
   it("has nothing to undo on a slide after a version is restored", async () => {
@@ -1154,9 +1272,10 @@ describe("SlideEditor", () => {
       "New onboarding, six weeks in",
     );
     expect(saved.querySelector('[data-tj-name="Panel"]')).not.toBeNull();
-    // The title took the slide's words; the parts that took none stay placeholders.
-    expect(saved.querySelector('[data-tj-name="Title"]')?.hasAttribute("data-tj-prompt")).toBe(
-      false,
+    // The title took the slide's words, keeping its hint for when it is emptied; the parts that
+    // took none stay placeholders.
+    expect(saved.querySelector('[data-tj-name="Title"]')?.getAttribute("data-tj-prompt")).toBe(
+      "Section title",
     );
     expect(saved.querySelector('[data-tj-name="Number"]')?.getAttribute("data-tj-prompt")).toBe(
       "01",
@@ -1954,6 +2073,73 @@ describe("SlideEditor rail", () => {
     expect(deckSteps.travel).toHaveBeenCalledOnce();
     await userEvent.click(redo);
     expect(deckSteps.travel).toHaveBeenLastCalledWith("step-1", "redo");
+    await expect.element(redo).toBeDisabled();
+  });
+
+  it("redoes in reverse what Undo took back across a new slide and edits on two slides", async () => {
+    let deck: ReadonlyArray<SlideEditorSlide> = [];
+    let open = "";
+    const titles = () =>
+      deck.map(
+        (slide) =>
+          new DOMParser()
+            .parseFromString(slide.body, "text/html")
+            .querySelector('[data-tj-name="Title"]')?.textContent,
+      );
+    const plain = slideLayoutPage("title-body", undefined, "plain").replace(
+      /<link rel="stylesheet"[^>]*>/,
+      "",
+    );
+    const retitle = async (words: string) => {
+      await vi.waitFor(async () => {
+        await userEvent.click(slideFrame(), { position: onFrame(400, 215) });
+        await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+      });
+      await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+      await userEvent.keyboard(words);
+      await userEvent.click(slideFrame(), { position: onFrame(1650, 800) });
+    };
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      <DeckBoard
+        initial={[{ id: "one", body: plain, removable: true }]}
+        seen={(slides, opened) => {
+          deck = slides;
+          open = opened;
+        }}
+      />,
+    );
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    const redo = page.getByRole("button", { name: "Redo", exact: true });
+    await retitle("Mix A");
+    await userEvent.click(page.getByRole("button", { name: "New slide", exact: true }));
+    await vi.waitFor(() => expect(open).toBe("new-1"));
+    await retitle("Mix B");
+    await done();
+    expect(titles()).toEqual(["Mix A", "Mix B"]);
+
+    // The edit, then the slide: Redo brings the slide back, then its edit.
+    await userEvent.click(undo);
+    await userEvent.click(undo);
+    await vi.waitFor(() => expect(deck.map((slide) => slide.id)).toEqual(["one"]));
+    await userEvent.click(redo);
+    await vi.waitFor(() => expect(titles()).toEqual(["Mix A", "Title"]));
+    await userEvent.click(redo);
+    await done();
+    expect(titles()).toEqual(["Mix A", "Mix B"]);
+    await expect.element(redo).toBeDisabled();
+
+    await userEvent.click(undo);
+    await userEvent.click(undo);
+    await userEvent.click(undo);
+    await done();
+    expect(titles()).toEqual(["Title"]);
+    await expect.element(undo).toBeDisabled();
+    await userEvent.click(redo);
+    await userEvent.click(redo);
+    await userEvent.click(redo);
+    await done();
+    expect([titles(), open]).toEqual([["Mix A", "Mix B"], "new-1"]);
     await expect.element(redo).toBeDisabled();
   });
 

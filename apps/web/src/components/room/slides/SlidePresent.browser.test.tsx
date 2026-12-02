@@ -149,7 +149,7 @@ const ada = (slideId: string, step = 0): RoomPresenting => ({
 /** Present on a board that passes presenting on; `show` is where this deck's presenter is. */
 function liveWith(
   show: RoomPresenting | null,
-  calls: Pick<SlidePresentLive, "present" | "following">,
+  calls: Pick<SlidePresentLive, "present" | "following"> & Partial<SlidePresentLive>,
 ) {
   return {
     show,
@@ -160,6 +160,7 @@ function liveWith(
     stream: "page",
     reaction: null,
     stop: () => {},
+    leave: () => {},
     react: () => 0,
     ...calls,
   } satisfies SlidePresentLive;
@@ -353,7 +354,11 @@ describe("SlidePresent", () => {
   });
 
   it("presents to the others, and follows instead when someone else holds the deck", async () => {
-    const calls = { present: vi.fn(async () => "ok" as const), following: vi.fn() };
+    const calls = {
+      present: vi.fn(async () => "ok" as const),
+      following: vi.fn(),
+      leave: vi.fn(),
+    };
     const slides = [
       { id: "a", body: slide("A") },
       { id: "b", body: slide("B") },
@@ -380,12 +385,17 @@ describe("SlidePresent", () => {
     );
     await screen.rerender(at({ ...ada("b"), guestId: GuestId.make("me"), followers: 3 }));
     await expect.element(view.getByText("3 following")).toBeInTheDocument();
+    // The page going away (a reload, a closed tab) says so at once, while it presents.
+    window.dispatchEvent(new Event("pagehide"));
+    expect(calls.leave).toHaveBeenCalledOnce();
 
     // Bea took the deck over: this page follows her and says so.
     await screen.rerender(at({ ...ada("a"), guestId: GuestId.make("bea") }));
     await expect.element(view.getByText("Bea took over presenting")).toBeInTheDocument();
     await vi.waitFor(() => expect(showing(view.element())).toEqual(["a"]));
     expect(calls.following).toHaveBeenCalledWith(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(calls.leave).toHaveBeenCalledOnce();
   });
 
   it("takes back this person's own presentation where it was, once their old page is gone", async () => {

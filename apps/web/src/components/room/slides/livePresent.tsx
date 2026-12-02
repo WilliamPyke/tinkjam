@@ -276,6 +276,7 @@ function LinkedSlidePresent({
             ...(resume === true ? { resume } : {}),
           }),
         stop: () => void send({ type: "stop", deckId }),
+        leave: () => void send({ type: "leave" }),
         following: (on: boolean) =>
           void send({ type: "follow", deckId: on ? deckId : null, page: PAGE_ID }),
         react: (sent: RoomPresentReaction) => {

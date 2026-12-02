@@ -146,8 +146,7 @@ body>section{position:relative;width:${SLIDE_WIDTH}px;height:${SLIDE_HEIGHT}px;o
 const EDIT_STYLE = `html{color-scheme:light!important;background:transparent!important}
 body{-webkit-user-select:none;user-select:none;background:transparent!important;padding:${SLIDE_EDIT_MARGIN}px!important}
 section,section *{cursor:inherit!important;pointer-events:auto!important}
-[contenteditable]{-webkit-user-select:text!important;user-select:text!important;cursor:text!important;outline:none!important}
-[data-tj-prompt]:not(:focus-within){opacity:.45}`;
+[contenteditable]{-webkit-user-select:text!important;user-select:text!important;cursor:text!important;outline:none!important}`;
 
 function quietHead(doc: Document, policy: string, style: string) {
   for (const meta of Array.from(doc.querySelectorAll("meta[http-equiv], base"))) meta.remove();

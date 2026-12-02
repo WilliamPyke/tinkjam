@@ -165,6 +165,8 @@ export interface SlidePresentLive extends PresentDrawLink, PresentPollLink, Pres
     play?: SlidePlayAt | null,
   ) => Promise<PresentAnswer>;
   readonly stop: () => void;
+  /** This page, presenting, is going away: the presentation waits for it as when it drops. */
+  readonly leave: () => void;
   readonly following: (on: boolean) => void;
   /** Sends a reaction if the board takes one now; how long until the next may go, in ms. */
   readonly react: (reaction: RoomPresentReaction) => number;
@@ -756,6 +758,13 @@ export function SlidePresent({
     if (!presentingLive) return;
     return () => stopLive();
   }, [presentingLive, stopLive]);
+  const leaveLive = useStableCallback(() => live?.leave());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host at once when the page presenting goes away, which it would otherwise notice only later
+  useEffect(() => {
+    if (!presentingLive) return;
+    window.addEventListener("pagehide", leaveLive);
+    return () => window.removeEventListener("pagehide", leaveLive);
+  }, [presentingLive, leaveLive]);
   const followLive = useStableCallback((on: boolean) => live?.following(on));
   // Followed again whoever presents now, and from a page that reconnected.
   const followingGuest =

@@ -658,6 +658,21 @@ export function slideEditPage(
     }
     return path;
   };
+  // The placeholders still showing their hint are faded by a sheet of the frame's own, which is
+  // never saved: a placeholder typed over keeps its hint, to show again once it is emptied.
+  const hintSheet = document.createElement("style");
+  document.head.append(hintSheet);
+  const hints = () => {
+    hintSheet.textContent = Array.from(section.querySelectorAll(`[${PROMPT}]`))
+      .filter((el) => (el.textContent ?? "").trim() === el.getAttribute(PROMPT))
+      .map(
+        (el) =>
+          `body>section${pathOf(el)
+            .map((index) => `>:nth-child(${index + 1})`)
+            .join("")}:not(:focus-within){opacity:.45}`,
+      )
+      .join("");
+  };
   const serialize = (): string => {
     const copy = section.cloneNode(true);
     if (!(copy instanceof HTMLElement)) return "";
@@ -939,11 +954,7 @@ export function slideEditPage(
     connectors.settle();
     connectors.takeUnsaved();
     loadFonts();
-    // A placeholder typed over is the person's own words from then on.
-    for (const el of Array.from(section.querySelectorAll(`[${PROMPT}]`))) {
-      const text = (el.textContent ?? "").trim();
-      if (text !== "" && text !== el.getAttribute(PROMPT)) el.removeAttribute(PROMPT);
-    }
+    hints();
     const html = serialize();
     const tag = pendingTag;
     pendingTag = null;
@@ -1808,6 +1819,7 @@ export function slideEditPage(
     hovered = null;
     restore?.();
     loadFonts();
+    hints();
     selected = [
       ...new Set(
         kept
@@ -3189,5 +3201,6 @@ export function slideEditPage(
   );
   document.documentElement.appendChild(host);
   loadFonts();
+  hints();
   say({ type: "ready" });
 }

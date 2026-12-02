@@ -1432,8 +1432,9 @@ function useCloudLivePresent(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(request),
-          // Stopping, or no longer following, is sent even as the page goes away.
-          keepalive: request.type === "stop" || request.type === "follow",
+          // Stopping, leaving, or no longer following, is sent even as the page goes away.
+          keepalive:
+            request.type === "stop" || request.type === "leave" || request.type === "follow",
         },
       }),
     ),

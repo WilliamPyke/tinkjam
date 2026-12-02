@@ -9189,7 +9189,7 @@ export function RoomBoard({
             slides={deckSlides(slideEditorDeck)}
             slideId={slideEditor.slideId}
             title={slideEditorDeck.title}
-            onOpen={(slideId) => setSlideEditor(slideOpen(slideId))}
+            onOpen={(slideId) => setSlideEditor({ slideId, sectionId: slideEditorDeck.sectionId })}
             onWrite={(slideId, body, against) => {
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
               const before = slide === undefined ? undefined : slideBodyOf(slide);

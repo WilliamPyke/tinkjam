@@ -124,6 +124,39 @@ describe("presenting", () => {
     expect(said.shows.get("deck")?.stream).toBe(other.stream);
   });
 
+  it("lets only a presenting page say it is leaving, which waits for it as a dropped one does", () => {
+    const shown = apply(
+      apply(EMPTY_SHOWS, ada, presentAt(ada, "s1", 2)),
+      viewer,
+      followDeck(viewer),
+    );
+    const leave = (from: PresentFrom) => ({ type: "leave", stream: from.stream }) as const;
+    const left = Result.getOrThrow(presentRequest(shown, ada, leave(ada), NOW));
+    expect([left.left, left.changed]).toEqual([true, false]);
+    // A page presenting nothing goes on as it was, and says so no faster than it follows.
+    let live = shown;
+    for (let index = 0; index < 10; index++) {
+      const said = Result.getOrThrow(presentRequest(live, viewer, leave(viewer), NOW));
+      expect(said.left).toBeUndefined();
+      live = said.shows;
+    }
+    expect(presentRequest(live, viewer, leave(viewer), NOW)).toMatchObject({
+      failure: { reason: "too_fast" },
+    });
+    // The host ends the page's stream as if it dropped: the presentation waits, and is not stopped.
+    const away = withoutStream(left.shows, ada.stream, NOW).shows;
+    expect(presentingEventFor(away).presenting).toEqual([
+      { deckId: "deck", guestId: "ada", slideId: "s1", step: 2, followers: 1, away: true },
+    ]);
+    const back: PresentFrom = { ...ada, stream: "ada-page-2" };
+    const resumed = apply(away, back, { ...presentAt(back, "s1", 2), resume: true }, NOW + 500);
+    expect(presentingEventFor(resumed).presenting).toEqual([
+      { deckId: "deck", guestId: "ada", slideId: "s1", step: 2, followers: 1 },
+    ]);
+    const decode = Schema.decodeUnknownOption(Schema.fromJsonString(GuestPresentRequest));
+    expect(decode(JSON.stringify(leave(ada)))._tag).toBe("Some");
+  });
+
   it("ends the presentation when its presenter does not come back in time", () => {
     const shown = apply(apply(EMPTY_SHOWS, ada, presentAt(ada, "s1")), viewer, followDeck(viewer));
     const away = withoutStream(shown, ada.stream, NOW).shows;

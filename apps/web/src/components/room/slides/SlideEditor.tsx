@@ -314,6 +314,9 @@ interface Owed {
 interface DeckStep {
   readonly mark: string;
   readonly at: number;
+  /** The slide open before the change, and after it: Undo and Redo open them again. */
+  readonly before: string;
+  readonly after?: string;
 }
 interface DeckSteps {
   readonly undo: ReadonlyArray<DeckStep>;
@@ -834,14 +837,22 @@ export function SlideEditor({
     const steps = deckStepsRef.current;
     const went = deckSteps?.travel(step.mark, direction) === true;
     const rest = steps[direction].slice(0, -1);
-    const moved = { mark: step.mark, at: tick() };
     if (!went) {
       setDeckStepsTo({ ...steps, [direction]: rest });
       notify(
         `That cannot be ${direction === "undo" ? "undone" : "redone"}: the slides changed since.`,
       );
-    } else if (direction === "undo") setDeckStepsTo({ undo: rest, redo: [...steps.redo, moved] });
-    else setDeckStepsTo({ undo: [...steps.undo, moved], redo: rest });
+      return;
+    }
+    // The slide each side of the step is open again, so its own steps are the next to take.
+    if (direction === "undo") {
+      const moved = { ...step, at: tick(), after: stage.slideId };
+      setDeckStepsTo({ undo: rest, redo: [...steps.redo, moved] });
+      if (step.before !== stage.slideId) onOpen(step.before);
+    } else {
+      setDeckStepsTo({ undo: [...steps.undo, { ...step, at: tick() }], redo: rest });
+      if (step.after !== undefined && step.after !== stage.slideId) onOpen(step.after);
+    }
   };
   // Undo takes the newest of the open slide's own steps, the deck's and the look's; Redo the one
   // undone last.
@@ -920,7 +931,9 @@ export function SlideEditor({
     historyRef.current = all;
     setHistory(all);
     setDeckStepsTo({
-      undo: [...deckStepsRef.current.undo, { mark, at: tick() }].slice(-HISTORY_MAX),
+      undo: [...deckStepsRef.current.undo, { mark, at: tick(), before: stage.slideId }].slice(
+        -HISTORY_MAX,
+      ),
       redo: [],
     });
     return true;

@@ -1997,6 +1997,14 @@ export const GuestPresentRequest = Schema.Union([
     deckId: RoomDeckId,
   }),
   /**
+   * The presenting page is going away (a reload, a closed tab): what it presents waits for it as
+   * when its connection drops, at once instead of when the host notices.
+   */
+  Schema.Struct({
+    type: Schema.Literal("leave"),
+    stream: TrimmedNonEmptyString,
+  }),
+  /**
    * Follows the presentation of `deckId`, or nothing when null. `page` is a random id the page
    * keeps while it is open, so its vote and questions stay its own across a reconnect.
    */

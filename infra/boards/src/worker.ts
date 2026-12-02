@@ -1222,11 +1222,14 @@ export class BoardRoom extends DurableObject<Env> {
           (stream) => stream.viewHash === null && stream.guestId === guest.id,
           canChange(guest),
         );
-        // Following a presentation is only looking; anything else there is taking part.
+        // Following a presentation, or leaving it, is only looking; anything else is taking part.
         if (
           answer.ok &&
           guest.used === undefined &&
-          Option.exists(decodePresent(text), (body) => body.type !== "follow")
+          Option.exists(
+            decodePresent(text),
+            (body) => body.type !== "follow" && body.type !== "leave",
+          )
         ) {
           await this.save(withSeatUsed(this.room ?? room, guest.id));
         }
@@ -1501,6 +1504,10 @@ export class BoardRoom extends DurableObject<Env> {
     );
     if (Result.isFailure(next)) return failureResponse(next.failure);
     this.shows = next.success.shows;
+    if (body.value.type === "leave") {
+      if (next.success.left === true) this.drop(from);
+      return noContent();
+    }
     if (next.success.changed) {
       this.broadcast(presentingEventFor(this.shows));
       this.keepAwayTimer();
