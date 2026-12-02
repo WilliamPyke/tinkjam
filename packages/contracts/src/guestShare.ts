@@ -14,6 +14,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 /**
  * A guest share lets a few unauthenticated browsers watch a thread over Tinkjam Connect and propose
@@ -1739,6 +1740,8 @@ export const RoomBoxProgress = Schema.Struct({
   startedAt: IsoDateTime,
   /** The model's display name. */
   model: Schema.optional(RoomBoxModelName),
+  /** What its agent may do without asking, as the machine that runs it reports. */
+  access: Schema.optional(RuntimeMode),
   /** The start of what the run answers: a guest's own words when it is their request. */
   prompt: Schema.optional(RoomBoxTurn.fields.prompt),
   /** The guest whose request the owner sent. */
@@ -2681,6 +2684,7 @@ export const GuestAgentActivityRequest = Schema.Struct({
   preview: RoomBoxProgress.fields.preview,
   draft: RoomBoxProgress.fields.draft,
   model: RoomBoxProgress.fields.model,
+  access: RoomBoxProgress.fields.access,
 });
 export type GuestAgentActivityRequest = typeof GuestAgentActivityRequest.Type;
 

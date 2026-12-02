@@ -28,6 +28,7 @@ import {
   ROOM_BOX_PROMPT_MAX_LENGTH,
   type RoomBoxTurn,
   type RunId,
+  type RuntimeMode,
   type ServerProvider,
   ThreadId,
   type ThreadGuestMessage,
@@ -75,6 +76,7 @@ import {
   type ThreadRoom,
 } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { providerRuntimeMode } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -98,6 +100,18 @@ export const roomBoxModelName = (
   selection: ModelSelection,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver" | "models">>,
 ) => clip(guestThreadModel(selection, providers).name, MODEL_NAME_MAX_LENGTH);
+
+/** What a box's agent may do without asking: its thread's mode, as its provider runs it. */
+export const roomBoxAccess = (
+  runtimeMode: RuntimeMode,
+  selection: ModelSelection,
+  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "supportedRuntimeModes">>,
+): RuntimeMode =>
+  providerRuntimeMode(
+    runtimeMode,
+    providers.find((provider) => provider.instanceId === selection.instanceId)
+      ?.supportedRuntimeModes,
+  );
 
 /** What a tool use shows on a box: its name for the owner, and words that reveal no more. */
 export function toolActivity(
@@ -133,6 +147,7 @@ interface TrackedRun {
   readonly artifactId: string | undefined;
   readonly commentId: string | undefined;
   readonly model: string | undefined;
+  readonly access: RuntimeMode;
   readonly prompt: string;
   readonly askedBy: GuestId | undefined;
   readonly startedAt: string;
@@ -167,6 +182,7 @@ const progressOf = (run: TrackedRun): RoomBoxProgress => {
     ...(run.draft === undefined ? {} : { draft: run.draft }),
     startedAt: run.startedAt,
     ...(run.model === undefined ? {} : { model: run.model }),
+    access: run.access,
     ...(run.prompt === "" ? {} : { prompt: run.prompt }),
     ...(run.askedBy === undefined ? {} : { askedBy: run.askedBy }),
     runId: run.runId,
@@ -460,8 +476,17 @@ const make = Effect.gen(function* () {
       if (card.ref === undefined) return [card];
       const note = roomBoardNoteOfRef(share.board, card.ref);
       if (note === undefined) return [];
-      const { label: _label, author: _author, name: _name, editedBy: _editedBy, ...rest } = card;
-      return [{ ...rest, ...roomBoardCardIdentity(note, roomPersonName(share, ownerName)) }];
+      const {
+        label: _label,
+        author: _author,
+        name: _name,
+        mine: _mine,
+        editedBy: _editedBy,
+        ...rest
+      } = card;
+      const identity = roomBoardCardIdentity(note, roomPersonName(share, ownerName));
+      // This machine's user is the room's owner.
+      return [{ ...rest, ...identity, ...(identity.author === "owner" ? { mine: true } : {}) }];
     });
   });
 
@@ -882,6 +907,7 @@ const make = Effect.gen(function* () {
       artifactId: roomArtifactRequestOf(turnItems, share.id)?.noteId,
       commentId: roomCommentRequestOf(turnItems, share.id),
       model: roomBoxModelName(run.modelSelection, providers),
+      access: roomBoxAccess(thread.runtimeMode, run.modelSelection, providers),
       prompt: roomBoxExcerpt(
         asked?.text ??
           (roomRunPromptText(turnItems) ||

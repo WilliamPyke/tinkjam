@@ -10,7 +10,7 @@ import { boardAgentTurnLine, formatBoardElapsed } from "./roomBoard.logic";
 /** What the Agents panel needs of a box's run in flight. Never its streaming text. */
 export type BoardAgentRun = Pick<
   RoomBoxProgress,
-  "phase" | "startedAt" | "guestId" | "askedBy" | "model" | "held"
+  "phase" | "startedAt" | "guestId" | "askedBy" | "model" | "access" | "held"
 >;
 
 /**

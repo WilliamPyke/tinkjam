@@ -589,6 +589,7 @@ export function guestActivityFromRequest(
         ...(phase === "writing" && preview !== "" ? { preview } : {}),
         ...(draft === "" ? {} : { draft }),
         ...(model === "" ? {} : { model }),
+        ...(request.access === undefined ? {} : { access: request.access }),
         ...(boxPrompt === "" ? {} : { prompt: boxPrompt }),
       },
     };

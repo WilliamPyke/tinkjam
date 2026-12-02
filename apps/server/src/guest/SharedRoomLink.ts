@@ -1001,14 +1001,19 @@ const make = Effect.gen(function* () {
     const run = runs.find((candidate) => candidate.id === runId);
     const cards = roomCardLabelsOf(turnItems);
     const cardRefs = roomCardRefsOf(turnItems);
+    const providers = link.boxId === undefined ? [] : yield* providerRegistry.getProviders;
     const model =
       link.boxId === undefined || run === undefined
         ? ""
-        : RoomBoxes.roomBoxModelName(run.modelSelection, yield* providerRegistry.getProviders);
+        : RoomBoxes.roomBoxModelName(run.modelSelection, providers);
     return {
       turnItems,
       artifactRequest,
       artifactId,
+      access:
+        link.boxId === undefined || run === undefined
+          ? undefined
+          : RoomBoxes.roomBoxAccess(thread.runtimeMode, run.modelSelection, providers),
       about: {
         ...(taskId === undefined ? {} : { taskId }),
         ...(code === null ? {} : { code }),
@@ -1130,7 +1135,7 @@ const make = Effect.gen(function* () {
             (live?.told ??
             (yield* Effect.map(
               runFacts(threadId, thread, link, runId),
-              ({ turnItems, about, artifactId, box }): GuestAgentActivityRequest => ({
+              ({ turnItems, about, artifactId, box, access }): GuestAgentActivityRequest => ({
                 id: runId,
                 state,
                 prompt:
@@ -1145,6 +1150,7 @@ const make = Effect.gen(function* () {
                       boxId: box.boxId,
                       ...(box.model === undefined ? {} : { model: box.model }),
                       ...(box.commentId === undefined ? {} : { commentId: box.commentId }),
+                      ...(access === undefined ? {} : { access }),
                     }),
               }),
             )));

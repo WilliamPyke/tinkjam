@@ -69,6 +69,7 @@ const thread = (id: string, fields: object = {}) => ({
   roomLink: null,
   deletedAt: null,
   archivedAt: null,
+  runtimeMode: "auto-accept-edits",
   ...fields,
 });
 const box = (id: string) => ({ id, text: id, x: 0, y: 0, kind: "thread" });
@@ -99,7 +100,8 @@ const roomShare = {
 const otherShareId = GuestShareId.make("share:other");
 const threads: Record<string, object> = {
   [roomThreadId]: thread(roomThreadId, { guestShare: roomShare }),
-  [boxThreadId]: thread(boxThreadId),
+  // Its owner gave this box's agent full access; the board's own thread asks before commands.
+  [boxThreadId]: thread(boxThreadId, { runtimeMode: "full-access" }),
   [lateThreadId]: thread(lateThreadId),
   [strayThreadId]: thread(strayThreadId),
   "thread:mine": thread("thread:mine", { title: "Fix   the login" }),
@@ -255,6 +257,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
           phase: "thinking",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
+          access: "full-access",
           // The guest's own words, whose request the owner sent.
           prompt: "Make it dark",
           askedBy: sam,
@@ -266,6 +269,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
+          access: "auto-accept-edits",
           prompt: "Go",
         },
         {
@@ -274,6 +278,7 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
           phase: "queued",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
+          access: "auto-accept-edits",
           prompt: "Then the footer",
         },
       ]);
@@ -293,6 +298,8 @@ it.effect("shows each box's agent at work about once a second, and nothing once 
       assert.equal(of(tools.owner, "box:b")?.detail, "Running a command");
       // Guests see no word of the work in a box's own thread, which they cannot open.
       assert.notProperty(of(tools.guests, "box:b"), "detail");
+      // They do see what its agent may do on the owner's computer, as that computer runs it.
+      assert.equal(of(tools.guests, "box:b")?.access, "full-access");
       yield* TestClock.adjust("1 second");
       const roomTool = yield* until((views) => of(views.owner, "thread")?.phase === "tool");
       assert.equal(of(roomTool.owner, "thread")?.detail, "mcp__vault__read");

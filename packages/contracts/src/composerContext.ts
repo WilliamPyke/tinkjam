@@ -267,6 +267,8 @@ export const RoomBoardContextCard = Schema.Struct({
   author: Schema.optional(Schema.Literals(["owner", "owner_agent", "guest", "guest_agent"])),
   /** The author's name: a guest's, or the name the owner shows guests when they set one. */
   name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(GUEST_NAME_MAX_LENGTH))),
+  /** The person whose agent reads the card wrote it, as the machine that runs that agent knows. */
+  mine: Schema.optional(Schema.Literal(true)),
   /** Someone other than its author who changed its text last. */
   editedBy: Schema.optional(
     Schema.Struct({

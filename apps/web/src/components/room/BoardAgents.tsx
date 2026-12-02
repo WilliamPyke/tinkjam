@@ -26,6 +26,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardChip, type BoardChipTone, PersonDot } from "./BoardChrome";
+import { BOARD_ACCESS_LABELS } from "./boardAccess.logic";
 import { BoxStopButton } from "./RoomBoardThreadBox";
 import {
   type BoardAgentEnd,
@@ -92,7 +93,7 @@ export interface BoardAgentEntry {
 const runKey = (progress: RoomBoxProgress | undefined) =>
   progress === undefined
     ? ""
-    : `${progress.phase}|${progress.startedAt}|${progress.guestId ?? ""}|${progress.model ?? ""}`;
+    : `${progress.phase}|${progress.startedAt}|${progress.guestId ?? ""}|${progress.model ?? ""}|${progress.access ?? ""}`;
 
 function entryRun(store: RoomLiveStore, entry: BoardAgentEntry): BoardAgentRun | undefined {
   const progress = store.box(entry.id);
@@ -617,7 +618,13 @@ export function BoardAgents({
                       />
                     </span>
                     <span className="truncate ps-4 text-xs text-muted-foreground">
-                      {[entry.whose, run?.model ?? entry.model]
+                      {[
+                        entry.whose,
+                        run?.model ?? entry.model,
+                        run?.access === undefined
+                          ? undefined
+                          : BOARD_ACCESS_LABELS[run.access].label,
+                      ]
                         .filter((part) => part !== undefined && part !== "")
                         .join(" · ")}
                     </span>

@@ -17,6 +17,10 @@ and modes you choose in a draft keep their permissions.
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about others. |
 | **Full access**       | Allows commands and edits without approval prompts.                                   |
 
+On a board, an agent starts in **Auto-accept edits** and its box names the mode in plain words:
+**Asks before every change** (Supervised), **Asks before running commands** (Auto-accept edits) or
+**Full access**. See [What your agent may do on your computer](./guest-links.md#what-your-agent-may-do-on-your-computer).
+
 An administrator can cap the modes available on a machine with a
 [managed policy](./managed-policy.md#permission-modes); modes above the cap show who manages them.
 

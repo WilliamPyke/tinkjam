@@ -30,13 +30,15 @@ interface PromptCard {
 /**
  * The board's cards with who wrote each: a guest by name, or the room's owner, by the name they
  * show guests when they set one. An artifact's content was written by the agent of whoever
- * filled it last.
+ * filled it last. With `user` (null: the owner), that person's own cards are marked theirs, for
+ * cards that go to that person's own agent.
  */
 export function boardContextCards(
   board: RoomBoard | undefined,
   guests: ReadonlyArray<ThreadGuest>,
   cards: ReadonlyArray<PromptCard>,
   ownerName: string | undefined,
+  user?: string | null,
 ): ReadonlyArray<RoomBoardContextCard> {
   const named = (guestId: string | undefined) => {
     const name =
@@ -52,9 +54,14 @@ export function boardContextCards(
           ? note.artifact.guestId === undefined
             ? { author: "owner_agent" as const, ...named(undefined) }
             : { author: "guest_agent" as const, ...named(note.artifact.guestId) }
-          : note.guestId === undefined
-            ? { author: "owner" as const, ...named(undefined) }
-            : { author: "guest" as const, ...named(note.guestId) };
+          : {
+              ...(note.guestId === undefined
+                ? { author: "owner" as const, ...named(undefined) }
+                : { author: "guest" as const, ...named(note.guestId) }),
+              ...(user !== undefined && (note.guestId ?? null) === user
+                ? { mine: true as const }
+                : {}),
+            };
     const editor =
       note === undefined || (note.kind === "artifact" && note.artifact !== undefined)
         ? undefined

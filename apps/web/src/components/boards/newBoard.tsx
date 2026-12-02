@@ -57,6 +57,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { announceRoomMachineJoined } from "~/guest/roomMachineJoins";
+import { boardAgentRuntimeMode } from "../room/boardAccess.logic";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import {
@@ -221,8 +222,10 @@ function useNewThreadDefaults() {
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProviders();
   return (project: EnvironmentProject) => {
-    const settings = environments.find((entry) => entry.environmentId === project.environmentId)
-      ?.serverConfig?.settings;
+    const serverConfig = environments.find(
+      (entry) => entry.environmentId === project.environmentId,
+    )?.serverConfig;
+    const settings = serverConfig?.settings;
     const projectSettings =
       settings === undefined ? null : resolveProjectSettings(settings, project.id, project);
     const modelSelection =
@@ -236,7 +239,13 @@ function useNewThreadDefaults() {
           ));
     return projectSettings === null || modelSelection === null
       ? null
-      : { modelSelection, runtimeMode: projectSettings.settings.defaultRuntimeMode };
+      : {
+          modelSelection,
+          runtimeMode: boardAgentRuntimeMode(
+            projectSettings.settings.defaultRuntimeMode,
+            serverConfig?.managedPolicy,
+          ),
+        };
   };
 }
 

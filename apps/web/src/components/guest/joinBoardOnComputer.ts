@@ -17,6 +17,7 @@ import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { boardAgentRuntimeMode } from "../room/boardAccess.logic";
 import { noAgentMessage, ownAgentFailureMessage } from "./bringAgent.logic";
 
 /**
@@ -63,8 +64,11 @@ export function useJoinBoardOnComputer() {
         source: input.source,
         projectId: project.id,
         modelSelection,
-        // The person's own defaults: a board never brings permissions along.
-        runtimeMode: projectSettings.settings.defaultRuntimeMode,
+        // The person's own defaults, at most asking before commands: a board never brings permissions.
+        runtimeMode: boardAgentRuntimeMode(
+          projectSettings.settings.defaultRuntimeMode,
+          computer?.serverConfig?.managedPolicy,
+        ),
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         checkout: false,
       },

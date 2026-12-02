@@ -211,6 +211,30 @@ chat**. If you archive or delete a box's thread, the box's
 next prompt starts a new thread for it. A board holds up to 12
 agent boxes.
 
+### What your agent may do on your computer
+
+Your agent on a board changes files without asking, and asks before it runs a command. It starts
+this way on a board you make and when you bring it to someone else's board or a cloud board, unless
+your default for new threads asks for more. Other people's cards reach your agent when you press
+Send, so give it more only when you trust what is on the board.
+
+Your box shows this beside its model: **Asks before running commands**, **Asks before every
+change** or **Full access**. Click it to change it. The change applies to all your boxes on that
+board and to the next ones you add there. **Full access** asks you to confirm: with it, your agent
+can run any command and change any file on your computer without asking. Only you can change it;
+while your box works, everyone sees it in [Agents](#see-every-agent-at-once). A board made before
+agents asked by default keeps the access it had, so check it on your box. If your computer is
+[managed](./managed-policy.md#permission-modes), nothing above its limit is offered.
+
+When your agent asks, its box shows what it wants to do, with **Approve** and **Decline** and more
+choices under the **…** button. Only you see them. A question from your agent shows on the box
+with **Answer in the conversation**.
+
+Grok and Kiro cannot ask about commands alone, so they ask before every change. Codex runs commands
+that stay inside the project's sandbox without asking, and asks before anything outside it. Cursor
+does not ask in this mode and runs commands in its sandbox; choose **Asks before every change** to
+have it ask. See [Permission modes](./permission-modes.md).
+
 ### What your agent can do on the board
 
 The agent in one of the boxes, or in the board's own thread, can read the board it is on and plan
@@ -265,7 +289,8 @@ they could undo, and **Redo** it. A card someone changed after the agent did sta
 ### See every agent at once
 
 **Agents** in the board's header (Alt+G, Option+G on a Mac, or under **More** on a phone) lists
-every agent box and the board's own thread: whose it is, its model, what it is doing (such as
+every agent box and the board's own thread: whose it is, its model, what it may do on its person's
+computer while it works, what it is doing (such as
 "Working · 1m 12s", "Waiting for approval", "Needs you", "Done", "Stopped" or "Failed") and what it
 last did to the board. What needs you comes first, then what is working. Click one to go to it. A
 guest's prompt waiting for you, or an approval your own agent asks for, can be answered right
@@ -916,7 +941,7 @@ You can also have a coding agent install it: copy the prompt under **Or have you
 
 On Linux, download Tinkjam Sync from [tinkjam.com/download](https://tinkjam.com/download) as an AppImage, a .deb or a .rpm, and open it. The page links the checksums of each file.
 
-Tinkjam Sync runs agents on your computer under your own Claude or Codex sign-in, and they can use what those agents can there. Nothing anyone else writes reaches your agent unless you press **Send**. To disconnect the computer from your account, run the command with `--disconnect` instead; that also stops it running in the background. Tinkjam for desktop, an app that does the same without a terminal, is coming.
+Tinkjam Sync runs agents on your computer under your own Claude or Codex sign-in, and they can use what those agents can there. Nothing anyone else writes reaches your agent unless you press **Send**. To disconnect the computer from your account, choose **Disconnect** in Tinkjam Sync's menu.
 
 Templates that use the board's own thread, code windows and pull request windows are only on boards kept on a computer.
 

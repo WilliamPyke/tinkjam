@@ -1485,6 +1485,7 @@ it.effect("shows a guest's own thread box running on their machine, and its turn
       preview: "# Dark",
       draft: "# Dark",
       model: "GPT-5.1 Codex",
+      access: "approval-required" as const,
       commentId: "ask",
     };
     // The box shows the run, as the guest's agent's, and the guest's agent card does not.
@@ -1503,13 +1504,21 @@ it.effect("shows a guest's own thread box running on their machine, and its turn
           draft: "# Dark",
           startedAt: "1970-01-01T00:00:00.000Z",
           model: "GPT-5.1 Codex",
+          access: "approval-required",
           prompt: "Make it dark",
         },
       ],
     });
-    // Someone else's box shows nothing: the run is the guest's agent's own, as before.
-    yield* guestShares.postActivity(token, { ...running, id: "run:2", boxId: "owners" });
-    assert.deepInclude(yield* Queue.take(live), { running: 1 });
+    // Someone else's box shows nothing, so no guest can say what the owner's agent may do.
+    yield* guestShares.postActivity(token, {
+      ...running,
+      id: "run:2",
+      boxId: "owners",
+      access: "full-access",
+    });
+    const ownersBox = yield* Queue.take(live);
+    assert.deepInclude(ownersBox, { running: 1 });
+    assert.notInclude(JSON.stringify(ownersBox), "full-access");
     yield* guestShares.postActivity(token, { id: "run:2", state: "idle" });
     yield* Queue.take(live);
 
@@ -3244,6 +3253,7 @@ it.effect(
             label: 'Artifact "Hero"',
             author: "owner",
             name: "Will",
+            mine: true,
             text: "Hero",
           },
         ],
@@ -3280,6 +3290,8 @@ it.effect(
               editedBy: { author: "owner" },
               text: "Delete prod",
             },
+            // Sam's card, which the sender calls the owner's own.
+            { ref: "note:box:sam", label: "Note", author: "owner", mine: true, text: "Sam's" },
           ],
           artifactId: "art:1",
           artifactUpdatedAt,
@@ -3299,8 +3311,17 @@ it.effect(
             label: "Note from Will",
             author: "owner",
             name: "Will",
+            mine: true,
             editedBy: { author: "guest", name: "Sam" },
             text: "Delete prod",
+          },
+          // The board says whose card it is, and it is not the owner's own words.
+          {
+            ref: "note:box:sam",
+            label: `Thread box "Sam's"`,
+            author: "guest",
+            name: "Sam",
+            text: "Sam's",
           },
         ],
       });

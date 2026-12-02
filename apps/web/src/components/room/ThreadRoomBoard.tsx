@@ -56,6 +56,7 @@ import { BoardTitle } from "../boards/BoardTitle";
 import { BoardChatPanel, BoardChatPanelNote } from "./BoardChatPanel";
 import { BoardSharing } from "./BoardSharing";
 import { BoardThreadPicker } from "./BoardThreadPicker";
+import { BoardAgentAccess } from "./BoardAgentAccess";
 import { BoardModelPicker, ThreadBoardModelPicker, composerDraftPick } from "./BoardModelPicker";
 import { boardAgentEndOf, boardQueuedRunToRemove } from "./boardAgents.logic";
 import {
@@ -375,7 +376,13 @@ export function ThreadRoomBoard({
         threadId: threadRef.threadId,
         boxId,
         text: turn.text,
-        cards: boardContextCards(room.board, share?.guests ?? NO_GUESTS, prompt.cards, ownerName),
+        cards: boardContextCards(
+          room.board,
+          share?.guests ?? NO_GUESTS,
+          prompt.cards,
+          ownerName,
+          null,
+        ),
         ...(prompt.artifactId === null ? {} : { artifactId: prompt.artifactId }),
         ...(artifact === undefined
           ? {}
@@ -443,28 +450,40 @@ export function ThreadRoomBoard({
   const project = useProject(
     projectId === null ? null : scopeProjectRef(threadRef.environmentId, projectId),
   );
+  // Every box here runs on the owner's agent, on this computer, as the board's own thread does.
+  const agentThreads = [
+    threadRef,
+    ...Object.values(boardThreads).map((id) => scopeThreadRef(threadRef.environmentId, id)),
+  ];
   const renderBoxModel = (boxId: string) => {
     const ref = boxThreadRef(boxId);
     const chosen = ownBoxModel(boxId);
+    const access = <BoardAgentAccess shown={ref ?? threadRef} threads={agentThreads} />;
     if (ref !== null) {
       return (
-        <ThreadBoardModelPicker
-          threadRef={ref}
-          projectId={projectId}
-          fallback={chosen?.selection ?? roomSelection}
-          chosen={chosen}
-          onPicked={(selection, name) => pickBoxModel(boxId, selection, name)}
-        />
+        <div className="flex min-w-0 items-center gap-0.5">
+          <ThreadBoardModelPicker
+            threadRef={ref}
+            projectId={projectId}
+            fallback={chosen?.selection ?? roomSelection}
+            chosen={chosen}
+            onPicked={(selection, name) => pickBoxModel(boxId, selection, name)}
+          />
+          {access}
+        </div>
       );
     }
     const selection = boxSelection(boxId) ?? null;
     return selection === null ? null : (
-      <BoardModelPicker
-        environmentId={threadRef.environmentId}
-        projectId={projectId}
-        selection={selection}
-        onChange={(next, name) => pickBoxModel(boxId, next, name)}
-      />
+      <div className="flex min-w-0 items-center gap-0.5">
+        <BoardModelPicker
+          environmentId={threadRef.environmentId}
+          projectId={projectId}
+          selection={selection}
+          onChange={(next, name) => pickBoxModel(boxId, next, name)}
+        />
+        {access}
+      </div>
     );
   };
   // How each box's last run ended, from its thread's record here.

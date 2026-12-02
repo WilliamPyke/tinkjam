@@ -36,6 +36,7 @@ import {
   type RoomBoardNote,
   type ModelSelection,
   type ScopedThreadRef,
+  type ThreadId,
   type ThreadGuest,
 } from "@t3tools/contracts";
 import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
@@ -99,6 +100,7 @@ import {
 import type { MessagesTimelineHistoryControls } from "../chat/MessagesTimeline";
 import { TinkjamLoading } from "../TinkjamLoading";
 import { GoToTinkjam, GuestNotice } from "./GuestNotice";
+import { BoardAgentAccess } from "../room/BoardAgentAccess";
 import { composerDraftPick } from "../room/BoardModelPicker";
 import { boardAgentEndOf } from "../room/boardAgents.logic";
 import {
@@ -877,7 +879,7 @@ function GuestThreadSession({
         boxId,
         title: view.board?.notes.find((note) => note.id === boxId)?.text ?? "",
         text: turn.text,
-        cards: boardContextCards(view.board, view.guests, prompt.cards, view.ownerName),
+        cards: boardContextCards(view.board, view.guests, prompt.cards, view.ownerName, guestId),
         ...(prompt.artifactId === null ? {} : { artifactId: prompt.artifactId }),
         ...(prompt.commentId === undefined ? {} : { commentId: prompt.commentId }),
         ...(prompt.focus === undefined ? {} : { focus: prompt.focus }),
@@ -1300,15 +1302,22 @@ function GuestThreadSession({
                     </span>
                   );
                 }
+                const own = on.machine;
+                const agentThread = (threadId: ThreadId) =>
+                  scopeThreadRef(own.environmentId, threadId);
                 return (
                   <div className="flex min-w-0 items-center gap-0.5">
                     {computer}
                     <OwnBoxModelPicker
-                      machine={on.machine}
+                      machine={own}
                       boxId={boxId}
-                      pick={ownBoxSelection(on.machine, boxId)}
+                      pick={ownBoxSelection(own, boxId)}
                       chosen={ownBoxNote(boxId)?.boxModel}
                       onPick={(selection, name) => pickOwnBoxModel(boxId, selection, name)}
+                    />
+                    <BoardAgentAccess
+                      shown={agentThread(own.boxes[boxId] ?? own.threadId)}
+                      threads={[own.threadId, ...Object.values(own.boxes)].map(agentThread)}
                     />
                   </div>
                 );

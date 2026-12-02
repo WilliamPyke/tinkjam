@@ -35,6 +35,7 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { takeRoomArtifactToDraft } from "../chat/roomTaskDraft";
+import { boardAgentRuntimeMode } from "../room/boardAccess.logic";
 import { BoardBackdrop } from "../room/BoardChrome";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 import { Button } from "../ui/button";
@@ -220,8 +221,10 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
   };
 
   const join = async (project: EnvironmentProject, checkout: boolean) => {
-    const settings = environments.find((entry) => entry.environmentId === project.environmentId)
-      ?.serverConfig?.settings;
+    const serverConfig = environments.find(
+      (entry) => entry.environmentId === project.environmentId,
+    )?.serverConfig;
+    const settings = serverConfig?.settings;
     const providers = providersByEnvironment.get(project.environmentId) ?? [];
     const projectSettings =
       settings === undefined ? null : resolveProjectSettings(settings, project.id, project);
@@ -234,6 +237,12 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
       setState({ status: "failed", message: "Set up a provider on this machine first." });
       return;
     }
+    // Other people's cards reach an agent on a board, so it starts asking before commands.
+    const toBoard =
+      link.board === true ||
+      task !== undefined ||
+      artifact !== undefined ||
+      (state.status === "ready" && (state.preview.board === true || state.preview.live === true));
     const result = await joinSharedThread({
       environmentId: project.environmentId,
       input: {
@@ -242,7 +251,12 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
         projectId: project.id,
         modelSelection,
         // The user's own defaults: a shared thread never brings its permissions along.
-        runtimeMode: projectSettings.settings.defaultRuntimeMode,
+        runtimeMode: toBoard
+          ? boardAgentRuntimeMode(
+              projectSettings.settings.defaultRuntimeMode,
+              serverConfig?.managedPolicy,
+            )
+          : projectSettings.settings.defaultRuntimeMode,
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         checkout,
       },
