@@ -1957,6 +1957,13 @@ export function boardChangeOf(
   };
 }
 
+/** A note's change with the text it was typed over, which a cloud board checks is still there. */
+export const boardChangeTypedOver = (
+  change: RoomBoardChange,
+  over: string | undefined,
+): RoomBoardChange =>
+  over === undefined || change.type !== "note.put" ? change : { ...change, textWas: over };
+
 /** Where a pointer at `screen` is on the board, at the whole pixels the room takes. */
 export const boardCursorAt = (view: BoardView, screen: BoardPoint): BoardPoint =>
   settleBoardValue(screenToBoard(view, screen));
@@ -2075,9 +2082,11 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
  * from where the gesture took it, at the whole pixels the room takes, and each note's text while
  * it is written in, so the room reads it as it is typed.
  */
+/** `unsaved`: notes whose text the room refused, which nobody else sees as it is typed. */
 export function boardDragItems(
   held: ReadonlyMap<string, BoardValue>,
   from: ReadonlyMap<string, BoardValue | undefined>,
+  unsaved?: ReadonlySet<string>,
 ): Array<RoomBoardDragItem> {
   const items = new Map<string, RoomBoardDragItem>();
   const put = (ref: string, fields: Omit<RoomBoardDragItem, "ref">) =>
@@ -2102,7 +2111,7 @@ export function boardDragItems(
           ...(sized && value.size !== undefined ? { w: value.size.w, h: value.size.h } : {}),
         });
       }
-      if (written) put(key, { text: value.text });
+      if (written && unsaved?.has(key) !== true) put(key, { text: value.text });
     } else if (kind === "card" && "x" in value) {
       put(key, { x: value.x, y: value.y });
     } else if (kind === "size" && "w" in value) {

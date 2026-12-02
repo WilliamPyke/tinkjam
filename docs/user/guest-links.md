@@ -112,6 +112,12 @@ notes at once, and has:
   own cards and selects the copies.
 - **Group in a section**, which puts a section around them where they are.
 
+While someone else writes in a note, everyone sees their words as they type and "Ada is typing"
+over it. If you write in a note someone else changed while you were typing, your words are not
+saved over theirs: a line under the note names who changed it, and **Keep mine** puts your words
+in its place (Undo brings theirs back) while **Use Ada's** keeps theirs. Until you choose, the note
+shows what everyone else sees. On a board kept on someone's computer, the last words saved win.
+
 Ctrl+C then Ctrl+V (Cmd on a Mac) copies the same way, placing the copies at your pointer, or in
 the middle of the view when the pointer is off the board; paste again and the next copies go
 beside the last. It works on this board or another one, in another tab or another browser.

@@ -26,6 +26,7 @@ import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
 import { RoomBoard, RoomCursors } from "./RoomBoard";
 import { slideLayoutPage } from "./slides/slideLayouts";
 import { textBox, xfrm, zipOf } from "./slides/slideImportTestDeck";
+import type { BoardPresence } from "./roomBoard.logic";
 import { RoomLiveContext, createRoomLiveStore } from "./roomBoardLive";
 import { rememberRoomBoardView } from "./roomBoardNavigation";
 
@@ -3171,6 +3172,94 @@ describe("RoomBoard live drags", () => {
     await vi.waitFor(() => expect(note()?.style.transform).toBe(""));
     await vi.waitFor(() => expect(note()?.style.top).toBe("0px"));
     expect(note()?.style.left).toBe("300px");
+  });
+});
+
+describe("RoomBoard writing together", () => {
+  it("names who else types in a note, and keeps this person's words when theirs reached the board first", async () => {
+    const live = createRoomLiveStore();
+    const ada = GuestId.make("ada");
+    const sent: Array<RoomBoardChange> = [];
+    const onCursor = vi.fn((_presence: BoardPresence) => {});
+    const board = (text: string, typing?: string) => (
+      <RoomLiveContext value={live}>
+        <RoomBoard
+          title="Launch"
+          room={{ messages: [], board: { positions: {}, notes: [{ id: "a", text, x: 0, y: 0 }] } }}
+          online={[]}
+          messages={[]}
+          viewer={null}
+          ownerName={undefined}
+          cursorLayer={
+            <RoomCursors
+              cursors={
+                typing === undefined
+                  ? []
+                  : [
+                      {
+                        guestId: ada,
+                        x: 1,
+                        y: 1,
+                        drag: { items: [{ ref: "note:a", text: typing }] },
+                      },
+                    ]
+              }
+              views={undefined}
+              guests={[{ id: ada, name: "Ada", joinedAt: "2026-12-01T10:00:00.000Z" }]}
+              ownerName="Ann"
+            />
+          }
+          onOpenThread={() => {}}
+          onOpenReply={() => {}}
+          onChange={async (change, _retry, restored) => {
+            sent.push(change);
+            // Ada's words reached the board first: text typed over what it said before is refused.
+            if (change.type === "note.put" && change.textWas === "Hello") {
+              restored?.();
+              return false;
+            }
+            return true;
+          }}
+          onCursor={onCursor}
+          onUseNote={undefined}
+        />
+      </RoomLiveContext>
+    );
+    await using screen = await render(board("Hello", "A1"), { container: sizedContainer() });
+    await expect.element(screen.getByText("Ada is typing")).toBeVisible();
+
+    const field = screen.getByRole("textbox", { name: "Note", exact: true });
+    await userEvent.dblClick(field);
+    await userEvent.keyboard("{Control>}a{/Control}C1C2");
+    // Refused, it stays on the note as typed, and nobody else sees it as if it were there.
+    const alert = screen.getByRole("alert");
+    await expect
+      .element(alert.getByText("Ada changed this note while you were typing."))
+      .toBeVisible();
+    await expect.element(field).toHaveValue("C1C2");
+    await userEvent.keyboard("C3");
+    const typed = () =>
+      onCursor.mock.calls.flatMap(([presence]) =>
+        (presence.drag?.items ?? []).flatMap((item) => item.text ?? []),
+      );
+    await vi.waitFor(() => expect(onCursor.mock.lastCall?.[0].drag?.items ?? []).toEqual([]));
+    expect(typed()).not.toContain("C1C2C3");
+
+    // Left, the note shows what the board says, and their words wait under it.
+    await screen.rerender(board("A1A2", "A1A2"));
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: { x: 700, y: 600 },
+    });
+    await expect.element(field).toHaveValue("A1A2");
+    await expect.element(alert.getByText("You wrote: C1C2C3")).toBeVisible();
+    const tried = sent.length;
+    await screen.rerender(board("A1A2"));
+    await expect.element(screen.getByText("Ada is typing")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    await vi.waitFor(() => expect(sent).toHaveLength(tried + 1));
+    expect(sent.at(-1)).toMatchObject({ type: "note.put", text: "C1C2C3", textWas: "A1A2" });
+    await expect.element(alert).not.toBeInTheDocument();
   });
 });
 

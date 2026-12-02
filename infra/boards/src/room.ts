@@ -169,6 +169,10 @@ const FAILURES = {
     status: ROOM_SLIDE_RESTORED_STATUS,
     message: "Someone restored an earlier version of this deck since this change was made.",
   },
+  note_changed: {
+    status: ROOM_SLIDE_RESTORED_STATUS,
+    message: "Someone else changed this note while you were typing.",
+  },
 } as const;
 
 export type RoomFailureReason = keyof typeof FAILURES;
@@ -597,6 +601,13 @@ function restoredSince(board: RoomBoard, change: RoomBoardChange): boolean {
   return restored > (change.against ?? 0);
 }
 
+/** Whether `change` is a note's text typed over text the note no longer has. */
+function noteChangedSince(board: RoomBoard, change: RoomBoardChange): boolean {
+  if (change.type !== "note.put" || change.textWas === undefined) return false;
+  const note = board.notes.find((candidate) => candidate.id === change.noteId);
+  return note !== undefined && note.text !== sanitizeLinkedPrompt(change.textWas).text;
+}
+
 /** A guest's change, applied by the same rules a machine's room uses, authored by that guest. */
 export function changeBoard(
   room: CloudRoom,
@@ -608,6 +619,9 @@ export function changeBoard(
   if (needsAnOwner(change)) return Result.fail(roomFailure("rejected", NEEDS_AN_OWNER));
   if (restoredSince(room.board ?? EMPTY_ROOM_BOARD, change)) {
     return Result.fail(roomFailure("restored"));
+  }
+  if (noteChangedSince(room.board ?? EMPTY_ROOM_BOARD, change)) {
+    return Result.fail(roomFailure("note_changed"));
   }
   const cleaned =
     change.type === "note.put" || change.type === "comment.reply"

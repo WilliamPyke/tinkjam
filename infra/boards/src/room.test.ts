@@ -13,6 +13,7 @@ import {
   GuestId,
   GuestShareId,
   GuestStreamEvent,
+  ROOM_SLIDE_RESTORED_STATUS,
   ThreadId,
   isCloudBoardViewCredential,
   roomBoardAgentCard,
@@ -301,6 +302,28 @@ describe("cloud room", () => {
       reason: "rejected",
       message: "Only the owner and whoever added this card can remove it.",
     });
+  });
+
+  it("refuses a note's text typed over text someone else changed since", () => {
+    const room = Result.getOrThrow(changeBoard(newRoom(), maker, notePut("note-1"), NOW));
+    const cal = GuestId.make("guest-two");
+    const both = Result.getOrThrow(join(room, "guest-two", "Cal"));
+    const typed = (text: string, textWas: string) => notePut("note-1", { text, textWas });
+    const ada = Result.getOrThrow(changeBoard(both, maker, typed("A1", "Hello"), NOW));
+    // Cal started on "Hello" too: his save does not land on Ada's words.
+    const refused = changeBoard(ada, cal, typed("C1", "Hello"), NOW);
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({
+      status: ROOM_SLIDE_RESTORED_STATUS,
+      reason: "note_changed",
+    });
+    // Ada's next save goes over her own; Cal's lands once he types over what she wrote.
+    const again = Result.getOrThrow(changeBoard(ada, maker, typed("A1A2", "A1"), NOW));
+    const kept = Result.getOrThrow(changeBoard(again, cal, typed("C1", "A1A2"), NOW));
+    expect(kept.board?.notes[0]?.text).toBe("C1");
+    // Characters the board strips do not count as a change, and a change without it still lands.
+    const hidden = Result.getOrThrow(changeBoard(kept, maker, typed("C1​!", "C1"), NOW));
+    expect(Result.isSuccess(changeBoard(hidden, cal, typed("C1!?", "C1​!"), NOW))).toBe(true);
+    expect(Result.isSuccess(changeBoard(hidden, cal, notePut("note-1"), NOW))).toBe(true);
   });
 
   it("refuses a wrong invite and an unknown or other board's token", () => {

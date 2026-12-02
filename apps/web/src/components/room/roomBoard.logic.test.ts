@@ -1924,9 +1924,19 @@ describe("boardDragItems", () => {
       held: [["card:guest:g1", { x: 5, y: 5 }]],
       items: [{ ref: "card:guest:g1", x: 5, y: 5 }],
     },
-  ])("$name", ({ held, items }) => {
+    {
+      name: "a note whose text the room refused, without its text",
+      held: [["note:a", { ...note, text: "Hello", x: 5 }]],
+      unsaved: ["note:a"],
+      items: [{ ref: "note:a", x: 5, y: 0 }],
+    },
+  ])("$name", ({ held, items, unsaved }) => {
     expect(
-      boardDragItems(new Map(held as Array<[string, BoardValue]>), new Map([["note:a", note]])),
+      boardDragItems(
+        new Map(held as Array<[string, BoardValue]>),
+        new Map([["note:a", note]]),
+        new Set(unsaved),
+      ),
     ).toEqual(items);
   });
 });

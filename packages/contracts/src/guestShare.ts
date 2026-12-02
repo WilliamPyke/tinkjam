@@ -369,7 +369,10 @@ export const RoomSlideRestore = Schema.Struct({
   guestId: Schema.optional(GuestId),
 });
 export type RoomSlideRestore = typeof RoomSlideRestore.Type;
-/** How a cloud board answers a slide's page made before the deck's latest restore. */
+/**
+ * How a cloud board answers a change made over what changed since: a slide's page made before the
+ * deck's latest restore, or a note's text typed over text someone else changed (`textWas`).
+ */
 export const ROOM_SLIDE_RESTORED_STATUS = 412;
 
 export const ROOM_ARTIFACT_MAX_LENGTH = 16_000;
@@ -1478,6 +1481,11 @@ export const RoomBoardChange = Schema.Union([
     slide: RoomBoardNote.fields.slide,
     /** Absent keeps those it had whose `@Name` the text still has. */
     mentions: RoomBoardNote.fields.mentions,
+    /**
+     * The text this was typed over. A cloud board refuses the change with
+     * `ROOM_SLIDE_RESTORED_STATUS` when the note says something else now. A machine ignores it.
+     */
+    textWas: Schema.optional(RoomBoardNote.fields.text),
   }),
   /** Removes the note and its arrows. */
   Schema.Struct({ type: Schema.Literal("note.remove"), noteId: RoomBoardNote.fields.id }),

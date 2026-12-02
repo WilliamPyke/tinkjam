@@ -26,6 +26,8 @@ export interface BoardLiveDrag {
   readonly h?: number | undefined;
   readonly text?: string | undefined;
   readonly color: string;
+  /** Who drags or writes in it. */
+  readonly name?: string;
   /** Let go: held where it landed until `until`, or until the stored board has it there. */
   readonly landed: boolean;
   readonly until?: number;
@@ -44,6 +46,7 @@ export interface BoardOwnRect {
 /** Someone on the board and what they drag now, if anything. */
 export interface BoardDragger {
   readonly color: string;
+  readonly name?: string;
   readonly drag: RoomBoardDrag | undefined;
 }
 
@@ -59,21 +62,23 @@ export function mergeBoardDrags(
 ): Map<string, BoardLiveDrag> {
   const next = new Map<string, BoardLiveDrag>();
   const entryOf = (
-    color: string,
+    { color, name }: BoardDragger,
     { ref: _ref, ...fields }: RoomBoardDrag["items"][number],
     landed: boolean,
-  ): BoardLiveDrag => ({ ...fields, color, landed });
-  for (const { color, drag } of draggers) {
+  ): BoardLiveDrag => ({ ...fields, color, ...(name === undefined ? {} : { name }), landed });
+  for (const dragger of draggers) {
+    const { drag } = dragger;
     if (drag === undefined || drag.done === true) continue;
     for (const item of drag.items) {
-      if (!next.has(item.ref)) next.set(item.ref, entryOf(color, item, false));
+      if (!next.has(item.ref)) next.set(item.ref, entryOf(dragger, item, false));
     }
   }
-  for (const { color, drag } of draggers) {
+  for (const dragger of draggers) {
+    const { drag } = dragger;
     if (drag?.done !== true) continue;
     for (const item of drag.items) {
       if (next.has(item.ref)) continue;
-      const entry = entryOf(color, item, true);
+      const entry = entryOf(dragger, item, true);
       const before = previous.get(item.ref);
       const until =
         before?.landed === true && sameJson({ ...before, until: undefined }, entry)

@@ -338,7 +338,7 @@ const boardChangeRetry = (tries: number, signal: AbortSignal) =>
  * Sends one change to the room's board; resolves to whether it was taken. A host down or busy gets
  * it again until it answers, unless `retry` says a newer change replaced it, which counts as taken.
  * The board's queue keeps later changes to the card behind it. A refusal (`restored` hears of one
- * for a page made before a restore), or leaving or ending the board, resolves false at once.
+ * made over what changed since), or leaving or ending the board, resolves false at once.
  */
 export async function postBoardChange(
   endpoint: GuestShareEndpoint,

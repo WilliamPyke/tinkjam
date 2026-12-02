@@ -211,6 +211,7 @@ import {
   boardGuestWaiting,
   boardCardBox,
   boardChangeOf,
+  boardChangeTypedOver,
   boardChangeOutgrowsOlderHosts,
   boardChangeOutgrowsOlderPageCap,
   boardChangeQueue,
@@ -758,6 +759,16 @@ const keepReplyCards = (cards: Readonly<Record<string, string>>) => {
 const MAIN_BOX_TITLE = "Main agent box";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
+
+/** Text this person typed in a note that the room refused: someone else changed it meanwhile. */
+interface RefusedText {
+  readonly mine: string;
+  /** Who changed it, when their typing showed here; null when it did not. */
+  readonly by: string | null;
+  /** Still being typed: the note shows `mine`, and nobody else sees it as it is typed. */
+  readonly typing: boolean;
+}
+const NO_REFUSED_TEXT: ReadonlyMap<string, RefusedText> = new Map();
 const reactionLimitReached = (
   reactions: ReadonlyArray<RoomBoardReaction> | undefined,
   emoji: RoomBoardReactionEmoji,
@@ -1370,7 +1381,8 @@ export function RoomBoard({
   /**
    * Sends one change to the room and says whether it was taken. Absent when they may not. One
    * that sends it again calls `retry` first, and does not when it says false. `restored` hears
-   * of a slide's page refused as made before a restore of its deck.
+   * of a change refused as made over what changed since: a slide's page made before a restore of
+   * its deck, or a note's text typed over text someone else changed.
    */
   readonly onChange:
     | ((change: RoomBoardChange, retry?: () => boolean, restored?: () => void) => Promise<boolean>)
@@ -2373,6 +2385,32 @@ export function RoomBoard({
       }
     >(),
   );
+  // The text this person's typing in a note goes over: what the note said as they began, then
+  // what their last save of it said. A cloud board refuses a save over text changed since.
+  const typedOver = useRef(new Map<string, string>());
+  const [refusedText, setRefusedText] = useState(NO_REFUSED_TEXT);
+  const unsavedText = (also?: string) =>
+    new Set([
+      ...[...refusedText].flatMap(([key, refused]) => (refused.typing ? [key] : [])),
+      ...(also === undefined ? [] : [also]),
+    ]);
+  const dragItems = () => boardDragItems(held.current, gestureFrom.current, unsavedText());
+  // What they typed stays theirs, kept from everyone else's view, until they keep it or take
+  // the other person's.
+  const refuseText = useStableCallback((target: BoardTarget, fallback: string) => {
+    const key = boardEditKey(target);
+    const now = held.current.get(key);
+    const typing = now !== undefined && now !== null && "text" in now;
+    const refused: RefusedText = {
+      mine: typing ? now.text : fallback,
+      by: liveStore.drag(key)?.name ?? refusedText.get(key)?.by ?? null,
+      typing,
+    };
+    setRefusedText((current) => new Map(current).set(key, refused));
+    if (pointing && typing) {
+      cursor.drag(boardDragItems(held.current, gestureFrom.current, unsavedText(key)));
+    }
+  });
   const clearTypingTimers = (pending: {
     pause: ReturnType<typeof setTimeout> | null;
     cap: ReturnType<typeof setTimeout> | null;
@@ -2397,17 +2435,24 @@ export function RoomBoard({
     if (pending === undefined || onChange === undefined) return;
     clearTypingTimers(pending);
     if (value === undefined || value === null || !("text" in value)) return;
-    if (settledEdits[key] === undefined) return;
+    if (settledEdits[key] === undefined || refusedText.get(key)?.typing === true) return;
     pending.saved = true;
     const saved = settleBoardValue(value);
-    const change = boardChangeOf(target, saved);
+    const over = typedOver.current.get(key);
+    typedOver.current.set(key, saved.text);
+    const change = boardChangeTypedOver(boardChangeOf(target, saved), over);
     setEdits((current) => boardEditSent(current, target, saved));
-    void queueChange(key, (retry) => onChange(change, retry), change);
+    void queueChange(
+      key,
+      (retry) => onChange(change, retry, () => refuseText(target, saved.text)),
+      change,
+    );
   });
   const scheduleTypingSave = (target: BoardTarget, value: RoomBoardNote) => {
     // A comment posts when it is sent, never half-written.
     if (value.kind === "comment") return;
     const key = boardEditKey(target);
+    if (refusedText.get(key)?.typing === true) return;
     const pending = typingSaves.current.get(key) ?? { pause: null, cap: null, saved: false };
     if (pending.pause !== null) clearTimeout(pending.pause);
     pending.pause = setTimeout(() => saveTyping(target), TYPING_SAVE_MS);
@@ -2435,6 +2480,8 @@ export function RoomBoard({
     stopSavingTyping(key);
     held.current.delete(key);
     letFrameGo(key);
+    const over = typedOver.current.get(key);
+    typedOver.current.delete(key);
     const before = boardStepBefore(gestureFrom.current, shown, target);
     gestureFrom.current.delete(key);
     // A deleted card comes back with what a change can send again; `removeNotes` takes its lines
@@ -2448,14 +2495,23 @@ export function RoomBoard({
     if (undoable && !unrecorded.current) remember({ target, before, after: value });
     const queue = after ?? boardChangeQueueKey(shown, target, value);
     setEdits((current) => putBoardEdit(board, current, target, value, false));
-    const change = boardChangeOf(target, value, before);
+    const change = boardChangeTypedOver(boardChangeOf(target, value, before), over);
     const guideStep = boardGuideStepOfChange(change, before === null);
-    void queueChange(queue, (retry) => onChange(change, retry), change).then((taken) => {
+    let changedUnder = false;
+    const sent = (retry: () => boolean) =>
+      onChange(change, retry, () => {
+        changedUnder = true;
+      });
+    void queueChange(queue, sent, change).then((taken) => {
       if (taken) {
         if (guideStep !== null) markBoardGuideStep(guideStep);
         return;
       }
       setEdits((current) => dropBoardEdit(current, target, value));
+      if (changedUnder && value !== null && "text" in value) {
+        if (value.text !== over) refuseText(target, value.text);
+        return;
+      }
       onRefused?.();
       if (boardChangeOutgrowsOlderHosts(change)) {
         toastManager.add({
@@ -2553,7 +2609,49 @@ export function RoomBoard({
       letFrameGo(key);
       return;
     }
+    // Text the room refused is not sent again: the note shows what it says, and they choose.
+    const refused = refusedText.get(key);
+    if (refused?.typing === true && value !== null && "text" in value) {
+      setRefusedText((current) =>
+        new Map(current).set(key, { ...refused, mine: value.text, typing: false }),
+      );
+      stopSavingTyping(key);
+      held.current.delete(key);
+      gestureFrom.current.delete(key);
+      typedOver.current.delete(key);
+      letFrameGo(key);
+      setEdits((current) => dropHeldBoardEdits(current, new Set([key])));
+      return;
+    }
     send(target, settleBoardValue(value), after);
+  };
+  // What a note whose text the room refused says about it, until the note says what they wrote.
+  const refusedOf = (note: RoomBoardNote) => {
+    const key = boardEditKey({ kind: "note", id: note.id });
+    const refused = refusedText.get(key);
+    if (refused === undefined || (!refused.typing && refused.mine === note.text)) return undefined;
+    return {
+      by: refused.by,
+      mine: refused.typing ? null : refused.mine,
+      onKeep: () => keepRefusedText(note),
+      onDrop: () => forgetRefusedText(key),
+    };
+  };
+  const forgetRefusedText = (key: string) =>
+    setRefusedText((current) => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  // Over whatever the note says now, which goes back with Undo.
+  const keepRefusedText = (note: RoomBoardNote) => {
+    const target = { kind: "note", id: note.id } as const;
+    const key = boardEditKey(target);
+    const refused = refusedText.get(key);
+    if (refused === undefined) return;
+    forgetRefusedText(key);
+    typedOver.current.set(key, note.text);
+    send(target, settleBoardValue({ ...note, text: refused.mine }));
   };
   // Typed text goes to the room when its field blurs, but a phone leaving the board, or hiding
   // the page, unmounts or freezes the field without one: send what is typed then too.
@@ -2577,14 +2675,14 @@ export function RoomBoard({
   }, [sendTyping]);
   // Everyone else sees a drag as it goes, with this person's pointer, and where it landed.
   const sendDrag = () => {
-    if (pointing) cursor.drag(boardDragItems(held.current, gestureFrom.current));
+    if (pointing) cursor.drag(dragItems());
   };
   const release = (go: () => void) => {
-    const dragged = boardDragItems(held.current, gestureFrom.current);
+    const dragged = dragItems();
     endSnap();
     go();
     if (!pointing || dragged.length === 0) return;
-    const still = boardDragItems(held.current, gestureFrom.current);
+    const still = dragItems();
     if (still.length > 0) cursor.drag(still);
     else cursor.land(dragged);
   };
@@ -3242,6 +3340,8 @@ export function RoomBoard({
     // Someone picked with `@` stays mentioned while the text names them.
     const mentions = roomMentionsIn([...(current.mentions ?? []), ...(added ? [added] : [])], text);
     const target = { kind: "note", id: note.id } as const;
+    const key = boardEditKey(target);
+    if (!held.current.has(key)) typedOver.current.set(key, current.text);
     hold(
       target,
       current.mentions === undefined && mentions.length === 0
@@ -3261,6 +3361,8 @@ export function RoomBoard({
     }
     held.current.delete(key);
     gestureFrom.current.delete(key);
+    typedOver.current.delete(key);
+    if (refusedText.get(key)?.typing === true) forgetRefusedText(key);
     setEdits((current) => dropHeldBoardEdits(current, new Set([key])));
     sendDrag();
   };
@@ -8684,6 +8786,7 @@ export function RoomBoard({
                       onFramePage={framePage}
                       onReact={reactTo}
                       changedLabel={catchUpLabels.get(note.id)}
+                      refused={refusedOf(note)}
                       agentWork={agentsAtWork ? undefined : agentWorkOf(note.id)}
                       agentStatus={noteStatusChip(note)}
                       agentDone={noteStatusOf(note)?.state === "done"}
@@ -9694,6 +9797,59 @@ const boardCardExcerpt = (text: string) => {
   return words.length > 80 ? `${words.slice(0, 79)}…` : words;
 };
 
+/** Someone else writing in a note, named over it in their colour. */
+function TypingMark({ name, color }: { readonly name: string; readonly color: string }) {
+  return (
+    <span
+      className="pointer-events-none absolute -top-6 left-0 z-10 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground shadow-board"
+      data-board-typing
+    >
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+      <span className="truncate">{name} is typing</span>
+    </span>
+  );
+}
+
+interface RefusedTextChoice {
+  readonly by: string | null;
+  /** What they wrote, when the note no longer shows it. */
+  readonly mine: string | null;
+  readonly onKeep: () => void;
+  readonly onDrop: () => void;
+}
+
+/** Under a note: someone else changed it while this person typed, and whose words to keep. */
+function RefusedTextBar({ refused }: { readonly refused: RefusedTextChoice }) {
+  return (
+    <div
+      role="alert"
+      className="absolute top-full left-0 z-20 mt-2 flex w-64 cursor-default flex-col gap-2 rounded-lg border border-board-hairline bg-card p-2.5 text-xs text-card-foreground shadow-board"
+      onPointerDown={stopPointer}
+      onDoubleClick={(event) => event.stopPropagation()}
+      data-board-refused-text
+    >
+      <p>{refused.by ?? "Someone else"} changed this note while you were typing.</p>
+      {refused.mine === null ? null : (
+        <p className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">
+          You wrote: {refused.mine}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="xs" onClick={refused.onKeep}>
+          Keep mine
+        </Button>
+        <Button size="xs" variant="outline" onClick={refused.onDrop}>
+          {refused.by === null ? "Use theirs" : `Use ${refused.by}'s`}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function BoardNote({
   note,
   people,
@@ -9735,6 +9891,7 @@ function BoardNote({
   menuOf,
   onAddNext,
   changedLabel,
+  refused,
   agentStatus,
   agentDone,
   agentWork,
@@ -9768,6 +9925,8 @@ function BoardNote({
     | undefined;
   /** Why it is marked as changed since this person was last here; absent when it is not. */
   readonly changedLabel?: string | undefined;
+  /** Text this person typed here that the room refused, and their choice of whose to keep. */
+  readonly refused?: RefusedTextChoice | undefined;
   /** Where a connected note stands with the agent its line reaches, and whether that is done. */
   readonly agentStatus?: ReactNode;
   readonly agentDone?: boolean | undefined;
@@ -10011,6 +10170,10 @@ function BoardNote({
       }}
     >
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
+      {liveDrag?.text === undefined || liveDrag.landed || liveDrag.name === undefined ? null : (
+        <TypingMark name={liveDrag.name} color={liveDrag.color} />
+      )}
+      {refused === undefined ? null : <RefusedTextBar refused={refused} />}
       {agentWork === undefined ? null : (
         <AgentWorkMark key={agentWork.stamp} name={agentWork.name} color={agentWork.color} />
       )}
@@ -10984,12 +11147,19 @@ export function RoomCursors({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands what others drag to the board's live store, so only the cards they move render
   useEffect(() => {
     live.setDraggers(
-      cursors.map((cursor) => ({
-        color: boardCursorColor(guests, cursor.guestId),
-        drag: cursor.drag,
-      })),
+      cursors.map((cursor) => {
+        const name =
+          cursor.guestId === undefined
+            ? (ownerName ?? "Owner")
+            : guests.find((guest) => guest.id === cursor.guestId)?.name;
+        return {
+          color: boardCursorColor(guests, cursor.guestId),
+          ...(name === undefined ? {} : { name }),
+          drag: cursor.drag,
+        };
+      }),
     );
-  }, [live, cursors, guests]);
+  }, [live, cursors, guests, ownerName]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands everyone's pointers to the live store, so the minimap's dots move without the board rendering
   useEffect(() => {
     live.setPointers(
