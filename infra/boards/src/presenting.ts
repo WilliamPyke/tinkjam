@@ -176,7 +176,9 @@ export function presentRequest(
         !mine &&
         current.guestId === from.guestId &&
         (current.away !== undefined || request.resume === true);
-      if (current !== undefined && !mine && !back && request.takeOver !== true) {
+      // Someone whose page is gone holds nobody else back: another person may present at once.
+      const left = current?.away !== undefined && request.resume !== true;
+      if (current !== undefined && !mine && !back && !left && request.takeOver !== true) {
         return Result.fail(
           roomFailure(
             "rejected",

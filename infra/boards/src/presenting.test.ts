@@ -157,7 +157,7 @@ describe("presenting", () => {
     expect(withoutStream(live, page.stream, until).shows.shows.size).toBe(0);
   });
 
-  it("refuses someone else coming back as the presenter, and lets them take over while away", () => {
+  it("refuses someone else coming back as the presenter, and lets them present while away", () => {
     const shown = apply(apply(EMPTY_SHOWS, ada, presentAt(ada, "s1")), viewer, followDeck(viewer));
     const away = withoutStream(shown, ada.stream, NOW).shows;
     expect(presentRequest(away, bea, { ...presentAt(bea, "s1"), resume: true }, NOW)).toMatchObject(
@@ -166,7 +166,8 @@ describe("presenting", () => {
     expect(presentRequest(away, viewer, presentAt(viewer, "s1", 0, true), NOW)).toMatchObject({
       failure: { reason: "view_only" },
     });
-    const taken = apply(away, bea, presentAt(bea, "s3", 0, true));
+    // Nobody is asked to take over from a page that is gone.
+    const taken = apply(away, bea, presentAt(bea, "s3"));
     expect(presentingEventFor(taken).presenting).toEqual([
       { deckId: "deck", guestId: "bea", slideId: "s3", step: 0, followers: 1 },
     ]);

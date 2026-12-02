@@ -256,7 +256,8 @@ export function SlidePresent({
   const [mode, setMode] = useState<"presenting" | "following" | "alone">(() =>
     live === undefined
       ? "alone"
-      : live.follow || (show !== null && show.guestId !== live.me)
+      : // A presenter whose page is gone holds nobody back from presenting.
+        live.follow || (show !== null && show.guestId !== live.me && show.away !== true)
         ? "following"
         : live.canPresent
           ? "presenting"

@@ -8,8 +8,8 @@ import { PresentQuestionCard, PresentQuestionsAsk } from "./PresentQuestions";
 import type { SlidePoll } from "./slidePoll.logic";
 
 /**
- * Present for someone following: the slide, and beside it (below on a phone, at the side on a
- * wide screen) their dock, so neither covers the other. Room is kept for the line at the top and
+ * Present for someone following: the slide, and beside it (below on an upright phone, at the side on
+ * anything wider than tall) their dock, so neither covers the other. Room is kept for the line at the top and
  * the controls at the bottom. Without a dock, or while it shows only its buttons, the slide has
  * the whole screen and the buttons lie over its corner.
  */
@@ -25,7 +25,7 @@ export function PresentFollowerLayout({
       className={
         dock === null
           ? "pointer-events-none absolute inset-0 flex flex-col"
-          : "pointer-events-none absolute inset-0 flex flex-col has-[[data-dock-open]]:gap-2 has-[[data-dock-open]]:pt-16 has-[[data-dock-open]]:pb-20 lg:landscape:has-[[data-dock-open]]:flex-row lg:landscape:has-[[data-dock-open]]:gap-4 lg:landscape:has-[[data-dock-open]]:pr-4"
+          : "pointer-events-none absolute inset-0 flex flex-col has-[[data-dock-open]]:gap-2 has-[[data-dock-open]]:pt-16 has-[[data-dock-open]]:pb-20 landscape:has-[[data-dock-open]]:flex-row landscape:has-[[data-dock-open]]:gap-4 landscape:has-[[data-dock-open]]:pr-4 max-lg:landscape:has-[[data-dock-open]]:pt-2 max-lg:landscape:has-[[data-dock-open]]:pb-2"
       }
     >
       <div className="pointer-events-auto relative min-h-0 min-w-0 flex-1">{stage}</div>
@@ -69,7 +69,7 @@ export function PresentFollowerDock({
     <div
       className={
         open
-          ? "pointer-events-none relative z-20 flex max-h-[62%] shrink-0 flex-col items-center gap-2 px-3 lg:landscape:max-h-none lg:landscape:w-[22rem] lg:landscape:justify-end lg:landscape:px-0"
+          ? "pointer-events-none relative z-20 flex max-h-[62%] shrink-0 flex-col items-center gap-2 px-3 landscape:max-h-none landscape:w-[min(22rem,45%)] landscape:justify-end landscape:px-0"
           : "pointer-events-none absolute inset-x-0 bottom-20 z-20 flex flex-col items-center px-3 lg:landscape:right-4 lg:landscape:left-auto lg:landscape:px-0"
       }
       data-present-follower-dock
