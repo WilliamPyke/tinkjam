@@ -9689,10 +9689,13 @@ function LinkHandle({
   link,
   side,
   pin = false,
+  near = false,
 }: {
   readonly from: string;
   readonly link: LinkHandlers;
   readonly side: BoardSide;
+  /** A section's extra grip by its title: the middle of a big section's side can be far off. */
+  readonly near?: boolean;
   /** A comment pin's sits further out, so the pin itself stays easy to press. */
   readonly pin?: boolean;
 }) {
@@ -9707,7 +9710,7 @@ function LinkHandle({
       className={cn(
         "group/link pointer-events-none absolute z-10 grid size-7 cursor-crosshair touch-none place-items-center opacity-0 transition-opacity group-hover/item:pointer-events-auto group-hover/item:opacity-100 group-data-[board-selected]/item:pointer-events-auto group-data-[board-selected]/item:opacity-100",
         // A pin's touches its right side, so the pointer reaches it without leaving the pin.
-        pin ? "-right-7 top-0.5" : LINK_HANDLE_SPOTS[side],
+        pin ? "-right-7 top-0.5" : near ? "-top-5 left-8" : LINK_HANDLE_SPOTS[side],
       )}
       onPointerDown={(event) => link.onStart(from, event)}
     >
@@ -9752,6 +9755,7 @@ function ItemHandles({
       {link === undefined
         ? null
         : LINK_SIDES.map((side) => <LinkHandle key={side} from={from} link={link} side={side} />)}
+      {link === undefined || !frame ? null : <LinkHandle from={from} link={link} side="top" near />}
       {onResize === undefined ? null : (
         <BoardScaled>
           {RESIZE_GRIPS.map((grip) => (
