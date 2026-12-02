@@ -782,6 +782,27 @@ export const SLIDE_LAYOUTS: readonly SlideLayout[] = LAYOUTS.map((layout) => ({
   },
 }));
 
+let promptWords: ReadonlyArray<readonly [string, string]> | null = null;
+/**
+ * Each part's placeholder words, as (part name, word), for slides saved before placeholders were
+ * marked. Words with no lowercase letter ("01", "00%", "AB") could as well be someone's own.
+ */
+export const slideLayoutPromptWords = (): ReadonlyArray<readonly [string, string]> => {
+  if (promptWords !== null) return promptWords;
+  const found = new Map<string, readonly [string, string]>();
+  for (const layout of LAYOUTS) {
+    for (const line of layout.make(undefined, "plain").split("\n")) {
+      const name = /^<\w+ data-tj-name="([^"]+)"/.exec(line)?.[1];
+      if (name === undefined) continue;
+      for (const [, word] of line.matchAll(/data-tj-prompt="([^"]*)"/g)) {
+        if (/[a-z]/.test(word!)) found.set(`${name}\n${word}`, [name, word!]);
+      }
+    }
+  }
+  promptWords = [...found.values()];
+  return promptWords;
+};
+
 const layoutById = (layoutId: string): SlideLayout =>
   SLIDE_LAYOUTS.find((layout) => layout.id === layoutId) ?? SLIDE_LAYOUTS[0]!;
 

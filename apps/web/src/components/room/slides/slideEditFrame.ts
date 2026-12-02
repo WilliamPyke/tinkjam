@@ -142,6 +142,7 @@ export function slideEditPage(
   const LOCK = "data-tj-lock";
   const HIDE = "data-tj-hide";
   const LINE = "data-tj-line";
+  const PROMPT = "data-tj-prompt";
   const SVG = "http://www.w3.org/2000/svg";
   const host = document.createElement("div");
   host.style.cssText =
@@ -939,10 +940,9 @@ export function slideEditPage(
     connectors.takeUnsaved();
     loadFonts();
     // A placeholder typed over is the person's own words from then on.
-    for (const el of Array.from(section.querySelectorAll("[data-tj-prompt]"))) {
-      if ((el.textContent ?? "").trim() !== el.getAttribute("data-tj-prompt")) {
-        el.removeAttribute("data-tj-prompt");
-      }
+    for (const el of Array.from(section.querySelectorAll(`[${PROMPT}]`))) {
+      const text = (el.textContent ?? "").trim();
+      if (text !== "" && text !== el.getAttribute(PROMPT)) el.removeAttribute(PROMPT);
     }
     const html = serialize();
     const tag = pendingTag;
@@ -1285,6 +1285,22 @@ export function slideEditPage(
       range = document.createRange();
       range.selectNodeContents(block);
     }
+    // A placeholder is typed over whole, as in any slide tool.
+    let prompt: Node | null = range.startContainer;
+    while (prompt !== null && !(prompt instanceof Element && prompt.hasAttribute(PROMPT))) {
+      prompt = prompt === el ? null : prompt.parentNode;
+    }
+    if (prompt === null) {
+      const inside = block.querySelectorAll(`[${PROMPT}]`);
+      if (inside.length === 1 && inside[0]!.textContent === block.textContent) prompt = inside[0]!;
+    }
+    if (
+      prompt instanceof Element &&
+      (prompt.textContent ?? "").trim() === prompt.getAttribute(PROMPT)
+    ) {
+      range = document.createRange();
+      range.selectNodeContents(prompt);
+    }
     selection?.removeAllRanges();
     selection?.addRange(range);
     report();
@@ -1323,6 +1339,14 @@ export function slideEditPage(
     block.blur();
     window.getSelection()?.removeAllRanges();
     typedLines(block);
+    // A placeholder emptied and left shows its hint again.
+    let refilled = false;
+    for (const prompt of [block, ...Array.from(block.querySelectorAll(`[${PROMPT}]`))]) {
+      if (prompt.hasAttribute(PROMPT) && (prompt.textContent ?? "").trim() === "") {
+        prompt.textContent = prompt.getAttribute(PROMPT);
+        refilled = true;
+      }
+    }
     if (shape !== null && block.innerText.trim() === "") {
       block.remove();
       shapes.tidy(host);
@@ -1331,7 +1355,7 @@ export function slideEditPage(
       commit();
       return;
     }
-    if (block.innerHTML !== html || shape !== null) commit();
+    if (block.innerHTML !== html || shape !== null || refilled) commit();
     else {
       report();
       draw();

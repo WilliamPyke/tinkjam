@@ -446,12 +446,13 @@ and not offered once the slide has changed since or its deck was restored:
   Turn off **Show on this slide** to leave them off one slide, such as the title.
 - **Change layout**, also under **Design** with nothing selected, puts the slide in another layout.
   The title goes to the new layout's heading and the body to its main text. Going to columns,
-  sides or steps, the body's points are shared out in order, one each and the rest in the last;
-  going back to one body, they join in order. Words with no place stay on the slide, moved clear
-  of the new layout. Slides not made from a layout do not have it.
-- A layout's placeholder words, such as Title or Heading, show faded in the editor until you
-  type over them. Left as they are, they do not show in Present, on the board, in the slides down
-  the side or in downloads.
+  sides or steps, the body's points are shared out evenly in order, the first ones taking any
+  extra, and bullets stay bullets; going back to one body, they join in order. Words with no place
+  stay on the slide, moved clear of the new layout. Slides not made from a layout do not have it.
+- A layout's placeholder words, such as Title or Heading, show faded in the editor and in the
+  slides down the side until you type over them. Double-click one and type to replace it whole;
+  empty it and it comes back. Left as they are, they do not show in Present, on the board or in
+  downloads.
 - Double-click text to retype it; a whole list is retyped at once. Double-click a shape to type in
   it. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+Shift+X change the selected words, or the
   word the cursor is in. In a text box, Enter starts a new line, and **Bullets** or **Numbers**

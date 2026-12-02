@@ -17,7 +17,8 @@ import { slidePlayFrame } from "./slidePlayFrame";
 import { slideClipKit } from "./slideClipKit";
 import { slideCropKit } from "./slideCrop.logic";
 import { slideEditPage } from "./slideEditFrame";
-import { slidePromptsHidden, slideTypedLines } from "./slideLines";
+import { slideLayoutPromptWords } from "./slideLayouts";
+import { slidePromptsFound, slidePromptsHidden, slideTypedLines } from "./slideLines";
 import { slideProviderStillsHidden } from "./slideVideoStill";
 import { slideMediaFrame } from "./slideMediaFrame";
 import { slideGeometryKit } from "./slideGeometry.logic";
@@ -167,6 +168,7 @@ export function slideEditDocument(body: string, nonce: string): string {
   const section = sectionOf(doc);
   if (section !== null) {
     slideTypedLines(section);
+    slidePromptsFound(section, slideLayoutPromptWords());
     slideProviderStillsHidden(section);
     editableSection(section);
   }
@@ -194,6 +196,7 @@ export function slideEditSection(body: string): string {
   const section = sectionOf(parse(body));
   if (section === null) return "";
   slideTypedLines(section);
+  slidePromptsFound(section, slideLayoutPromptWords());
   slideProviderStillsHidden(section);
   editableSection(section);
   disarm(section);
@@ -221,7 +224,8 @@ export function slideStillDocument(body: string): string {
   const section = sectionOf(doc);
   if (section !== null) {
     slideTypedLines(section);
-    slidePromptsHidden(section);
+    slidePromptsFound(section, slideLayoutPromptWords());
+    slidePromptsHidden(section, true);
     slideProviderStillsHidden(section);
   }
   disarm(doc.documentElement);
@@ -248,6 +252,7 @@ export function slidePreviewDocument(body: string, nonce: string): string {
   const section = sectionOf(doc);
   if (section !== null) {
     slideTypedLines(section);
+    slidePromptsFound(section, slideLayoutPromptWords());
     slidePromptsHidden(section);
     slideProviderStillsHidden(section);
   }

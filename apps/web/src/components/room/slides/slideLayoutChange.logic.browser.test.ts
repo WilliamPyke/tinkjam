@@ -177,6 +177,47 @@ describe("changing a slide's layout", () => {
     ).toEqual(["Alpha point", "Beta point"]);
   });
 
+  it("shares a list out evenly across like parts, still a list, and joins it back in order", () => {
+    const points = ["Fix sign-in", "Cut load time", "Launch to 50 teams"];
+    const before = plain("title-body").replace(
+      /<ul class="tj-list">[\s\S]*?<\/ul>/,
+      `<ul class="tj-list">${points.map((point) => `<li>${point}</li>`).join("")}</ul>`,
+    );
+    const named = (name: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
+    const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArray<number>]> = [
+      ["two-columns", named("Column", 2), [2, 1]],
+      ["three-columns", named("Column", 3), [1, 1, 1]],
+      ["comparison", named("Option", 2), [2, 1]],
+      ["three-numbers", named("Number", 3), [1, 1, 1]],
+      ["timeline", named("Step", 4), [1, 1, 1, 0]],
+      ["team", named("Person", 3), [1, 1, 1]],
+      ["sticky-wall", named("Note", 8), [1, 1, 1, 0, 0, 0, 0, 0]],
+      // A row's words are one line, with no room for a bullet.
+      ["next-steps", named("Step", 4), [1, 1, 1, 0]],
+    ];
+    for (const [id, names, shares] of cases) {
+      const after = slideWithLayout(before, plain(id))!;
+      const held = names.map((name) =>
+        points.filter((point) => part(after, name)?.textContent?.includes(point)),
+      );
+      expect(
+        held.map((each) => each.length),
+        id,
+      ).toEqual(shares);
+      expect(held.flat(), id).toEqual(points);
+      const bullets = names.flatMap((name) =>
+        [...part(after, name)!.querySelectorAll("li")].map((li) => li.textContent),
+      );
+      expect(bullets, id).toEqual(id === "next-steps" ? [] : points);
+      const back = part(slideWithLayout(after, plain("title-body"))!, "Body")!;
+      expect(
+        [...back.querySelectorAll("li")].map((li) => li.textContent),
+        `${id} and back`,
+      ).toEqual(points);
+    }
+  });
+
   it("keeps every typed word, in its place, between every pair of layouts", async () => {
     const ids = SLIDE_LAYOUTS.map((layout) => layout.id).filter((id) => id !== "bar-chart");
     const placeholders = new Set(

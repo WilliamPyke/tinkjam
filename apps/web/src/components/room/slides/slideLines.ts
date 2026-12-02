@@ -63,16 +63,44 @@ export function slideTypedLines(root: Element): number {
 }
 
 /**
- * A layout's placeholder ("Title", "Heading") that nobody typed over shows only in the editor: hidden,
- * keeping its room, everywhere else. Stringified into slide frames.
+ * A layout's placeholder ("Title", "Heading") that nobody typed over shows only in the editor and
+ * its thumbnails (`hint`, faded): hidden, keeping its room, everywhere else. Stringified into slide
+ * frames.
  */
-export function slidePromptsHidden(root: Element): void {
+export function slidePromptsHidden(root: Element, hint = false): void {
   for (const el of Array.from(root.querySelectorAll("[data-tj-prompt]"))) {
     if (
       el instanceof HTMLElement &&
       (el.textContent ?? "").trim() === el.getAttribute("data-tj-prompt")
     ) {
-      el.style.setProperty("visibility", "hidden", "important");
+      if (hint) el.style.setProperty("opacity", ".45");
+      else el.style.setProperty("visibility", "hidden", "important");
+    }
+  }
+}
+
+/**
+ * Marks a layout's placeholder words in a slide saved before placeholders were marked: in a slide
+ * from a layout with none marked, a part's text that is exactly one of `words` (part name, word).
+ * Stringified into slide frames.
+ */
+export function slidePromptsFound(
+  root: Element,
+  words: ReadonlyArray<readonly [string, string]>,
+): void {
+  if (
+    root.ownerDocument.querySelector("style[data-tj-layout]") === null ||
+    root.querySelector("[data-tj-prompt]") !== null
+  ) {
+    return;
+  }
+  for (const part of Array.from(root.children)) {
+    const name = part.getAttribute("data-tj-name");
+    for (const el of [part, ...Array.from(part.querySelectorAll("*"))]) {
+      const text = (el.textContent ?? "").trim();
+      if (el.children.length === 0 && words.some(([n, w]) => n === name && w === text)) {
+        el.setAttribute("data-tj-prompt", text);
+      }
     }
   }
 }

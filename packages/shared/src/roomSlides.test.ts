@@ -356,7 +356,11 @@ describe("roomBoardWithSlides", () => {
     const whole = roomDeckAsk(deckBoard(), "deck");
     expect(whole?.slides.map((s) => s.id)).toEqual(["a", "b", "c"]);
     expect(whole?.outline).toEqual([]);
-    const long = (id: string) => page(id, "l".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2));
+    const long = (id: string) =>
+      page(
+        id,
+        `<p data-tj-prompt="Subtitle">Subtitle</p><p data-tj-prompt="Label">Typed</p>${"l".repeat(ROOM_DECK_ASK_MAX_LENGTH / 2)}`,
+      );
     const longDeck: RoomBoard = {
       ...deckBoard(),
       notes: deckBoard().notes.map((n) =>
@@ -372,7 +376,8 @@ describe("roomBoardWithSlides", () => {
       ["b", "b"],
       ["c", "c"],
     ]);
-    expect(asked?.outline[1]?.words.startsWith("b l")).toBe(true);
+    // A placeholder nobody filled in is not the slide's words.
+    expect(asked?.outline[1]?.words.startsWith("b Typed l")).toBe(true);
     expect(asked?.outline[1]?.words.length).toBe(160);
     // The slides the ask is about, as many as fit; unknown ids are no focus at all.
     expect(roomDeckAsk(longDeck, "deck", ["c", "b"])?.slides.map((s) => s.id)).toEqual(["b"]);

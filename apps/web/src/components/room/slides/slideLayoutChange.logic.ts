@@ -195,15 +195,20 @@ const areaWordsOf = (area: Element): AreaWords => {
   return { el: area, pieces };
 };
 
-/** An area's words as one paragraph: its headings in bold, then its text. */
-const areaAsItem = (area: AreaWords): string | null => {
+/**
+ * An area's words as paragraphs for one body: its headings in bold with its text, or on their own
+ * line above text of several points; text alone keeps its points.
+ */
+const areaAsItems = (area: AreaWords): string[] => {
   const heads = area.pieces.filter((piece) => piece.slot !== "text").flatMap((p) => p.words.items);
   const text = area.pieces.filter((piece) => piece.slot === "text").flatMap((p) => p.words.items);
-  if (heads.length === 0 && text.length === 0) return null;
-  if (text.length === 0) return heads.join(" · ");
-  if (heads.length === 0) return text.join(" ");
-  return `<b>${heads.join(" · ")}</b> ${text.join(" ")}`;
+  if (heads.length === 0) return text;
+  if (text.length === 0) return [heads.join(" · ")];
+  const head = `<b>${heads.join(" · ")}</b>`;
+  return text.length === 1 ? [`${head} ${text[0]}`] : [head, ...text];
 };
+const areaIsList = (area: AreaWords) =>
+  area.pieces.some((piece) => piece.slot === "text" && piece.words.list);
 
 const listHtml = (items: ReadonlyArray<string>) =>
   `<ul class="tj-list">${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
@@ -361,9 +366,9 @@ const placeClear = (el: HTMLElement, taken: Rect[], anywhere = false): boolean =
 
 /**
  * The slide in another layout (`layoutPage`, plain copy): title to heading, body to main text or
- * dealt in order across like parts (columns, steps, sides), like parts joined into one body, other
- * parts by name. Unfilled parts keep their placeholder; words with no place stay, moved clear; so
- * do the person's own additions, the head and the section's marks.
+ * shared out evenly across like parts (columns, steps, sides), lists kept; like parts joined into
+ * one body, other parts by name. Unfilled parts keep their placeholder; words with no place stay,
+ * moved clear; so do the person's own additions, the head and the section's marks.
  */
 export const slideWithLayout = (body: string, layoutPage: string): string | null => {
   const doc = parse(body);
@@ -424,8 +429,8 @@ export const slideWithLayout = (body: string, layoutPage: string): string | null
     if (areaWords.length > 0) {
       areaWords.forEach((area, index) => {
         if (index > last) {
-          const item = areaAsItem(area);
-          if (item !== null) appendText(newAreas[last]!.el, [item]);
+          const items = areaAsItems(area);
+          if (items.length > 0) appendText(newAreas[last]!.el, items);
           return;
         }
         const into = newAreas[index]!;
@@ -453,22 +458,29 @@ export const slideWithLayout = (body: string, layoutPage: string): string | null
       if (newBody !== undefined) fillText(newBody.el, bodyItems, bodyList);
       else if (bodyItems.length > 0) appendText(newAreas[last]!.el, bodyItems);
     } else {
+      // Shared out evenly in order, the first parts taking one more when they do not divide.
+      const each = Math.floor(bodyItems.length / newAreas.length);
+      const extra = bodyItems.length % newAreas.length;
+      let from = 0;
       newAreas.forEach((area, index) => {
-        const items =
-          index < last ? bodyItems.slice(index, index + 1) : bodyItems.slice(index, Infinity);
+        const count = each + (index < extra ? 1 : 0);
+        const items = bodyItems.slice(from, from + count);
+        from += count;
         const text = slotsOf(area.el).get("text");
         if (text === undefined) loose.items.push(...items);
-        else fillText(text, items, slotIsList(text) || (bodyList && items.length > 1));
+        else fillText(text, items, slotIsList(text) || (bodyList && text.localName !== "span"));
       });
     }
   } else {
-    const joined = areaWords.map(areaAsItem).filter((item): item is string => item !== null);
+    const joined = areaWords.flatMap(areaAsItems);
     const items = [...bodyItems, ...joined];
     if (newBody !== undefined) {
       fillText(
         newBody.el,
         items,
-        joined.length > 0 ? slotIsList(newBody.el) || bodyList : bodyList,
+        joined.length > 0
+          ? slotIsList(newBody.el) || bodyList || areaWords.some(areaIsList)
+          : bodyList,
       );
     } else {
       loose.items.push(...items);

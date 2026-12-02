@@ -264,6 +264,41 @@ describe("SlideEditor", () => {
     expect(title?.querySelector("a")?.textContent).toBe("Big");
   });
 
+  it("types over a layout's placeholder whole, and brings back one left empty", async () => {
+    const onWrite = vi.fn();
+    const plain = slideLayoutPage("title", undefined, "plain").replace(
+      /<link rel="stylesheet"[^>]*>/,
+      "",
+    );
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: plain, removable: true }] }),
+    );
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(300, 370) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.dblClick(slideFrame(), { position: onFrame(300, 370) });
+    await userEvent.keyboard("Our plan");
+    await userEvent.dblClick(slideFrame(), { position: onFrame(200, 655) });
+    await userEvent.keyboard("Ship it");
+    await userEvent.dblClick(slideFrame(), { position: onFrame(160, 142) });
+    await userEvent.keyboard("{Backspace}");
+    await userEvent.click(slideFrame(), { position: onFrame(1650, 500) });
+    await done();
+    const saved = lastSaved(onWrite);
+    const at = (name: string) => saved.querySelector(`[data-tj-name="${name}"]`);
+    expect([at("Title")?.textContent, at("Title")?.hasAttribute("data-tj-prompt")]).toEqual([
+      "Our plan",
+      false,
+    ]);
+    expect(at("Subtitle")?.textContent).toBe("Ship it");
+    expect([at("Label")?.textContent, at("Label")?.getAttribute("data-tj-prompt")]).toEqual([
+      "Label",
+      "Label",
+    ]);
+  });
+
   it("has nothing to undo on a slide after a version is restored", async () => {
     const restored = FILLED.replace("Big title", "Old title");
     const at = "2026-11-30T09:00:00.000Z";

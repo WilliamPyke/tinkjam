@@ -67,6 +67,12 @@ const firstOf = (pattern: RegExp, body: string) => plainText(pattern.exec(body)?
 const HEADING = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i;
 const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
 const PLACEHOLDER = /<title\b[^>]*\sdata-tj-placeholder="([^"]*)"/i;
+const PROMPTED = /<(\w+)\b[^>]*\sdata-tj-prompt="([^"]*)"[^>]*>([^<]*)<\/\1>/gi;
+/** A slide's markup without the layout placeholders nobody filled in. */
+const withoutPrompts = (html: string) =>
+  html.replace(PROMPTED, (whole, _tag: string, prompt: string, text: string) =>
+    plainText(text) === plainText(prompt) ? "" : whole,
+  );
 const escapeText = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -609,10 +615,9 @@ interface RoomDeckAsk {
 const roomSlideOutlineOf = (slide: DeckPage): RoomSlideOutline => ({
   id: slide.id,
   name: boardSlideTitle(slide.body).slice(0, 120),
-  words: plainText(/<body\b[^>]*>([\s\S]*)<\/body>/i.exec(slide.body)?.[1] ?? slide.body).slice(
-    0,
-    160,
-  ),
+  words: plainText(
+    withoutPrompts(/<body\b[^>]*>([\s\S]*)<\/body>/i.exec(slide.body)?.[1] ?? slide.body),
+  ).slice(0, 160),
 });
 
 /**

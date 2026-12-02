@@ -25,7 +25,7 @@ import {
   slideStillDocument,
 } from "./slideEdit.logic";
 import { boardSlidePage, boardSlideTitle, newBoardSlide } from "../boardSlide.logic";
-import { slideDefaultPage } from "./slideLayouts";
+import { slideDefaultPage, slideLayoutPage } from "./slideLayouts";
 import { slideTypedLines } from "./slideLines";
 import { slideSkipped } from "./slidePresent.logic";
 import { slideFontsUsed, slideLinkAddress, slideTextKit } from "./slideText.logic";
@@ -193,7 +193,7 @@ describe("slideEditDocument", () => {
     expect(slideWithoutProviderStills(kept)).toBe(kept);
   });
 
-  it("shows a layout's placeholders in the editor only, and words typed over one everywhere", () => {
+  it("shows a layout's placeholders faded in the editor and thumbnails only, typed words everywhere", () => {
     const plain = slideDefaultPage(1, undefined);
     const prompts = (doc: Document) => [
       ...doc.querySelectorAll<HTMLElement>("section [data-tj-prompt]"),
@@ -211,16 +211,28 @@ describe("slideEditDocument", () => {
     const typed = `<!doctype html>
 ${doc.documentElement.outerHTML}`;
     const still = parsed(slideStillDocument(typed));
-    expect(prompts(still).map((el) => [el.textContent, el.style.visibility])).toEqual([
-      ["Why now", ""],
-      ["Our plan", ""],
-      ["First point", "hidden"],
-      ["Second point", "hidden"],
-      ["Third point", "hidden"],
+    expect(
+      prompts(still).map((el) => [el.textContent, el.style.opacity, el.style.visibility]),
+    ).toEqual([
+      ["Why now", "", ""],
+      ["Our plan", "", ""],
+      ["First point", "0.45", ""],
+      ["Second point", "0.45", ""],
+      ["Third point", "0.45", ""],
     ]);
+    expect(
+      prompts(parsed(slidePreviewDocument(typed, "n"))).map((el) => el.style.visibility),
+    ).toEqual(["", "", "hidden", "hidden", "hidden"]);
     expect(prompts(parsed(slideEditDocument(typed, "n"))).map((el) => el.style.visibility)).toEqual(
       ["", "", "", "", ""],
     );
+    // Saved before placeholders were marked: a layout's words in their own parts are known again.
+    const unmarked = plain.replace(/ data-tj-prompt="[^"]*"/g, "");
+    const words = ["Label", "Title", "First point", "Second point", "Third point"];
+    for (const shown of [slideStillDocument(unmarked), slideEditDocument(unmarked, "n")]) {
+      expect(prompts(parsed(shown)).map((el) => el.textContent)).toEqual(words);
+    }
+    expect(prompts(parsed(slideStillDocument(slideLayoutPage("title-body"))))).toEqual([]);
   });
 });
 
