@@ -41,9 +41,9 @@ export interface LivePresentLink {
     /** Null until this page's stream named it; nothing is sent before then. */
     readonly stream: string | null;
   }>;
-  /** Who presents which deck, changed only when that does. */
+  /** Who presents which deck, and whether their page is gone for now; changed only when that does. */
   readonly presenters: Atom.Atom<
-    ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId }>
+    ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId; readonly away?: true }>
   >;
   readonly reaction: Atom.Atom<{
     readonly deckId: string;
@@ -342,10 +342,12 @@ function PresentersNotices({
   onFollow,
 }: Parameters<typeof PresentingNotices>[0] & { readonly link: LivePresentLink }) {
   const presenters = useAtomValue(link.presenters);
-  return presenters.flatMap(({ deckId, guestId }) => {
+  return presenters.flatMap(({ deckId, guestId, away }) => {
     const deck = decks.find((candidate) => deckIdOf(candidate) === deckId);
     const first = deck?.slides[0];
-    if (guestId === link.me || deckId === presentingDeckId || first === undefined) return [];
+    // A presenter whose page is gone may be back in a moment; until then there is nothing to follow.
+    if (guestId === link.me || deckId === presentingDeckId || first === undefined || away)
+      return [];
     return [
       <BoardFloat key={deckId} className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-presenting>
         {link.nameOf(guestId)} is presenting {deck?.title}

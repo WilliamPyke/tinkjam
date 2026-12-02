@@ -408,10 +408,9 @@ export const guestRoomStreamAtom = Atom.family((shareId: string) =>
 
 /** Who presents which deck, changed only when that does, for the board's notices. */
 export const guestRoomPresentersAtom = Atom.family((shareId: string) =>
-  Atom.make<ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId }>>([]).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`guest-room-presenters:${shareId}`),
-  ),
+  Atom.make<
+    ReadonlyArray<{ readonly deckId: string; readonly guestId: GuestId; readonly away?: true }>
+  >([]).pipe(Atom.keepAlive, Atom.withLabel(`guest-room-presenters:${shareId}`)),
 );
 
 /** The last reaction someone sent in Present, counted so the same one twice is two. */
@@ -509,7 +508,11 @@ function notePresenting(shareId: string, event: RoomPresentingEvent | RoomReacti
     presenting: event.presenting,
     stream: event.stream ?? current.stream,
   }));
-  const presenters = event.presenting.map(({ deckId, guestId }) => ({ deckId, guestId }));
+  const presenters = event.presenting.map(({ deckId, guestId, away }) => ({
+    deckId,
+    guestId,
+    ...(away === true ? { away } : {}),
+  }));
   appAtomRegistry.update(guestRoomPresentersAtom(shareId), (current) =>
     JSON.stringify(current) === JSON.stringify(presenters) ? current : presenters,
   );

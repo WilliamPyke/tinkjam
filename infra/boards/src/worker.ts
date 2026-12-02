@@ -2410,6 +2410,8 @@ export class BoardRoom extends DurableObject<Env> {
     if (agents.running.length > 0 || (agents.boxes?.length ?? 0) > 0) {
       this.send(stream, sseFrame(agents));
     }
+    // A timer can be late on a board nobody had open: nobody new sees a presentation past its wait.
+    this.shows = withoutAwayPast(this.shows, now).shows;
     this.send(stream, sseFrame(presentingEventFor(this.shows, stream.id)));
     if (!wasOnline) this.broadcast(this.presence(), stream);
     this.heartbeat ??= setInterval(() => this.ping(), HEARTBEAT_MS);
