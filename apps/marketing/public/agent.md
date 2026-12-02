@@ -20,11 +20,7 @@ Windows (PowerShell):
 powershell -ExecutionPolicy Bypass -c "irm https://tinkjam.com/downloads/install.ps1 | iex"
 ```
 
-Linux (no app yet; this needs Node.js 22.16 or newer and installs a background service instead):
-
-```
-npx -y https://tinkjam.com/sync.tgz --install
-```
+Linux has no install command. Tell the person: "Download Tinkjam Sync from https://tinkjam.com/download (AppImage, .deb or .rpm), open it, and press Connect when your browser opens." Then go to step 4.
 
 Each of these downloads Tinkjam Sync, checks its checksum, installs it for this user only (no administrator password), replaces any older copy or older background service, and opens it. Running it again later updates or repairs it.
 

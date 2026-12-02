@@ -31,6 +31,56 @@ import { UPSTREAM_REPO_URL } from "../lib/site";
         </li>
       </ul>
 
+      <h2>What Tinkjam stores</h2>
+      <ul>
+        <li>
+          Your account: your name, email address and sign-in, kept by Clerk, the service we use for
+          signing in.
+        </li>
+        <li>
+          Your boards: everything on a board, including its notes, comments, slides, pictures,
+          earlier versions of its slides, the names of the people on it, and any reply from an agent
+          that was put on the board. A board nobody opens for 90 days is deleted.
+        </li>
+        <li>
+          The computers you connect with Tinkjam Sync: a name, whether each is online, and what its
+          agents are working on (the titles of the work and a line about its progress).
+        </li>
+      </ul>
+
+      <h2>What stays on your computer</h2>
+      <ul>
+        <li>Your files and code.</li>
+        <li>
+          Your conversations with your agents. Only what an agent puts on a board is stored with the
+          board.
+        </li>
+        <li>Your sign-in with the company that makes your agent.</li>
+      </ul>
+
+      <h2>Who else handles it</h2>
+      <ul>
+        <li>Cloudflare runs our servers and stores boards. PlanetScale runs our database.</li>
+        <li>Clerk handles signing in.</li>
+        <li>
+          Axiom receives timings of connections between Tinkjam Sync and our servers, which help
+          us find faults. They carry no board or conversation content and are kept for 30 days.
+        </li>
+        <li>
+          Slides load their fonts from Google Fonts, and a video or document someone embeds on a
+          board loads from its own service, such as YouTube, Vimeo, Loom, Figma or Google Docs.
+        </li>
+      </ul>
+      <p>
+        Our database is in the United States. Cloudflare keeps a board near where it was made.
+      </p>
+
+      <h2>Security</h2>
+      <p>
+        Found a security problem? Write to
+        <a href="mailto:security@tinkjam.com">security@tinkjam.com</a>.
+      </p>
+
       <h2>Open source</h2>
       <p>
         Tinkjam is built on the open-source <a href={UPSTREAM_REPO_URL}>T3 Code</a>, used under its

@@ -914,13 +914,7 @@ On a Mac or a Windows PC, choose **Bring your agent** (or **Connect a computer**
 
 You can also have a coding agent install it: copy the prompt under **Or have your coding agent install it** and send it to Claude Code or Codex.
 
-On Linux there is no app yet. With [Node.js](https://nodejs.org) 22.16 or newer, run this in a terminal and open the link it prints:
-
-```
-npx -y https://tinkjam.com/sync.tgz --install
-```
-
-It runs in the background and starts when you log in; the same command with `--status` shows it, and with `--uninstall` removes it.
+On Linux, download Tinkjam Sync from [tinkjam.com/download](https://tinkjam.com/download) as an AppImage, a .deb or a .rpm, and open it. The page links the checksums of each file.
 
 Tinkjam Sync runs agents on your computer under your own Claude or Codex sign-in, and they can use what those agents can there. Nothing anyone else writes reaches your agent unless you press **Send**. To disconnect the computer from your account, run the command with `--disconnect` instead; that also stops it running in the background. Tinkjam for desktop, an app that does the same without a terminal, is coming.
 

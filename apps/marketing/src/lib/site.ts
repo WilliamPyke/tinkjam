@@ -54,15 +54,13 @@ const LINUX_DOWNLOADS = [
   { label: ".deb (beta)", href: `/downloads/tinkjam-sync-v${SYNC_VERSION}-linux-x86_64.deb` },
   { label: ".rpm (beta)", href: `/downloads/tinkjam-sync-v${SYNC_VERSION}-linux-x86_64.rpm` },
 ];
-// The published install commands (mac/scripts/install.sh in the tinkjam-sync repository prints the Linux one).
+// The published install command (mac/scripts/install.sh in the tinkjam-sync repository).
 const MAC_INSTALL_COMMAND = "curl -fsSL https://tinkjam.com/downloads/install.sh | bash";
-const LINUX_INSTALL_COMMAND = "npx -y https://tinkjam.com/sync.tgz --install";
 export const CHECKSUMS_URL = "/downloads/checksums.txt";
 export const SYNC_SOURCE_URL = "https://github.com/WilliamPyke/tinkjam-sync";
 // A Mac app downloaded in a browser is stopped by Gatekeeper unless it is notarized, so until
 // then Mac installs by command. Set each flag once its files are in dist/downloads/.
 const MAC_NOTARIZED: boolean = false;
-const LINUX_PUBLISHED: boolean = true;
 export const CHECKSUMS_PUBLISHED: boolean = true;
 
 type SyncMethod =
@@ -105,15 +103,13 @@ const WINDOWS_METHOD: SyncMethod = {
   kind: "files",
   files: [{ label: "Download for Windows", href: WINDOWS_DOWNLOAD }],
 };
-const LINUX_METHOD: SyncMethod = LINUX_PUBLISHED
-  ? {
-      kind: "files",
-      files: LINUX_DOWNLOADS.map((file) => ({
-        label: `Download for Linux: ${file.label}`,
-        href: file.href,
-      })),
-    }
-  : { kind: "command", command: LINUX_INSTALL_COMMAND };
+const LINUX_METHOD: SyncMethod = {
+  kind: "files",
+  files: LINUX_DOWNLOADS.map((file) => ({
+    label: `Download for Linux: ${file.label}`,
+    href: file.href,
+  })),
+};
 
 export const SYNC_SYSTEMS: ReadonlyArray<{
   os: SyncOs;
