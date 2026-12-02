@@ -30,6 +30,7 @@ import {
   type RoomBoardChange,
   type RoomBoardChangesRequest,
   RoomBoardChangesResult,
+  ROOM_CURSOR_MAX_BYTES,
   ROOM_SLIDE_RESTORED_STATUS,
   RoomCodePatch,
   type RoomCodePatchScope,
@@ -135,6 +136,7 @@ import {
   type BoardPrompt,
   boardMessages,
   boardNoteMessage,
+  boardPresenceWithin,
   boardThreadBoxTitle,
 } from "../room/roomBoard.logic";
 import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "../room/roomBoardLive";
@@ -417,7 +419,7 @@ function postBoardCursor(endpoint: GuestShareEndpoint, presence: BoardPresence) 
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(presence),
+      body: JSON.stringify(boardPresenceWithin(presence, ROOM_CURSOR_MAX_BYTES)),
       // The pointer leaving, or the board closing, is sent even as the page goes away.
       keepalive: presence.at === null,
     },

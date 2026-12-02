@@ -215,6 +215,12 @@ const GROUP_NAMES: Readonly<Record<string, string>> = {
   Display: "Display",
 };
 
+/**
+ * Focus moving into the text controls, their menus and popovers included: those are drawn
+ * elsewhere in the page, so only React's tree knows they belong here. It keeps a text edit going.
+ */
+export const textControlFocus = new WeakSet<Event>();
+
 const previewed = new Set<string>();
 
 /** Loads just enough of each family to draw its own name in the font list. */
@@ -821,7 +827,7 @@ function TextSettings({
     />
   );
   return (
-    <div className="contents" data-slide-text-editing>
+    <div className="contents" onFocus={(event) => textControlFocus.add(event.nativeEvent)}>
       <PanelSection title="Text">
         <FontField font={text.font} themeFonts={themeFonts} onStyle={onStyle} />
         <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
@@ -1156,7 +1162,6 @@ function LinkField({
       <PopoverPopup padding="compact" align="end">
         <form
           className="flex w-64 flex-col gap-1.5"
-          data-slide-text-editing
           onSubmit={(event) => {
             event.preventDefault();
             apply();

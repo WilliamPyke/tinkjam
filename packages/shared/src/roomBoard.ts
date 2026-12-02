@@ -206,6 +206,32 @@ export function roomBoardWithoutCards(board: RoomBoard, cardIds: ReadonlyArray<s
 
 type NotePut = Extract<RoomBoardChange, { type: "note.put" }>;
 
+/**
+ * A note's change with what it `keeps` taken from the note as stored, so a move, resize or recolour
+ * never writes back the words its page showed, and typing never the place or look its page showed.
+ */
+function notePutKept(existing: RoomBoardNote | undefined, change: NotePut): NotePut {
+  if (existing === undefined || change.keeps === undefined) return change;
+  if (change.keeps === "text") {
+    const { mentions: _mentions, ...rest } = change;
+    return { ...rest, text: existing.text };
+  }
+  const {
+    size: _size,
+    color: _color,
+    framed: _framed,
+    anchor: _anchor,
+    done: _done,
+    status: _status,
+    due: _due,
+    order: _order,
+    priority: _priority,
+    assignee: _assignee,
+    ...rest
+  } = change;
+  return { ...rest, x: existing.x, y: existing.y };
+}
+
 /** The note a `note.put` makes or leaves, or why the board does not take it. */
 function putNote(
   scope: RoomBoardScope,
@@ -845,6 +871,13 @@ export function applyRoomBoardChange(
   change: RoomBoardChange,
   at: string,
 ): Result.Result<RoomBoard, string> {
+  if (change.type === "note.put") {
+    const noteId = change.noteId;
+    change = notePutKept(
+      board.notes.find((note) => note.id === noteId),
+      change,
+    );
+  }
   switch (change.type) {
     case "card.move": {
       if (!scope.hasCard(change.cardId)) return Result.fail("This card is not on the board.");

@@ -24,6 +24,7 @@ import {
   GUEST_HANDOFF_ROUTE,
   GUEST_ROUTE_PREFIX,
   ROOM_BOARD_CHANGE_MAX_BYTES,
+  ROOM_CURSOR_MAX_BYTES,
 } from "@t3tools/contracts";
 
 import { roomFailure, type RoomFailure } from "./room.ts";
@@ -36,7 +37,6 @@ export const STREAM_ROUTE = `${GUEST_ROUTE_PREFIX}/stream`;
 // As on a machine's guest routes: a name or a title; a pointer is a few bytes. A board change, which
 // may carry a slide, has its own cap.
 export const JSON_MAX_BODY_BYTES = 64 * 1024;
-const CURSOR_MAX_BODY_BYTES = 256;
 const PRESENT_MAX_BODY_BYTES = 512;
 // Up to 50 selected elements' indexes.
 const EDITING_MAX_BODY_BYTES = 1024;
@@ -56,7 +56,7 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [GUEST_BOARD_ROUTE]: { method: "POST", maxBytes: ROOM_BOARD_CHANGE_MAX_BYTES },
   // A page's changes as it closes, which go as one keepalive request: 64 KiB at most.
   [GUEST_BOARD_CHANGES_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
-  [GUEST_BOARD_CURSOR_ROUTE]: { method: "POST", maxBytes: CURSOR_MAX_BODY_BYTES },
+  [GUEST_BOARD_CURSOR_ROUTE]: { method: "POST", maxBytes: ROOM_CURSOR_MAX_BYTES },
   [GUEST_BOARD_PRESENT_ROUTE]: { method: "POST", maxBytes: PRESENT_MAX_BODY_BYTES },
   [GUEST_BOARD_EDITING_ROUTE]: { method: "POST", maxBytes: EDITING_MAX_BODY_BYTES },
   [GUEST_HANDOFF_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },

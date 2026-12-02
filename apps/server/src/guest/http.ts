@@ -30,6 +30,7 @@ import {
   GuestCursorRequest,
   ROOM_BOARD_AGENT_CHANGE_MAX_BYTES,
   ROOM_BOARD_CHANGE_MAX_BYTES,
+  ROOM_CURSOR_MAX_BYTES,
   ROOM_TURN_POST_MAX_BYTES,
   GuestHandoff,
   GuestRedeemRequest,
@@ -620,8 +621,6 @@ const boardCodeRoute = HttpRouter.add(
   }),
 );
 
-// A pointer position and view are a few bytes; anything bigger is not one.
-const CURSOR_MAX_BODY_BYTES = 256;
 const decodeCursor = Schema.decodeUnknownEffect(GuestCursorRequest);
 
 const boardCursorRoute = HttpRouter.add(
@@ -629,7 +628,7 @@ const boardCursorRoute = HttpRouter.add(
   GUEST_BOARD_CURSOR_ROUTE,
   Effect.gen(function* () {
     const session = yield* sessionToken;
-    const body = yield* readJsonWithin(CURSOR_MAX_BODY_BYTES).pipe(
+    const body = yield* readJsonWithin(ROOM_CURSOR_MAX_BYTES).pipe(
       Effect.flatMap(decodeCursor),
       Effect.option,
     );

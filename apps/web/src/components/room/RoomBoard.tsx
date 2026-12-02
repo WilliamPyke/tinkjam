@@ -211,7 +211,8 @@ import {
   boardGuestWaiting,
   boardCardBox,
   boardChangeOf,
-  boardChangeTypedOver,
+  boardNoteChange,
+  boardNoteWordsOnly,
   boardChangeOutgrowsOlderHosts,
   boardChangeOutgrowsOlderPageCap,
   boardChangeQueue,
@@ -2440,7 +2441,7 @@ export function RoomBoard({
     const saved = settleBoardValue(value);
     const over = typedOver.current.get(key);
     typedOver.current.set(key, saved.text);
-    const change = boardChangeTypedOver(boardChangeOf(target, saved), over);
+    const change = boardNoteChange(target, saved, gestureFrom.current.get(key), over);
     setEdits((current) => boardEditSent(current, target, saved));
     void queueChange(
       key,
@@ -2494,8 +2495,10 @@ export function RoomBoard({
       ) && !(value !== null && "kind" in value && value.kind === "comment");
     if (undoable && !unrecorded.current) remember({ target, before, after: value });
     const queue = after ?? boardChangeQueueKey(shown, target, value);
-    setEdits((current) => putBoardEdit(board, current, target, value, false));
-    const change = boardChangeTypedOver(boardChangeOf(target, value, before), over);
+    setEdits((current) =>
+      putBoardEdit(board, current, target, value, false, boardNoteWordsOnly(before, value)),
+    );
+    const change = boardNoteChange(target, value, before, over);
     const guideStep = boardGuideStepOfChange(change, before === null);
     let changedUnder = false;
     const sent = (retry: () => boolean) =>
@@ -2541,7 +2544,9 @@ export function RoomBoard({
       framed.current.set(key, null);
       setMoving(true);
     }
-    setEdits((current) => putBoardEdit(board, current, target, value, true));
+    // Typing shows the rest of the note as the room has it, moved or recoloured meanwhile.
+    const wordsOnly = boardNoteWordsOnly(gestureFrom.current.get(key), value);
+    setEdits((current) => putBoardEdit(board, current, target, value, true, wordsOnly));
   };
   // Everything sent in one go, as a drag of several cards, is one entry to take back.
   const remember = (step: BoardStep) => {
@@ -2606,6 +2611,7 @@ export function RoomBoard({
       stopSavingTyping(key);
       held.current.delete(key);
       gestureFrom.current.delete(key);
+      typedOver.current.delete(key);
       letFrameGo(key);
       return;
     }
@@ -3341,7 +3347,8 @@ export function RoomBoard({
     const mentions = roomMentionsIn([...(current.mentions ?? []), ...(added ? [added] : [])], text);
     const target = { kind: "note", id: note.id } as const;
     const key = boardEditKey(target);
-    if (!held.current.has(key)) typedOver.current.set(key, current.text);
+    // Typing that starts on a note held for a drag or nudge names what it went over all the same.
+    if (!typedOver.current.has(key)) typedOver.current.set(key, current.text);
     hold(
       target,
       current.mentions === undefined && mentions.length === 0
@@ -3356,7 +3363,13 @@ export function RoomBoard({
     const key = boardEditKey(target);
     const was = gestureFrom.current.get(key);
     if (stopSavingTyping(key) && onChange !== undefined && was !== undefined && was !== null) {
-      const change = boardChangeOf(target, settleBoardValue(was));
+      // Over the words saved as they were typed: someone else's since are kept, not undone.
+      const change = boardNoteChange(
+        target,
+        settleBoardValue(was),
+        held.current.get(key),
+        typedOver.current.get(key),
+      );
       void queueChange(key, (retry) => onChange(change, retry), change);
     }
     held.current.delete(key);
@@ -9797,19 +9810,38 @@ const boardCardExcerpt = (text: string) => {
   return words.length > 80 ? `${words.slice(0, 79)}…` : words;
 };
 
-/** Someone else writing in a note, named over it in their colour. */
-function TypingMark({ name, color }: { readonly name: string; readonly color: string }) {
+/** Everyone else writing in a note, named over it, each in their colour. */
+function TypingMark({
+  typing,
+}: {
+  readonly typing: ReadonlyArray<{ readonly name: string; readonly color: string }>;
+}) {
+  const names = typing.map((one) => one.name);
+  const label =
+    names.length === 1
+      ? `${names[0]} is typing`
+      : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are typing`;
+  // Two people may share a name.
+  const seen = new Map<string, number>();
+  const dots = typing.map((one) => {
+    const count = (seen.get(one.name) ?? 0) + 1;
+    seen.set(one.name, count);
+    return { ...one, key: `${one.name}:${count}` };
+  });
   return (
     <span
       className="pointer-events-none absolute -top-6 left-0 z-10 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground shadow-board"
       data-board-typing
     >
-      <span
-        aria-hidden
-        className="size-1.5 shrink-0 rounded-full"
-        style={{ backgroundColor: color }}
-      />
-      <span className="truncate">{name} is typing</span>
+      {dots.map((one) => (
+        <span
+          key={one.key}
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: one.color }}
+        />
+      ))}
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -10170,8 +10202,8 @@ function BoardNote({
       }}
     >
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
-      {liveDrag?.text === undefined || liveDrag.landed || liveDrag.name === undefined ? null : (
-        <TypingMark name={liveDrag.name} color={liveDrag.color} />
+      {liveDrag?.typing === undefined || liveDrag.landed ? null : (
+        <TypingMark typing={liveDrag.typing} />
       )}
       {refused === undefined ? null : <RefusedTextBar refused={refused} />}
       {agentWork === undefined ? null : (

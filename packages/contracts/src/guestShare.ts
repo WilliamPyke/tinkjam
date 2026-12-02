@@ -1486,6 +1486,12 @@ export const RoomBoardChange = Schema.Union([
      * `ROOM_SLIDE_RESTORED_STATUS` when the note says something else now. A machine ignores it.
      */
     textWas: Schema.optional(RoomBoardNote.fields.text),
+    /**
+     * What it leaves of the note as stored: its words and mentions (`text`), as a move, resize or
+     * recolour does, or all but those (`rest`), as typing does. Absent writes it whole, as an older
+     * client's edit does, and a machine that predates it reads it so.
+     */
+    keeps: Schema.optional(Schema.Literals(["text", "rest"])),
   }),
   /** Removes the note and its arrows. */
   Schema.Struct({ type: Schema.Literal("note.remove"), noteId: RoomBoardNote.fields.id }),
@@ -1680,10 +1686,16 @@ export const RoomBoardDragItem = Schema.Struct({
   y: Schema.optional(RoomBoardCoordinate),
   w: Schema.optional(RoomBoardLength),
   h: Schema.optional(RoomBoardLength),
-  /** A note's or section's text as they type it, which is stored once they finish. */
+  /**
+   * A note's or section's text as they type it, which is stored once they finish. An item with
+   * none of these is typing in a note whose text is too long to send with a pointer.
+   */
   text: Schema.optional(RoomBoardNote.fields.text),
 });
 export type RoomBoardDragItem = typeof RoomBoardDragItem.Type;
+
+/** The most a pointer's post to a board may weigh, in bytes of JSON, on every board's host. */
+export const ROOM_CURSOR_MAX_BYTES = 256;
 
 /**
  * What someone is dragging, sent with their pointer and never stored. `done` is the drag let go:

@@ -125,6 +125,27 @@ describe("mergeBoardDrags", () => {
       next: { "note:a": { ...moving, x: 50, color: "blue" } },
     },
     {
+      name: "names everyone typing in a note, a note too long to send its text among them",
+      previous: {},
+      draggers: [
+        { color: "red", name: "Ada", drag: { items: [{ ref: "note:a", text: "A" }] } },
+        { color: "blue", name: "Cal", drag: { items: [{ ref: "note:a" }] } },
+        { color: "green", name: "Bo", drag: { items: [{ ...item, x: 50 }] } },
+      ],
+      next: {
+        "note:a": {
+          text: "A",
+          color: "red",
+          name: "Ada",
+          landed: false,
+          typing: [
+            { name: "Ada", color: "red" },
+            { name: "Cal", color: "blue" },
+          ],
+        },
+      },
+    },
+    {
       name: "keeps what a resize did not change absent",
       previous: {},
       draggers: [{ color: "red", drag: { items: [{ ref: "card:thread", w: 400 }] } }],

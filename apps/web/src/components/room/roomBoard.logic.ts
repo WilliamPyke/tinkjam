@@ -1455,6 +1455,8 @@ export interface BoardEdit {
    * its way here: the copy moving to one of them is not someone else's change.
    */
   readonly sent?: ReadonlyArray<string>;
+  /** A note's words typed, and nothing else of it: the rest shows as the room's copy has it. */
+  readonly textOnly?: true;
 }
 export type BoardEdits = Readonly<Record<string, BoardEdit>>;
 export const NO_BOARD_EDITS: BoardEdits = {};
@@ -1555,6 +1557,7 @@ export function putBoardEdit(
   target: BoardTarget,
   value: BoardValue,
   held: boolean,
+  textOnly = false,
 ): BoardEdits {
   const kept = settleBoardEdits(board, edits);
   const key = boardEditKey(target);
@@ -1572,6 +1575,7 @@ export function putBoardEdit(
       held,
       base: roomCopy(board, target),
       ...(sent.length === 0 ? {} : { sent }),
+      ...(textOnly ? { textOnly: true } : {}),
     },
   };
 }
@@ -1717,7 +1721,13 @@ function boardChangeReplaces(newer: RoomBoardChange, older: RoomBoardChange): bo
   const card = cardOf(newer);
   if (card !== undefined && card === cardOf(older)) {
     if (newer.type === "note.remove") return true;
-    if (newer.type === "note.put") return older.type === "note.put" || older.type === "card.move";
+    // One that keeps a note's words, or the rest of it, leaves an earlier change of that part.
+    if (newer.type === "note.put") {
+      if (older.type === "card.move") return newer.keeps !== "rest";
+      return (
+        older.type === "note.put" && (newer.keeps === undefined || newer.keeps === older.keeps)
+      );
+    }
     return newer.type === older.type;
   }
   const edge = edgeOf(newer);
@@ -1861,7 +1871,12 @@ export function resolveBoard(board: RoomBoard, edits: BoardEdits): RoomBoard {
       notes = notes.filter((note) => note.id !== target.id);
     } else if ("text" in value) {
       const room = board.notes.find((note) => note.id === target.id);
-      notes = replaceById(notes, withServerFields(value, room));
+      notes = replaceById(
+        notes,
+        edit.textOnly === true && room !== undefined
+          ? withWordsOf(room, value)
+          : withServerFields(value, room),
+      );
     }
   }
   // After the lines taken off, so a line drawn again over one going away still shows.
@@ -1957,12 +1972,79 @@ export function boardChangeOf(
   };
 }
 
-/** A note's change with the text it was typed over, which a cloud board checks is still there. */
-export const boardChangeTypedOver = (
-  change: RoomBoardChange,
+const withWordsOf = (room: RoomBoardNote, typed: RoomBoardNote): RoomBoardNote => {
+  const { mentions: _mentions, ...rest } = room;
+  return {
+    ...rest,
+    text: typed.text,
+    ...(typed.mentions === undefined ? {} : { mentions: typed.mentions }),
+  };
+};
+
+const noteRestKey = (note: RoomBoardNote) => {
+  const change = boardChangeOf({ kind: "note", id: note.id }, note);
+  if (change.type !== "note.put") return "";
+  const { text: _text, mentions: _mentions, ...rest } = change;
+  return JSON.stringify(rest);
+};
+
+/** Whether `value` differs from `from` in its words alone, as typing leaves a note. */
+export const boardNoteWordsOnly = (from: BoardValue | undefined, value: BoardValue): boolean =>
+  from !== undefined &&
+  from !== null &&
+  value !== null &&
+  "text" in from &&
+  "text" in value &&
+  noteRestKey(from) === noteRestKey(value);
+
+/**
+ * The change that makes the room's copy of a note this value, changing only what changed since
+ * `before`: a move, resize or recolour keeps the words, and words keep the rest, so neither puts
+ * back what someone else changed meanwhile. `over` is the text typing went over, which a cloud
+ * board checks is still there.
+ */
+export function boardNoteChange(
+  target: BoardTarget,
+  value: BoardValue,
+  before: BoardValue | undefined,
   over: string | undefined,
-): RoomBoardChange =>
-  over === undefined || change.type !== "note.put" ? change : { ...change, textWas: over };
+): RoomBoardChange {
+  const change = boardChangeOf(target, value, before);
+  if (change.type !== "note.put") return change;
+  const checked = over === undefined ? change : { ...change, textWas: over };
+  if (before === undefined || before === null || !("text" in before)) return checked;
+  const sameWords =
+    before.text === change.text &&
+    JSON.stringify(before.mentions ?? []) === JSON.stringify(change.mentions ?? []);
+  if (sameWords && over === undefined) return { ...change, keeps: "text" };
+  return boardNoteWordsOnly(before, value) ? { ...checked, keeps: "rest" } : checked;
+}
+
+/**
+ * A pointer's post as it fits in `maxBytes`: a note's text too long goes as typing without it,
+ * longest first, and a drag of more cards than fit leaves out the last.
+ */
+export function boardPresenceWithin(presence: BoardPresence, maxBytes: number): BoardPresence {
+  const bytes = (value: BoardPresence) =>
+    new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  const drag = presence.drag;
+  if (drag === undefined || bytes(presence) <= maxBytes) return presence;
+  let items = drag.items;
+  const fitted = () => ({ ...presence, drag: { ...drag, items } });
+  const texts = items
+    .flatMap((item) => (item.text === undefined ? [] : [item]))
+    .toSorted((a, b) => (b.text?.length ?? 0) - (a.text?.length ?? 0));
+  for (const long of texts) {
+    if (bytes(fitted()) <= maxBytes) break;
+    items = items.map((item) => {
+      if (item !== long) return item;
+      const { text: _text, ...rest } = item;
+      return rest;
+    });
+  }
+  while (items.length > 0 && bytes(fitted()) > maxBytes) items = items.slice(0, -1);
+  return fitted();
+}
 
 /** Where a pointer at `screen` is on the board, at the whole pixels the room takes. */
 export const boardCursorAt = (view: BoardView, screen: BoardPoint): BoardPoint =>

@@ -1283,7 +1283,8 @@ describe("RoomBoard keys and pointer", () => {
     await userEvent.click(headerIn(screen.container, "a"));
     await userEvent.keyboard("{ArrowRight}{ArrowRight}{Shift>}{ArrowDown}{/Shift}");
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
-    expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 8, y: 40 });
+    // A move keeps the words the room has, whatever this page shows.
+    expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 8, y: 40, keeps: "text" });
 
     await userEvent.keyboard("{Control>}z{/Control}");
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(2));
@@ -1308,6 +1309,34 @@ describe("RoomBoard keys and pointer", () => {
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 8, y: 0 });
+  });
+
+  it("checks words typed into a note still settling from a nudge, as all typing is", async () => {
+    const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "a"));
+    await userEvent.keyboard("{ArrowRight}{Enter}X");
+    await vi.waitFor(() =>
+      expect(puts(onChange).some((change) => change.text === "FirstX")).toBe(true),
+    );
+    for (const change of puts(onChange).filter((one) => one.text !== "First")) {
+      expect(change).toMatchObject({ textWas: "First" });
+    }
+  });
+
+  it("puts a title back on Escape over the words saved as it was typed, not over anyone's since", async () => {
+    const board = renderBoard([{ id: "box", text: "Review", x: 0, y: 0, kind: "thread" }]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const title = screen.getByRole("textbox", { name: "Agent box name", exact: true });
+    await userEvent.dblClick(title);
+    await userEvent.keyboard("{Control>}{End}{/Control} v2");
+    await vi.waitFor(() => expect(puts(onChange).at(-1)).toMatchObject({ text: "Review v2" }));
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(puts(onChange).at(-1)).toMatchObject({ text: "Review", textWas: "Review v2" }),
+    );
   });
 
   it("forgets where a nudge held a card once the board closes before it settles", async () => {
@@ -3176,6 +3205,92 @@ describe("RoomBoard live drags", () => {
 });
 
 describe("RoomBoard writing together", () => {
+  const noteBoard = (
+    note: RoomBoardNote,
+    sent: Array<RoomBoardChange>,
+    live: ReturnType<typeof createRoomLiveStore>,
+    cursors: ComponentProps<typeof RoomCursors>["cursors"] = [],
+  ) => (
+    <RoomLiveContext value={live}>
+      <RoomBoard
+        title="Launch"
+        room={{ messages: [], board: { positions: {}, notes: [note] } }}
+        online={[]}
+        messages={[]}
+        viewer={null}
+        ownerName={undefined}
+        cursorLayer={
+          <RoomCursors
+            cursors={cursors}
+            views={undefined}
+            guests={[
+              { id: GuestId.make("ada"), name: "Ada", joinedAt: "2026-12-01T10:00:00.000Z" },
+              { id: GuestId.make("cal"), name: "Cal", joinedAt: "2026-12-01T10:00:00.000Z" },
+            ]}
+            ownerName="Ann"
+          />
+        }
+        onOpenThread={() => {}}
+        onOpenReply={() => {}}
+        onChange={async (change) => {
+          sent.push(change);
+          return true;
+        }}
+        onCursor={() => {}}
+        onUseNote={undefined}
+      />
+    </RoomLiveContext>
+  );
+
+  it("keeps typing in a note someone else moves and recolours, and puts neither back", async () => {
+    const live = createRoomLiveStore();
+    const sent: Array<RoomBoardChange> = [];
+    const gamma = { id: "a", text: "Gamma", x: 0, y: 0 };
+    await using screen = await render(noteBoard(gamma, sent, live), {
+      container: sizedContainer(),
+    });
+    const field = screen.getByRole("textbox", { name: "Note", exact: true });
+    await userEvent.dblClick(field);
+    await userEvent.keyboard("{Control>}{End}{/Control} T-start");
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: "Gamma T-start" }));
+    // Someone else drags it and paints it pink, over the words saved so far.
+    await screen.rerender(
+      noteBoard({ ...gamma, text: "Gamma T-start", x: 130, color: "pink" }, sent, live),
+    );
+    const card = () => screen.container.querySelector<HTMLElement>('[data-board-item="note:a"]');
+    await vi.waitFor(() => expect(card()?.style.left).toBe("130px"));
+    expect(card()?.className).toContain("bg-paint-pink");
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard(" after-move");
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: { x: 700, y: 600 },
+    });
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: "Gamma T-start after-move" }));
+    expect(card()?.style.left).toBe("130px");
+    expect(screen.container.querySelector("[data-board-refused-text]")).toBeNull();
+    // Each save keeps the rest as the room has it, so none puts the note back or unpaints it.
+    for (const change of sent)
+      expect(change).toMatchObject({ keeps: "rest", textWas: expect.any(String) });
+  });
+
+  it("names everyone typing in a note, one whose text is too long to send among them", async () => {
+    const live = createRoomLiveStore();
+    const typing = (guestId: string, item: { ref: string; text?: string }) => ({
+      guestId: GuestId.make(guestId),
+      x: 1,
+      y: 1,
+      drag: { items: [item] },
+    });
+    await using screen = await render(
+      noteBoard({ id: "a", text: "Hello", x: 0, y: 0 }, [], live, [
+        typing("ada", { ref: "note:a", text: "Hello A" }),
+        typing("cal", { ref: "note:a" }),
+      ]),
+      { container: sizedContainer() },
+    );
+    await expect.element(screen.getByText("Ada and Cal are typing")).toBeVisible();
+  });
+
   it("names who else types in a note, and keeps this person's words when theirs reached the board first", async () => {
     const live = createRoomLiveStore();
     const ada = GuestId.make("ada");

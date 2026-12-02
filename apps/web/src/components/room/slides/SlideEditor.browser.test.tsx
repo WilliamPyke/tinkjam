@@ -561,6 +561,27 @@ describe("SlideEditor", () => {
     await vi.waitFor(() => expect(titles()).toContainEqual(["Title", "Title"]));
   });
 
+  it("keeps a text edit and its selection through Text weight's and Text colour's menus", async () => {
+    const onWrite = vi.fn();
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{End}{Shift>}{Control>}{ArrowLeft}{/Control}{/Shift}");
+    await userEvent.click(page.getByRole("combobox", { name: "Text weight" }));
+    await userEvent.click(page.getByRole("option", { name: "Bold", exact: true }));
+    const colour = page.getByRole("button", { name: /^Text colour: / });
+    await userEvent.click(colour);
+    await userEvent.click(page.getByRole("button", { name: "Blue", exact: true }));
+    await userEvent.click(colour);
+    await done();
+    // Both went on the word still selected, not on the whole title.
+    const title = lastSaved(onWrite).querySelector<HTMLElement>("section > h1");
+    expect(title?.style.color).toBe("");
+    expect(title?.querySelector('[style*="font-weight"]')?.textContent).toBe("title");
+    expect(title?.querySelector('[style*="color"]')?.textContent).toBe("title");
+  });
+
   it("locks and hides from Layers, skips the slide, and keeps speaker notes", async () => {
     const onWrite = vi.fn();
     await using _viewport = await desktop();

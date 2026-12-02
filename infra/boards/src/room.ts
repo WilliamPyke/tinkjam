@@ -603,7 +603,9 @@ function restoredSince(board: RoomBoard, change: RoomBoardChange): boolean {
 
 /** Whether `change` is a note's text typed over text the note no longer has. */
 function noteChangedSince(board: RoomBoard, change: RoomBoardChange): boolean {
-  if (change.type !== "note.put" || change.textWas === undefined) return false;
+  if (change.type !== "note.put" || change.textWas === undefined || change.keeps === "text") {
+    return false;
+  }
   const note = board.notes.find((candidate) => candidate.id === change.noteId);
   return note !== undefined && note.text !== sanitizeLinkedPrompt(change.textWas).text;
 }
@@ -670,6 +672,9 @@ export interface BoardChangeFrom {
 function boardChangeSlot(change: RoomBoardChange): string | null {
   switch (change.type) {
     case "note.put":
+      if (change.keeps === "rest") return `note-text:${change.noteId}`;
+      if (change.keeps === "text") return `note-look:${change.noteId}`;
+      return `note:${change.noteId}`;
     case "note.remove":
       return `note:${change.noteId}`;
     case "card.move":
@@ -718,7 +723,11 @@ export function markBoardChange(
   const key = pageKey(author, from);
   const page = marks.get(key) ?? { at: nowMs, seqs: new Map<string, number>() };
   page.at = nowMs;
-  page.seqs.set(slot, Math.max(page.seqs.get(slot) ?? -1, from.seq));
+  // A whole note's change leaves nothing of an earlier one that changed only its words or look.
+  const written = slot.startsWith("note:")
+    ? [slot, `note-text:${slot.slice(5)}`, `note-look:${slot.slice(5)}`]
+    : [slot];
+  for (const one of written) page.seqs.set(one, Math.max(page.seqs.get(one) ?? -1, from.seq));
   marks.set(key, page);
 }
 

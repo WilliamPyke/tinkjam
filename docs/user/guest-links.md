@@ -112,8 +112,10 @@ notes at once, and has:
   own cards and selects the copies.
 - **Group in a section**, which puts a section around them where they are.
 
-While someone else writes in a note, everyone sees their words as they type and "Ada is typing"
-over it. If you write in a note someone else changed while you were typing, your words are not
+While someone else writes in a note, everyone sees their words as they type and who is typing
+over it ("Ada and Cal are typing"). In a long note, the words show each time they are saved. Moving,
+resizing or recolouring a note someone is typing in changes only that: their words stay, and they
+see the note move. If you write in a note someone else changed while you were typing, your words are not
 saved over theirs: a line under the note names who changed it, and **Keep mine** puts your words
 in its place (Undo brings theirs back) while **Use Ada's** keeps theirs. Until you choose, the note
 shows what everyone else sees. On a board kept on someone's computer, the last words saved win.

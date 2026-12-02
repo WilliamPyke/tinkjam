@@ -247,6 +247,17 @@ describe("cloud room", () => {
     expect(late(8, page("<p>Old</p>"))).toBe(true);
     expect(late(9, page("<p>New</p>"))).toBe(true);
     expect(late(10, page("<p>Newer</p>"))).toBe(false);
+    // A move leaves the words alone, so typing sent before it still lands after it; a whole put
+    // or a removal leaves nothing of either.
+    const moveOf = (x: number) =>
+      notePut("note-2", { keeps: "text", x } as Partial<RoomBoardChange>);
+    const typedIn = notePut("note-2", { keeps: "rest" } as Partial<RoomBoardChange>);
+    markBoardChange(marks, maker, { client: "page-1", seq: 12 }, moveOf(50), at.nowMs);
+    expect(late(11, typedIn)).toBe(false);
+    expect(late(11, moveOf(40))).toBe(true);
+    markBoardChange(marks, maker, { client: "page-1", seq: 14 }, notePut("note-2"), at.nowMs);
+    expect(late(13, typedIn)).toBe(true);
+    expect(late(13, moveOf(40))).toBe(true);
   });
 
   it("answers each change past the rate limit as too fast", () => {
@@ -324,6 +335,29 @@ describe("cloud room", () => {
     const hidden = Result.getOrThrow(changeBoard(kept, maker, typed("C1​!", "C1"), NOW));
     expect(Result.isSuccess(changeBoard(hidden, cal, typed("C1!?", "C1​!"), NOW))).toBe(true);
     expect(Result.isSuccess(changeBoard(hidden, cal, notePut("note-1"), NOW))).toBe(true);
+  });
+
+  it("never refuses a move, resize or colour as typed over, nor lets one undo typing", () => {
+    const room = Result.getOrThrow(
+      changeBoard(newRoom(), maker, notePut("note-1", { text: "Gamma" }), NOW),
+    );
+    const cal = GuestId.make("guest-two");
+    const both = Result.getOrThrow(join(room, "guest-two", "Cal"));
+    const typed = (text: string, textWas: string) =>
+      notePut("note-1", { text, textWas, keeps: "rest" } as Partial<RoomBoardChange>);
+    const lone = Result.getOrThrow(changeBoard(both, maker, typed("T-start", "Gamma"), NOW));
+    // Moved from a page that still shows "Gamma".
+    const move = notePut("note-1", {
+      text: "Gamma",
+      x: 140,
+      keeps: "text",
+    } as Partial<RoomBoardChange>);
+    const moved = Result.getOrThrow(changeBoard(lone, cal, move, NOW));
+    expect(moved.board?.notes[0]).toMatchObject({ text: "T-start", x: 140 });
+    const more = Result.getOrThrow(
+      changeBoard(moved, maker, typed("T-start after-move", "T-start"), NOW),
+    );
+    expect(more.board?.notes[0]).toMatchObject({ text: "T-start after-move", x: 140 });
   });
 
   it("refuses a wrong invite and an unknown or other board's token", () => {

@@ -28,6 +28,8 @@ export interface BoardLiveDrag {
   readonly color: string;
   /** Who drags or writes in it. */
   readonly name?: string;
+  /** Everyone writing in it now, first to last. */
+  readonly typing?: ReadonlyArray<{ readonly name: string; readonly color: string }>;
   /** Let go: held where it landed until `until`, or until the stored board has it there. */
   readonly landed: boolean;
   readonly until?: number;
@@ -50,6 +52,11 @@ export interface BoardDragger {
   readonly drag: RoomBoardDrag | undefined;
 }
 
+/** Whether a drag item is someone typing in a note: its text, or nothing when that is too long. */
+const boardDragItemTyping = (item: RoomBoardDrag["items"][number]) =>
+  item.text !== undefined ||
+  (item.x === undefined && item.y === undefined && item.w === undefined && item.h === undefined);
+
 /**
  * The cards others drag now, by board ref, from everyone's latest pointers. A drag that ends
  * without landing goes at once; one that landed is held there until its time is up. An entry that
@@ -66,12 +73,20 @@ export function mergeBoardDrags(
     { ref: _ref, ...fields }: RoomBoardDrag["items"][number],
     landed: boolean,
   ): BoardLiveDrag => ({ ...fields, color, ...(name === undefined ? {} : { name }), landed });
+  const typing = new Map<string, Array<{ readonly name: string; readonly color: string }>>();
   for (const dragger of draggers) {
-    const { drag } = dragger;
+    const { drag, name, color } = dragger;
     if (drag === undefined || drag.done === true) continue;
     for (const item of drag.items) {
       if (!next.has(item.ref)) next.set(item.ref, entryOf(dragger, item, false));
+      if (name !== undefined && boardDragItemTyping(item)) {
+        typing.set(item.ref, [...(typing.get(item.ref) ?? []), { name, color }]);
+      }
     }
+  }
+  for (const [ref, names] of typing) {
+    const entry = next.get(ref);
+    if (entry !== undefined) next.set(ref, { ...entry, typing: names });
   }
   for (const dragger of draggers) {
     const { drag } = dragger;

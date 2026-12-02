@@ -64,7 +64,7 @@ import { type SlideShapePick, SlideShapeTool } from "./SlideShapeTool";
 import { slideShapeKit } from "./slideShapes.logic";
 import { slideVideoStillFetch } from "./slideVideoStill";
 import { SlideVideoTool } from "./SlideVideoTool";
-import type { SlideArrangeHow, SlideStyleChange } from "./SlideDesign";
+import { type SlideArrangeHow, type SlideStyleChange, textControlFocus } from "./SlideDesign";
 import {
   SLIDE_EDIT_MARGIN,
   SLIDE_EDIT_SOURCE,
@@ -1698,12 +1698,8 @@ export function SlideEditor({
           className="fixed inset-0 z-[45] flex flex-col bg-background text-foreground outline-none"
           initialFocus={frameRef}
           onKeyDown={keyDown}
-          onFocusCapture={(event) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (
-              event.target !== frameRef.current &&
-              target?.closest("[data-slide-text-editing]") === null
-            ) {
+          onFocus={(event) => {
+            if (event.target !== frameRef.current && !textControlFocus.has(event.nativeEvent)) {
               endTyping();
             }
           }}

@@ -10,6 +10,7 @@ import {
   ROOM_BOARD_MIN_CARD_SIZE,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_QUOTE_MAX_LENGTH,
+  ROOM_CURSOR_MAX_BYTES,
   type RoomBoard,
   type RoomBoardChange,
   type RoomBoardEdge,
@@ -160,6 +161,8 @@ import {
   clientRectToBoard,
   clientToBoard,
   cursorSender,
+  boardNoteChange,
+  boardPresenceWithin,
   dropBoardEdit,
   fitBoardView,
   followBoardView,
@@ -766,6 +769,40 @@ describe("resolveBoard", () => {
     expect(Object.keys(putBoardEdit(room(900), sent, note, null, false))).toEqual(["note:n"]);
   });
 
+  it("shows words being typed over where the room's copy has the note now, in its colour", () => {
+    const target = { kind: "note", id: "n" } as const;
+    const written = { id: "n", text: "Gamma", x: 0, y: 0 };
+    const stored: RoomBoard = { positions: {}, notes: [written] };
+    const typing = putBoardEdit(
+      stored,
+      NO_BOARD_EDITS,
+      target,
+      { ...written, text: "T-start" },
+      true,
+      true,
+    );
+    const moved: RoomBoard = {
+      positions: {},
+      notes: [{ ...written, x: 130, size: { w: 300, h: 200 }, color: "pink" }],
+    };
+    expect(resolveBoard(moved, typing).notes).toEqual([
+      { id: "n", text: "T-start", x: 130, y: 0, size: { w: 300, h: 200 }, color: "pink" },
+    ]);
+    // Let go, it stands in until the room answers, still where the room has it.
+    const sent = putBoardEdit(
+      moved,
+      typing,
+      target,
+      { ...written, text: "T-start more" },
+      false,
+      true,
+    );
+    expect(resolveBoard(moved, sent).notes[0]).toMatchObject({ text: "T-start more", x: 130 });
+    // A drag of it shows where it is dragged.
+    const dragged = putBoardEdit(stored, NO_BOARD_EDITS, target, { ...written, x: 40 }, true);
+    expect(resolveBoard(moved, dragged).notes[0]).toMatchObject({ x: 40 });
+  });
+
   it("takes back a refused edit, unless a newer one replaced it", () => {
     const first = { x: 5, y: 5 };
     const sent = putBoardEdit(room(0), NO_BOARD_EDITS, thread, first, false);
@@ -1141,6 +1178,93 @@ describe("resolveBoard", () => {
   });
 });
 
+describe("boardNoteChange", () => {
+  const target = { kind: "note", id: "n" } as const;
+  const stored = { id: "n", text: "Gamma", x: 0, y: 0 };
+  it.each([
+    {
+      name: "a move, which keeps the words its page shows",
+      value: { ...stored, x: 130 },
+      over: undefined,
+      sent: { x: 130, text: "Gamma", keeps: "text" },
+    },
+    {
+      name: "a recolour, the same",
+      value: { ...stored, color: "pink" as const },
+      over: undefined,
+      sent: { color: "pink", keeps: "text" },
+    },
+    {
+      name: "typing, which keeps the rest its page shows and names what it was typed over",
+      value: { ...stored, text: "Gamma T" },
+      over: "Gamma",
+      sent: { text: "Gamma T", keeps: "rest", textWas: "Gamma" },
+    },
+    {
+      name: "words put back, as Undo does, which keep the rest",
+      value: { ...stored, text: "Before" },
+      over: undefined,
+      sent: { text: "Before", keeps: "rest" },
+    },
+    {
+      name: "typing in a note this person also moved, whole and still checked",
+      value: { ...stored, text: "Gamma T", x: 40 },
+      over: "Gamma",
+      sent: { text: "Gamma T", x: 40, textWas: "Gamma" },
+    },
+  ])("$name", ({ value, over, sent }) => {
+    const change = boardNoteChange(target, value, stored, over);
+    expect(change).toMatchObject({ type: "note.put", noteId: "n", ...sent });
+    if (!("keeps" in sent)) expect(change).not.toHaveProperty("keeps");
+    if (!("textWas" in sent)) expect(change).not.toHaveProperty("textWas");
+  });
+
+  it("writes a new note whole, and other cards' changes as before", () => {
+    expect(boardNoteChange(target, stored, undefined, "")).toEqual({
+      ...boardChangeOf(target, stored),
+      textWas: "",
+    });
+    expect(boardNoteChange(target, null, stored, "Gamma")).toEqual({
+      type: "note.remove",
+      noteId: "n",
+    });
+  });
+});
+
+describe("boardPresenceWithin", () => {
+  const at = { x: 1, y: 1 };
+  const size = (presence: BoardPresence) =>
+    new TextEncoder().encode(JSON.stringify(presence)).byteLength;
+  it("sends what fits as it is, and a note's text too long to fit as typing without it", () => {
+    const short = { at, drag: { items: [{ ref: "note:a", text: "Hi" }] } };
+    expect(boardPresenceWithin(short, ROOM_CURSOR_MAX_BYTES)).toBe(short);
+    const long = {
+      at,
+      drag: {
+        items: [
+          { ref: "note:a", text: "é".repeat(150) },
+          { ref: "note:b", text: "Hi" },
+        ],
+      },
+    };
+    const fitted = boardPresenceWithin(long, ROOM_CURSOR_MAX_BYTES);
+    expect(fitted.drag?.items).toEqual([{ ref: "note:a" }, { ref: "note:b", text: "Hi" }]);
+    expect(size(fitted)).toBeLessThanOrEqual(ROOM_CURSOR_MAX_BYTES);
+  });
+
+  it("leaves out the cards past what fits of a drag of many", () => {
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      ref: `note:n${index}`,
+      x: 100_000,
+      y: 100_000,
+    }));
+    const fitted = boardPresenceWithin({ at, drag: { items } }, ROOM_CURSOR_MAX_BYTES);
+    expect(size(fitted)).toBeLessThanOrEqual(ROOM_CURSOR_MAX_BYTES);
+    expect(fitted.drag?.items).toEqual(items.slice(0, fitted.drag?.items.length));
+    expect(fitted.drag?.items.length).toBeGreaterThan(0);
+  });
+});
+
 describe("boardChangeQueue", () => {
   it("sends a new note's text only once the room has the empty note it fills", async () => {
     const queue = boardChangeQueue();
@@ -1370,6 +1494,19 @@ describe("boardChangeQueue", () => {
     typed.failed();
     expect([await first, await later]).toEqual([true, true]);
     expect(landed).toEqual([put("new")]);
+
+    // A move sent as the page hid leaves the words alone: the typing being retried still lands.
+    landed.length = 0;
+    const words: RoomBoardChange = { ...put("typed"), keeps: "rest" } as RoomBoardChange;
+    const moved: RoomBoardChange = { ...put("old"), x: 90, keeps: "text" } as RoomBoardChange;
+    const typing = failingOnce(words);
+    const saving = queue("note:n", typing.send, words);
+    await typing.started;
+    const moving = queue("note:n", async () => true, moved);
+    flushNow();
+    typing.failed();
+    expect([await saving, await moving]).toEqual([true, true]);
+    expect(landed).toEqual([moved, words]);
 
     // A redo re-adds a note the retried undo removes, with its lines, so it is sent again after.
     landed.length = 0;

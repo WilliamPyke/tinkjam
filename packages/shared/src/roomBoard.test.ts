@@ -163,6 +163,42 @@ describe("applyRoomBoardChange", () => {
     expect(Result.isFailure(apply(task, put("t", { color: "blue" })))).toBe(true);
   });
 
+  it("moves, sizes or colours a note without its words, and takes typed words without the rest", () => {
+    const stored = applied(
+      { positions: {}, notes: [{ id: "n", text: "Typed", x: 0, y: 0 }] },
+      put("n", { text: "Typed", mentions: [] }),
+    );
+    // Sent from a page that still shows the words as they were.
+    const moved = applied(
+      stored,
+      put("n", { text: "Gamma", x: 130, y: 5, size: { w: 260, h: 150 }, keeps: "text" }),
+    );
+    expect(moved.notes[0]).toMatchObject({ text: "Typed", x: 130, y: 5, size: { w: 260, h: 150 } });
+    const coloured = applied(
+      moved,
+      put("n", { text: "Gamma", x: 130, y: 5, color: "pink", keeps: "text" }),
+    );
+    expect(coloured.notes[0]).toMatchObject({ text: "Typed", x: 130, color: "pink" });
+    // Typed on a page that still shows it where it was, in the colour it had.
+    const typed = applied(coloured, put("n", { text: "Typed more", keeps: "rest" }));
+    expect(typed.notes[0]).toMatchObject({
+      text: "Typed more",
+      x: 130,
+      y: 5,
+      size: { w: 260, h: 150 },
+      color: "pink",
+    });
+    // A new note takes all it says, and a change that keeps nothing still writes it whole.
+    expect(
+      applied(EMPTY_ROOM_BOARD, put("p", { text: "New", x: 9, keeps: "rest" })).notes[0],
+    ).toMatchObject({ text: "New", x: 9 });
+    expect(applied(typed, put("n", { text: "Whole" })).notes[0]).toMatchObject({
+      text: "Whole",
+      x: 0,
+      y: 0,
+    });
+  });
+
   it("shows a link card's page once someone chose to, until someone hides it", () => {
     const link = { kind: "link", url: "https://example.com/pricing" } as const;
     const added = applied(EMPTY_ROOM_BOARD, put("l", link));
