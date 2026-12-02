@@ -14,6 +14,7 @@ import {
 } from "./auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
+import { requiredScopesForSettingsUpdate, type ServerSettingsPatch } from "./settings.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -114,6 +115,17 @@ export function clientRpcRequiredScopes(
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
+  }
+  if (method === WS_METHODS.serverUpdateSettings) {
+    // Without an input, ask for the common case: changing a setting.
+    return input === undefined
+      ? [AuthSettingsWriteScope]
+      : requiredScopesForSettingsUpdate(
+          input as {
+            readonly patch: ServerSettingsPatch;
+            readonly providerInstanceMutation?: unknown;
+          },
+        );
   }
   if (method === WS_METHODS.gitRunStackedAction && input !== undefined) {
     const payload = decodeStackedAction(input);

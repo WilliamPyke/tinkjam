@@ -53,6 +53,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { ConnectionTimingsSwitch } from "./ConnectionTimingsSwitch";
 import { TEXT_SIZE_OPTIONS, TEXT_SIZE_PRESETS, textSizePresetOf } from "./SettingsPanels.logic";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
@@ -559,6 +560,10 @@ function ComputersSection() {
                     </Button>
                   )}
                 </span>
+                <ConnectionTimingsSwitch
+                  environmentId={computer.environmentId}
+                  computerName={computer.name}
+                />
               </li>
             );
           })}

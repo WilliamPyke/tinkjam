@@ -21,8 +21,10 @@ import {
   EnvironmentId,
   GuestMessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
   ScheduledTaskId,
   WS_METHODS,
+  type AuthEnvironmentScope,
   type AuthSessionState,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
@@ -203,6 +205,41 @@ describe("command permissions", () => {
         );
         expect(registry.get(check.permissionAtom(env))).toBe(true);
         yield* check.authorize(registry, env);
+      }),
+    ),
+  );
+
+  it.effect("changes a computer's settings only with that computer's settings grant", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const update = createCommandPermissions(runtime, WS_METHODS.serverUpdateSettings);
+        const turnOff = { patch: { relayTracingEnabled: false } };
+        const removeProvider = {
+          patch: {},
+          providerInstanceMutation: {
+            operation: "remove" as const,
+            instanceId: ProviderInstanceId.make("codex_work"),
+          },
+        };
+        const allow = (scope: AuthEnvironmentScope) =>
+          registry.set(
+            sessions(env),
+            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+          );
+        registry.set(sessions(env), AsyncResult.success(grant(true)));
+        expect(registry.get(update.permissionAtom(env, turnOff))).toBe(false);
+        expect(yield* update.authorize(registry, env, turnOff).pipe(Effect.flip)).toMatchObject({
+          requiredPermission: AuthSettingsWriteScope,
+        });
+        allow(AuthProvidersManageScope);
+        expect(registry.get(update.permissionAtom(env, turnOff))).toBe(false);
+        yield* update.authorize(registry, env, removeProvider);
+        allow(AuthSettingsWriteScope);
+        expect(registry.get(update.permissionAtom(env, turnOff))).toBe(true);
+        yield* update.authorize(registry, env, turnOff);
+        registry.set(sessions(other), AsyncResult.success(grant(true)));
+        expect(registry.get(update.permissionAtom(other, turnOff))).toBe(false);
       }),
     ),
   );

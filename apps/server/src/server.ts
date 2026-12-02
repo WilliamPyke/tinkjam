@@ -1207,6 +1207,7 @@ const layerMakeServer = Layer.unwrap(
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
       SyncAnnounce.layer,
+      RelayTracing.layerFollowSetting,
     );
 
     return layerServerApplication.pipe(
