@@ -614,8 +614,9 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
 });
 
 /**
- * Edits, plans, moves into a section, and draws lines from, cards the agent names by id. It never
- * changes what goes to another person's agent: no line toward their box, no edit of a card on one.
+ * Edits, plans, moves into a section, and draws or removes lines from, cards the agent names by id.
+ * It never changes what goes to another person's agent: no line drawn toward their box or removed
+ * from it, no edit of a card on one.
  */
 export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
@@ -747,6 +748,42 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       });
       if (reason !== undefined) {
         refuse(reason);
+        continue;
+      }
+    }
+    if (change.removeLineTo !== undefined) {
+      const one = refOf(change.id);
+      const other = refOf(change.removeLineTo);
+      const lines = (target.board.edges ?? []).filter(
+        (edge) =>
+          (edge.from === one && edge.to === other) || (edge.from === other && edge.to === one),
+      );
+      if (lines.length === 0) {
+        refuse("No line joins these two cards. Read the board for its lines.");
+        continue;
+      }
+      // What another person's agent is given is that person's to take away, as it is to attach.
+      const elsewhere = lines
+        .map((edge) =>
+          someoneElsesBox(target, [
+            roomBoxIdOfRef(target.board, edge.from),
+            roomBoxIdOfRef(target.board, edge.to),
+            ...boxesReachedFrom(target.board, edge.to),
+          ]),
+        )
+        .find((name) => name !== undefined);
+      if (elsewhere !== undefined) {
+        refuse(
+          `This line goes to ${elsewhere}'s agent. Only ${elsewhere} removes it: tell your user instead.`,
+        );
+        continue;
+      }
+      let failed: string | undefined;
+      for (const edge of lines) {
+        failed ??= yield* ops.apply({ type: "edge.remove", edgeId: edge.id });
+      }
+      if (failed !== undefined) {
+        refuse(failed);
         continue;
       }
     }

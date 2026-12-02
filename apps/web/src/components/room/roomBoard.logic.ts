@@ -1370,10 +1370,9 @@ const LINE_CONTROL_GAP = 12;
 const LINE_CONTROL_MARGIN = 8;
 
 /**
- * Where the selected line's controls go, in board pixels: across the line from it, never over
- * the line itself and the cards it joins, beside a vertical line and above or below a horizontal
- * one, clear of its `ends` too where given. The controls are scaled as lines are, so their size here scales too;
- * the spot stays inside the visible board.
+ * Where the selected line's controls go, in board pixels: across the line, clear of it, its `ends`
+ * and the cards it joins, inside the visible board. Where that is out of view, as on a line
+ * between big cards, just above where the line was `pressed`. Sized as lines scale.
  */
 export function boardLineControlSpot(
   from: BoardRect,
@@ -1382,6 +1381,7 @@ export function boardLineControlSpot(
   view: BoardView,
   area: { readonly width: number; readonly height: number },
   ends?: { readonly start: BoardPoint; readonly end: BoardPoint },
+  pressed?: BoardPoint,
 ): BoardPoint {
   const scale = boardLineScale(view.zoom);
   const width = LINE_CONTROL_WIDTH * scale;
@@ -1421,7 +1421,11 @@ export function boardLineControlSpot(
   const highX = Math.max(lowX, visible.right - width / 2 - margin);
   const lowY = visible.top + height / 2 + margin;
   const highY = Math.max(lowY, visible.bottom - height / 2 - margin);
-  return { x: clamp(spot.x, lowX, highX), y: clamp(spot.y, lowY, highY) };
+  const usual = { x: clamp(spot.x, lowX, highX), y: clamp(spot.y, lowY, highY) };
+  if (pressed === undefined || (usual.x === spot.x && usual.y === spot.y)) return usual;
+  const reach = height / 2 + gap;
+  const y = pressed.y - reach >= lowY ? pressed.y - reach : pressed.y + reach;
+  return { x: clamp(pressed.x, lowX, highX), y: clamp(y, lowY, highY) };
 }
 
 /** A card, a note or an arrow on the board, or how big a card is (`size`, by card id). */

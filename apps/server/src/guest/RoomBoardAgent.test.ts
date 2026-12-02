@@ -799,6 +799,22 @@ it.effect("never attaches a card to someone else's agent, nor edits one that goe
         "This line would send the card to the owner's agent. Only the owner attaches cards to their agent: tell your user instead.",
       ],
     );
+    // A line into Sam's box is Sam's agent's to remove, whichever end names it; no line, no removal.
+    const cut = yield* agent.update(boxThreadId, {
+      changes: [
+        { id: "brief", removeLineTo: "box:sam" },
+        { id: "idea", removeLineTo: "spec" },
+      ],
+    });
+    assert.deepEqual(cut.done, []);
+    assert.include(cut.refused[0]?.reason, "Only Sam removes it");
+    assert.include(cut.refused[1]?.reason, "No line joins");
+    const before = threads[roomThreadId]?.guestShare?.board?.edges?.length ?? 0;
+    const samsCut = yield* agent.update(samsBox, {
+      changes: [{ id: "box:sam", removeLineTo: "brief" }],
+    });
+    assert.deepEqual(samsCut.refused, []);
+    assert.lengthOf(threads[roomThreadId]?.guestShare?.board?.edges ?? [], before - 1);
     const mine = yield* agent.add(samsBox, { cards: [{ text: "Sam's task", assignee: "me" }] });
     assert.deepEqual(planOf(threads, mine.done[0]!)?.[3], { guestId: sam });
     assert.isTrue((yield* agent.read(samsBox)).people?.some((p) => p.name === "Sam" && p.me));

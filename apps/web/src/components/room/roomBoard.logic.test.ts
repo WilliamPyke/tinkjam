@@ -1723,6 +1723,22 @@ describe("boardLineControlSpot", () => {
     });
   });
 
+  it("opens by the press on a long line, and where it always did on a short one", () => {
+    const middle = { x: 250, y: 190 };
+    const near = { x: 260, y: 190 };
+    expect(
+      boardLineControlSpot(horizontalFrom, horizontalTo, middle, view, area, undefined, near),
+    ).toEqual({ x: 250, y: 122 });
+    const tall = { x: 300, y: -3_000, width: 100, height: 6_000 };
+    const pressed = { x: 250, y: 190 };
+    expect(
+      boardLineControlSpot(horizontalFrom, tall, middle, view, area, undefined, pressed),
+    ).toEqual({
+      x: 250,
+      y: 162,
+    });
+  });
+
   it("keeps the controls clear of the cards a short line joins", () => {
     const spot = boardLineControlSpot(horizontalFrom, horizontalTo, { x: 250, y: 190 }, view, area);
     const controls = {

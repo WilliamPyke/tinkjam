@@ -1128,6 +1128,8 @@ export const RoomBoardAgentUpdateInput = Schema.Struct({
       assignee: Schema.optional(Schema.NullOr(RoomBoardAgentPerson)),
       section: Schema.optional(RoomBoardAgentCardText),
       lineTo: Schema.optional(RoomBoardAgentCardId),
+      /** Removes the line between this card and that one, whichever way it goes. */
+      removeLineTo: Schema.optional(RoomBoardAgentCardId),
     }),
   )
     .check(

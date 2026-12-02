@@ -145,7 +145,10 @@ interface BoardEdgeLineProps {
   /** Whether a press on it selects it, for whoever may edit the board. */
   readonly selectable: boolean;
   /** Stable across renders: a line given a new one would draw again. */
-  readonly onSelect: (id: string) => void;
+  readonly onSelect: (
+    id: string,
+    at: { readonly clientX: number; readonly clientY: number },
+  ) => void;
   /** Set while it is selected: a press on either end's handle moves that end. Stable too. */
   readonly onGrabEnd?:
     | ((id: string, end: BoardLineEnd, event: PointerEvent<SVGElement>) => void)
@@ -385,7 +388,7 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
           data-board-edge={id}
           className="cursor-pointer"
           onPointerDown={stopPointer}
-          onClick={() => onSelect(id)}
+          onClick={(event) => onSelect(id, event)}
         />
       ) : null}
       <path

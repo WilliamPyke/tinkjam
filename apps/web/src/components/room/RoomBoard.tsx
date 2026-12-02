@@ -1659,6 +1659,11 @@ export function RoomBoard({
     readonly label: string;
   } | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  // Where on the board the selected line was pressed, which its controls open beside.
+  const [edgePress, setEdgePress] = useState<{
+    readonly id: string;
+    readonly at: BoardPoint;
+  } | null>(null);
   // The layer above the cards, where each line draws a faint copy of itself.
   const [edgesOver, setEdgesOver] = useState<SVGGElement | null>(null);
   // The right-click menu: where it opened on screen and on the board, and the note it is for.
@@ -5591,6 +5596,14 @@ export function RoomBoard({
     if (edge === undefined) return;
     redrawEdge(edge, end === "from" ? ref : edge.from, end === "to" ? ref : edge.to);
   };
+  const selectEdgeAt = useStableCallback(
+    (id: string, press: { readonly clientX: number; readonly clientY: number }) => {
+      // A click made by the keyboard has no place of its own.
+      const at = press.clientX === 0 && press.clientY === 0 ? null : pointerOnBoard(press);
+      setEdgePress(at === null ? null : { id, at });
+      setSelectedEdge(id);
+    },
+  );
   const grabEdgeEnd = useStableCallback(
     (id: string, end: BoardLineEnd, event: PointerEvent<SVGElement>) => {
       const edge = edges.find((each) => each.id === id);
@@ -8470,7 +8483,7 @@ export function RoomBoard({
                               : `url(#${markerId}-${state})`
                           }
                           selectable={canEdit}
-                          onSelect={setSelectedEdge}
+                          onSelect={selectEdgeAt}
                           onGrabEnd={selected && canEdit ? grabEdgeEnd : undefined}
                           onPickEnd={pickEdgeEnd}
                           over={edgesOver}
@@ -8870,6 +8883,7 @@ export function RoomBoard({
                     view,
                     surfaceSize ?? { width: 600, height: 400 },
                     boardLineEnds(from, to, { slots: lineSlots.get(edge.id) }),
+                    edgePress?.id === edge.id ? edgePress.at : undefined,
                   );
                   const flipped = edges.some(
                     (other) => other.from === edge.to && other.to === edge.from,

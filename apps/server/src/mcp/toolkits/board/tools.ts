@@ -52,7 +52,7 @@ const BoardAddTool = Tool.make("t3_board_add", {
 
 const BoardUpdateTool = Tool.make("t3_board_update", {
   description:
-    "Change cards on this thread's board, by id from t3_board_read (call it at the start of every turn: people change the board between turns), many in one call: `text` edits a note or task; `status` (todo, doing, done), `priority`, `due` and `assignee` plan a task (null clears one); `section` moves a card into a section (id or title; a new title makes one); `lineTo` draws a line to another card. At most 40 changes per call; send the rest in a second call. Cannot remove cards, attach cards to another person's agent, or edit a card that goes to one. Returns refusals with reasons.",
+    "Change cards on this thread's board, by id from t3_board_read (call it at the start of every turn: people change the board between turns), many in one call: `text` edits a note or task; `status` (todo, doing, done), `priority`, `due` and `assignee` plan a task (null clears one); `section` moves a card into a section (id or title; a new title makes one); `lineTo` draws a line to another card, and `removeLineTo` removes the line between the two (a card with no line into your box no longer goes with your user's prompts). At most 40 changes per call; send the rest in a second call. Cannot remove cards, attach cards to another person's agent or detach them from it, or edit a card that goes to one. Returns refusals with reasons.",
   parameters: RoomBoardAgentUpdateInput,
   success: RoomBoardAgentResult,
   ...boardTool,
