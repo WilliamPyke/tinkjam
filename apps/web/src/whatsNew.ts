@@ -68,6 +68,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A new table starts with a header row and striped rows, so it reads as a table. Redo brings back an edit you made on a new slide. Emptying a title you had filled shows its grey hint again. When a presenter reloads or closes their page, the board and everyone following know at once.",
       "When two people type in the same note, nobody's words are lost without their knowing. Everyone sees who is typing in a note. If someone else's text was saved while you typed, a line under the note tells you, keeps what you wrote, and offers Keep mine or Use theirs. This works on boards kept in the cloud.",
       "A line drawn from your agent's box to a section now gives your agent every card in that section, the same as a line drawn from the section to the box. The same goes for a line drawn from the box to a note, a task or a link. A line you drew that way before today still carries nothing: select it and press Flip.",
+      "Hold the middle mouse button and drag to move around a board, from anywhere on it.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

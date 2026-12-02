@@ -99,6 +99,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
       { label: "Select and move", keys: [{ key: "V" }] },
       { label: "Hand tool: drag to move around", keys: [{ key: "H" }] },
       { label: "Move around while held", keys: [{ key: "Space" }] },
+      { label: "Move around by dragging", keys: [{ key: "Middle mouse button" }] },
       { label: "Add the next note beside this one", keys: [{ key: "Enter", mod: true }] },
     ],
   },

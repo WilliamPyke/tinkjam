@@ -638,24 +638,37 @@ export function useBoardPower(props: BoardPowerProps): {
     };
   });
 
-  // Space held, or the hand tool, moves around the board with a drag from anywhere on it.
+  // Space held, or the hand tool, moves around the board with a drag from anywhere on it. The
+  // middle button does at any time, as in other canvas apps.
   const [spaceHeld, setSpaceHeld] = useState(false);
   const panning = hand || spaceHeld;
   const panBy = useStableCallback(props.onPanBy);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a drag while panning is taken before any card or the board hears it, which only a window listener in the capture phase can do
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!panning || surface === null) return;
-    surface.style.cursor = "grab";
+    if (surface === null) return;
+    const rest = () => {
+      if (panning) surface.style.cursor = "grab";
+      else surface.style.removeProperty("cursor");
+    };
+    rest();
     let last: { x: number; y: number } | null = null;
+    const pans = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !surface.contains(event.target)) return false;
+      // A middle click on a link still opens it in a new tab.
+      if (event.button === 1) return event.target.closest("a[href]") === null;
+      return panning && event.button === 0 && boardPressKind(event.target) !== "text";
+    };
     const down = (event: PointerEvent) => {
-      if (event.button !== 0 || !(event.target instanceof Node) || !surface.contains(event.target))
-        return;
-      if (boardPressKind(event.target) === "text") return;
+      if (!pans(event)) return;
       event.stopPropagation();
       event.preventDefault();
       last = { x: event.clientX, y: event.clientY };
       surface.style.cursor = "grabbing";
+    };
+    // The browser's own middle-button scrolling starts on mousedown, not pointerdown.
+    const mouseDown = (event: MouseEvent) => {
+      if (event.button === 1 && pans(event)) event.preventDefault();
     };
     const move = (event: PointerEvent) => {
       if (last === null) return;
@@ -663,16 +676,19 @@ export function useBoardPower(props: BoardPowerProps): {
       last = { x: event.clientX, y: event.clientY };
     };
     const up = () => {
+      if (last === null) return;
       last = null;
-      surface.style.cursor = "grab";
+      rest();
     };
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("mousedown", mouseDown, true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
       surface.style.removeProperty("cursor");
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("mousedown", mouseDown, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);

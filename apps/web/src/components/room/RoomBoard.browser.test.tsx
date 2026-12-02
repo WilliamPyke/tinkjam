@@ -371,6 +371,43 @@ describe("RoomBoard view", () => {
     });
   });
 
+  it("moves around with a middle-button drag from anywhere, moving no card", async () => {
+    await using _viewport = await boardSizedViewport();
+    rememberRoomBoardView("view-test:middle-drag", { x: 0, y: 0, zoom: 1 });
+    const board = renderBoard(
+      [{ id: "near", text: "Near", x: 40, y: 40 }],
+      "view-test:middle-drag",
+      { cards: [] },
+    );
+    await using screen = await board.screen;
+    const near = screen.container.querySelector<HTMLElement>('[data-board-item="note:near"]');
+    if (near === null) throw new Error("No note");
+    await vi.waitFor(() => expect(near.getBoundingClientRect().width).toBeGreaterThan(0));
+    const before = near.getBoundingClientRect();
+    const at = { clientX: before.left + 20, clientY: before.top + 20 };
+    const press = {
+      bubbles: true,
+      cancelable: true,
+      button: 1,
+      pointerId: 7,
+      pointerType: "mouse",
+    };
+    near.dispatchEvent(new PointerEvent("pointerdown", { ...press, ...at }));
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        ...press,
+        clientX: at.clientX + 90,
+        clientY: at.clientY + 30,
+      }),
+    );
+    window.dispatchEvent(new PointerEvent("pointerup", press));
+    await vi.waitFor(() => {
+      expect(Math.round(near.getBoundingClientRect().left - before.left)).toBe(90);
+      expect(Math.round(near.getBoundingClientRect().top - before.top)).toBe(30);
+    });
+    expect(board.onChange).not.toHaveBeenCalled();
+  });
+
   it("exposes the view switch as radios with the checked view as its tab stop after a reload", async () => {
     using _page = visit(`${window.location.pathname}?view=plan`);
     const board = renderBoard([]);
