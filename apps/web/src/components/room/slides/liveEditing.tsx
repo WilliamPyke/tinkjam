@@ -264,7 +264,7 @@ function RailPeopleOf({
   if (here.length === 0) return null;
   return (
     <span
-      className="pointer-events-none absolute top-1 left-1 flex -space-x-1"
+      className="pointer-events-none absolute bottom-1 left-1 flex -space-x-1"
       data-slide-thumb-people
     >
       {here.slice(0, 4).map(({ guestId }) => (
@@ -362,12 +362,14 @@ function PresenceLayerOf({
                   strokeWidth={1.5}
                   className="size-4.5 shrink-0 fill-current stroke-white drop-shadow-sm"
                 />
-                <span
-                  className="-ms-0.5 mt-3.5 max-w-36 truncate rounded-full px-2 py-px text-2xs leading-4 font-semibold text-white shadow-paint"
-                  style={{ backgroundColor: color }}
-                >
-                  {name}
-                </span>
+                {box === undefined ? (
+                  <span
+                    className="-ms-0.5 mt-3.5 max-w-36 truncate rounded-full px-2 py-px text-2xs leading-4 font-semibold text-white shadow-paint"
+                    style={{ backgroundColor: color }}
+                  >
+                    {name}
+                  </span>
+                ) : null}
               </div>
             )}
           </div>

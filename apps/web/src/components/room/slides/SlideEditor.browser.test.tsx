@@ -1707,7 +1707,7 @@ describe("SlideEditor", () => {
     expect(Array.from(table?.querySelectorAll("thead th") ?? [], (th) => th.textContent)).toEqual([
       "Plan",
       "Cost",
-      "",
+      "Column 3",
     ]);
     expect(table?.querySelectorAll("tbody tr")).toHaveLength(3);
     expect(table?.querySelector("style")?.textContent).toContain("var(--tj-line)");
@@ -1825,7 +1825,14 @@ describe("SlideEditor with others in the deck", () => {
         typing: true as const,
         pointer: { x: 0.5, y: 0.5 },
       },
-      { guestId: GuestId.make("me"), deckId: "deck", slideId: "two" },
+      {
+        guestId: GuestId.make("me"),
+        deckId: "deck",
+        slideId: "one",
+        selected: [0],
+        box: { x: 160, y: 90, width: 1600, height: 900 },
+        pointer: { x: 0.5, y: 0.5 },
+      },
     ];
     const editors = {
       deckId: "deck",
@@ -1858,6 +1865,9 @@ describe("SlideEditor with others in the deck", () => {
     await expect
       .element(page.getByRole("navigation", { name: "Slides" }).getByText("A", { exact: true }))
       .toBeVisible();
+    expect(
+      document.querySelector('[data-slide-thumb="one"] [data-slide-thumb-people]')?.textContent,
+    ).toBe("A");
     await userEvent.click(page.getByRole("button", { name: "Go to Ada on slide 1" }));
     expect(onOpen).toHaveBeenCalledWith("one");
   });
@@ -1867,6 +1877,10 @@ describe("SlideEditor with others in the deck", () => {
     await using _viewport = await desktop();
     await using _screen = await render(editor({ live: { link: link(send), deckId: "deck" } }));
     await expect.element(page.getByText("Ada is typing")).toBeVisible();
+    const presence = document.querySelector("[data-slide-presence]");
+    expect(presence?.textContent?.match(/Ada/g)).toHaveLength(1);
+    expect(presence?.textContent).not.toContain("Me");
+    expect(document.querySelector('[data-slide-presence-box="me"]')).toBeNull();
     await selectTitle();
     await vi.waitFor(() =>
       expect(send).toHaveBeenLastCalledWith(

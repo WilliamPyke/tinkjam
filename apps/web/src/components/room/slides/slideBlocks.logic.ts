@@ -77,8 +77,17 @@ export function slideTableStateOf(value: unknown): SlideTableState | null {
 export const slideChartOf = (value: unknown): RoomChart | null => slideCharts.parse(value);
 
 /** A new table of `rows` by `cols` for the frame to place. */
-export const slideTableInsertHtml = (rows: number, cols: number) =>
-  slideTables.html(slideTables.blank(rows, cols));
+export const slideTableInsertHtml = (rows: number, cols: number) => {
+  const blank = slideTables.blank(rows, cols);
+  return slideTables.html({
+    ...blank,
+    fill: "surface",
+    stripes: true,
+    cells: blank.cells.map((row, rowIndex) =>
+      row.map((cell, colIndex) => (rowIndex === 0 ? `Column ${colIndex + 1}` : cell)),
+    ),
+  });
+};
 
 /** A new chart of a kind, with example data to replace, for the frame to place. */
 export const slideChartInsertHtml = (type: RoomChart["type"]) =>
