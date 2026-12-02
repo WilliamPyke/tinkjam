@@ -95,6 +95,8 @@ describe("roomSlideTableKit", () => {
 
   it("keeps theme colours only, and a table small enough to fill a slide", () => {
     expect(kit.css).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(/i);
+    expect(kit.css).toContain("border-bottom:2px solid color-mix(in srgb,var(--tj-ink)");
+    expect(kit.css).toContain("background:color-mix(in srgb,var(--tj-ink)");
     expect(kit.css.length).toBeLessThan(800);
     const full = kit.html(
       kit.paste(

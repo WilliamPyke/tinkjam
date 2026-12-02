@@ -690,15 +690,26 @@ export function BoardPlan({
       <PlanFrame toolbar={toolbar}>
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>Plan the work</EmptyTitle>
+            <EmptyTitle>{layout === "list" ? "List the work" : "Plan the work"}</EmptyTitle>
             <EmptyDescription>
               {canEdit ? (
-                <>
-                  The Plan shows this board&apos;s tasks to move through, and every task you add
-                  here is a card on the board too.{" "}
-                  <span className="pointer-coarse:hidden">Press C to add one.</span>
-                  <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
-                </>
+                layout === "list" ? (
+                  <>
+                    The List shows this board&apos;s tasks in one list, with who they are for and
+                    when they are due. Every task you add here is a card on the board too.{" "}
+                    <span className="pointer-coarse:hidden">Press C to add one.</span>
+                    <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
+                  </>
+                ) : (
+                  <>
+                    The Plan shows this board&apos;s tasks to move through, and every task you add
+                    here is a card on the board too.{" "}
+                    <span className="pointer-coarse:hidden">Press C to add one.</span>
+                    <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
+                  </>
+                )
+              ) : layout === "list" ? (
+                "The List shows this board's tasks in one list. This board has none yet."
               ) : (
                 "The Plan shows this board's tasks to move through. This board has none yet."
               )}

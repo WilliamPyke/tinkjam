@@ -821,7 +821,7 @@ function TextSettings({
     />
   );
   return (
-    <>
+    <div className="contents" data-slide-text-editing>
       <PanelSection title="Text">
         <FontField font={text.font} themeFonts={themeFonts} onStyle={onStyle} />
         <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
@@ -1031,7 +1031,7 @@ function TextSettings({
           </div>
         )}
       </PanelSection>
-    </>
+    </div>
   );
 }
 
@@ -1156,6 +1156,7 @@ function LinkField({
       <PopoverPopup padding="compact" align="end">
         <form
           className="flex w-64 flex-col gap-1.5"
+          data-slide-text-editing
           onSubmit={(event) => {
             event.preventDefault();
             apply();

@@ -3117,6 +3117,8 @@ export function slideEditPage(
           ? said.place
           : "offset",
       );
+    } else if (said.type === "end-edit") {
+      stopEditing();
     } else if (said.type === "section" && html !== null) {
       replace(html);
     } else if (said.type === "order" && typeof said.to === "string") {

@@ -530,6 +530,37 @@ describe("SlideEditor", () => {
     expect(saved.querySelector("section")?.getAttribute("data-tj-transition")).toBe("push-left");
   });
 
+  it("ends a text edit when Speaker notes takes focus", async () => {
+    const onWrite = vi.fn();
+    const plain = slideLayoutPage("title-body", undefined, "plain").replace(
+      /<link rel="stylesheet"[^>]*>/,
+      "",
+    );
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ onWrite, slides: [{ id: "one", body: plain, removable: true }] }),
+    );
+    const titles = () =>
+      onWrite.mock.calls.map(([, page]) => {
+        const title = new DOMParser()
+          .parseFromString(String(page), "text/html")
+          .querySelector('[data-tj-name="Title"]');
+        return [title?.textContent, title?.getAttribute("data-tj-prompt")];
+      });
+    await vi.waitFor(async () => {
+      await userEvent.click(slideFrame(), { position: onFrame(400, 215) });
+      await expect.element(page.getByRole("combobox", { name: "Text weight" })).toBeVisible();
+    });
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("Plan");
+    await userEvent.click(slideFrame(), { position: onFrame(1650, 800) });
+    await vi.waitFor(() => expect(titles()).toContainEqual(["Plan", "Title"]));
+    await userEvent.dblClick(slideFrame(), { position: onFrame(400, 215) });
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+    await userEvent.click(page.getByRole("textbox", { name: "Speaker notes" }));
+    await vi.waitFor(() => expect(titles()).toContainEqual(["Title", "Title"]));
+  });
+
   it("locks and hides from Layers, skips the slide, and keeps speaker notes", async () => {
     const onWrite = vi.fn();
     await using _viewport = await desktop();
@@ -754,17 +785,17 @@ describe("SlideEditor", () => {
 
   it("keeps the slide and its main controls in a phone-wide window, the side panel over the slide", async () => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    await page.viewport(400, 800);
+    await page.viewport(390, 800);
     await using _viewport = {
       [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
     };
     await using _screen = await render(editor({}));
     const inside = (rect: DOMRect) => {
       expect(rect.left).toBeGreaterThanOrEqual(0);
-      expect(rect.right).toBeLessThanOrEqual(400);
+      expect(rect.right).toBeLessThanOrEqual(390);
       expect(rect.width).toBeGreaterThan(0);
     };
-    for (const name of ["Back to board", "Present", "Done", "Side panel", "More", "Undo"]) {
+    for (const name of ["Back to board", "Present", "Done", "Side panel", "More", "Undo", "Redo"]) {
       await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
       inside(page.getByRole("button", { name, exact: true }).element().getBoundingClientRect());
     }
@@ -1829,7 +1860,7 @@ describe("SlideEditor", () => {
       "Column 3",
     ]);
     expect(table?.querySelectorAll("tbody tr")).toHaveLength(3);
-    expect(table?.querySelector("style")?.textContent).toContain("var(--tj-line)");
+    expect(table?.querySelector("style")?.textContent).toContain("color-mix(in srgb,var(--tj-ink)");
     expect(String(onWrite.mock.calls.at(-1)?.[1])).not.toContain("contenteditable");
   });
   it("adds a set of interactive pieces together, clear of what is on the slide", async () => {

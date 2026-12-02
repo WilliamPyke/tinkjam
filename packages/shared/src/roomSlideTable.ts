@@ -64,8 +64,8 @@ export function roomSlideTableKit() {
     `${T}{border-collapse:collapse;table-layout:fixed;color:var(--tj-ink);font-family:var(--tj-body);line-height:1.3;font-variant-numeric:tabular-nums}` +
     `${T} th,${T} td{height:1.3em;padding:.5em .75em;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-weight:400}` +
     `${T} thead th{font-weight:600;border-bottom:3px solid var(--tj-ink)}` +
-    `.tj-ln td{border-bottom:2px solid var(--tj-line)}` +
-    `.tj-st tbody tr:nth-child(even){background:var(--tj-surface)}` +
+    `.tj-ln td{border-bottom:2px solid color-mix(in srgb,var(--tj-ink) 22%,var(--tj-bg))}` +
+    `.tj-st tbody tr:nth-child(even){background:color-mix(in srgb,var(--tj-ink) 10%,var(--tj-surface))}` +
     `.tj-hs thead tr{background:var(--tj-surface)}.tj-hs thead th,.tj-ha thead th{border-color:transparent}` +
     `.tj-ha thead tr{background:var(--tj-accent);color:var(--tj-accent-ink)}` +
     `${T} .tj-ac{text-align:center}${T} .tj-ar{text-align:right}`;

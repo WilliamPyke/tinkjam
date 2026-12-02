@@ -1442,7 +1442,7 @@ export function SlideEditor({
   const typed = selection?.typed === true;
   const unsaved = saving || sending > 0 || typed;
   const endTyping = useStableCallback(() => {
-    if (typed) post({ type: "key", key: "Escape" });
+    post({ type: "end-edit" });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed as the page is hidden or closed, and asks the browser to warn while it still is
   useEffect(() => {
@@ -1698,6 +1698,15 @@ export function SlideEditor({
           className="fixed inset-0 z-[45] flex flex-col bg-background text-foreground outline-none"
           initialFocus={frameRef}
           onKeyDown={keyDown}
+          onFocusCapture={(event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (
+              event.target !== frameRef.current &&
+              target?.closest("[data-slide-text-editing]") === null
+            ) {
+              endTyping();
+            }
+          }}
           onPaste={pasted}
           onCopy={(event) => copied(event, false)}
           onCut={(event) => copied(event, true)}

@@ -7746,7 +7746,7 @@ export function RoomBoard({
                         disabled={draftUrl(linkDraft) === null}
                         onClick={() => submitLinkDraft(true)}
                       >
-                        Add and bring in
+                        Add and ask an agent
                       </Button>
                     </WhatItDoes>
                   ) : null}
