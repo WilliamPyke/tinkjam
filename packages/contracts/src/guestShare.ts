@@ -73,6 +73,14 @@ export const isBranchSynced = (status: {
  * Where one person's code is, as the room shows it beside their thread or agent. Display only:
  * it never reaches an agent.
  */
+const ROOM_CODE_URL_MAX_LENGTH = 2_048;
+const isRoomCodeUrl = (url: string): boolean =>
+  url.length <= ROOM_CODE_URL_MAX_LENGTH && isRoomBoardUrl(url);
+const RoomCodeUrl = Schema.String.check(
+  Schema.isMaxLength(ROOM_CODE_URL_MAX_LENGTH),
+  Schema.makeFilter((url: string) => isRoomBoardUrl(url), { expected: "an http or https URL" }),
+);
+
 export const RoomCodeState = Schema.Struct({
   branch: Schema.String.check(
     Schema.makeFilter(isRoomBranchName, { expected: "a git branch name" }),
@@ -86,14 +94,14 @@ export const RoomCodeState = Schema.Struct({
   pullRequest: Schema.optional(
     Schema.Struct({
       number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-      url: Schema.String.check(
-        Schema.isMaxLength(2_048),
-        Schema.makeFilter((url: string) => isRoomBoardUrl(url), {
-          expected: "an http or https URL",
-        }),
-      ),
+      url: RoomCodeUrl,
     }),
   ),
+  /**
+   * The hosting site's page that compares the branch, once its remote has the branch and while
+   * it has no open pull request. Absent from an older machine and for a site not known.
+   */
+  changesUrl: Schema.optional(RoomCodeUrl),
 });
 export type RoomCodeState = typeof RoomCodeState.Type;
 
@@ -113,17 +121,24 @@ export function roomCodeStateOf(
     } | null;
   },
   fallbackBranch: string | null,
+  /** The page on the hosting site that compares a branch its remote has, where one is known. */
+  changesUrlOf?: (branch: string) => string | null,
 ): RoomCodeState | null {
   const branch = status.refName ?? fallbackBranch;
   if (!status.isRepo || branch === null || !isRoomBranchName(branch)) return null;
   const pr = status.pr;
+  const pullRequest =
+    pr !== null && pr.state === "open" && isRoomCodeUrl(pr.url)
+      ? { number: pr.number, url: pr.url }
+      : undefined;
+  const changesUrl =
+    status.hasUpstream && pullRequest === undefined ? (changesUrlOf?.(branch) ?? null) : null;
   return {
     branch,
     synced: isBranchSynced(status),
     ...(status.hasUpstream ? { ahead: status.aheadCount, behind: status.behindCount } : {}),
-    ...(pr !== null && pr.state === "open" && isRoomBoardUrl(pr.url) && pr.url.length <= 2_048
-      ? { pullRequest: { number: pr.number, url: pr.url } }
-      : {}),
+    ...(pullRequest === undefined ? {} : { pullRequest }),
+    ...(changesUrl !== null && isRoomCodeUrl(changesUrl) ? { changesUrl } : {}),
   };
 }
 

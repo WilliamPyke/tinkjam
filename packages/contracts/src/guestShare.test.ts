@@ -9,9 +9,12 @@ import {
   RoomBoardAgentAddInput,
   RoomBoardAgentUpdateInput,
   RoomBoardChange,
+  RoomCodeState,
+  roomCodeStateOf,
 } from "./guestShare.ts";
 
 const isRedeem = Schema.is(GuestRedeemRequest);
+const isCodeState = Schema.is(RoomCodeState);
 
 describe("artifact.write", () => {
   const isChange = Schema.is(RoomBoardChange);
@@ -29,6 +32,44 @@ describe("artifact.write", () => {
     // A page that only mentions slides past its head is not one.
     const body = `<html><head></head><body><meta name="tinkjam" content="slide">`;
     expect(isChange(write(body + "x".repeat(ROOM_ARTIFACT_MAX_LENGTH)))).toBe(false);
+  });
+});
+
+describe("roomCodeStateOf", () => {
+  const status = {
+    isRepo: true,
+    refName: "fix/login",
+    hasUpstream: true,
+    aheadCount: 1,
+    behindCount: 0,
+    hasWorkingTreeChanges: false,
+    pr: null,
+  };
+  const changesUrlOf = (branch: string) => `https://github.com/acme/app/compare/${branch}`;
+  const pr = (state: string) => ({ number: 7, url: "https://github.com/acme/app/pull/7", state });
+
+  it("names the page that compares a branch its remote has, until a pull request is open", () => {
+    const changesUrl = "https://github.com/acme/app/compare/fix/login";
+    expect(roomCodeStateOf(status, null, changesUrlOf)?.changesUrl).toBe(changesUrl);
+    expect(roomCodeStateOf({ ...status, pr: pr("merged") }, null, changesUrlOf)?.changesUrl).toBe(
+      changesUrl,
+    );
+    expect(roomCodeStateOf({ ...status, pr: pr("open") }, null, changesUrlOf)).toEqual({
+      branch: "fix/login",
+      synced: false,
+      ahead: 1,
+      behind: 0,
+      pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7" },
+    });
+    // A branch only on this computer has no page to compare.
+    expect(
+      roomCodeStateOf({ ...status, hasUpstream: false }, null, changesUrlOf)?.changesUrl,
+    ).toBeUndefined();
+    expect(roomCodeStateOf(status, null)?.changesUrl).toBeUndefined();
+    for (const unsafe of ["javascript:alert(1)", `https://github.com/${"x".repeat(2_048)}`]) {
+      expect(roomCodeStateOf(status, null, () => unsafe)?.changesUrl).toBeUndefined();
+      expect(isCodeState({ branch: "fix/login", synced: true, changesUrl: unsafe })).toBe(false);
+    }
   });
 });
 

@@ -13,7 +13,9 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as SharedRoomLink from "./SharedRoomLink.ts";
 import * as SharedThreadJoin from "./SharedThreadJoin.ts";
 
@@ -42,8 +44,17 @@ const input: SharedThreadJoinInput = {
   checkout: true,
 };
 
+/** What git says of the project's folder: the branch checked out, and whether it has a commit. */
+interface Folder {
+  readonly branch: Effect.Effect<string | null, never>;
+  readonly commits: boolean;
+}
+
 /** The other machine's reply, the requests it got, and what this machine launched. */
-const world = Effect.fn(function* (reply: { readonly status: number; readonly body: unknown }) {
+const world = Effect.fn(function* (
+  reply: { readonly status: number; readonly body: unknown },
+  folder: Folder = { branch: Effect.succeed(null), commits: false },
+) {
   const requests = yield* Ref.make<
     ReadonlyArray<{ url: string; authorization: string | undefined }>
   >([]);
@@ -82,6 +93,18 @@ const world = Effect.fn(function* (reply: { readonly status: number; readonly bo
     Layer.provide(
       Layer.mock(SharedRoomLink.SharedRoomLink)({
         connect: (...room) => Ref.update(rooms, (seen) => [...seen, room]),
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(ProjectService.ProjectService)({
+        getById: () => Effect.succeedSome({ workspaceRoot: "/work/app" } as never),
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(GitWorkflow.GitWorkflowService)({
+        currentBranch: () => folder.branch,
+        hasCommit: ({ refName }) =>
+          Effect.succeed(folder.commits && refName.startsWith("refs/heads/")),
       }),
     ),
   );
@@ -157,6 +180,37 @@ it.effect("launches a thread of the user's own from the other machine's export",
     // An owner's server that offers no room gives a plain copy.
     assert.include(withCode?.importedHistory?.notice, "not sent back");
     assert.lengthOf(yield* Ref.get(rooms), 0);
+  }),
+);
+
+it.effect("gives the agent its own branch from the one checked out in the folder", () =>
+  Effect.gen(function* () {
+    const board = { ...shared, checkout: null, messages: [] };
+    const strategy = Effect.fn(function* (folder: Folder, join: Partial<SharedThreadJoinInput>) {
+      const { launches, layer } = yield* world({ status: 200, body: board }, folder);
+      yield* Effect.flatMap(SharedThreadJoin.SharedThreadJoin, (sharedThreads) =>
+        sharedThreads.join({ ...input, checkout: false, ...join }),
+      ).pipe(Effect.provide(layer));
+      return (yield* Ref.get(launches))[0]?.workspaceStrategy;
+    });
+    const onBranch = { branch: Effect.succeed("multiplayer-guest-rooms"), commits: true };
+    // The local branch, not its remote: its commits may not be pushed.
+    assert.deepEqual(yield* strategy(onBranch, { ownBranch: true }), {
+      type: "worktree",
+      baseRef: "multiplayer-guest-rooms",
+      startFromOrigin: false,
+    });
+    // An older app does not ask, and the agent works in the folder as before.
+    assert.deepEqual(yield* strategy(onBranch, {}), { type: "root" });
+    for (const folder of [
+      // Not a repository, or no branch checked out.
+      { branch: Effect.succeed(null), commits: true },
+      // A repository with no commit yet.
+      { branch: Effect.succeed("main"), commits: false },
+      { branch: Effect.fail(new Error("git could not read the folder") as never), commits: true },
+    ]) {
+      assert.deepEqual(yield* strategy(folder, { ownBranch: true }), { type: "root" });
+    }
   }),
 );
 

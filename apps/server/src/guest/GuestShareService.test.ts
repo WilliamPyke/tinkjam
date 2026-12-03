@@ -1185,6 +1185,7 @@ it.effect("shows the room a guest's agent while its turn runs, and never stores 
       synced: true,
       ahead: 0,
       behind: 0,
+      changesUrl: "https://github.com/acme/app/compare/fix/login",
     });
     // Nothing of it reached the thread record.
     const after = (yield* orchestrator.getThreadRecords(threadId, [])).thread;

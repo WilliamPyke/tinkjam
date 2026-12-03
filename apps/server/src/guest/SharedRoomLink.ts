@@ -97,9 +97,11 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import { type ThreadRoom, threadRoomOf } from "../orchestration-v2/GuestShareDecider.ts";
+import { roomChangesUrlOf } from "./roomChangesUrl.ts";
 import * as RoomBoxes from "./RoomBoxes.ts";
 import * as RoomCodeDiffs from "./RoomCodeDiffs.ts";
 import { clip } from "@t3tools/shared/roomUpdates";
@@ -404,6 +406,7 @@ const make = Effect.gen(function* () {
   const http = withoutRedirects(yield* HttpClient.HttpClient);
   const projects = yield* ProjectService.ProjectService;
   const git = yield* GitWorkflow.GitWorkflowService;
+  const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const roomBoxes = yield* RoomBoxes.RoomBoxes;
@@ -966,9 +969,17 @@ const make = Effect.gen(function* () {
     projects.getById(thread.projectId).pipe(
       Effect.flatMap((project) => {
         const cwd = thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot;
-        return cwd === undefined
-          ? Effect.succeed(null)
-          : Effect.map(git.status({ cwd }), (status) => roomCodeStateOf(status, thread.branch));
+        if (cwd === undefined) return Effect.succeed(null);
+        return git
+          .status({ cwd })
+          .pipe(
+            Effect.flatMap((status) =>
+              Effect.map(
+                status.hasUpstream ? repositoryIdentities.resolve(cwd) : Effect.succeed(null),
+                (identity) => roomCodeStateOf(status, thread.branch, roomChangesUrlOf(identity)),
+              ),
+            ),
+          );
       }),
       Effect.orElseSucceed(() => null),
     );

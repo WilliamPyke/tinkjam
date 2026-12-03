@@ -37,7 +37,11 @@ const share = {
       prompt: "Mine",
       reply: "Sam's reply",
       postedAt: minute(5),
-      code: { branch: "secret/sam-branch", synced: true },
+      code: {
+        branch: "secret/sam-branch",
+        synced: true,
+        changesUrl: "https://example.com/secret-changes",
+      },
     },
     {
       id: "run:alex",

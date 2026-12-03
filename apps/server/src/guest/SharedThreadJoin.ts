@@ -14,10 +14,13 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as SharedRoomLink from "./SharedRoomLink.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(20);
@@ -50,6 +53,8 @@ export class SharedThreadJoin extends Context.Service<
 const make = Effect.gen(function* () {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const rooms = yield* SharedRoomLink.SharedRoomLink;
+  const projects = yield* ProjectService.ProjectService;
+  const git = yield* GitWorkflow.GitWorkflowService;
   const http = SharedRoomLink.withoutRedirects(yield* HttpClient.HttpClient);
   const fail = (reason: SharedThreadJoinError["reason"]) => new SharedThreadJoinError({ reason });
 
@@ -95,10 +100,32 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** The branch checked out in the project's folder, or null when a branch cannot start from it. */
+  const checkedOutBranch = Effect.fn("SharedThreadJoin.checkedOutBranch")(
+    function* (projectId: SharedThreadJoinInput["projectId"]) {
+      const project = Option.getOrUndefined(yield* projects.getById(projectId));
+      if (project === undefined) return null;
+      const cwd = project.workspaceRoot;
+      const branch = yield* git.currentBranch(cwd);
+      if (branch === null) return null;
+      // A repository with no commit yet names a branch that nothing can start from.
+      return (yield* git.hasCommit({ cwd, refName: `refs/heads/${branch}` })) ? branch : null;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read the folder's branch; the agent works in the folder", {
+        cause,
+      }).pipe(Effect.as(null)),
+    ),
+  );
+
   const join = Effect.fn("SharedThreadJoin.join")(function* (input: SharedThreadJoinInput) {
     const shared = yield* fetchExport(input.source);
     const title = shared.title.trim() === "" ? "Shared thread" : shared.title.trim();
     const checkout = input.checkout ? shared.checkout : null;
+    const ownBranchBase =
+      checkout === null && input.ownBranch === true
+        ? yield* checkedOutBranch(input.projectId)
+        : null;
     const launched = yield* launches
       .launch({
         commandId: input.commandId,
@@ -107,11 +134,14 @@ const make = Effect.gen(function* () {
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
-        // A new branch of the user's own, started from the shared one as its remote has it.
+        // A new branch of the user's own: from the shared one as its remote has it, or from the
+        // folder's local branch, whose commits may not be pushed.
         workspaceStrategy:
-          checkout === null
-            ? { type: "root" }
-            : { type: "worktree", baseRef: checkout.branch, startFromOrigin: true },
+          checkout !== null
+            ? { type: "worktree", baseRef: checkout.branch, startFromOrigin: true }
+            : ownBranchBase !== null
+              ? { type: "worktree", baseRef: ownBranchBase, startFromOrigin: false }
+              : { type: "root" },
         ...(shared.messages.length === 0
           ? {}
           : {

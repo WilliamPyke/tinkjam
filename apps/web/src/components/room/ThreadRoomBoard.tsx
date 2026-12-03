@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import {
   GUEST_NAME_MAX_LENGTH,
@@ -27,9 +26,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
 import { deriveThreadAgentWorking } from "~/session-logic";
-import { useGitStackedAction, useSourceControlActionRunning } from "~/state/sourceControlActions";
 import {
-  useProject,
   useQuietThreadProjection,
   useQuietThreadShells,
   useThreadShell,
@@ -40,7 +37,6 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { vcsEnvironment } from "~/state/vcs";
 
 import { useGuestMessageResolver } from "../chat/GuestShareControls";
 import {
@@ -49,9 +45,7 @@ import {
   ownerWritingArtifactId,
 } from "../chat/roomBoardPrompt";
 import { takeRoomTaskToDraft } from "../chat/roomTaskDraft";
-import { resolveQuickAction } from "../GitActionsControl.logic";
 import { SidebarInset } from "../ui/sidebar";
-import { toastManager } from "../ui/toast";
 import { BoardTitle } from "../boards/BoardTitle";
 import { BoardChatPanel, BoardChatPanelNote } from "./BoardChatPanel";
 import { BoardSharing } from "./BoardSharing";
@@ -88,12 +82,12 @@ import {
 } from "./roomBoard.logic";
 import { roomBoardViewKey } from "./roomBoardNavigation";
 import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "./roomBoardLive";
+import { useOpenPullRequest } from "./useOpenPullRequest";
 
 const NO_GUESTS: ReadonlyArray<ThreadGuest> = [];
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const NO_BOARD_THREADS: Readonly<Record<string, ThreadId>> = {};
 const NO_GUEST_MESSAGES: ReadonlyArray<ThreadGuestMessage> = [];
-const GIT_ACTIONS = ["runStackedAction", "pull", "publishRepository"] as const;
 
 /** The share of a thread its owner reads, and how they change its board when they may. */
 function useOwnerRoom(threadRef: ScopedThreadRef | null) {
@@ -447,9 +441,6 @@ export function ThreadRoomBoard({
     void requests.resolve(message.id, decision, boxSelection(message.boxId ?? ROOM_BOARD_ROOM_BOX));
   const thread = structure?.thread ?? null;
   const projectId = thread?.projectId ?? null;
-  const project = useProject(
-    projectId === null ? null : scopeProjectRef(threadRef.environmentId, projectId),
-  );
   // Every box here runs on the owner's agent, on this computer, as the board's own thread does.
   const agentThreads = [
     threadRef,
@@ -499,44 +490,11 @@ export function ThreadRoomBoard({
       ? undefined
       : (boardAgentEndOf(found.latestRun, found.source.latestRunStopRequested === true) ?? null);
   };
-  const cwd = thread?.worktreePath ?? project?.workspaceRoot ?? null;
-  const { data: gitStatus } = useEnvironmentQuery(
-    share === null || cwd === null
-      ? null
-      : vcsEnvironment.status({ environmentId: threadRef.environmentId, input: { cwd } }),
-  );
+  const pullRequest = useOpenPullRequest(share === null ? null : threadRef);
   const ownerCode =
-    gitStatus === undefined || gitStatus === null || thread === null
+    pullRequest.gitStatus === null || thread === null
       ? undefined
-      : (roomCodeStateOf(gitStatus, thread.branch) ?? undefined);
-  const sourceControlScope = { environmentId: threadRef.environmentId, cwd };
-  const createPullRequest = useGitStackedAction(sourceControlScope);
-  const gitBusy = useSourceControlActionRunning(sourceControlScope, GIT_ACTIONS);
-  const [openingPullRequest, setOpeningPullRequest] = useState(false);
-  // Offered when the thread's own git action would create a pull request right now.
-  const canOpenPullRequest =
-    createPullRequest.isAllowed &&
-    gitStatus !== undefined &&
-    gitStatus !== null &&
-    (openingPullRequest ||
-      resolveQuickAction(gitStatus, gitBusy, gitStatus.isDefaultRef, gitStatus.hasPrimaryRemote)
-        .action === "create_pr");
-  const openPullRequest = async () => {
-    setOpeningPullRequest(true);
-    const result = await createPullRequest.run({
-      actionId: randomUUID(),
-      action: "create_pr",
-      threadId: threadRef.threadId,
-    });
-    setOpeningPullRequest(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add({
-        type: "error",
-        title: "Could not open the pull request",
-        description: "Try again in a moment.",
-      });
-    }
-  };
+      : (roomCodeStateOf(pullRequest.gitStatus, thread.branch) ?? undefined);
   const title = shell?.title ?? "Board";
   const chatBox =
     chat === null || chat === ROOM_BOARD_ROOM_BOX
@@ -625,8 +583,8 @@ export function ThreadRoomBoard({
               onUseNote={putInDraft}
               ownerCode={ownerCode}
               onTakeTask={takeTask}
-              onOpenPullRequest={canOpenPullRequest ? () => void openPullRequest() : undefined}
-              openingPullRequest={openingPullRequest}
+              onOpenPullRequest={pullRequest.open}
+              openingPullRequest={pullRequest.opening}
               onPromptBox={canPrompt ? promptBox : undefined}
               stopBox={canPrompt ? stopBox : undefined}
               resumeBox={canPrompt ? resumeBox : undefined}

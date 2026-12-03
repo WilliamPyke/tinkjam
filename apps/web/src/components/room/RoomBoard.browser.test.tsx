@@ -2106,6 +2106,66 @@ describe("RoomBoard controls", () => {
     ]);
   });
 
+  it("offers a pull request only on this person's own agent card, and a teammate's changes to see", async () => {
+    const sam = GuestId.make("sam");
+    const alex = GuestId.make("alex");
+    const joinedAt = "2026-11-09T10:00:00.000Z";
+    const turn = (guestId: GuestId, changesUrl?: string) => ({
+      id: `run:${guestId}`,
+      guestId,
+      prompt: "",
+      reply: "Done.",
+      postedAt: joinedAt,
+      code: {
+        branch: `${guestId}/login`,
+        synced: true,
+        ahead: 0,
+        behind: 0,
+        ...(changesUrl === undefined ? {} : { changesUrl }),
+      },
+    });
+    const changesUrl = "https://github.com/acme/app/compare/alex/login";
+    const onOpenPullRequest = vi.fn();
+    await using screen = await render(
+      <RoomLiveContext value={createRoomLiveStore()}>
+        <RoomBoard
+          title="Launch"
+          room={{
+            messages: [],
+            guests: [
+              { id: sam, name: "Sam", joinedAt },
+              { id: alex, name: "Alex", joinedAt },
+            ],
+            turns: [turn(sam), turn(alex, changesUrl)],
+            board: { positions: {}, notes: [], edges: [] },
+          }}
+          cloud={{ agents: true }}
+          online={[]}
+          messages={[]}
+          viewer={sam}
+          ownerName={undefined}
+          cursorLayer={null}
+          onOpenThread={() => {}}
+          onOpenReply={() => {}}
+          onChange={async () => true}
+          onCursor={undefined}
+          onUseNote={undefined}
+          onOpenPullRequest={onOpenPullRequest}
+        />
+      </RoomLiveContext>,
+      { container: sizedContainer() },
+    );
+    const cardOf = (text: string) =>
+      screen.getByText(text).element().closest("[data-board-item]")?.textContent ?? "";
+    await expect.element(screen.getByText("Alex's agent")).toBeVisible();
+    expect(cardOf("Open pull request")).toContain("Your agent");
+    expect(cardOf("See changes")).toContain("Alex's agent");
+    const link = screen.getByText("See changes").element().closest("a");
+    expect([link?.getAttribute("href"), link?.target]).toEqual([changesUrl, "_blank"]);
+    await userEvent.click(screen.getByText("Open pull request"));
+    expect(onOpenPullRequest).toHaveBeenCalledOnce();
+  });
+
   it("says why Artifact is off on a board that holds all the artifacts it can", async () => {
     const board = renderBoard(
       Array.from({ length: ROOM_BOARD_MAX_ARTIFACTS }, (_, index) => ({

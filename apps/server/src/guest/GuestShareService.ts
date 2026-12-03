@@ -129,6 +129,7 @@ import * as GuestLinkNames from "./GuestLinkNames.ts";
 import * as GuestTeamShares from "./GuestTeamShares.ts";
 import * as GuestSignIn from "./GuestSignIn.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
+import { roomChangesUrlOf } from "./roomChangesUrl.ts";
 import * as RoomBoardAgent from "./RoomBoardAgent.ts";
 import * as RoomBoxes from "./RoomBoxes.ts";
 import * as RoomCodeDiffs from "./RoomCodeDiffs.ts";
@@ -1442,7 +1443,9 @@ const make = Effect.gen(function* () {
       const project = yield* projects.getById(thread.projectId);
       const cwd = thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot;
       if (cwd === undefined) return null;
-      return roomCodeStateOf(yield* git.status({ cwd }), thread.branch);
+      const status = yield* git.status({ cwd });
+      const identity = status.hasUpstream ? yield* repositoryIdentities.resolve(cwd) : null;
+      return roomCodeStateOf(status, thread.branch, roomChangesUrlOf(identity));
     },
     Effect.orElseSucceed(() => null),
   );

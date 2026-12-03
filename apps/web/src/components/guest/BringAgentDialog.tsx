@@ -2,6 +2,7 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -10,12 +11,14 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { TINKJAM_AGENT_PROMPT } from "~/branding";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { environmentCatalog } from "~/connection/catalog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
+import { useProjectClone } from "~/state/projectClones";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { SYNC_INSTALLS, detectSyncOs, type SyncOs } from "~/syncDownloads";
 
@@ -384,8 +387,9 @@ export function WaitingForComputer({ next }: { readonly next: string }) {
 }
 
 const NO_PROJECT = "none";
+const ADD_FOLDER = "add";
 
-/** On a computer's row: the project its agent works in, Bring my agent, and Cancel while it waits. */
+/** On a computer's row: the folder its agent works in, Bring my agent, and Cancel while it waits. */
 function BringControls({
   computer,
   primary,
@@ -409,32 +413,42 @@ function BringControls({
       project.isScratch !== true &&
       project.archivedAt == null,
   );
-  // `choice` is only what the person picked here; until then the remembered project fills in once
-  // its computer's projects arrive. An agent in no project cannot change anyone's code.
+  // `choice` is only what the person picked or added here; until then the remembered folder fills
+  // in once its computer's folders arrive. An agent in no folder cannot change anyone's code.
   const [choice, setChoice] = useState<string | null>(null);
   const [remembered] = useState(() => readBringProject(computer.environmentId));
-  const projectId =
-    choice ??
-    (remembered !== null && projects.some((project) => project.id === remembered)
-      ? remembered
-      : NO_PROJECT);
-  const items = [
-    { value: NO_PROJECT, label: "No project" },
-    ...projects.map((project) => ({ value: project.id, label: project.title })),
-  ];
+  const wanted = choice ?? remembered;
+  const project = projects.find((entry) => entry.id === wanted) ?? null;
+  // A folder just added shows up a moment after the computer says it made it.
+  const adding = choice !== null && choice !== NO_PROJECT && project === null;
+  const clone = useProjectClone(
+    project === null ? null : scopeProjectRef(computer.environmentId, project.id),
+  );
+  const copying = clone?.phase === "running";
   const canBring = computer.status === "ready" || computer.status === "online";
+  const items = [
+    { value: NO_PROJECT, label: "No folder" },
+    ...projects.map((entry) => ({ value: entry.id, label: entry.title })),
+    // Adding a folder needs this browser connected to the computer, not only the account.
+    ...(computer.status === "ready" ? [{ value: ADD_FOLDER, label: "Add a folder…" }] : []),
+  ];
   return (
     <>
-      {projects.length > 0 && canBring ? (
+      {canBring ? (
         <div className="w-40 shrink-0">
           <Select
-            value={projectId}
+            value={project?.id ?? NO_PROJECT}
             onValueChange={(next) => {
-              if (next) setChoice(next);
+              if (next === ADD_FOLDER) {
+                openCommandPalette({
+                  open: "add-project",
+                  pick: { environmentId: computer.environmentId, onAdded: setChoice },
+                });
+              } else if (next) setChoice(next);
             }}
             items={items}
           >
-            <SelectTrigger size="sm" aria-label="Project your agent works in">
+            <SelectTrigger size="sm" aria-label="Folder your agent works in">
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -451,11 +465,17 @@ function BringControls({
         <Button
           size="sm"
           variant={primary ? "default" : "outline"}
-          disabled={!canBring || disabled}
-          onClick={() => onBring(projects.find((project) => project.id === projectId) ?? null)}
+          disabled={!canBring || disabled || adding || copying}
+          onClick={() => onBring(project)}
           data-bring-agent
         >
-          {working ? "Bringing…" : "Bring my agent"}
+          {working
+            ? "Bringing…"
+            : adding
+              ? "Adding the folder…"
+              : copying
+                ? "Copying the code…"
+                : "Bring my agent"}
         </Button>
       ) : (
         <Button size="sm" variant="outline" onClick={onCancel} data-bring-agent-cancel>
@@ -641,7 +661,7 @@ export function CopyAppLink() {
   );
 }
 
-// Per browser: the project each computer's agent last came to a board in.
+// Per browser: the folder each computer's agent last came to a board in.
 const BRING_PROJECT_KEY = "t3code:bring-agent-project:v1";
 const BringProjects = Schema.Record(Schema.String, Schema.String);
 
@@ -664,7 +684,7 @@ function rememberBringProject(environmentId: EnvironmentId, project: Environment
       BringProjects,
     );
   } catch {
-    // Blocked storage only means no project is picked first next time.
+    // Blocked storage only means no folder is picked first next time.
   }
 }
 

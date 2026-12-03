@@ -48,6 +48,7 @@ import {
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
+  type ScopedProjectRef,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
@@ -392,6 +393,9 @@ function OpenCommandPaletteDialog(props: {
       },
   );
   const linkedThreadSearch = initialSearch.linkedThreadSearch;
+  const [projectPick] = useState(() =>
+    props.openIntent?.kind === "add-project" ? (props.openIntent.pick ?? null) : null,
+  );
   // Rows were captured when the palette opened; drop any hidden since then.
   const hiddenKeys = useHiddenThreadKeys();
   const linkedEnvironmentId = linkedThreadSearch?.linkedThreads?.environmentId ?? null;
@@ -582,7 +586,11 @@ function OpenCommandPaletteDialog(props: {
     return options;
   })();
   const defaultAddProjectEnvironmentId =
-    addProjectEnvironmentOptions.find((option) => option.isConnected)?.environmentId ?? null;
+    addProjectEnvironmentOptions.find(
+      (option) =>
+        option.isConnected &&
+        (projectPick === null || option.environmentId === projectPick.environmentId),
+    )?.environmentId ?? null;
   const wslAddProjectEnvironmentOption =
     addProjectEnvironmentOptions.find((option) => {
       if (!option.isConnected) {
@@ -1040,7 +1048,8 @@ function OpenCommandPaletteDialog(props: {
       },
     ];
 
-    if (newProjectsRootFor(environmentId) !== null) {
+    // A new project opens itself in a thread, which a pick must not do.
+    if (projectPick === null && newProjectsRootFor(environmentId) !== null) {
       sourceItems.unshift({
         kind: "action",
         value: `action:add-project:${environmentId}:new`,
@@ -1196,9 +1205,18 @@ function OpenCommandPaletteDialog(props: {
     void navigate({ to: "/settings/connections" });
   };
   const addProjectEntry = resolveAddProjectEntry(
-    addProjectEnvironmentOptions,
+    projectPick === null
+      ? addProjectEnvironmentOptions
+      : addProjectEnvironmentOptions.filter(
+          (option) => option.environmentId === projectPick.environmentId,
+        ),
     defaultAddProjectEnvironmentId,
   );
+  /** Where an added project goes: back to whoever asked for one, or open in a new thread. */
+  const openAddedProject = async (projectRef: ScopedProjectRef) => {
+    if (projectPick === null) return void (await handleNewThread(projectRef));
+    projectPick.onAdded(projectRef.projectId);
+  };
 
   const openAddProjectFlow = () => {
     switch (addProjectEntry.kind) {
@@ -2058,7 +2076,7 @@ function OpenCommandPaletteDialog(props: {
         existing.id,
         clientSettings.sidebarThreadSortOrder,
       );
-      if (latestThread && latestThread.settledOverride !== "settled") {
+      if (projectPick === null && latestThread && latestThread.settledOverride !== "settled") {
         await navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(
@@ -2067,7 +2085,7 @@ function OpenCommandPaletteDialog(props: {
         });
       } else {
         const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+          openAddedProject(scopeProjectRef(existing.environmentId, existing.id)),
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);
@@ -2121,7 +2139,7 @@ function OpenCommandPaletteDialog(props: {
     }
 
     const navigationResult = await settlePromise(() =>
-      handleNewThread(scopeProjectRef(input.environmentId, projectId)),
+      openAddedProject(scopeProjectRef(input.environmentId, projectId)),
     );
     if (navigationResult._tag === "Failure") {
       const error = squashAtomCommandFailure(navigationResult);
@@ -2376,7 +2394,7 @@ function OpenCommandPaletteDialog(props: {
     );
     const projectRef = scopeProjectRef(addProjectCloneFlow.environmentId, projectId);
     await waitForProject(projectRef, 3_000).catch(() => null);
-    const navigationResult = await settlePromise(() => handleNewThread(projectRef));
+    const navigationResult = await settlePromise(() => openAddedProject(projectRef));
     if (navigationResult._tag === "Failure") {
       const error = squashAtomCommandFailure(navigationResult);
       toastManager.add(

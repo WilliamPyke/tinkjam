@@ -38,6 +38,7 @@ import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
@@ -225,6 +226,23 @@ const world = Effect.fn(function* (
       }),
     ),
     Layer.provide(Layer.mock(GitWorkflow.GitWorkflowService)({ status: () => Ref.get(status) })),
+    Layer.provide(
+      Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+        resolve: () =>
+          Effect.succeed({
+            canonicalKey: "github.com/acme/app",
+            locator: {
+              source: "git-remote" as const,
+              remoteName: "upstream",
+              remoteUrl: "git@github.com:acme/app.git",
+            },
+            origin: {
+              canonicalKey: "github.com/sam/app",
+              remoteUrl: "https://token@github.com/Sam/app.git",
+            },
+          }),
+      }),
+    ),
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([
@@ -621,7 +639,14 @@ it.effect(
           hasWorkingTreeChanges: false,
           pr: null,
         } as unknown as VcsStatusResult);
-        const code = { branch: "fix/login", synced: false, ahead: 2, behind: 0 };
+        // The branch is on their fork, whose page compares it; the remote's credential stays here.
+        const code = {
+          branch: "fix/login",
+          synced: false,
+          ahead: 2,
+          behind: 0,
+          changesUrl: "https://github.com/Sam/app/compare/fix/login",
+        };
 
         // A run asked before the task was taken does not answer it.
         yield* rooms.publishRun(threadId, RunId.make("run:before"));

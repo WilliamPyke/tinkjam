@@ -426,7 +426,9 @@ export const layerProduction = Layer.mergeAll(
   layerRoomBoxesProvided,
   layerRoomBoardAgentProvided,
   SharedThreadJoin.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadLaunchProvided, layerSharedRoomLinkProvided)),
+    Layer.provide(
+      Layer.mergeAll(layerThreadLaunchProvided, layerSharedRoomLinkProvided, layerProjectService),
+    ),
   ),
   GuestShareService.layer.pipe(
     Layer.provide(

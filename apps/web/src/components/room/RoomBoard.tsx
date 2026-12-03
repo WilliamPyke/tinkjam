@@ -1416,7 +1416,10 @@ export function RoomBoard({
    * is offered once their agent has a card on the board.
    */
   readonly onGiveNote?: ((note: RoomBoardNote) => void) | undefined;
-  /** Opens a pull request for the owner's branch, from their own card. Absent when they cannot. */
+  /**
+   * Opens a pull request for this person's own branch, on their own computer, from their own
+   * card: the owner's thread card, or a guest's agent card. Absent when they cannot.
+   */
   readonly onOpenPullRequest?: (() => void) | undefined;
   readonly openingPullRequest?: boolean | undefined;
   /** Replaces the thread boxes and the room's people and agents. */
@@ -8597,7 +8600,7 @@ export function RoomBoard({
                     {roomParts.body}
                     <RoomCode
                       code={ownerCode}
-                      onOpenPullRequest={onOpenPullRequest}
+                      onOpenPullRequest={viewer === null ? onOpenPullRequest : undefined}
                       openingPullRequest={openingPullRequest}
                     />
                     {!hasProgress && needsApproval ? null : (
@@ -8687,7 +8690,11 @@ export function RoomBoard({
                           </p>
                         </>
                       ) : null}
-                      <RoomCode code={boardAgentCode(agent)} />
+                      <RoomCode
+                        code={boardAgentCode(agent)}
+                        onOpenPullRequest={guest.id === viewer ? onOpenPullRequest : undefined}
+                        openingPullRequest={openingPullRequest}
+                      />
                     </BoardCard>
                   );
                 })}
@@ -11100,6 +11107,7 @@ function RoomCode({
   if (code === undefined) return null;
   const command = code.synced ? roomFetchCommand(code.branch) : null;
   const openPullRequest = code.pullRequest === undefined ? onOpenPullRequest : undefined;
+  const changesUrl = code.pullRequest === undefined ? code.changesUrl : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <p className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
@@ -11109,6 +11117,7 @@ function RoomCode({
       </p>
       {command === null &&
       code.pullRequest === undefined &&
+      changesUrl === undefined &&
       openPullRequest === undefined ? null : (
         <div className="flex flex-wrap gap-1">
           {openPullRequest === undefined ? null : (
@@ -11131,6 +11140,17 @@ function RoomCode({
               onClick={() => copyToClipboard(command, undefined)}
             >
               {isCopied ? "Copied" : "Copy fetch command"}
+            </Button>
+          )}
+          {changesUrl === undefined ? null : (
+            <Button
+              size="micro"
+              variant="outline"
+              onPointerDown={stopPointer}
+              render={<a href={changesUrl} target="_blank" rel="noreferrer noopener" />}
+            >
+              <ExternalLinkIcon />
+              See changes
             </Button>
           )}
           {code.pullRequest === undefined ? null : (

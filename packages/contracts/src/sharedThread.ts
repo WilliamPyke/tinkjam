@@ -190,6 +190,11 @@ export const SharedThreadJoinInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Start from the shared branch in a new worktree. That runs the project's setup script. */
   checkout: Schema.Boolean,
+  /**
+   * Work on a new branch in a new worktree, started from the branch checked out in the project's
+   * folder as it is on this machine. A folder with no branch to start from is worked in directly.
+   */
+  ownBranch: Schema.optional(Schema.Boolean),
 });
 export type SharedThreadJoinInput = typeof SharedThreadJoinInput.Type;
 

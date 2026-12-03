@@ -126,11 +126,13 @@ import {
   roomCodePatchRead,
 } from "../room/RoomBoardCode";
 import { revealRoomReply } from "../room/RoomReplyComments";
+import { useOpenPullRequest } from "../room/useOpenPullRequest";
 import { useAccountBoardOpen } from "./useAccountBoardOpen";
 import {
   BOARD_THREAD_MESSAGES,
   type BoardPresence,
   appendNoteToDraft,
+  boardAgentCode,
   boardCursorColor,
   type BoardPoint,
   type BoardPrompt,
@@ -581,6 +583,10 @@ function GuestThreadSession({
       ? undefined
       : scopeThreadRef(own.environmentId, threadId);
   };
+  // Their own computer opens it, for the folder their agent joined this board with.
+  const pullRequest = useOpenPullRequest(
+    machine == null ? null : scopeThreadRef(machine.environmentId, machine.threadId),
+  );
   const joinBoardOnComputer = useJoinBoardOnComputer();
   // Their agent joined from this page; this page learns which machine it is a moment later.
   const agentJoined = useRef(false);
@@ -1114,6 +1120,19 @@ function GuestThreadSession({
         }
       />
     ) : null;
+  // Offered only while their card shows the branch that folder is on: a box they added from
+  // another folder, or another computer of theirs, may have run last.
+  const ownCode =
+    guestId === undefined
+      ? undefined
+      : boardAgentCode({
+          turns: (view.turns ?? []).filter((turn) => turn.guestId === guestId),
+          running: running.find((agent) => agent.guestId === guestId),
+        });
+  const openPullRequest =
+    ownCode !== undefined && ownCode.branch === pullRequest.gitStatus?.refName
+      ? pullRequest.open
+      : undefined;
   const sideRef = sideBox === null ? undefined : boxThread(sideBox);
   const sideTitle =
     view.board?.notes.find((note) => note.id === sideBox)?.text.trim() || "Agent box";
@@ -1174,6 +1193,8 @@ function GuestThreadSession({
               )}
               agentWorking={deriveThreadAgentWorking(projection)}
               ownerCode={ownerCode}
+              onOpenPullRequest={openPullRequest}
+              openingPullRequest={pullRequest.opening}
               onTakeTask={agents ? takeTask : undefined}
               onGiveNote={agents ? giveNote : undefined}
               cloud={roomCloud}

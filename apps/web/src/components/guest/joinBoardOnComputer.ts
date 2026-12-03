@@ -23,7 +23,7 @@ import { noAgentMessage, ownAgentFailureMessage } from "./bringAgent.logic";
 /**
  * Joins a cloud board from one of the person's own computers, as the join page does, without
  * leaving the board: the agent's thread is made there, on that computer's own provider sign-in,
- * in `project` or in no project.
+ * in no project, or in `project` on a branch of its own so the person's checkout is left alone.
  */
 export function useJoinBoardOnComputer() {
   const { environments } = useEnvironments();
@@ -71,6 +71,7 @@ export function useJoinBoardOnComputer() {
         ),
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         checkout: false,
+        ownBranch: input.project !== null,
       },
     });
     if (result._tag === "Success") return null;
