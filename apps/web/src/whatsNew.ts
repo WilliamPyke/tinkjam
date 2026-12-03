@@ -72,6 +72,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A section has one more blue dot for drawing a line, above its top edge by the title, so you need not scroll to the middle of a big section's side to find one.",
       "Ask your agent to disconnect notes and it can: an agent can now remove a line between two cards, as well as draw one. It cannot remove a line that goes to someone else's agent. Needs the newest Tinkjam Sync.",
       "Click a long line, or one between big cards, and its Curved, Elbow, Flip and Delete controls open just above where you clicked and stay there as you move the board.",
+      "Scrolling, dragging and zooming a board with hundreds of cards no longer stutters: the board moves straight away and catches up the moment you stop.",
       "A board holds up to 200 slides, counted apart from its other cards.",
       "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
       "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",

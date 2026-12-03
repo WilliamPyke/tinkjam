@@ -1609,9 +1609,56 @@ export function RoomBoard({
   const [remembered] = useState(() =>
     viewKey === undefined ? undefined : rememberedRoomBoardView(viewKey),
   );
-  const [view, setView] = useState<BoardView>(remembered ?? INITIAL_BOARD_VIEW);
+  const [view, renderView] = useState<BoardView>(remembered ?? INITIAL_BOARD_VIEW);
   const unsavedView = useRef<BoardView | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  // The view as it is on screen. A wheel, pinch or drag moves the board itself and renders once
+  // the movement pauses, so `view` can be a moment behind this while the board is moving.
+  const liveView = useRef(view);
+  const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const paintView = (next: BoardView) => {
+    const surface = surfaceRef.current;
+    const world = surface?.querySelector<HTMLElement>("[data-board-world]") ?? null;
+    if (surface === null || world === null) return false;
+    world.style.transform = boardWorldTransform(next);
+    Object.assign(surface.style, boardGridPlace(next));
+    return true;
+  };
+  const setView = useStableCallback((next: BoardView | ((current: BoardView) => BoardView)) => {
+    // A movement left the board somewhere React has not rendered, which a render to the same view would not undo.
+    const moved = settling.current !== undefined;
+    clearTimeout(settling.current);
+    settling.current = undefined;
+    liveView.current = typeof next === "function" ? next(liveView.current) : next;
+    if (moved) paintView(liveView.current);
+    renderView(liveView.current);
+  });
+  const settleView = useStableCallback(() => {
+    if (settling.current === undefined) return;
+    clearTimeout(settling.current);
+    settling.current = undefined;
+    renderView(liveView.current);
+  });
+  const glideView = useStableCallback((move: (current: BoardView) => BoardView) => {
+    const next = move(liveView.current);
+    liveView.current = next;
+    if (!paintView(next)) return setView(next);
+    clearTimeout(settling.current);
+    settling.current = setTimeout(settleView, VIEW_SETTLE_MS);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a press or key during a movement must find the handlers rendered for where the board is now, before React hands it to them
+  useEffect(() => {
+    const settle = () => {
+      if (settling.current !== undefined) flushSync(settleView);
+    };
+    window.addEventListener("pointerdown", settle, true);
+    window.addEventListener("keydown", settle, true);
+    return () => {
+      window.removeEventListener("pointerdown", settle, true);
+      window.removeEventListener("keydown", settle, true);
+      clearTimeout(settling.current);
+    };
+  }, [settleView]);
   // Laid over the cards while the wheel moves the view, so cards sliding under the pointer do not
   // each fade in their hover controls.
   const wheelShieldRef = useRef<HTMLDivElement | null>(null);
@@ -1798,16 +1845,23 @@ export function RoomBoard({
   // Where a pointer is on the board, measured against the surface's own place on screen.
   const pointerOnBoard = (event: { readonly clientX: number; readonly clientY: number }) => {
     const area = boardAreaOf(surfaceRef.current);
-    return area === null ? null : clientToBoard(view, area, { x: event.clientX, y: event.clientY });
+    return area === null
+      ? null
+      : clientToBoard(liveView.current, area, { x: event.clientX, y: event.clientY });
   };
   const trackCursor = (event: PointerEvent<HTMLElement>) => {
     const area = boardAreaOf(surfaceRef.current);
     if (!pointing || area === null) return;
-    cursor.move(boardCursorAt(view, { x: event.clientX - area.left, y: event.clientY - area.top }));
+    cursor.move(
+      boardCursorAt(liveView.current, {
+        x: event.clientX - area.left,
+        y: event.clientY - area.top,
+      }),
+    );
   };
   const pan = dragHandlers((dx, dy) => {
     setFollowing(null);
-    setView((current) => panBoardBy(current, dx, dy));
+    glideView((current) => panBoardBy(current, dx, dy));
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a wheel listener must be non-passive to stop the browser's own pinch zoom, which React's onWheel cannot be
@@ -1836,7 +1890,7 @@ export function RoomBoard({
       if (area === null) return;
       const anchor = { x: event.clientX - area.left, y: event.clientY - area.top };
       setFollowing(null);
-      setView((current) =>
+      glideView((current) =>
         event.ctrlKey || event.metaKey
           ? zoomBoardAt(current, anchor, wheelZoomFactor(event.deltaY, event.deltaMode))
           : panBoardBy(current, -event.deltaX, -event.deltaY),
@@ -1850,7 +1904,7 @@ export function RoomBoard({
       surface.removeEventListener("wheel", onWheel);
       clearTimeout(shieldTimer);
     };
-  }, []);
+  }, [glideView]);
   // A phone's keyboard covers the lower part of the board: the field typed in is panned into what
   // it leaves in sight, below the header and above the zoom controls and a docked selection bar.
   const keepTypingInSight = useStableCallback(() => {
@@ -2004,7 +2058,7 @@ export function RoomBoard({
           : current,
       );
     });
-  }, [fitFirst]);
+  }, [fitFirst, setView]);
 
   const guests = room?.guests ?? [];
   const people: BoardPeople = {
@@ -2736,13 +2790,13 @@ export function RoomBoard({
     if (pointing) cursor.drag([]);
   };
   useBoardPinch(surfaceRef, {
-    view: useStableCallback(() => view),
+    view: useStableCallback(() => liveView.current),
     onStart: useStableCallback(() => {
       if (dropHeldPointer()) cancelGesture();
       press.current = null;
       setFollowing(null);
     }),
-    onView: useStableCallback((next: BoardView) => setView(next)),
+    onView: useStableCallback((next: BoardView) => glideView(() => next)),
   });
   const sectionGroup = (target: BoardTarget): ReadonlyArray<BoardSelected> | null => {
     const key = boardEditKey(target);
@@ -7225,7 +7279,7 @@ export function RoomBoard({
     onZoomBy: zoomBy,
     onPanBy: (dx, dy) => {
       setFollowing(null);
-      setView((current) => panBoardBy(current, dx, dy));
+      glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
     onSelectAll: canEdit ? () => setSelection(new Set(selectableRefs())) : undefined,
@@ -8347,6 +8401,7 @@ export function RoomBoard({
               <div
                 ref={linesRef}
                 {...lineHover}
+                data-board-world
                 className={cn(
                   // Cards are placed and sized in board pixels, so spacing inside the world is
                   // pinned to pixels: a person's text size changes the words, never the geometry.
@@ -8355,7 +8410,7 @@ export function RoomBoard({
                 )}
                 style={
                   {
-                    transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+                    transform: boardWorldTransform(view),
                     "--board-card-touch-scale": boardCardTouchScale(view.zoom),
                   } as CSSProperties
                 }
@@ -9592,10 +9647,20 @@ function drawingArea(boxes: ReadonlyArray<BoardBox>) {
   };
 }
 
-const boardGridStyle = (view: BoardView) => ({
-  backgroundImage: "radial-gradient(var(--color-board-dot) 1px, transparent 1px)",
+// How long the board has stopped moving before it renders where it is.
+const VIEW_SETTLE_MS = 120;
+
+const boardWorldTransform = (view: BoardView) =>
+  `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+
+const boardGridPlace = (view: BoardView) => ({
   backgroundSize: `${GRID * view.zoom}px ${GRID * view.zoom}px`,
   backgroundPosition: `${view.x}px ${view.y}px`,
+});
+
+const boardGridStyle = (view: BoardView) => ({
+  backgroundImage: "radial-gradient(var(--color-board-dot) 1px, transparent 1px)",
+  ...boardGridPlace(view),
 });
 
 type DragBy = (target: BoardTarget, from: BoardPoint, dx: number, dy: number) => void;

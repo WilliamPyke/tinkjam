@@ -408,6 +408,38 @@ describe("RoomBoard view", () => {
     expect(board.onChange).not.toHaveBeenCalled();
   });
 
+  it("moves with the wheel at once, and a key right after finds the board where it now is", async () => {
+    await using _viewport = await boardSizedViewport();
+    rememberRoomBoardView("view-test:wheel-settle", { x: 0, y: 0, zoom: 1 });
+    const board = renderBoard(
+      [{ id: "near", text: "Near", x: 40, y: 40 }],
+      "view-test:wheel-settle",
+      { cards: [] },
+    );
+    await using screen = await board.screen;
+    const near = screen.container.querySelector<HTMLElement>('[data-board-item="note:near"]');
+    if (near === null) throw new Error("No note");
+    await vi.waitFor(() => expect(near.getBoundingClientRect().width).toBeGreaterThan(0));
+    const before = near.getBoundingClientRect();
+    const wheel = (init: WheelEventInit) =>
+      near.dispatchEvent(
+        new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          clientX: before.left,
+          clientY: before.top,
+          ...init,
+        }),
+      );
+    wheel({ deltaX: -60, deltaY: -20 });
+    expect(Math.round(near.getBoundingClientRect().left - before.left)).toBe(60);
+    expect(Math.round(near.getBoundingClientRect().top - before.top)).toBe(20);
+    wheel({ deltaY: -200, ctrlKey: true });
+    expect(screen.container.textContent).toContain("100%");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    expect(screen.container.textContent).not.toContain("100%");
+  });
+
   it("exposes the view switch as radios with the checked view as its tab stop after a reload", async () => {
     using _page = visit(`${window.location.pathname}?view=plan`);
     const board = renderBoard([]);
