@@ -56,6 +56,31 @@ export function liveFramesOf(
   return live;
 }
 
+/** How many frames start loading at once; the rest follow a batch at a time. */
+export const FRAME_START_BATCH = 8;
+export const FRAME_START_GAP_MS = 80;
+
+/**
+ * The frames already started that should still run, and up to `batch` more of `live` in its
+ * order: forty pages starting in one go freezes the board, so they start a few at a time.
+ */
+export function startedFramesOf(
+  started: ReadonlySet<string>,
+  live: ReadonlySet<string>,
+  batch: number,
+): ReadonlySet<string> {
+  const next = new Set<string>();
+  let added = 0;
+  for (const id of live) {
+    if (started.has(id)) next.add(id);
+    else if (added < batch) {
+      next.add(id);
+      added += 1;
+    }
+  }
+  return next.size === started.size && added === 0 ? started : next;
+}
+
 const HEX = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi;
 const lastHex = (value: string | undefined) => value?.match(HEX)?.at(-1) ?? null;
 

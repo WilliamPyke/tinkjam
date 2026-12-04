@@ -1,5 +1,5 @@
 import type { RoomBoardNote } from "@t3tools/contracts";
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -8,9 +8,12 @@ import {
   BOARD_LIVE_FRAMES_MAX,
   boardFramesNear,
   FRAME_LINGER_MS,
+  FRAME_START_BATCH,
+  FRAME_START_GAP_MS,
   isLightColor,
   liveFramesOf,
   slidePaperColor,
+  startedFramesOf,
 } from "./liveFrames.logic";
 import { type BoardSize, type BoardView, visibleBoardRect } from "./roomBoard.logic";
 
@@ -73,7 +76,27 @@ export function useBoardLiveFrames(
   );
   const top = near.slice(0, BOARD_LIVE_FRAMES_MAX);
   const lingering = useRecentlyLeft(new Set(top), FRAME_LINGER_MS);
-  return liveFramesOf(top, lingering, BOARD_LIVE_FRAMES_MAX);
+  const live = liveFramesOf(top, lingering, BOARD_LIVE_FRAMES_MAX);
+  const [started, setStarted] = useState<ReadonlySet<string>>(() =>
+    startedFramesOf(new Set(), live, FRAME_START_BATCH),
+  );
+  const key = [...live].join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the pages a few at a time on a timer, so a board of slides does not freeze while they all load
+  useEffect(() => {
+    const wanted = new Set(key === "" ? [] : key.split("\n"));
+    let timer: number | undefined;
+    let left = Math.max(1, Math.ceil(wanted.size / FRAME_START_BATCH));
+    const step = () => {
+      startTransition(() =>
+        setStarted((current) => startedFramesOf(current, wanted, FRAME_START_BATCH)),
+      );
+      left -= 1;
+      if (left > 0) timer = window.setTimeout(step, FRAME_START_GAP_MS);
+    };
+    step();
+    return () => window.clearTimeout(timer);
+  }, [key]);
+  return new Set([...live].filter((id) => started.has(id)));
 }
 
 /**

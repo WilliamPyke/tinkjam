@@ -2,7 +2,12 @@ import type { RoomBoardNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { newBoardSlide } from "./boardSlide.logic";
-import { boardFramesNear, liveFramesOf, slidePaperColor } from "./liveFrames.logic";
+import {
+  boardFramesNear,
+  liveFramesOf,
+  slidePaperColor,
+  startedFramesOf,
+} from "./liveFrames.logic";
 
 const card = (id: string, x: number, y = 0): RoomBoardNote => ({
   id,
@@ -55,5 +60,16 @@ describe("slidePaperColor", () => {
       ),
     ).toBe("#123456");
     expect(slidePaperColor('<section style="background:url(a.png)"></section>')).toBeNull();
+  });
+});
+
+describe("startedFramesOf", () => {
+  it("starts a batch at a time nearest first, drops what no longer runs, and settles", () => {
+    const live = new Set(["a", "b", "c", "d"]);
+    const first = startedFramesOf(new Set(["z"]), live, 2);
+    expect([...first]).toEqual(["a", "b"]);
+    const second = startedFramesOf(first, live, 2);
+    expect([...second]).toEqual(["a", "b", "c", "d"]);
+    expect(startedFramesOf(second, live, 2)).toBe(second);
   });
 });

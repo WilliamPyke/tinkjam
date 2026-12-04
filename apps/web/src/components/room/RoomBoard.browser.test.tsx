@@ -2474,7 +2474,7 @@ describe("RoomBoard slides", () => {
       ...slide(`s${index}`, `Slide ${index + 1}`, (index % 20) * (BOARD_SLIDE_CARD_SIZE.w + 24)),
       y: Math.floor(index / 20) * (BOARD_SLIDE_CARD_SIZE.h + 24),
     }));
-    const liveAt = async (zoom: number) => {
+    const liveAt = async (zoom: number, live: number) => {
       const key = `slides-test:zoom-${zoom}`;
       rememberRoomBoardView(key, { x: 0, y: 0, zoom });
       await using screen = await renderBoard(slides, key).screen;
@@ -2482,13 +2482,14 @@ describe("RoomBoard slides", () => {
       const standIns = () =>
         screen.container.querySelectorAll("[role='img'][aria-label^='Slide']").length;
       await vi.waitFor(() => expect(frames() + standIns()).toBe(200));
-      await vi.waitFor(() => expect(frames()).toBeGreaterThan(0));
-      return frames();
+      // They start a few at a time, and every card is one or the other throughout.
+      await vi.waitFor(() => expect(frames()).toBe(live));
+      expect(frames() + standIns()).toBe(200);
     };
     // Within one screen of the view at full size: the first 4 columns of 4 rows.
-    expect(await liveAt(1)).toBe(16);
-    expect(await liveAt(0.5)).toBe(40);
-    expect(await liveAt(0.2)).toBe(40);
+    await liveAt(1, 16);
+    await liveAt(0.5, 40);
+    await liveAt(0.2, 40);
   });
 });
 

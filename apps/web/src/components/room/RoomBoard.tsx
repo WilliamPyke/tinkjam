@@ -89,6 +89,7 @@ import {
   type ReactNode,
   type Ref,
   createContext,
+  startTransition,
   use,
   useEffect,
   useId,
@@ -1618,10 +1619,13 @@ export function RoomBoard({
   // The view as it is on screen. A wheel, pinch or drag moves the board itself and renders once
   // the movement pauses, so `view` can be a moment behind this while the board is moving.
   const liveView = useRef(view);
+  const renderedView = useRef(view);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const worldOf = (surface: HTMLElement | null) =>
+    surface?.querySelector<HTMLElement>("[data-board-world]") ?? null;
   const paintView = (next: BoardView) => {
     const surface = surfaceRef.current;
-    const world = surface?.querySelector<HTMLElement>("[data-board-world]") ?? null;
+    const world = worldOf(surface);
     if (surface === null || world === null) return false;
     world.style.transform = boardWorldTransform(next);
     Object.assign(surface.style, boardGridPlace(next));
@@ -1629,18 +1633,17 @@ export function RoomBoard({
   };
   const setView = useStableCallback((next: BoardView | ((current: BoardView) => BoardView)) => {
     // A movement left the board somewhere React has not rendered, which a render to the same view would not undo.
-    const moved = settling.current !== undefined;
+    const moved = renderedView.current !== liveView.current;
     clearTimeout(settling.current);
     settling.current = undefined;
     liveView.current = typeof next === "function" ? next(liveView.current) : next;
     if (moved) paintView(liveView.current);
     renderView(liveView.current);
   });
+  // A big board takes a while to render, so a movement that stopped renders in the background.
   const settleView = useStableCallback(() => {
-    if (settling.current === undefined) return;
-    clearTimeout(settling.current);
     settling.current = undefined;
-    renderView(liveView.current);
+    startTransition(() => renderView(liveView.current));
   });
   const glideView = useStableCallback((move: (current: BoardView) => BoardView) => {
     const next = move(liveView.current);
@@ -1649,10 +1652,15 @@ export function RoomBoard({
     clearTimeout(settling.current);
     settling.current = setTimeout(settleView, VIEW_SETTLE_MS);
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a render begun before the board moved again writes the older view onto the board; this puts back where it is
+  useLayoutEffect(() => {
+    renderedView.current = view;
+    if (liveView.current !== view) paintView(liveView.current);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a press or key during a movement must find the handlers rendered for where the board is now, before React hands it to them
   useEffect(() => {
     const settle = () => {
-      if (settling.current !== undefined) flushSync(settleView);
+      if (renderedView.current !== liveView.current) flushSync(() => setView(liveView.current));
     };
     window.addEventListener("pointerdown", settle, true);
     window.addEventListener("keydown", settle, true);
@@ -1661,7 +1669,7 @@ export function RoomBoard({
       window.removeEventListener("keydown", settle, true);
       clearTimeout(settling.current);
     };
-  }, [settleView]);
+  }, [setView]);
   // Laid over the cards while the wheel moves the view, so cards sliding under the pointer do not
   // each fade in their hover controls.
   const wheelShieldRef = useRef<HTMLDivElement | null>(null);
@@ -1782,7 +1790,18 @@ export function RoomBoard({
   const [draftKind, setDraftKind] = useState<"link" | "pull-request">("link");
   const draftUrl = (text: string) =>
     draftKind === "pull-request" ? (roomPullRequestOf(text)?.url ?? null) : boardUrlIn(text);
-  const [following, setFollowing] = useState<{ person: string; seen: boolean } | null>(null);
+  type Following = { person: string; seen: boolean } | null;
+  const [following, renderFollowing] = useState<Following>(null);
+  // Every wheel step says to stop following. Said to React while following nobody, it would render
+  // the whole board again whenever a background render is waiting, so it is said only when needed.
+  const mayFollow = useRef(false);
+  const setFollowing = useStableCallback(
+    (next: Following | ((current: Following) => Following)) => {
+      if (next === null && !mayFollow.current) return;
+      mayFollow.current = next !== null;
+      renderFollowing(next);
+    },
+  );
   const [notice, setNotice] = useState<string | null>(null);
   // Choosing Comment, then pressing the board, starts a thread there.
   const [placingComment, setPlacingComment] = useState(false);
@@ -1907,7 +1926,7 @@ export function RoomBoard({
       surface.removeEventListener("wheel", onWheel);
       clearTimeout(shieldTimer);
     };
-  }, [glideView]);
+  }, [glideView, setFollowing]);
   // A phone's keyboard covers the lower part of the board: the field typed in is panned into what
   // it leaves in sight, below the header and above the zoom controls and a docked selection bar.
   const keepTypingInSight = useStableCallback(() => {
@@ -9655,7 +9674,7 @@ function drawingArea(boxes: ReadonlyArray<BoardBox>) {
 }
 
 // How long the board has stopped moving before it renders where it is.
-const VIEW_SETTLE_MS = 120;
+const VIEW_SETTLE_MS = 200;
 
 const boardWorldTransform = (view: BoardView) =>
   `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;

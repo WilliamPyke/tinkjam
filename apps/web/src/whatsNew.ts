@@ -72,6 +72,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A section has one more blue dot for drawing a line, above its top edge by the title, so you need not scroll to the middle of a big section's side to find one.",
       "Ask your agent to disconnect notes and it can: an agent can now remove a line between two cards, as well as draw one. It cannot remove a line that goes to someone else's agent. Needs the newest Tinkjam Sync.",
       "Click a long line, or one between big cards, and its Curved, Elbow, Flip and Delete controls open just above where you clicked and stay there as you move the board.",
+      "A large board no longer freezes for a moment each time you pause while zooming or scrolling, and its slides load a few at a time.",
       "Scrolling, dragging and zooming a board with hundreds of cards no longer stutters: the board moves straight away and catches up the moment you stop.",
       "Bring your agent now has a folder list for every computer. Choose Add a folder to pick a folder on that computer or copy one from a Git address, and your agent works there.",
       "When the folder you pick is a Git repository, your agent works in its own copy on a new branch, started from the branch you have checked out. Your own files are left alone. Needs the newest Tinkjam Sync.",
