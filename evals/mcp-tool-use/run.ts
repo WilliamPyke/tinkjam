@@ -46,11 +46,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
+import { BoardToolkit } from "../../apps/server/src/mcp/toolkits/board/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
@@ -62,6 +64,7 @@ import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
+import { RoomToolkit } from "../../apps/server/src/mcp/toolkits/room/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
@@ -427,6 +430,8 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
+  RoomToolkit,
+  BoardToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
@@ -1283,7 +1288,12 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | undefined;
 
 /** Fields T3 adds to real thread and task results, applied to mocks and defaults alike. */
-const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
+const withProductFields = (
+  name: string,
+  value: unknown,
+  child: boolean,
+  input?: Record<string, unknown>,
+): unknown => {
   if (!isRecord(value)) return value;
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
@@ -1325,6 +1335,9 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
     case "link_pull_request":
     case "link_pull_requests":
       return child ? { ...value, next: CHILD_PULL_REQUEST_REPORT_NEXT } : value;
+    // A read that names slides carries the slide format, as T3 adds it.
+    case "t3_board_read":
+      return Array.isArray(input?.slides) ? { ...value, slideFormat: ROOM_SLIDE_FORMAT } : value;
     default:
       return value;
   }
@@ -1597,7 +1610,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       call.id,
       name === "orchestrator_capabilities"
         ? capabilities(sample, mock)
-        : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
+        : withProductFields(name, mock, testCase.setup.role === "delegated-child", input),
     );
   }
   if (isT3Name(call.name)) {
@@ -1611,7 +1624,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       call.id,
       name === "orchestrator_capabilities"
         ? capabilities(sample, value)
-        : withProductFields(name, value, testCase.setup.role === "delegated-child"),
+        : withProductFields(name, value, testCase.setup.role === "delegated-child", input),
     );
   }
   if (call.name === "clock__curr_time")

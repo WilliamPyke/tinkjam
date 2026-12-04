@@ -14,6 +14,7 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
+  ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -40,6 +41,18 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.scheduledTasksListWebhookDeliveries,
       WS_METHODS.scheduledTasksGetWebhookDelivery,
       WS_METHODS.scheduledTasksRotateWebhookToken,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
+  it("lets only a computer's own operating clients change what its agents may do", () => {
+    // A board agent's access is the thread's mode, set only through a dispatched command here;
+    // guests and teammates reach this computer through guest routes, which carry no mode.
+    for (const method of [
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      WS_METHODS.sharedThreadJoin,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
