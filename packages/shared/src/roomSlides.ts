@@ -32,6 +32,7 @@ import {
   roomArtifactSource,
   roomBoardNoteSize,
   roomBoardUsage,
+  roomTextHash,
 } from "./roomBoard.ts";
 import { roomSlideBlocksFilled } from "./roomSlideChart.ts";
 import { isBoardSlide } from "./roomSlideFormat.ts";
@@ -825,8 +826,7 @@ function roomSlideRestoredN(board: RoomBoard | undefined, id: string): number {
 }
 
 /** A short hash of a slide's page, as an ask records the page it showed. */
-export const roomSlidePageHash = (body: string): string =>
-  `${hashOf(body, 0x811c9dc5)}${hashOf(body, 0x2f5bea)}`;
+export const roomSlidePageHash = (body: string): string => roomTextHash(body);
 
 /** Cards `ids` with their restore stamps and pages now, as an ask records the slides it showed. */
 export const roomSlideStamps = (
@@ -887,18 +887,9 @@ export function roomBoardWithReplySetAside(
 
 const NO_SCOPE = { hasCard: () => false, hasPerson: () => false };
 
-const hashOf = (text: string, seed: number) => {
-  let value = seed;
-  for (let index = 0; index < text.length; index++) {
-    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193) >>> 0;
-  }
-  return value.toString(36);
-};
-
 /** Names the cards one turn adds the same each time, so the same turn again adds none. */
 const stampOf = (fill: SlideFill) => {
-  const key = `${fill.guestId ?? ""}\n${fill.turnId}`;
-  return `${hashOf(key, 0x811c9dc5)}${hashOf(key, 0x2f5bea)}`;
+  return roomTextHash(`${fill.guestId ?? ""}\n${fill.turnId}`);
 };
 
 const withMoves = (board: RoomBoard, moves: ReadonlyArray<BoardDeckMove>): RoomBoard => {

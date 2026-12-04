@@ -6,6 +6,7 @@ import {
   GuestRedeemRequest,
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_SLIDE_MAX_LENGTH,
+  RoomBoard,
   RoomBoardAgentAddInput,
   RoomBoardAgentUpdateInput,
   RoomBoardChange,
@@ -94,6 +95,22 @@ describe("board tool inputs", () => {
     expect(failure(add({ cards: cards(21) }))).toContain(
       "At most 20 cards per call; add the rest in a second call.",
     );
+  });
+});
+
+describe("RoomBoard", () => {
+  it("reads an agent turn's page writes as saved before each kept a stamp", () => {
+    const turn = { id: "run:1", boxId: "box:me", at: "2026-12-01T10:00:00.000Z", cards: [] };
+    const read = Schema.decodeUnknownSync(RoomBoard);
+    const board = (pages: ReadonlyArray<unknown>) => ({
+      positions: {},
+      notes: [],
+      agentTurns: [{ ...turn, pages }],
+    });
+    expect(read(board(["pg", { id: "qq", was: "abc" }])).agentTurns?.[0]?.pages).toEqual([
+      { id: "pg" },
+      { id: "qq", was: "abc" },
+    ]);
   });
 });
 

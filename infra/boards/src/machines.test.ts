@@ -6,8 +6,11 @@ import {
   GuestId,
   GuestShareId,
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
+  ROOM_BOARD_AGENT_TURNS_MAX,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_MAX_SLIDES,
@@ -16,14 +19,19 @@ import {
   SharedThreadExport,
   ThreadId,
   type GuestTurnRequest,
+  type RoomBoardAgentTurn,
   type RoomBoardChange,
   type RoomBoardNote,
 } from "@t3tools/contracts";
-import { roomBoardUsage } from "@t3tools/shared/roomBoard";
+import {
+  ROOM_AGENT_UNDO_DECK_WHOLE,
+  roomBoardAgentKeptLength,
+  roomBoardUsage,
+} from "@t3tools/shared/roomBoard";
 import { roomSlidePageHash } from "@t3tools/shared/roomSlides";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it } from "vite-plus/test";
 
 import {
   EMPTY_AGENTS,
@@ -450,6 +458,208 @@ describe("a person's own machine on a cloud board", () => {
     const back = change(rewritten.room, ada, { type: "artifact.restore", noteId: "s1" });
     expect(back.board?.notes.find((note) => note.id === "s1")?.artifact?.body).toBe(page("One"));
   });
+
+  it("lets a box's agent delete its person's slide and undo that, after a reload, never for another", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    let room = withBox(withBox(twoPeople(), ada, "box-ada"), grace, "box-grace");
+    for (const [id, x, by] of [
+      ["s1", 0, ada],
+      ["s2", 520, ada],
+      ["s3", 1_040, grace],
+    ] as const) {
+      room = change(room, by, {
+        type: "note.put",
+        noteId: id,
+        text: "",
+        x,
+        y: 600,
+        kind: "artifact",
+        slide: true,
+      });
+      room = change(room, by, { type: "artifact.write", noteId: id, body: page(id) });
+    }
+    room = change(room, grace, {
+      type: "note.put",
+      noteId: "c1",
+      text: "Grace: the margin figure is confidential",
+      x: 100,
+      y: 650,
+      kind: "comment",
+      anchor: { slide: "s1", x: 100, y: 100 },
+    });
+    room = change(room, ada, { type: "note.put", noteId: "an", text: "Ada's note", x: 50, y: 50 });
+    const read = Result.getOrThrow(boardFor(room, ada, "box-ada", ["s1", "s2", "s3"]));
+    const version = (id: string) => read.pages?.find((one) => one.id === id)?.version ?? "";
+    const asAgent = (
+      on: CloudRoom,
+      by: GuestId,
+      boxId: string,
+      request: Parameters<typeof changeBoardAsAgent>[2]["change"],
+      open?: (slideId: string) => boolean,
+    ) =>
+      Result.getOrThrow(
+        changeBoardAsAgent(
+          on,
+          by,
+          { boxId, turnId: `${boxId}-run`, change: request },
+          NOW,
+          () => "unused",
+          open,
+        ),
+      );
+    const open = asAgent(
+      room,
+      ada,
+      "box-ada",
+      { deleteSlides: { slides: [{ id: "s1", version: version("s1") }] } },
+      (id) => id === "s1",
+    );
+    expect(open.result.refused[0]?.reason).toContain("open in the slide editor");
+    const deleted = asAgent(room, ada, "box-ada", {
+      deleteSlides: {
+        slides: [
+          { id: "s1", version: version("s1") },
+          { id: "s3", version: version("s3") },
+        ],
+      },
+    });
+    expect(deleted.result).toEqual({
+      done: ["s1"],
+      refused: [{ card: "s3", reason: expect.stringContaining("whoever added this card") }],
+    });
+    const xOf = (on: CloudRoom, id: string) => on.board?.notes.find((note) => note.id === id)?.x;
+    // Outside every section nothing closes up: Grace's s3 stays where she put it.
+    expect(["s1", "s2", "s3"].map((id) => xOf(deleted.room, id))).toEqual([undefined, 520, 1_040]);
+    // Read in the same run, its work there is marked as this turn's.
+    const work = Result.getOrThrow(boardFor(deleted.room, ada, "box-ada", [], "box-ada-run"));
+    expect(work.yourWork?.map((one) => [one.turn, one.now])).toEqual([["box-ada-run", true]]);
+    // Kept as the board is kept, and read back as a reloaded host reads it.
+    const reloaded = roomOfChunks(roomChunks(deleted.room));
+    const graces = asAgent(reloaded, grace, "box-grace", { undo: { turn: "box-ada-run" } });
+    expect(graces.result.refused[0]?.reason).toContain("not your work");
+    const undone = asAgent(reloaded, ada, "box-ada", { undo: {} });
+    expect(undone.result.refused).toEqual([]);
+    const back = undone.room.board?.notes.find((note) => note.id === "s1");
+    expect([back?.x, back?.artifact?.body, xOf(undone.room, "s2")]).toEqual([0, page("s1"), 520]);
+    // Grace's comment on s1 reaches no agent until someone sends it, while s1 can come back and
+    // once it cannot: not Ada's agent, not Grace's own.
+    const unsent = (on: CloudRoom) => {
+      for (const [by, boxId] of [
+        [ada, "box-ada"],
+        [grace, "box-grace"],
+      ] as const) {
+        const view = JSON.stringify(Result.getOrThrow(boardFor(on, by, boxId)));
+        expect(view).not.toContain("margin figure");
+        expect(view).not.toContain('"c1"');
+      }
+    };
+    unsent(deleted.room);
+    let later = deleted.room;
+    for (let index = 0; index < 8; index++) {
+      later = Result.getOrThrow(
+        changeBoardAsAgent(
+          later,
+          ada,
+          {
+            boxId: "box-ada",
+            turnId: `later-${index}`,
+            change: { arrange: { ops: [{ do: "move", card: "an", x: 60 + index, y: 50 }] } },
+          },
+          NOW,
+          () => "unused",
+        ),
+      ).room;
+    }
+    expect(later.board?.agentTurns?.some((turn) => turn.id === "box-ada-run")).toBe(false);
+    expect(later.board?.notes.find((note) => note.id === "c1")?.anchor?.slide).toBe("s1");
+    unsent(later);
+  });
+
+  it("undoes and redoes a box's agent laying out a deck, for its person and the agent", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    let room = withBox(twoPeople(), ada, "box-ada");
+    room = change(room, ada, {
+      type: "note.put",
+      noteId: "d",
+      text: "Deck",
+      x: 8_000,
+      y: 0,
+      section: true,
+      size: { w: 2_100, h: 500 },
+    });
+    for (const [id, x] of [
+      ["s1", 8_040],
+      ["s2", 8_544],
+      ["s3", 9_048],
+    ] as const) {
+      room = change(room, ada, {
+        type: "note.put",
+        noteId: id,
+        text: "",
+        x,
+        y: 120,
+        kind: "artifact",
+        slide: true,
+      });
+      room = change(room, ada, { type: "artifact.write", noteId: id, body: page(id) });
+    }
+    const spots = (on: CloudRoom) =>
+      ["s1", "s2", "s3"].map((id) => {
+        const note = on.board?.notes.find((one) => one.id === id);
+        return [note?.x, note?.y];
+      });
+    const asAgent = (
+      on: CloudRoom,
+      turnId: string,
+      request: Parameters<typeof changeBoardAsAgent>[2]["change"],
+    ) =>
+      Result.getOrThrow(
+        changeBoardAsAgent(
+          on,
+          ada,
+          { boxId: "box-ada", turnId, change: request },
+          NOW,
+          () => "unused",
+        ),
+      );
+    const laid = asAgent(room, "run-1", {
+      arrange: { ops: [{ do: "layout", cards: ["s3", "s1", "s2"], as: "row", in: "d" }] },
+    });
+    expect(laid.result.refused).toEqual([]);
+    const undo = (on: CloudRoom, undone: boolean) =>
+      changeBoard(on, ada, { type: "agent-turn.undo", turnId: "run-1", undone }, NOW);
+    const undone = undo(laid.room, true);
+    assert(Result.isSuccess(undone));
+    expect(spots(undone.success)).toEqual(spots(room));
+    const redone = undo(undone.success, false);
+    assert(Result.isSuccess(redone));
+    expect(spots(redone.success)).toEqual(spots(laid.room));
+    const byAgent = asAgent(laid.room, "run-2", { undo: {} });
+    expect(byAgent.result.refused).toEqual([]);
+    expect(spots(byAgent.room)).toEqual(spots(room));
+    const again = asAgent(byAgent.room, "run-2", { undo: { redo: true } });
+    expect(again.result.refused).toEqual([]);
+    expect(spots(again.room)).toEqual(spots(laid.room));
+    // Never a part of it: one slide back alone would sit under another.
+    const part = asAgent(laid.room, "run-2", { undo: { turn: "run-1", cards: ["s1"] } });
+    expect(part.result).toEqual({
+      done: [],
+      refused: [{ card: "s1", reason: expect.stringContaining("only with the whole turn") }],
+    });
+    expect(spots(part.room)).toEqual(spots(laid.room));
+    expect(
+      changeBoard(
+        laid.room,
+        ada,
+        { type: "agent-turn.undo", turnId: "run-1", undone: true, cards: ["s1"] },
+        NOW,
+      ),
+    ).toEqual(
+      Result.fail({ message: ROOM_AGENT_UNDO_DECK_WHOLE, reason: "rejected", status: 409 }),
+    );
+  });
 });
 
 describe("a cloud board's storage", () => {
@@ -519,6 +729,83 @@ describe("a cloud board's storage", () => {
         note: comment(`gone-${index}`),
         at: NOW,
       }));
+      // The agent turns it keeps, each at its most: ids at their longest, cards in every field,
+      // lines as a turn keeps them (with all a person draws, none of what was sent along them),
+      // every page it may rewrite, and the deleted slides they keep for undo.
+      const longId = (name: string) => name.padEnd(64, "-");
+      const person = GuestId.make(longId("guest"));
+      const state = {
+        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        x: -1_000_000.123_456,
+        y: -1_000_000.123_456,
+        size: { w: 1_000.123_456, h: 1_000.123_456 },
+        kind: "task" as const,
+        status: "doing" as const,
+        due: "2026-12-31",
+        priority: "urgent" as const,
+        assignee: { guestId: person },
+      };
+      const line = (id: string) => ({
+        id: longId(id),
+        from: `note:${longId(`${id}-from`)}`,
+        to: `note:${longId(`${id}-to`)}`,
+      });
+      const drawn = (id: string) => ({
+        ...line(id),
+        guestId: person,
+        pinned: true as const,
+        shape: "elbow" as const,
+      });
+      const deleted = (id: string, length: number) => ({
+        id: longId(id),
+        note: {
+          id: longId(id),
+          ...state,
+          kind: "artifact" as const,
+          slide: true as const,
+          artifact: { ...slide, body: head + page(length) },
+        },
+        edges: [drawn(`${id}-line`)],
+      });
+      // What it keeps is counted as stored, so one slide per turn fills it as many would.
+      const keptLength = (length: number) => JSON.stringify([deleted("deleted-0", length)]).length;
+      const perChar = keptLength(1) - keptLength(0);
+      const length = Math.floor(
+        (ROOM_BOARD_AGENT_KEPT_MAX_LENGTH / ROOM_BOARD_AGENT_TURNS_MAX - keptLength(0)) / perChar,
+      );
+      const agentTurns: Array<RoomBoardAgentTurn> = Array.from(
+        { length: ROOM_BOARD_AGENT_TURNS_MAX },
+        (_, turn) => ({
+          id: longId(`run-${turn}`).padEnd(128, "-"),
+          boxId: longId("box"),
+          model: wide(64),
+          askedBy: person,
+          guestId: person,
+          at: NOW,
+          cards: Array.from({ length: ROOM_BOARD_MAX_NOTES * 2 }, (_, card) => ({
+            id: longId(`note-${card}`),
+            before: state,
+            after: state,
+          })),
+          edges: Array.from({ length: ROOM_BOARD_MAX_EDGES }, (_, at) =>
+            line(`drawn-${turn}-${at}`),
+          ),
+          unlinked: Array.from({ length: ROOM_BOARD_MAX_EDGES }, (_, at) =>
+            drawn(`gone-${turn}-${at}`),
+          ),
+          pages: Array.from(
+            { length: ROOM_BOARD_MAX_SLIDES + ROOM_BOARD_MAX_ARTIFACTS },
+            (_, at) => ({
+              id: longId(`page-${at}`),
+              was: roomSlidePageHash(`page-${at}`),
+            }),
+          ),
+          removed: [deleted(`deleted-${turn}`, length)],
+        }),
+      );
+      const keptAll = roomBoardAgentKeptLength({ positions: {}, notes: [], agentTurns });
+      expect(keptAll).toBeLessThanOrEqual(ROOM_BOARD_AGENT_KEPT_MAX_LENGTH);
+      expect(keptAll).toBeGreaterThan(ROOM_BOARD_AGENT_KEPT_MAX_LENGTH * 0.95);
       const room: CloudRoom = {
         ...twoPeople(),
         board: { positions: {}, notes, removed },
@@ -538,6 +825,15 @@ describe("a cloud board's storage", () => {
         expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
       }
       expect(roomOfChunks(chunks)).toEqual(room);
+      // Agent turns at their most, deleted slides kept included, still fit what one room stores,
+      // with room to spare (346 of 383 pieces with the most characters, 140 with the most bytes).
+      const withTurns: CloudRoom = { ...room, board: { ...room.board!, agentTurns } };
+      const turnChunks = roomChunks(withTurns);
+      expect(turnChunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.92);
+      for (const chunk of turnChunks) {
+        expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
+      }
+      expect(roomOfChunks(turnChunks)).toEqual(withTurns);
       // Every change sends the board to everyone on it, without the bodies of versions replaced.
       const sent = viewFor(room, null).board ?? { notes: [] };
       expect(sent.notes.every((note) => (note.artifact?.previous?.body ?? "") === "")).toBe(true);

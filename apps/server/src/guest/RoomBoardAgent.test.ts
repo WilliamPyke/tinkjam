@@ -108,7 +108,9 @@ const makeThreads = (notes: ReadonlyArray<RoomBoardNote> = []) => ({
 /** What this machine asked the room's owner for its own box, and what the owner answers. */
 const elsewhere = () => {
   const asked: Array<
-    string | { slides: ReadonlyArray<string> } | Omit<RoomBoardAgentChangeRequest, "boxId">
+    | string
+    | { slides?: ReadonlyArray<string>; turnId?: string }
+    | Omit<RoomBoardAgentChangeRequest, "boxId">
   > = [];
   let failure: SharedThreadJoinError["reason"] | null = null;
   const answer = <A>(value: A) =>
@@ -116,8 +118,15 @@ const elsewhere = () => {
       ? Effect.succeed(value)
       : Effect.fail(new SharedThreadJoinError({ reason: failure }));
   const layer = Layer.mock(SharedRoomLink.SharedRoomLink)({
-    readBoard: (threadId, slides) => {
-      asked.push(slides === undefined ? threadId : { slides });
+    readBoard: (threadId, slides, turnId) => {
+      asked.push(
+        slides === undefined && turnId === undefined
+          ? threadId
+          : {
+              ...(slides === undefined ? {} : { slides }),
+              ...(turnId === undefined ? {} : { turnId }),
+            },
+      );
       return answer({ you: "box:mine", cards: [], lines: [] });
     },
     changeBoard: (_threadId, request) => {
@@ -514,8 +523,9 @@ it.effect("sends the board tools of the user's own box in someone else's room to
     assert.strictEqual(old.reason, "host_outdated");
     // Its run and model mark the changes; the room's owner takes the box and the person from its
     // own record of this machine's room token.
+    // A read carries its run too, so the owner marks this turn's work in it as `now`.
     assert.deepEqual(links.asked, [
-      mineThreadId,
+      { turnId: "run:1" },
       { turnId: "run:1", model: "GPT-5.1 Codex", change: { add: { cards: [{ text: "Hi" }] } } },
       {
         turnId: "run:1",
@@ -524,7 +534,7 @@ it.effect("sends the board tools of the user's own box in someone else's room to
       },
       { turnId: "run:1", model: "GPT-5.1 Codex", change: { arrange: tidy } },
       { turnId: "run:1", model: "GPT-5.1 Codex", change: { slides: deck } },
-      { slides: ["s1"] },
+      { slides: ["s1"], turnId: "run:1" },
     ]);
     // A host from before arranging refuses the request: the agent is told why, not that it broke.
     links.fail("invalid_response");

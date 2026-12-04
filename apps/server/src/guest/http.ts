@@ -503,8 +503,9 @@ const roomBoardRoute = HttpRouter.add(
     const boxId = params.get("box");
     if (!boxId) return yield* badRequest;
     const slides = params.has("slides") ? roomAskSlidesParam(params.get("slides")) : undefined;
+    const turnId = params.get("turn")?.slice(0, 256) || undefined;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.roomBoard(yield* bearerToken, boxId, slides).pipe(
+    return yield* guestShares.roomBoard(yield* bearerToken, boxId, slides, turnId).pipe(
       Effect.flatMap((view) =>
         encodeBoardView(view).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),

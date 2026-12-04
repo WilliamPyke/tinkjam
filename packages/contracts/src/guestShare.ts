@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
@@ -1055,6 +1056,29 @@ export const ROOM_BOARD_REMOVED_MAX = 10;
 /** The agent turns a board remembers, newest last, so each can be shown and taken back. */
 export const ROOM_BOARD_AGENT_TURNS_MAX = 8;
 
+/** Slides one agent turn deletes at most, each kept in the turn so it can be put back. */
+export const ROOM_BOARD_AGENT_MAX_DELETES = 20;
+/**
+ * The characters of deleted slides, pages and lines as stored, that all of a board's agent turns
+ * keep for undo. The board goes to every open page on every change, so a delete past it is refused.
+ */
+export const ROOM_BOARD_AGENT_KEPT_MAX_LENGTH = 300_000;
+
+const RoomBoardAgentTurnPageStamp = Schema.Struct({
+  id: RoomBoardNoteId,
+  was: Schema.optional(Schema.String),
+});
+// Builds before the stamp kept a bare id: it reads as a page without one, which undo refuses.
+const RoomBoardAgentTurnPage = Schema.Union([RoomBoardNoteId, RoomBoardAgentTurnPageStamp]).pipe(
+  Schema.decodeTo(
+    Schema.toType(RoomBoardAgentTurnPageStamp),
+    SchemaTransformation.transform({
+      decode: (page) => (typeof page === "string" ? { id: page } : page),
+      encode: (page) => page,
+    }),
+  ),
+);
+
 /** What one turn of a thread box's agent did to the board. Only the owner's server writes it. */
 export const RoomBoardAgentTurn = Schema.Struct({
   /** The run, as `RoomBoardAgentMark.turnId`. */
@@ -1083,6 +1107,36 @@ export const RoomBoardAgentTurn = Schema.Struct({
         to: RoomBoardEdge.fields.to,
       }),
     ).check(Schema.isMaxLength(ROOM_BOARD_MAX_EDGES)),
+  ),
+  /** The lines it removed, as they were, so undoing the turn draws them again. */
+  unlinked: Schema.optional(
+    Schema.Array(RoomBoardEdge).check(Schema.isMaxLength(ROOM_BOARD_MAX_EDGES)),
+  ),
+  /**
+   * The artifacts and slides already on the board whose page it rewrote, each with a stamp of the
+   * version it replaced (who wrote it, when, and a hash of it). Undoing the turn puts that version back only
+   * while the page is still the turn's and the version kept before it is that one.
+   */
+  pages: Schema.optional(
+    Schema.Array(RoomBoardAgentTurnPage).check(
+      Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES + ROOM_BOARD_MAX_ARTIFACTS),
+    ),
+  ),
+  /**
+   * The slides it deleted, whole, with the lines that went with them (without their sent marks),
+   * so undoing the turn puts them back. A delete the board could not keep here is refused. Once
+   * the turn is undone the slide is back on the board, so only `back` stays: where it came back
+   * and a stamp of its page, which a redo deletes again only as it is.
+   */
+  removed: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: RoomBoardNoteId,
+        note: Schema.optional(RoomBoardNote),
+        edges: Schema.optional(Schema.Array(RoomBoardEdge)),
+        back: Schema.optional(Schema.Struct({ ...RoomBoardPoint.fields, page: Schema.String })),
+      }),
+    ).check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_DELETES)),
   ),
   /** Taken back with `agent-turn.undo`; a redo clears it. */
   undone: Schema.optional(Schema.Literal(true)),
@@ -1318,6 +1372,49 @@ export const RoomBoardAgentSlidesInput = Schema.Struct({
 });
 export type RoomBoardAgentSlidesInput = typeof RoomBoardAgentSlidesInput.Type;
 
+const ROOM_BOARD_AGENT_MAX_SLIDE_DELETES = 10;
+const ROOM_BOARD_AGENT_DELETES_CAP = `At most ${ROOM_BOARD_AGENT_MAX_SLIDE_DELETES} slides per call; delete the rest in a second call.`;
+
+export const RoomBoardAgentDeleteSlidesInput = Schema.Struct({
+  slides: Schema.Array(
+    Schema.Struct({
+      id: RoomBoardAgentCardId.annotate({ description: "The slide to delete." }),
+      version: Schema.String.check(Schema.isMaxLength(64)).annotate({
+        description: "The version t3_board_read gave with its page.",
+      }),
+    }),
+  )
+    .check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_SLIDE_DELETES, {
+        message: ROOM_BOARD_AGENT_DELETES_CAP,
+      }),
+    )
+    .annotate({ description: ROOM_BOARD_AGENT_DELETES_CAP }),
+});
+export type RoomBoardAgentDeleteSlidesInput = typeof RoomBoardAgentDeleteSlidesInput.Type;
+
+export const RoomBoardAgentUndoInput = Schema.Struct({
+  turn: Schema.optional(
+    RoomBoardAgentTurn.fields.id.annotate({
+      description:
+        "A `turn` from `yourWork` in t3_board_read. Absent: your newest work not undone, or with `redo` your newest undone.",
+    }),
+  ),
+  cards: Schema.optional(
+    Schema.Array(RoomBoardAgentCardId)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2))
+      .annotate({
+        description:
+          "Only these cards of that turn, with the lines it drew or removed at them; never slides or sections it moved, added or deleted. Absent: all of it.",
+      }),
+  ),
+  redo: Schema.optional(
+    Schema.Boolean.annotate({ description: "Do again a turn you undid whole." }),
+  ),
+});
+export type RoomBoardAgentUndoInput = typeof RoomBoardAgentUndoInput.Type;
+
 export const RoomBoardAgentView = Schema.Struct({
   /** The id of this thread's own box. */
   you: Schema.String,
@@ -1376,6 +1473,24 @@ export const RoomBoardAgentView = Schema.Struct({
   ),
   /** Cards and lines left out to keep the answer short. */
   omitted: Schema.optional(Schema.Struct({ cards: Schema.Number, lines: Schema.Number })),
+  /**
+   * This box's recent turns that changed the board, newest last, for t3_board_undo: what each
+   * did and to which cards. `keptFor` is how many more agent turns on the board, any agent's, keep
+   * it to undo (0: the next one ends it). `now` marks this turn's. Absent from an older server.
+   */
+  yourWork: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        turn: Schema.String,
+        at: Schema.String,
+        did: Schema.String,
+        cards: Schema.Array(Schema.String),
+        keptFor: Schema.optional(Schema.Number),
+        undone: Schema.optional(Schema.Literal(true)),
+        now: Schema.optional(Schema.Literal(true)),
+      }),
+    ),
+  ),
 });
 export type RoomBoardAgentView = typeof RoomBoardAgentView.Type;
 
@@ -1406,6 +1521,10 @@ export const RoomBoardAgentChangeRequest = Schema.Struct({
     Schema.Struct({ arrange: RoomBoardAgentArrangeInput }),
     /** As `arrange`. */
     Schema.Struct({ slides: RoomBoardAgentSlidesInput }),
+    /** As `arrange`. */
+    Schema.Struct({ deleteSlides: RoomBoardAgentDeleteSlidesInput }),
+    /** As `arrange`. */
+    Schema.Struct({ undo: RoomBoardAgentUndoInput }),
   ]),
 });
 export type RoomBoardAgentChangeRequest = typeof RoomBoardAgentChangeRequest.Type;
@@ -1617,6 +1736,16 @@ export const RoomBoardChange = Schema.Union([
     type: Schema.Literal("agent-turn.undo"),
     turnId: RoomBoardAgentTurn.fields.id,
     undone: Schema.Boolean,
+    /**
+     * Only these cards and slides of the turn, and its lines at them, taken back and dropped from
+     * its record. Only an agent's own undo sends it, and only with `undone`.
+     */
+    cards: Schema.optional(
+      Schema.Array(RoomBoardNoteId).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2),
+      ),
+    ),
   }),
   /**
    * Picks the model a thread box runs on. For the owner and whoever added the box;
