@@ -606,6 +606,16 @@ export function ThreadRoomBoard({
               resolvingRequests={requests.busyIds}
               ownerWritingArtifactId={writingArtifactId}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              conversationOpen={
+                panelChat === null || panelRef === null
+                  ? null
+                  : {
+                      boxId: panelChat,
+                      draft: () =>
+                        useComposerDraftStore.getState().getComposerDraft(panelRef)?.prompt ?? "",
+                      clearDraft: () => useComposerDraftStore.getState().setPrompt(panelRef, ""),
+                    }
+              }
               boxThreadKey={(boxId) => {
                 const ref = boxThreadRef(boxId);
                 return ref === null ? undefined : threadKey(ref);

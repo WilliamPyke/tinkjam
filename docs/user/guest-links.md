@@ -624,11 +624,15 @@ about our launch", "shorten the title on slide 2 of the Pitch deck", "put the Pi
 last". It reads the decks on its board and writes the slides there itself, as its own, and never
 removes one. If someone changed a slide since the agent read it, that slide is left as it is.
 
-You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
+You can also ask from the slide editor, in the **Agent** tab of its side panel: **Ask an agent** in
+its top bar (or A) opens it. Pick one of your agents, or a new agent box, to see its last replies and
+what it is doing now, and answer what it asks you there. If an agent's conversation was open beside
+the board when you opened the editor, the tab opens on that agent, with what you had written to it.
+**Open the whole conversation** (beside the agent's name) goes back to the board with it open. Pick
 what the ask is about: **This part** (what you have selected on the slide), **This slide**,
 **These slides** (the slides picked down the side or in **All slides**) or **Whole deck**. Write
 what you want, or pick a suggestion such as **Animate this slide** or **Make it interactive** to
-fill it in, choose which of your agent boxes takes it, and press Send. Nothing goes until you do.
+fill it in, and press Send. Nothing goes until you do.
 Your changes are saved first, so the agent sees the slide as you do. Agents can write everything
 the editor makes: speaker notes, builds, emphases and exits, transitions, Smart move, tables,
 charts, icons, videos, shapes, lines joining two things, backgrounds, polls and interactive

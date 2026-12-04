@@ -25,11 +25,14 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -128,6 +131,12 @@ import {
   useEditPresence,
 } from "./liveEditing";
 import { EditorAgents, SlideAgentLayer, type SlideAgentsLink } from "./SlideAgents";
+import {
+  SlideAgentTab,
+  SlideAgentWaitingMark,
+  type SlideAsking,
+  newSlideAsking,
+} from "./SlideAgentTab";
 import { SlideAgentStrip, SlideAskButton, type SlideAskLink } from "./SlideAsk";
 import { slideAskParts } from "./slideAsk.logic";
 import { slideClashNotice, slideElementContentChanged } from "./slideMerge.logic";
@@ -270,6 +279,20 @@ export interface SlideEditorProps {
   readonly agents?: SlideAgentsLink | undefined;
   /** Asking this person's own agent about the slide or the deck. Absent where they cannot. */
   readonly ask?: (SlideAskLink & { readonly sectionId: string | undefined }) | undefined;
+  /**
+   * The agent whose conversation was open beside the board, which the editor opens on: its Agent
+   * tab on that agent, with what was being written to it.
+   */
+  readonly agentStart?:
+    | {
+        readonly boxId: string;
+        readonly draft: string;
+        /** Empties that conversation's own message box once its words went from here. */
+        readonly clearDraft: () => void;
+      }
+    | undefined;
+  /** Opens the Agent tab on one of this person's agents, from outside the editor. */
+  readonly agentHandle?: Ref<(boxId: string) => void> | undefined;
 }
 
 const DRAFT_OFFER = "You had changes on this slide that were not saved. Restore them?";
@@ -423,6 +446,8 @@ export function SlideEditor({
   draftsFor,
   agents,
   ask,
+  agentStart,
+  agentHandle,
 }: SlideEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   // Hears where the ghost for "move it here" was dragged, once.
@@ -451,20 +476,31 @@ export function SlideEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef(0);
   const [selection, setSelection] = useState<SlideSelection | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
+  // What this person writes to their agent, and which one, kept while they switch tabs.
+  const [asking, setAsking] = useState<SlideAsking>(() =>
+    newSlideAsking(agentStart?.boxId ?? null, agentStart?.draft ?? ""),
+  );
+  const askFieldRef = useRef<HTMLTextAreaElement>(null);
+  // The words carried over from the conversation beside the board, until they go from here.
+  const carriedRef = useRef(agentStart !== undefined && agentStart.draft.trim() !== "");
   // The agent note under the slide this person closed, by slide and the page it was about.
   const [stripHidden, setStripHidden] = useState<string | null>(null);
   // The slides there were when this person asked for a new one, until the board adds it.
   const addingRef = useRef<ReadonlyArray<string> | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
-  const [tab, setTab] = useState<SlidePanelTab>("design");
+  const [tab, setTab] = useState<SlidePanelTab>(
+    agentStart !== undefined && ask !== undefined ? "agent" : "design",
+  );
   const presence = useEditPresence(live, slideId);
   const commenting = useSlideCommenting(comments);
   const commentCounts = comments === undefined ? undefined : slideOpenCounts(comments.threads);
   // While an element is dragged or resized, someone else's save waits until it lands.
   const movingRef = useRef(false);
   const heldRef = useRef(false);
-  const [panelOpen, setPanelOpen] = useState(readPanelOpen);
+  // Opened beside an agent's conversation, the panel stays open on it; this choice is not kept.
+  const [panelOpen, setPanelOpen] = useState(() =>
+    agentStart !== undefined && ask !== undefined ? true : readPanelOpen(),
+  );
   // A narrow window has no room beside the slide: the panel opens over it, only when asked for.
   const narrow = useMediaQuery("max-md");
   const [panelOver, setPanelOver] = useState(false);
@@ -1115,6 +1151,17 @@ export function SlideEditor({
   const frameTop = slideTop - SLIDE_EDIT_MARGIN * scale;
 
   /** Keys the editor itself answers, wherever the focus is. True when it was one of them. */
+  /** Shows the Agent tab, on `boxId` when given, ready to write in. */
+  const openAgent = (boxId?: string) => {
+    flushSync(() => {
+      setTab("agent");
+      if (boxId !== undefined) setAsking((was) => ({ ...was, target: boxId, failed: false }));
+      if (narrow) setPanelOver(true);
+      else setPanelOpen(true);
+    });
+    askFieldRef.current?.focus();
+  };
+  useImperativeHandle(agentHandle, () => openAgent);
   const shellKey = (key: string, shift: boolean, mod: boolean): boolean => {
     if (mod && (key === "=" || key === "+")) zoomTo(scale * 1.25);
     else if (mod && (key === "-" || key === "_")) zoomTo(scale / 1.25);
@@ -1125,7 +1172,7 @@ export function SlideEditor({
     else if (!mod && shift && (key === "R" || key === "r")) changeView({ rulers: !view.rulers });
     else if (mod && key === "'") changeView({ grid: view.grid === 0 ? 40 : 0 });
     else if (!mod && (key === "g" || key === "G")) slideSet.setSorting(!slideSet.sorting);
-    else if (!mod && (key === "a" || key === "A") && ask !== undefined) setAskOpen(true);
+    else if (!mod && (key === "a" || key === "A") && ask !== undefined) openAgent();
     else if (!mod && (key === "c" || key === "C") && comments !== undefined) {
       commenting.togglePlacing();
     } else return false;
@@ -1678,6 +1725,13 @@ export function SlideEditor({
     getBoundingClientRect: () =>
       DOMRect.fromRect({ x: menu?.x ?? 0, y: menu?.y ?? 0, width: 0, height: 0 }),
   };
+  const askPlace = {
+    slideId,
+    picked: slideSet.picked,
+    deck: slides.map((slide) => slide.id),
+    sectionId: ask?.sectionId,
+    parts: selection === null || selection.inGroup ? [] : slideAskParts(layers, selection.indexes),
+  };
   const togglePanel = () => {
     if (narrow) {
       setPanelOver(!panelOver);
@@ -1923,25 +1977,7 @@ export function SlideEditor({
               ]}
             />
             <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
-              {ask === undefined ? null : (
-                <SlideAskButton
-                  link={ask}
-                  place={{
-                    slideId,
-                    picked: slideSet.picked,
-                    deck: slides.map((slide) => slide.id),
-                    sectionId: ask.sectionId,
-                    parts:
-                      selection === null || selection.inGroup
-                        ? []
-                        : slideAskParts(layers, selection.indexes),
-                  }}
-                  open={askOpen}
-                  onOpenChange={setAskOpen}
-                  onBefore={flushed}
-                  onSent={() => setStripHidden(null)}
-                />
-              )}
+              {ask === undefined ? null : <SlideAskButton onOpen={() => openAgent()} />}
               <EditorAgents agents={agents} slides={slides} onOpen={open} />
               <EditorPeople live={live} slides={slides} onOpen={open} />
               <SlideThemeMenu
@@ -2412,6 +2448,39 @@ export function SlideEditor({
                   onRestack={(from, to) => post({ type: "restack", from, to })}
                   onLayerFlag={(flag, index, on) =>
                     post({ type: "flag", flag, indexes: [index], on })
+                  }
+                  agent={
+                    ask === undefined
+                      ? undefined
+                      : {
+                          mark: <SlideAgentWaitingMark boxIds={ask.targets.map((one) => one.id)} />,
+                          content: (
+                            <SlideAgentTab
+                              link={ask}
+                              place={askPlace}
+                              asking={asking}
+                              onAsking={setAsking}
+                              onBefore={flushed}
+                              fieldRef={askFieldRef}
+                              onSent={(target) => {
+                                setStripHidden(null);
+                                if (carriedRef.current && target === agentStart?.boxId) {
+                                  carriedRef.current = false;
+                                  agentStart.clearDraft();
+                                }
+                              }}
+                              onOpenConversation={
+                                ask.openConversation === undefined
+                                  ? undefined
+                                  : (boxId) => {
+                                      flush();
+                                      onClose();
+                                      ask.openConversation?.(boxId);
+                                    }
+                              }
+                            />
+                          ),
+                        }
                   }
                   comments={
                     comments === undefined

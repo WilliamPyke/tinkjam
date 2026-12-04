@@ -225,6 +225,67 @@ describe("SlideEditor", () => {
     expect(order).toEqual(["saved", "sent"]);
   });
 
+  it("opens on the agent whose conversation was open beside the board, with what was written to it", async () => {
+    const send = vi.fn(() => Promise.resolve(true));
+    const clearDraft = vi.fn();
+    const ask = {
+      targets: [
+        { id: "box-1", label: "My agent" },
+        { id: "box-2", label: "Research" },
+      ],
+      initialTarget: "box-1",
+      renderModel: undefined,
+      sectionId: "deck",
+      deckNote: null,
+      send,
+      writing: () => null,
+      renderAgent: (boxId: string) => <p>What {boxId} said</p>,
+    };
+    await using _viewport = await desktop();
+    await using _screen = await render(
+      editor({ ask, agentStart: { boxId: "box-2", draft: "Make it punchier", clearDraft } }),
+    );
+    await expect
+      .element(page.getByRole("tab", { name: "Agent" }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect.element(page.getByText("What box-2 said")).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "What to ask" }))
+      .toHaveValue("Make it punchier");
+    await expect
+      .element(page.getByRole("button", { name: "This slide" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
+    await vi.waitFor(() => expect(clearDraft).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.slice(0, 3)).toEqual([
+      "box-2",
+      "Make it punchier",
+      { artifactId: "one", slides: ["one"] },
+    ]);
+    // Once sent, the tab stays with that agent, empty for the next ask.
+    await expect.element(page.getByRole("textbox", { name: "What to ask" })).toHaveValue("");
+    await expect.element(page.getByText("What box-2 said")).toBeVisible();
+  });
+
+  it("opens on Design when no conversation was open beside the board", async () => {
+    const ask = {
+      targets: [{ id: "box-1", label: "My agent" }],
+      initialTarget: "box-1",
+      renderModel: undefined,
+      sectionId: "deck",
+      deckNote: null,
+      send: vi.fn(() => Promise.resolve(true)),
+      writing: () => null,
+    };
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ ask }));
+    await expect
+      .element(page.getByRole("tab", { name: "Design" }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect.element(page.getByRole("tab", { name: "Agent" })).toBeVisible();
+  });
+
   it("says an agent is writing the slide, and takes an agent's change back in one press", async () => {
     const undo = vi.fn();
     const ask = {

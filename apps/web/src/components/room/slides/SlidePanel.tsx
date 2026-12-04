@@ -6,12 +6,13 @@ import { SlideAnimate, type SlideAnimateProps } from "./SlideAnimate";
 import { SlideDesign, type SlideDesignProps } from "./SlideDesign";
 import { SlideLayers } from "./SlideLayers";
 
-export type SlidePanelTab = "design" | "animate" | "comments";
+export type SlidePanelTab = "design" | "animate" | "comments" | "agent";
 
 const TABS: ReadonlyArray<{
   readonly value: SlidePanelTab;
   readonly label: string;
   readonly count?: number;
+  readonly mark?: ReactNode;
 }> = [
   { value: "design", label: "Design" },
   { value: "animate", label: "Animate" },
@@ -27,16 +28,24 @@ type SlidePanelProps = SlideDesignProps &
     readonly onRestack: (from: number, to: number) => void;
     /** The Comments tab, with the deck's open comments counted on its label. */
     readonly comments?: { readonly open: number; readonly content: ReactNode } | undefined;
+    /** The Agent tab, marked on its label while one of this person's agents waits on them. */
+    readonly agent?: { readonly mark: ReactNode; readonly content: ReactNode } | undefined;
   };
 
 /** The editor's right-hand side: Design and Animate for what is selected, and the Layers list. */
 export function SlidePanel(props: SlidePanelProps) {
-  const { tab, onTab, selection, comments } = props;
-  const tabs =
-    comments === undefined
-      ? TABS
-      : [...TABS, { value: "comments" as const, label: "Comments", count: comments.open }];
-  const shown = tab === "comments" && comments === undefined ? "design" : tab;
+  const { tab, onTab, selection, comments, agent } = props;
+  const tabs = [
+    ...TABS,
+    ...(comments === undefined
+      ? []
+      : [{ value: "comments" as const, label: "Comments", count: comments.open }]),
+    ...(agent === undefined ? [] : [{ value: "agent" as const, label: "Agent", mark: agent.mark }]),
+  ];
+  const shown =
+    (tab === "comments" && comments === undefined) || (tab === "agent" && agent === undefined)
+      ? "design"
+      : tab;
   return (
     <aside
       aria-label="Slide settings"
@@ -46,7 +55,11 @@ export function SlidePanel(props: SlidePanelProps) {
       <div
         role="tablist"
         aria-label="Settings"
-        className="flex h-10 shrink-0 items-end gap-4 border-b border-border px-3"
+        className={cn(
+          "flex h-10 shrink-0 items-end border-b border-border px-3",
+          // Four tabs fit the panel's width only a little closer together.
+          tabs.length > 3 ? "gap-3" : "gap-4",
+        )}
       >
         {tabs.map((one) => (
           <button
@@ -70,6 +83,7 @@ export function SlidePanel(props: SlidePanelProps) {
                 {one.count}
               </span>
             )}
+            {one.mark}
           </button>
         ))}
       </div>
@@ -81,13 +95,15 @@ export function SlidePanel(props: SlidePanelProps) {
       >
         {shown === "comments" ? (
           comments?.content
+        ) : shown === "agent" ? (
+          agent?.content
         ) : shown === "design" ? (
           <SlideDesign {...props} />
         ) : (
           <SlideAnimate {...props} />
         )}
       </div>
-      {shown === "comments" ? null : (
+      {shown === "comments" || shown === "agent" ? null : (
         <SlideLayers
           layers={props.layers}
           selected={selection?.inGroup === true ? [] : (selection?.indexes ?? [])}
