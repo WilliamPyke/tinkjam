@@ -15,6 +15,8 @@ import {
 import { environmentThreadShells } from "~/state/threads";
 import { hasDesktopNotifications } from "~/threadNotifications";
 
+import { cn } from "~/lib/utils";
+
 import { Button } from "../ui/button";
 import {
   agentWantText,
@@ -233,10 +235,14 @@ export function AgentWaitingBar() {
   const Icon = first.wants === "question" ? MessageCircleQuestionIcon : ShieldQuestionIcon;
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 top-14 z-[46] flex justify-center px-4"
+      className={cn(
+        "pointer-events-none fixed inset-x-0 top-14 z-[46] flex justify-center px-4",
+        // A narrow window's top bars take two rows, and the slide editor's panel opens on the right.
+        "max-md:top-[5.25rem] max-md:justify-start",
+      )}
       data-agent-waiting
     >
-      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-warning/40">
+      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-warning/40">
         <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-sm">
           <Icon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
           <p role="status" className="min-w-0 flex-1 truncate">
