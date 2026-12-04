@@ -149,6 +149,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { BoardTitle } from "../boards/BoardTitle";
 import { InboxBell } from "../boards/InboxBell";
+import { BoardAgentFolder } from "./BoardAgentFolder";
 import { BringAgentDialog } from "./BringAgentDialog";
 import { CloudBoardSharing } from "./CloudBoardSharing";
 import { ViewOnlyBar } from "./ViewOnlyBar";
@@ -640,6 +641,13 @@ function GuestThreadSession({
       description: "Press Bring my agent to bring it back.",
     });
     return true;
+  };
+  // The folder is chosen as the agent comes, so it comes again with the new one. The box it was
+  // changed from goes: its chat stays on their computer, and the agent comes with a new box.
+  const changeAgentFolder = async (own: OwnRoomMachine, boxId?: string) => {
+    if (!(await takeAgentAway(own, true))) return;
+    if (boxId !== undefined) void postBoardChange(endpoint, { type: "note.remove", noteId: boxId });
+    setBringingAgent(true);
   };
   const ownProviders = useEnvironmentProviders();
   const promptOwnBox = useAtomCommand(serverEnvironment.promptSharedRoomBox, {
@@ -1208,10 +1216,7 @@ function GuestThreadSession({
               }
               changeAgentFolder={
                 roomCloud?.agents === true && machine != null
-                  ? async () => {
-                      // The folder is chosen as the agent comes, so it comes again with the new one.
-                      if (await takeAgentAway(machine, true)) setBringingAgent(true);
-                    }
+                  ? () => changeAgentFolder(machine)
                   : undefined
               }
               bringAgent={
@@ -1352,6 +1357,12 @@ function GuestThreadSession({
                       shown={agentThread(own.boxes[boxId] ?? own.threadId)}
                       threads={[own.threadId, ...Object.values(own.boxes)].map(agentThread)}
                     />
+                    {roomCloud?.agents === true ? (
+                      <BoardAgentFolder
+                        shown={agentThread(own.boxes[boxId] ?? own.threadId)}
+                        onChange={() => changeAgentFolder(own, boxId)}
+                      />
+                    ) : null}
                   </div>
                 );
               }}

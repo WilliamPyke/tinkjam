@@ -13,10 +13,11 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-04",
-    title: "Folders when you bring your agent, and big boards no longer freeze",
+    title: "Safer undo, folders for your agent, and big boards no longer freeze",
     items: [
+      "Undo no longer takes back part of your agent's work, which could leave cards scattered: if someone moved or edited one of its cards since, Undo leaves it and says so. An undo of your agent's work or of five cards or more says what it did, with Redo to put it back.",
       "Open the folder list beside a computer in Bring your agent and Tinkjam connects to that computer and shows its folders, with Add a folder or Git repository at the end. Before, a computer you had not used from this browser only showed No folder.",
-      "Your agent already on a board can move to another folder: open Agents and press Change folder, then pick the folder.",
+      "Your agent's box shows the folder it works in, or No folder. Press it, or Change folder in Agents, and pick another; your agent comes back in a new box there.",
       "A large board no longer freezes for a moment each time you pause while zooming or scrolling, and its slides load a few at a time.",
     ],
   },
