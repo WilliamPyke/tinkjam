@@ -112,5 +112,11 @@ for (const file of ENV_FILES) {
   const existing = NodeFS.lstatSync(target, { throwIfNoEntry: false });
   if (existing && !existing.isSymbolicLink()) continue;
   if (existing) NodeFS.rmSync(target);
-  NodeFS.symlinkSync(source, target);
+  try {
+    NodeFS.symlinkSync(source, target);
+  } catch (error) {
+    // Windows refuses symlinks without Developer Mode; a copy still gives the worktree its env.
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    NodeFS.copyFileSync(source, target);
+  }
 }
