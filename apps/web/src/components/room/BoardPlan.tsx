@@ -70,6 +70,7 @@ import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardChip, PersonDot } from "./BoardChrome";
+import { PersonFace } from "./BoardFaces";
 import { useMentionPicker } from "./BoardMentions";
 import {
   BOARD_PLAN_COLUMNS,
@@ -98,6 +99,7 @@ import {
   boardAgentName,
   boardCursorColor,
   boardPersonName,
+  boardPersonPicture,
 } from "./roomBoard.logic";
 import { useBoxProgress } from "./roomBoardLive";
 import { BoxStateEdge } from "./RoomBoardThreadBox";
@@ -1552,12 +1554,12 @@ function PlanListRow({
           <span className="mt-1 flex min-w-0 items-center gap-1.5 sm:hidden">
             {assignee === undefined ? null : (
               <span className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground">
-                <PersonDot
+                <PersonFace
+                  name={boardPersonName(people, assignee.guestId)}
                   color={boardCursorColor(guests, assignee.guestId)}
-                  className="size-4 text-4xs font-semibold"
-                >
-                  {boardPersonName(people, assignee.guestId).charAt(0).toUpperCase()}
-                </PersonDot>
+                  imageUrl={boardPersonPicture(people, assignee.guestId)}
+                  className="size-4 text-4xs"
+                />
                 <span className="truncate">{boardPersonName(people, assignee.guestId)}</span>
               </span>
             )}
@@ -1570,12 +1572,12 @@ function PlanListRow({
       <span className="hidden w-28 min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
         {assignee === undefined ? null : (
           <>
-            <PersonDot
+            <PersonFace
+              name={boardPersonName(people, assignee.guestId)}
               color={boardCursorColor(guests, assignee.guestId)}
-              className="size-4 text-4xs font-semibold"
-            >
-              {boardPersonName(people, assignee.guestId).charAt(0).toUpperCase()}
-            </PersonDot>
+              imageUrl={boardPersonPicture(people, assignee.guestId)}
+              className="size-4 text-4xs"
+            />
             <span className="truncate">{boardPersonName(people, assignee.guestId)}</span>
           </>
         )}
@@ -1726,6 +1728,7 @@ function PlanCardBody({
               assignee={task.assignee}
               name={boardPersonName(people, task.assignee.guestId)}
               color={boardCursorColor(guests, task.assignee.guestId)}
+              imageUrl={boardPersonPicture(people, task.assignee.guestId)}
             />
           </span>
         )}

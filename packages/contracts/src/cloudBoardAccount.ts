@@ -14,6 +14,26 @@ export const CLOUD_BOARD_ACCOUNT_CLAIM_ROUTE = `${CLOUD_BOARD_ACCOUNT_ROUTE}/cla
 /** `?share=<share id>`: a new session on a board of the account's, as the same person on it. */
 export const CLOUD_BOARD_ACCOUNT_OPEN_ROUTE = `${CLOUD_BOARD_ACCOUNT_ROUTE}/open`;
 
+/**
+ * `?share=<share id>`: the account's picture for its person on that board, which everyone on it
+ * sees in place of their initial. No `imageUrl` takes it away.
+ */
+export const CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE = `${CLOUD_BOARD_ACCOUNT_ROUTE}/picture`;
+
+// Only Clerk's own image hosts: a picture from anywhere else could see who opens the board.
+const ACCOUNT_PICTURE_ORIGINS = ["https://img.clerk.com/", "https://images.clerk.dev/"];
+const ACCOUNT_PICTURE_MAX_LENGTH = 512;
+
+/** Whether `url` is an account picture a board or workspace may show to others. */
+export const isAccountPictureUrl = (url: string): boolean =>
+  url.length <= ACCOUNT_PICTURE_MAX_LENGTH &&
+  ACCOUNT_PICTURE_ORIGINS.some((origin) => url.startsWith(origin));
+
+export const CloudBoardAccountPictureRequest = Schema.Struct({
+  imageUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(ACCOUNT_PICTURE_MAX_LENGTH))),
+});
+export type CloudBoardAccountPictureRequest = typeof CloudBoardAccountPictureRequest.Type;
+
 /** As many boards as one claim takes; a browser with more claims again for the rest. */
 export const CLOUD_BOARD_ACCOUNT_CLAIM_MAX = 25;
 /** As many boards as one account lists; the oldest added goes first past it. */

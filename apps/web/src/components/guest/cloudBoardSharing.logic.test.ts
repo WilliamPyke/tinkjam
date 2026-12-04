@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { GuestId, type RoomBoardNote } from "@t3tools/contracts";
+
 import {
   boardLinkSharing,
   boardPeopleSummary,
+  boardRoster,
   boardShareControls,
   demotionNote,
   linkAccessNote,
@@ -104,5 +107,67 @@ describe("link sharing", () => {
       linkAccessNote("edit", "edit"),
       linkAccessNote("view", "off"),
     ]).toEqual([null, null, null]);
+  });
+});
+
+describe("boardRoster", () => {
+  const person = (id: string, name: string) => ({
+    id: GuestId.make(id),
+    name,
+    joinedAt: "2026-12-01T10:00:00.000Z",
+  });
+  const box = (id: string, guestId: string, text: string, model?: string): RoomBoardNote =>
+    ({
+      id,
+      text,
+      x: 0,
+      y: 0,
+      kind: "thread",
+      guestId: GuestId.make(guestId),
+      ...(model === undefined
+        ? {}
+        : { boxModel: { selection: { instanceId: "x", model }, name: model, at: "" } }),
+    }) as RoomBoardNote;
+
+  it("lists you, then who is here, then anyone away whose agent is on the board, each with theirs", () => {
+    const roster = boardRoster({
+      guests: [
+        person("lee", "Lee"),
+        person("sam", "Sam"),
+        person("ada", "Ada"),
+        person("max", "Max"),
+      ],
+      viewer: "ada",
+      online: ["sam"],
+      board: {
+        notes: [
+          box("b1", "lee", "", "GPT-6-Astra"),
+          box("b2", "ada", "Pricing", "Claude Sonnet"),
+          box("b3", "ada", "", "my-local-model"),
+          { id: "n", text: "A note", x: 0, y: 0, guestId: GuestId.make("max") } as RoomBoardNote,
+        ],
+      },
+    });
+    expect(
+      roster.map(({ guest, you, here, agents }) => ({
+        name: guest.name,
+        you,
+        here,
+        agents: agents.map(({ name, kind }) => ({ name, kind })),
+      })),
+    ).toEqual([
+      {
+        name: "Ada",
+        you: true,
+        here: true,
+        agents: [
+          { name: "Pricing", kind: "Claude" },
+          { name: "Agent", kind: null },
+        ],
+      },
+      { name: "Sam", you: false, here: true, agents: [] },
+      // Lee is away, but their agent is on the board; Max is away with none, so is left out.
+      { name: "Lee", you: false, here: false, agents: [{ name: "Codex", kind: "Codex" }] },
+    ]);
   });
 });

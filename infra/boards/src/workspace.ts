@@ -11,6 +11,7 @@ import {
   type CloudWorkspaceRole,
   type GuestId,
   type RoomBoardNoteColor,
+  isAccountPictureUrl,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
@@ -51,13 +52,9 @@ export interface WorkspaceState {
 
 type Change<T> = Result.Result<T, RoomFailure>;
 
-// Only Clerk's own image hosts: a picture from anywhere else could see who opens the list.
-const AVATAR_ORIGINS = ["https://img.clerk.com/", "https://images.clerk.dev/"];
-
 const profileFields = (profile: CloudWorkspaceProfile) => ({
   name: profile.name,
-  ...(profile.imageUrl !== undefined &&
-  AVATAR_ORIGINS.some((origin) => profile.imageUrl!.startsWith(origin))
+  ...(profile.imageUrl !== undefined && isAccountPictureUrl(profile.imageUrl)
     ? { imageUrl: profile.imageUrl }
     : {}),
 });

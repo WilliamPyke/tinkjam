@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip, type BoardChipTone, PersonDot } from "./BoardChrome";
+import { BoardChip, type BoardChipTone } from "./BoardChrome";
+import { PersonFace } from "./BoardFaces";
 import { BOARD_PLAN_PRIORITIES, boardPlanDue } from "./boardPlan.logic";
 
 const PRIORITY_LOOK: Readonly<
@@ -82,15 +83,17 @@ export function TaskDueChip({
   );
 }
 
-/** Who a task is for: their initial in their colour, named on hover. */
+/** Who a task is for: their picture, or their initial in their colour, named on hover. */
 export function TaskAssigneeDot({
   assignee,
   name,
   color,
+  imageUrl,
 }: {
   readonly assignee: RoomBoardAssignee;
   readonly name: string;
   readonly color: string;
+  readonly imageUrl: string | undefined;
 }) {
   return (
     <Tooltip>
@@ -104,9 +107,7 @@ export function TaskAssigneeDot({
           />
         }
       >
-        <PersonDot color={color} className="size-5 text-3xs leading-none font-semibold">
-          {name.trim().charAt(0).toUpperCase()}
-        </PersonDot>
+        <PersonFace name={name} color={color} imageUrl={imageUrl} className="size-5 text-3xs" />
       </TooltipTrigger>
       <TooltipPopup side="top">For {name}</TooltipPopup>
     </Tooltip>
