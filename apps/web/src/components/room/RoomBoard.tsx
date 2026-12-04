@@ -1339,6 +1339,7 @@ export function RoomBoard({
   needsApproval = false,
   renderBoxApproval,
   boxThreadKey,
+  conversationOpen = null,
   askInComments = false,
   readCodePatch,
   onRefreshPullRequest,
@@ -1485,6 +1486,15 @@ export function RoomBoard({
   readonly renderBoxApproval?: ((boxId: string) => ReactNode) | undefined;
   /** The thread behind one of the viewer's own boxes, by its key, where this client has it. */
   readonly boxThreadKey?: ((boxId: string) => string | undefined) | undefined;
+  /**
+   * The box whose conversation is open beside the board, with what is written in its message
+   * box: the slide editor opens on that agent, and empties it once those words went from there.
+   */
+  readonly conversationOpen?: {
+    readonly boxId: string;
+    readonly draft: () => string;
+    readonly clearDraft: () => void;
+  } | null;
   /**
    * The viewer's own boxes run on their own agent, so a comment thread can ask one to answer it
    * through `onPromptBox`. Off for a guest whose box prompts wait for the owner.
@@ -3975,6 +3985,8 @@ export function RoomBoard({
   // The slide open in the editor or presented, and its deck's section, which keeps the deck shown
   // when that slide goes.
   const [slideEditor, setSlideEditor] = useState<SlideOpen | null>(null);
+  // Opens the slide editor's Agent tab on one of this person's agents, while it is open.
+  const slideEditorAgent = useRef<((boxId: string) => void) | null>(null);
   // Presenting from the editor goes back to it, on the slide presented last; from a link, to
   // the deck.
   const [presenting, setPresenting] = useState<
@@ -7167,6 +7179,36 @@ export function RoomBoard({
     if (done && focus.conversation === true) openBoxConversationById(focus.noteId);
     return done;
   };
+  /** One of this person's own agent boxes in the slide editor's Agent tab, as the box shows it. */
+  const renderSlideAgent = (boxId: string) => (
+    <>
+      {boxId === ROOM_BOARD_ROOM_BOX ? (
+        <ThreadMessages messages={messages} />
+      ) : (
+        <BoxTurns
+          boxId={boxId}
+          turns={shown.notes.find((note) => note.id === boxId)?.thread?.turns ?? []}
+          setAside={setAsideTurns}
+          people={people}
+        />
+      )}
+      <BoxProgress
+        boxId={boxId}
+        approval={renderBoxApproval?.(boxId)}
+        onStop={stopBox?.(boxId)}
+        onResume={resumeBox?.(boxId)}
+        ended={boxRunEnd?.(boxId)?.outcome ?? (boxAnswered(boxId) ? "done" : undefined)}
+      />
+      <BoxRequests
+        requests={boardBoxRequests(room?.messages ?? [], boxId)}
+        board={shown}
+        people={people}
+        onResolve={onResolveRequest}
+        resolving={resolvingRequests}
+        model={renderRequestModel?.(boxId)}
+      />
+    </>
+  );
   const openBoxConversationById = (boxId: string) => {
     if (boxId === ROOM_BOARD_ROOM_BOX) {
       onOpenThread();
@@ -9491,7 +9533,9 @@ export function RoomBoard({
                     showBox(boxId);
                     openBoxConversationById(boxId);
                   }
-                : null
+                : askTargets.length === 0
+                  ? null
+                  : (boxId) => slideEditorAgent.current?.(boxId)
             }
           />
         )}
@@ -9571,8 +9615,24 @@ export function RoomBoard({
                       (slideEditorDeck.sectionId === undefined
                         ? null
                         : slideWriting(slideEditorDeck.sectionId)),
+                    renderAgent: renderSlideAgent,
+                    openConversation: (boxId) => {
+                      showBox(boxId);
+                      openBoxConversationById(boxId);
+                    },
                   }
             }
+            agentStart={
+              conversationOpen !== null &&
+              askTargets.some((target) => target.id === conversationOpen.boxId)
+                ? {
+                    boxId: conversationOpen.boxId,
+                    draft: conversationOpen.draft(),
+                    clearDraft: conversationOpen.clearDraft,
+                  }
+                : undefined
+            }
+            agentHandle={slideEditorAgent}
             onClose={() => setSlideEditor(null)}
           />
         )}

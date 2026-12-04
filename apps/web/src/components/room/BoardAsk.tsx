@@ -236,10 +236,12 @@ export function BoardAskTargetSelect({
   targets,
   value,
   onChange,
+  label = "Send to",
 }: {
   readonly targets: ReadonlyArray<BoardAskTarget>;
   readonly value: string;
   readonly onChange: (target: string) => void;
+  readonly label?: string;
 }) {
   return (
     <Select
@@ -248,7 +250,7 @@ export function BoardAskTargetSelect({
         if (next !== null) onChange(next);
       }}
     >
-      <SelectTrigger size="xs" aria-label="Send to">
+      <SelectTrigger size="xs" aria-label={label}>
         <SelectValue>{targets.find((one) => one.id === value)?.label ?? ""}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>

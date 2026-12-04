@@ -1,25 +1,9 @@
-import { ArrowUpIcon, BotIcon, XIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
-
-import { randomUUID } from "~/lib/utils";
+import { BotIcon, XIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "../../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
-import { Textarea } from "../../ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
-import { BoardAskTargetSelect } from "../BoardAsk";
-import { BOARD_ASK_NEW_BOX, type BoardAskTarget } from "../boardAsk.logic";
-import {
-  type SlideAskAbout,
-  type SlideAskPlace,
-  type SlideAskScope,
-  slideAgentChangeText,
-  slideAskAbout,
-  slideAskParts,
-  slideAskScopeLabel,
-  slideAskScopes,
-  slideAskSuggestions,
-} from "./slideAsk.logic";
+import type { BoardAskTarget } from "../boardAsk.logic";
+import { type SlideAskAbout, slideAgentChangeText, slideAskParts } from "./slideAsk.logic";
 import { slideLayersOf } from "./slideEdit.logic";
 import { slideElementsChanged } from "./slideMerge.logic";
 
@@ -60,172 +44,22 @@ export interface SlideAskLink {
   readonly writing: (slideId: string) => string | null;
   /** What an ask about the whole deck will not show the agent, when it is long. */
   readonly deckNote: string | null;
-}
-
-interface Asking {
-  /** Null: what is picked now decides. */
-  readonly scope: SlideAskScope | null;
-  readonly text: string;
-  readonly target: string | null;
-  readonly newBoxId: string;
-  readonly failed: boolean;
+  /** One of this person's own agent boxes as the board shows it: what it does now, its replies. */
+  readonly renderAgent?: ((boxId: string) => ReactNode) | undefined;
+  /** Shows a box's whole conversation beside the board, once the editor has closed. */
+  readonly openConversation?: ((boxId: string) => void) | undefined;
 }
 
 /**
- * "Ask an agent" in the editor's top bar: what the ask is about (the parts picked, this slide,
- * the slides picked, or the whole deck), what to ask, and which of this person's agent boxes takes
- * it. Nothing goes until they press Send; a suggestion only fills in the ask.
+ * "Ask an agent" in the editor's top bar: the quick way to the Agent tab, ready to write in.
+ * Nothing goes until the person presses Send there.
  */
-export function SlideAskButton({
-  link,
-  place,
-  open,
-  onOpenChange,
-  onBefore,
-  onSent,
-}: {
-  readonly link: SlideAskLink;
-  readonly place: SlideAskPlace;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  /** Saves this person's unsaved changes first, so the agent sees the slide as they do. */
-  readonly onBefore: () => Promise<unknown>;
-  /** The ask went: the slides its reply may rewrite. */
-  readonly onSent: (slides: ReadonlyArray<string>) => void;
-}) {
-  const { scopes, start } = slideAskScopes(place);
-  const [asking, setAsking] = useState<Asking | null>(null);
-  const opening = (next: boolean) => {
-    if (next && asking === null) {
-      setAsking({ scope: null, text: "", target: null, newBoxId: randomUUID(), failed: false });
-    }
-    onOpenChange(next);
-  };
-  const now = asking ?? { scope: null, text: "", target: null, newBoxId: "", failed: false };
-  const scope = now.scope !== null && scopes.includes(now.scope) ? now.scope : start;
-  const target = now.target ?? link.initialTarget ?? link.targets[0]?.id ?? null;
-  const change = (patch: Partial<Asking>) =>
-    setAsking((was) => (was === null ? was : { ...was, ...patch, failed: false }));
-  const send = () => {
-    const text = now.text.trim();
-    if (text === "" || target === null) return;
-    const about = slideAskAbout(scope, place);
-    const sent = { ...now, scope, target };
-    onOpenChange(false);
-    void onBefore()
-      .then(() => link.send(target, text, about, sent.newBoxId))
-      .catch(() => false)
-      .then((went) => {
-        if (went) {
-          setAsking(null);
-          onSent(about.slides);
-          return;
-        }
-        setAsking({ ...sent, failed: true });
-        onOpenChange(true);
-      });
-  };
+export function SlideAskButton({ onOpen }: { readonly onOpen: () => void }) {
   return (
-    <Popover open={open} onOpenChange={opening}>
-      <PopoverTrigger
-        render={<Button size="sm" variant="outline" aria-label="Ask an agent" data-slide-ask />}
-      >
-        <BotIcon />
-        <span className="max-lg:sr-only">Ask an agent</span>
-      </PopoverTrigger>
-      <PopoverPopup
-        side="bottom"
-        align="end"
-        width="md"
-        padding="compact"
-        aria-label="Ask an agent"
-      >
-        <div className="flex flex-col gap-2">
-          <ToggleGroup
-            aria-label="Ask about"
-            className="flex-wrap"
-            size="sm"
-            variant="pill"
-            value={[scope]}
-            onValueChange={(value) => {
-              const next = scopes.find((one) => one === value[0]);
-              if (next !== undefined) change({ scope: next });
-            }}
-          >
-            {scopes.map((one) => (
-              <ToggleGroupItem key={one} value={one}>
-                {slideAskScopeLabel(one, place.picked.length)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          {scope === "part" ? (
-            <p className="truncate text-2xs text-muted-foreground">{place.parts.join(", ")}</p>
-          ) : scope === "deck" && link.deckNote !== null ? (
-            <p className="text-2xs text-muted-foreground">{link.deckNote}</p>
-          ) : null}
-          <Textarea
-            size="sm"
-            rows={3}
-            autoFocus
-            aria-label="What to ask"
-            placeholder="How should the agent change it?"
-            value={now.text}
-            onChange={(event) => change({ text: event.target.value })}
-            onKeyDown={(event) => {
-              // As in the board's ask: Enter sends, Shift+Enter adds a line.
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                send();
-              }
-            }}
-          />
-          <div className="flex flex-wrap gap-1">
-            {slideAskSuggestions(scope).map((one) => (
-              <Button
-                key={one.label}
-                size="micro"
-                variant="outline"
-                onClick={() => change({ text: one.prompt })}
-              >
-                {one.label}
-              </Button>
-            ))}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-            <div className="min-w-24 flex-1">
-              {target === null ? null : (
-                <BoardAskTargetSelect
-                  targets={link.targets}
-                  value={target}
-                  onChange={(next) => change({ target: next })}
-                />
-              )}
-            </div>
-            <div className="flex max-w-60 min-w-0 shrink-0 items-center">
-              {target === null
-                ? null
-                : link.renderModel?.(target === BOARD_ASK_NEW_BOX ? now.newBoxId : target)}
-            </div>
-            <Button
-              size="icon-xs"
-              aria-label="Send"
-              disabled={now.text.trim() === "" || target === null}
-              onClick={send}
-            >
-              <ArrowUpIcon />
-            </Button>
-          </div>
-          <p className="text-2xs text-muted-foreground">
-            Your agent sees what you picked as it is now. Its reply replaces it for everyone.
-          </p>
-          {now.failed ? (
-            <p role="alert" className="text-2xs text-error-foreground">
-              Could not send it. Nothing was added to the board. Try again.
-            </p>
-          ) : null}
-        </div>
-      </PopoverPopup>
-    </Popover>
+    <Button size="sm" variant="outline" aria-label="Ask an agent" data-slide-ask onClick={onOpen}>
+      <BotIcon />
+      <span className="max-lg:sr-only">Ask an agent</span>
+    </Button>
   );
 }
 

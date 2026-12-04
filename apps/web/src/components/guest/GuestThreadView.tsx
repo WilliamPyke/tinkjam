@@ -1384,6 +1384,16 @@ function GuestThreadSession({
                 view.shareId,
               )}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              conversationOpen={
+                sideBox === null || sideRef === undefined
+                  ? null
+                  : {
+                      boxId: sideBox,
+                      draft: () =>
+                        useComposerDraftStore.getState().getComposerDraft(sideRef)?.prompt ?? "",
+                      clearDraft: () => useComposerDraftStore.getState().setPrompt(sideRef, ""),
+                    }
+              }
               boxThreadKey={(boxId) => {
                 const ref = boxThread(boxId);
                 return ref === undefined ? undefined : threadKey(ref);
