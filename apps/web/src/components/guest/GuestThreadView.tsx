@@ -617,27 +617,29 @@ function GuestThreadSession({
   };
   const leaveBoard = useAtomCommand(serverEnvironment.leaveSharedRoom, { reportFailure: false });
   // The way back out of Bring my agent: their computer leaves the board, their boxes stay.
-  const takeAgentAway = async (own: OwnRoomMachine) => {
+  const takeAgentAway = async (own: OwnRoomMachine, quietly = false): Promise<boolean> => {
     const result = await leaveBoard({
       environmentId: own.environmentId,
       input: { threadId: own.threadId },
     });
     if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
+      if (isAtomCommandInterrupted(result)) return false;
       toastManager.add({
         type: "error",
         title: "Could not take your agent off this board",
         description: ownAgentFailureMessage(squashAtomCommandFailure(result), "Try again."),
       });
-      return;
+      return false;
     }
     agentJoined.current = false;
     forget(own.environmentId);
+    if (quietly) return true;
     toastManager.add({
       type: "info",
       title: "Your agent is off this board",
       description: "Press Bring my agent to bring it back.",
     });
+    return true;
   };
   const ownProviders = useEnvironmentProviders();
   const promptOwnBox = useAtomCommand(serverEnvironment.promptSharedRoomBox, {
@@ -1201,7 +1203,15 @@ function GuestThreadSession({
               ownAgentAway={away}
               takeAgentAway={
                 roomCloud?.agents === true && machine != null
-                  ? () => takeAgentAway(machine)
+                  ? async () => void (await takeAgentAway(machine))
+                  : undefined
+              }
+              changeAgentFolder={
+                roomCloud?.agents === true && machine != null
+                  ? async () => {
+                      // The folder is chosen as the agent comes, so it comes again with the new one.
+                      if (await takeAgentAway(machine, true)) setBringingAgent(true);
+                    }
                   : undefined
               }
               bringAgent={

@@ -1347,6 +1347,7 @@ export function RoomBoard({
   bringAgent,
   ownAgentAway = false,
   takeAgentAway,
+  changeAgentFolder,
   ownBoxHandle,
   view: viewMode,
   onViewChange,
@@ -1530,6 +1531,8 @@ export function RoomBoard({
   readonly ownAgentAway?: boolean | undefined;
   /** The viewer's agent is on this board: takes it off again, the way out of bringing it. */
   readonly takeAgentAway?: (() => Promise<void>) | undefined;
+  /** The viewer's agent is on this board: brings it again in another folder. */
+  readonly changeAgentFolder?: (() => Promise<void>) | undefined;
   /**
    * Set by the board: adds the viewer's own agent box mid-view, selected, with the caret in its
    * prompt, as when their agent has just come. Returns its id, or null when it cannot.
@@ -7386,6 +7389,7 @@ export function RoomBoard({
                   viewing={viewOnly}
                   bringAgent={bringAgent}
                   takeAgentAway={takeAgentAway}
+                  changeAgentFolder={changeAgentFolder}
                   recent={agentRecent}
                   renderNeeds={(entry, need) =>
                     need === "approval" ? (

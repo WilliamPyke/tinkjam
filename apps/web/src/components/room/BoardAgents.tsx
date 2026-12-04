@@ -419,6 +419,7 @@ export function BoardAgents({
   viewing = false,
   bringAgent,
   takeAgentAway,
+  changeAgentFolder,
 }: {
   readonly entries: ReadonlyArray<BoardAgentEntry>;
   readonly viewer: string | null;
@@ -443,6 +444,8 @@ export function BoardAgents({
   readonly bringAgent?: (() => void) | undefined;
   /** This person's agent is on this cloud board: takes it off again. */
   readonly takeAgentAway?: (() => Promise<void>) | undefined;
+  /** This person's agent is on this cloud board: brings it again in another folder. */
+  readonly changeAgentFolder?: (() => Promise<void>) | undefined;
 }) {
   const store = use(RoomLiveContext);
   const [takingAway, setTakingAway] = useState(false);
@@ -671,6 +674,22 @@ export function BoardAgents({
               <p className="min-w-0 flex-1 text-ui-sm text-muted-foreground">
                 Your agent is on this board. Only you can send it work.
               </p>
+              {changeAgentFolder === undefined ? null : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={takingAway}
+                  onClick={async () => {
+                    setTakingAway(true);
+                    await changeAgentFolder();
+                    setTakingAway(false);
+                    onOpenChange(false);
+                  }}
+                  data-change-agent-folder
+                >
+                  Change folder
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="outline"

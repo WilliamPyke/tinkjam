@@ -16,6 +16,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     title: "Folders when you bring your agent, and big boards no longer freeze",
     items: [
       "Open the folder list beside a computer in Bring your agent and Tinkjam connects to that computer and shows its folders, with Add a folder or Git repository at the end. Before, a computer you had not used from this browser only showed No folder.",
+      "Your agent already on a board can move to another folder: open Agents and press Change folder, then pick the folder.",
       "A large board no longer freezes for a moment each time you pause while zooming or scrolling, and its slides load a few at a time.",
     ],
   },
