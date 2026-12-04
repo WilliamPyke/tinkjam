@@ -234,6 +234,7 @@ import {
   boardEditKey,
   boardGroupMove,
   boardAgentTurnToUndo,
+  boardAgentTurnTorn,
   boardAgentTurnsSeen,
   boardEntryWithAttached,
   boardHistoryChanges,
@@ -1285,6 +1286,8 @@ const NO_HISTORY: {
   readonly redo: ReadonlyArray<BoardHistoryItem>;
 } = { undo: [], redo: [] };
 // Which cards an undo leaves depends only on the cards themselves.
+// An undo or redo of this many cards or more says what it did.
+const UNDO_ANNOUNCE_CARDS = 5;
 const ANY_CARD: RoomBoardScope = { hasCard: () => true, hasPerson: () => true };
 const NO_GUEST_MESSAGES: ReadonlyArray<ThreadGuestMessage> = [];
 
@@ -2655,8 +2658,17 @@ export function RoomBoard({
     batch.current.push(step);
   };
   // Everything one agent turn did, taken back or done again in one change.
-  const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean) => {
-    if (onChange === undefined) return;
+  const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
+    if (onChange === undefined) return false;
+    const torn = boardAgentTurnTorn(shown, turn, undone, viewer);
+    if (torn.length > 0) {
+      toastManager.add({
+        type: "info",
+        title: undone ? "Did not undo the agent's work" : "Did not redo the agent's work",
+        description: `Someone moved or edited ${torn.length === 1 ? "1 of its cards" : `${torn.length} of its cards`} since, so the board was left as it is.`,
+      });
+      return false;
+    }
     const left = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at).left;
     void queueChange(`agent-turn:${turn.id}`, () =>
       onChange({ type: "agent-turn.undo", turnId: turn.id, undone }),
@@ -2668,6 +2680,7 @@ export function RoomBoard({
         description: "Someone changed them after the agent did.",
       });
     }
+    return true;
   };
   /** Undo or Redo for one agent turn, absent for whoever may not take it back. */
   const agentTurnUndo = (turn: RoomBoardAgentTurn) =>
@@ -3021,6 +3034,15 @@ export function RoomBoard({
       }
     },
   );
+  // Agent turns Undo found someone had changed since: passed over, not asked about again.
+  const skippedTurns = useRef(new Set<string>());
+  // What the undo or redo under way did, for `travelTold` to say.
+  const told = useRef<{
+    readonly direction: "undo" | "redo";
+    readonly cards: number;
+    readonly agent: boolean;
+    readonly pushed: BoardHistoryItem;
+  } | null>(null);
   /**
    * Takes the newest step back or does it again. With `mark`, only the slide editor's step of that
    * name, and only while it is the newest: answers whether it went.
@@ -3039,13 +3061,21 @@ export function RoomBoard({
         return true;
       }
       const newer =
-        direction === "undo" ? boardAgentTurnToUndo(shown, viewer, stack.at(-1)) : undefined;
+        direction === "undo"
+          ? boardAgentTurnToUndo(shown, viewer, stack.at(-1), skippedTurns.current)
+          : undefined;
       if (newer !== undefined) {
-        undoAgentTurn(newer, true);
+        // Not tried again, so the next Undo reaches the step before it.
+        if (!undoAgentTurn(newer, true)) {
+          skippedTurns.current.add(newer.id);
+          return true;
+        }
+        const pushed = { turnId: newer.id, seen: newer.at };
         setHistory((current) => ({
           ...current,
-          redo: boardHistoryWith(current.redo, { turnId: newer.id, seen: newer.at }),
+          redo: boardHistoryWith(current.redo, pushed),
         }));
+        told.current = { direction: "undo", cards: newer.cards.length, agent: true, pushed };
         return true;
       }
     }
@@ -3055,14 +3085,16 @@ export function RoomBoard({
     const now = { ...item, seen: boardAgentTurnsSeen(shown) };
     if ("turnId" in item) {
       const turn = shown.agentTurns?.find((candidate) => candidate.id === item.turnId);
+      const went = turn !== undefined && undoAgentTurn(turn, direction === "undo");
+      const pushed = direction === "undo" ? item : now;
       setHistory((current) =>
         direction === "undo"
           ? {
               undo: current.undo.slice(0, -1),
-              redo: turn === undefined ? current.redo : [...current.redo, item],
+              redo: went ? [...current.redo, pushed] : current.redo,
             }
           : {
-              undo: turn === undefined ? current.undo : [...current.undo, now],
+              undo: went ? [...current.undo, pushed] : current.undo,
               redo: current.redo.slice(0, -1),
             },
       );
@@ -3072,10 +3104,9 @@ export function RoomBoard({
           title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
           description: "The board no longer keeps that agent's work.",
         });
-        return false;
       }
-      undoAgentTurn(turn, direction === "undo");
-      return true;
+      if (went) told.current = { direction, cards: turn.cards.length, agent: true, pushed };
+      return went;
     }
     if ("pages" in item) {
       travelPages(item, now, direction);
@@ -3092,14 +3123,15 @@ export function RoomBoard({
         )?.offsetHeight,
     );
     const changes = boardHistoryChanges(shown, steps, direction, slideContentRestorable);
+    const pushed = direction === "undo" ? { ...item, steps } : { ...now, steps };
     setHistory((current) =>
       direction === "undo"
         ? {
             undo: current.undo.slice(0, -1),
-            redo: changes === null ? current.redo : [...current.redo, { ...item, steps }],
+            redo: changes === null ? current.redo : [...current.redo, pushed],
           }
         : {
-            undo: changes === null ? current.undo : [...current.undo, { ...now, steps }],
+            undo: changes === null ? current.undo : [...current.undo, pushed],
             redo: current.redo.slice(0, -1),
           },
     );
@@ -3150,8 +3182,48 @@ export function RoomBoard({
         void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
       }
     }
+    if (mark === undefined) {
+      const cards = changes.filter(({ target }) => target.kind === "note").length;
+      told.current = { direction, cards, agent: false, pushed };
+    }
     return true;
   };
+  // A toast's Redo or Undo, while what it names is still the newest step that way.
+  const travelBack = useStableCallback(
+    (direction: "undo" | "redo", item: BoardHistoryItem): void => {
+      if ((direction === "undo" ? history.undo : history.redo).at(-1) === item) travel(direction);
+    },
+  );
+  // An undo or redo that changed many cards, or an agent's work, says so, with the way back: the
+  // cards may be off screen, where nobody would see them move.
+  const toldNow = () => told.current;
+  /** Undo or Redo pressed: the step, then what it did when that was a lot. */
+  const travelTold = useStableCallback((direction: "undo" | "redo"): boolean => {
+    told.current = null;
+    const went = travel(direction);
+    // Read through a call: TypeScript would hold it to the null set just above.
+    const done = toldNow();
+    told.current = null;
+    if (done === null) return went;
+    const { cards, agent, pushed } = done;
+    if (!agent && cards < UNDO_ANNOUNCE_CARDS) return went;
+    const what = agent
+      ? `the agent's work${cards === 0 ? "" : ` on ${cards === 1 ? "1 card" : `${cards} cards`}`}`
+      : `a change to ${cards} cards`;
+    const back = done.direction === "undo" ? "redo" : "undo";
+    const id = toastManager.add({
+      type: "info",
+      title: `${done.direction === "undo" ? "Undid" : "Redid"} ${what}`,
+      actionProps: {
+        children: back === "redo" ? "Redo" : "Undo",
+        onClick: () => {
+          toastManager.close(id);
+          travelBack(back, pushed);
+        },
+      },
+    });
+    return went;
+  });
   /** Makes a change of the slide editor's as one step named for its own Undo; null when none. */
   const markSlideStep = (change: () => void): string | null => {
     const mark = randomUUID();
@@ -3184,7 +3256,7 @@ export function RoomBoard({
     const direction = boardHistoryKey(event);
     if (direction === null || !canEdit) return;
     event.preventDefault();
-    travel(direction);
+    travelTold(direction);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keys pressed with focus outside the board reach only the window
   useEffect(() => {
@@ -7308,8 +7380,8 @@ export function RoomBoard({
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
     onSelectAll: canEdit ? () => setSelection(new Set(selectableRefs())) : undefined,
-    onUndo: canEdit ? () => travel("undo") : undefined,
-    onRedo: canEdit ? () => travel("redo") : undefined,
+    onUndo: canEdit ? () => travelTold("undo") : undefined,
+    onRedo: canEdit ? () => travelTold("redo") : undefined,
     view: planShown ? pickedView : "board",
     onView: plannable ? switchView : undefined,
     chooseOwnBox: (then) => chooseDraftBox(null, (boxId) => then(boardBoxRef(boxId))),
@@ -7876,8 +7948,8 @@ export function RoomBoard({
                     boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
                 }
                 canRedo={canEdit && history.redo.length > 0}
-                onUndo={() => thenBoard(() => travel("undo"))}
-                onRedo={() => thenBoard(() => travel("redo"))}
+                onUndo={() => thenBoard(() => travelTold("undo"))}
+                onRedo={() => thenBoard(() => travelTold("redo"))}
               />
             </BoardFloat>
           </div>
@@ -8231,7 +8303,7 @@ export function RoomBoard({
               const direction = boardHistoryKey(event);
               if (direction !== null) {
                 event.preventDefault();
-                travel(direction);
+                travelTold(direction);
                 return;
               }
               if (key === "d" && !event.shiftKey && selected.size > 0) {
@@ -9538,8 +9610,8 @@ export function RoomBoard({
                     boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
                 }
                 canRedo={canEdit && history.redo.length > 0}
-                onUndo={() => travel("undo")}
-                onRedo={() => travel("redo")}
+                onUndo={() => travelTold("undo")}
+                onRedo={() => travelTold("redo")}
               />
             }
             onAdd={addPlanTask}

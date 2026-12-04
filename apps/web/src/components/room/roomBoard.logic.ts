@@ -49,6 +49,7 @@ import {
   ROOM_BOARD_SECTION_SIZE,
   ROOM_BOARD_TASK_SIZE,
   roomArtifactSource,
+  roomBoardAfterAgentTurn,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
   roomBoxIdOfRef,
@@ -4505,11 +4506,34 @@ export function boardAgentTurnToUndo(
   board: RoomBoard,
   viewer: GuestId | null,
   last: BoardHistoryItem | undefined,
+  skipped: ReadonlySet<string> = new Set(),
 ): RoomBoardAgentTurn | undefined {
   const turn = (board.agentTurns ?? []).findLast(
-    (candidate) => candidate.undone !== true && canUndoRoomAgentTurn(candidate, viewer),
+    (candidate) =>
+      candidate.undone !== true &&
+      !skipped.has(candidate.id) &&
+      canUndoRoomAgentTurn(candidate, viewer),
   );
   return turn !== undefined && (last === undefined || turn.at > last.seen) ? turn : undefined;
+}
+
+/**
+ * The cards an agent's turn moved or edited that taking it back (`undone`) or doing it again would
+ * leave as they are, because someone changed them since. Going ahead would leave the board half as
+ * the agent left it and half as it was, so a turn with any is not taken back at all.
+ */
+export function boardAgentTurnTorn(
+  board: RoomBoard,
+  turn: RoomBoardAgentTurn,
+  undone: boolean,
+  viewer: GuestId | null,
+): ReadonlyArray<string> {
+  const anyCard = { hasCard: () => true, hasPerson: () => true };
+  const { left } = roomBoardAfterAgentTurn(board, anyCard, turn, undone, viewer, turn.at);
+  const changed = new Set(
+    turn.cards.filter((step) => step.before !== undefined).map((step) => step.id),
+  );
+  return left.filter((id) => changed.has(id));
 }
 
 const counted = (count: number, one: string, many: string) =>

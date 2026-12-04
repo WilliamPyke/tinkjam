@@ -89,6 +89,7 @@ import {
   boardEditKey,
   boardGroupMove,
   boardAgentTurnToUndo,
+  boardAgentTurnTorn,
   boardAgentTurnsSeen,
   boardCommentsOn,
   boardDeletion,
@@ -4357,6 +4358,32 @@ describe("undo and redo", () => {
     expect(boardAgentTurnToUndo(agentBoard, sam, own("2026-11-15T10:00:00.000Z"))).toBeUndefined();
     expect(boardAgentTurnToUndo(agentBoard, sam, own(""))?.id).toBe("for-sam");
     expect(boardAgentTurnToUndo(board, null, undefined)).toBeUndefined();
+    // One Undo already passed over is not tried again: the next goes to the turn before it.
+    expect(boardAgentTurnToUndo(agentBoard, null, undefined, new Set(["owner's"]))?.id).toBe(
+      "for-sam",
+    );
+  });
+
+  it("does not take back an agent's turn that someone has moved one of its cards since", () => {
+    const moved = { id: "moved", text: "A", x: 100, y: 0 };
+    const added = { id: "added", text: "B", x: 0, y: 100 };
+    const turn = {
+      id: "arrange",
+      boxId: "box",
+      at: "2026-11-15T10:00:00.000Z",
+      cards: [
+        { id: "moved", before: { text: "A", x: 0, y: 0 }, after: { text: "A", x: 100, y: 0 } },
+        { id: "added", after: { text: "B", x: 0, y: 100 } },
+      ],
+    };
+    const asLeft = { ...board, notes: [moved, added], agentTurns: [turn] };
+    expect(boardAgentTurnTorn(asLeft, turn, true, null)).toEqual([]);
+    // A card it added that someone coloured stays without tearing the rest.
+    const coloured = { ...asLeft, notes: [moved, { ...added, color: "blue" as const }] };
+    expect(boardAgentTurnTorn(coloured, turn, true, null)).toEqual([]);
+    // A card it moved that someone moved again would be left while the rest went back.
+    const movedAgain = { ...asLeft, notes: [{ ...moved, x: 300 }, added] };
+    expect(boardAgentTurnTorn(movedAgain, turn, true, null)).toEqual(["moved"]);
   });
 });
 
