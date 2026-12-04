@@ -49,7 +49,7 @@ import {
   ROOM_BOARD_SECTION_SIZE,
   ROOM_BOARD_TASK_SIZE,
   roomArtifactSource,
-  roomBoardAfterAgentTurn,
+  roomBoardAgentTurnTorn,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
   roomBoxIdOfRef,
@@ -3523,6 +3523,8 @@ const BOARD_TOOL_PHRASES: Readonly<Record<string, string>> = {
   t3_board_update: "Changing the board",
   t3_board_arrange: "Arranging the board",
   t3_board_slides: "Writing slides",
+  t3_board_delete_slides: "Deleting slides",
+  t3_board_undo: "Undoing its changes",
 };
 
 /**
@@ -4528,12 +4530,7 @@ export function boardAgentTurnTorn(
   undone: boolean,
   viewer: GuestId | null,
 ): ReadonlyArray<string> {
-  const anyCard = { hasCard: () => true, hasPerson: () => true };
-  const { left } = roomBoardAfterAgentTurn(board, anyCard, turn, undone, viewer, turn.at);
-  const changed = new Set(
-    turn.cards.filter((step) => step.before !== undefined).map((step) => step.id),
-  );
-  return left.filter((id) => changed.has(id));
+  return roomBoardAgentTurnTorn(board, turn, undone, viewer);
 }
 
 const counted = (count: number, one: string, many: string) =>
@@ -4561,6 +4558,9 @@ export function boardAgentTurnLine(turn: RoomBoardAgentTurn): string {
   ).length;
   const changed = turn.cards.length - added.length - arranged;
   const lines = turn.edges?.length ?? 0;
+  const unlinked = turn.unlinked?.length ?? 0;
+  const pages = turn.pages?.length ?? 0;
+  const deleted = turn.removed?.length ?? 0;
   const adds = [
     tasks === 0 ? "" : counted(tasks, "task", "tasks"),
     notes === 0 ? "" : counted(notes, "note", "notes"),
@@ -4570,7 +4570,10 @@ export function boardAgentTurnLine(turn: RoomBoardAgentTurn): string {
     adds.length === 0 ? "" : `added ${listed(adds)}`,
     changed === 0 ? "" : `changed ${counted(changed, "card", "cards")}`,
     arranged === 0 ? "" : `arranged ${counted(arranged, "card", "cards")}`,
+    pages === 0 ? "" : `rewrote ${counted(pages, "page", "pages")}`,
+    deleted === 0 ? "" : `deleted ${counted(deleted, "slide", "slides")}`,
     lines === 0 ? "" : `drew ${counted(lines, "line", "lines")}`,
+    unlinked === 0 ? "" : `removed ${counted(unlinked, "line", "lines")}`,
   ]
     .filter((part) => part !== "")
     .join(", ");

@@ -345,6 +345,9 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
   };
 }
 
+export const ROOM_AGENT_UNDO_NOT_YOURS =
+  "This is not your work: an agent can undo only what it did itself.";
+
 /**
  * A change to the room's board by a guest (`author`) or the owner (null), and when `agent` is set,
  * by the agent of a thread box. A guest's change is their own box's agent's only when they asked
@@ -368,6 +371,13 @@ export function roomBoardAfterChange(
         true)
   ) {
     return Result.fail(ROOM_BOX_NOT_YOURS);
+  }
+  // An agent takes back only its own box's work, as its own person's: never anyone else's.
+  if (agent !== undefined && change.type === "agent-turn.undo") {
+    const turn = before.agentTurns?.find((candidate) => candidate.id === change.turnId);
+    if (turn !== undefined && (turn.boxId !== agent.boxId || (turn.guestId ?? null) !== author)) {
+      return Result.fail(ROOM_AGENT_UNDO_NOT_YOURS);
+    }
   }
   return Result.map(applyRoomBoardChange(before, scope, author, change, at), (changed) =>
     agent === undefined

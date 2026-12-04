@@ -2032,6 +2032,10 @@ const make = Effect.gen(function* () {
       return yield* boardAgent.arrange(asked, request.change.arrange);
     }
     if ("slides" in request.change) return yield* boardAgent.slides(asked, request.change.slides);
+    if ("deleteSlides" in request.change) {
+      return yield* boardAgent.deleteSlides(asked, request.change.deleteSlides);
+    }
+    if ("undo" in request.change) return yield* boardAgent.undo(asked, request.change.undo);
     return yield* "add" in request.change
       ? boardAgent.add(asked, request.change.add)
       : boardAgent.update(asked, request.change.update);

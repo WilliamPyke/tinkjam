@@ -450,6 +450,77 @@ describe("a person's own machine on a cloud board", () => {
     const back = change(rewritten.room, ada, { type: "artifact.restore", noteId: "s1" });
     expect(back.board?.notes.find((note) => note.id === "s1")?.artifact?.body).toBe(page("One"));
   });
+
+  it("lets a box's agent delete its person's slide and undo that, after a reload, never for another", () => {
+    const page = (title: string) =>
+      `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${title}</title></head><body><section><h1>${title}</h1></section></body></html>`;
+    let room = withBox(withBox(twoPeople(), ada, "box-ada"), grace, "box-grace");
+    for (const [id, x, by] of [
+      ["s1", 0, ada],
+      ["s2", 520, ada],
+      ["s3", 1_040, grace],
+    ] as const) {
+      room = change(room, by, {
+        type: "note.put",
+        noteId: id,
+        text: "",
+        x,
+        y: 600,
+        kind: "artifact",
+        slide: true,
+      });
+      room = change(room, by, { type: "artifact.write", noteId: id, body: page(id) });
+    }
+    const read = Result.getOrThrow(boardFor(room, ada, "box-ada", ["s1", "s2", "s3"]));
+    const version = (id: string) => read.pages?.find((one) => one.id === id)?.version ?? "";
+    const asAgent = (
+      on: CloudRoom,
+      by: GuestId,
+      boxId: string,
+      request: Parameters<typeof changeBoardAsAgent>[2]["change"],
+      open?: (slideId: string) => boolean,
+    ) =>
+      Result.getOrThrow(
+        changeBoardAsAgent(
+          on,
+          by,
+          { boxId, turnId: `${boxId}-run`, change: request },
+          NOW,
+          () => "unused",
+          open,
+        ),
+      );
+    const open = asAgent(
+      room,
+      ada,
+      "box-ada",
+      { deleteSlides: { slides: [{ id: "s1", version: version("s1") }] } },
+      (id) => id === "s1",
+    );
+    expect(open.result.refused[0]?.reason).toContain("open in the slide editor");
+    const deleted = asAgent(room, ada, "box-ada", {
+      deleteSlides: {
+        slides: [
+          { id: "s1", version: version("s1") },
+          { id: "s3", version: version("s3") },
+        ],
+      },
+    });
+    expect(deleted.result).toEqual({
+      done: ["s1"],
+      refused: [{ card: "s3", reason: expect.stringContaining("whoever added this card") }],
+    });
+    const xOf = (on: CloudRoom, id: string) => on.board?.notes.find((note) => note.id === id)?.x;
+    expect([xOf(deleted.room, "s1"), xOf(deleted.room, "s2")]).toEqual([undefined, 0]);
+    // Kept as the board is kept, and read back as a reloaded host reads it.
+    const reloaded = roomOfChunks(roomChunks(deleted.room));
+    const graces = asAgent(reloaded, grace, "box-grace", { undo: { turn: "box-ada-run" } });
+    expect(graces.result.refused[0]?.reason).toContain("not your work");
+    const undone = asAgent(reloaded, ada, "box-ada", { undo: {} });
+    expect(undone.result.refused).toEqual([]);
+    const back = undone.room.board?.notes.find((note) => note.id === "s1");
+    expect([back?.x, back?.artifact?.body, xOf(undone.room, "s2")]).toEqual([0, page("s1"), 520]);
+  });
 });
 
 describe("a cloud board's storage", () => {

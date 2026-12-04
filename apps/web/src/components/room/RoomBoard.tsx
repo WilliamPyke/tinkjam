@@ -2138,8 +2138,11 @@ export function RoomBoard({
   const commentNotes = shown.notes.filter((note) => note.kind === "comment");
   const resolvedComments = commentNotes.filter((note) => note.resolved === true).length;
   // Resolved threads are hidden until someone asks for them; an open one stays while it is open.
+  // A thread on a deleted slide waits off the board, to come back with the slide on an undo.
   const hiddenComment = (note: RoomBoardNote) =>
-    note.kind === "comment" && note.resolved === true && !showResolved && note.id !== openComment;
+    note.kind === "comment" &&
+    ((note.resolved === true && !showResolved && note.id !== openComment) ||
+      (note.anchor !== undefined && !shown.notes.some((slide) => slide.id === note.anchor?.slide)));
   const draftNote: RoomBoardNote | null =
     draftComment === null
       ? null

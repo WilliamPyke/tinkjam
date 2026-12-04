@@ -1406,8 +1406,14 @@ export class BoardRoom extends DurableObject<Env> {
         if (Option.isNone(change)) return failureResponse(roomFailure("bad_request"));
         if (!allow("agent", BOARD_AGENT_RATE_LIMIT)) return tooFast();
         const before = this.room ?? room;
-        const changed = changeBoardAsAgent(before, guest.id, change.value, nowIso(), () =>
-          crypto.randomUUID(),
+        const open = new Set([...this.editors.editors.values()].map((editor) => editor.at.slideId));
+        const changed = changeBoardAsAgent(
+          before,
+          guest.id,
+          change.value,
+          nowIso(),
+          () => crypto.randomUUID(),
+          (slideId) => open.has(slideId),
         );
         if (Result.isFailure(changed)) return failureResponse(changed.failure);
         await this.saveChange(before, changed.success.room, guest.id);

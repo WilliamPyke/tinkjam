@@ -6,9 +6,11 @@ import {
   type RoomBoardAgentAddInput,
   type RoomBoardAgentArrangeInput,
   type RoomBoardAgentArrangeResult,
+  type RoomBoardAgentDeleteSlidesInput,
   type RoomBoardAgentMark,
   type RoomBoardAgentResult,
   type RoomBoardAgentSlidesInput,
+  type RoomBoardAgentUndoInput,
   type RoomBoardAgentUpdateInput,
   type RoomBoardAgentView,
   type RoomBoardChange,
@@ -22,7 +24,9 @@ import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
 import {
   roomBoardAgentAdd,
   roomBoardAgentArrange,
+  roomBoardAgentDeleteSlides,
   roomBoardAgentSlides,
+  roomBoardAgentUndo,
   roomBoardAgentUpdate,
   roomBoardAgentView,
   type RoomBoardAgentOps,
@@ -103,7 +107,7 @@ interface Target extends RoomBoardAgentTarget {
 /**
  * The board a thread's agent works on: the one its own thread or thread box is on. It reads it, and
  * adds and changes cards there as the room's owner would, marked as its own, through the same rules
- * as any change. It never removes a card. A thread here whose box is on a room another server shares
+ * as any change. Of cards it removes only slides, and it takes back only its own work. A thread here whose box is on a room another server shares
  * asks that server, which does the same for that box, as its guest's.
  */
 export class RoomBoardAgent extends Context.Service<
@@ -126,6 +130,16 @@ export class RoomBoardAgent extends Context.Service<
     readonly slides: (
       by: Caller,
       input: RoomBoardAgentSlidesInput,
+    ) => Effect.Effect<RoomBoardAgentResult, RoomBoardAgentError>;
+    /** Deletes slides, each kept so it can be put back. A room another server shares must know how. */
+    readonly deleteSlides: (
+      by: Caller,
+      input: RoomBoardAgentDeleteSlidesInput,
+    ) => Effect.Effect<RoomBoardAgentResult, RoomBoardAgentError>;
+    /** Takes back, or does again, the caller's own agent's work. As `deleteSlides`. */
+    readonly undo: (
+      by: Caller,
+      input: RoomBoardAgentUndoInput,
     ) => Effect.Effect<RoomBoardAgentResult, RoomBoardAgentError>;
     /** Moves, sizes and renames cards. A room another server shares must know how. */
     readonly arrange: (
@@ -226,6 +240,7 @@ const make = Effect.gen(function* () {
         me: null,
         people: yield* peopleOf(room),
         agent: agent(ROOM_BOARD_ROOM_BOX, room),
+        ...(current === null ? {} : { turnId: current.runId }),
         hasRoomCard: true,
         board: room.board ?? EMPTY_ROOM_BOARD,
       } satisfies Target;
@@ -252,6 +267,7 @@ const make = Effect.gen(function* () {
       me: null,
       people: yield* peopleOf(room),
       agent: agent(box.boxId, room),
+      ...(current === null ? {} : { turnId: current.runId }),
       hasRoomCard: true,
       board: room.board ?? EMPTY_ROOM_BOARD,
     } satisfies Target;
@@ -281,6 +297,7 @@ const make = Effect.gen(function* () {
         ...(box.turnId === undefined ? {} : { turnId: box.turnId }),
         askedBy: box.guestId,
       },
+      ...(box.turnId === undefined ? {} : { turnId: box.turnId }),
       hasRoomCard: true,
       board: room.board ?? EMPTY_ROOM_BOARD,
     } satisfies Target;
@@ -446,6 +463,27 @@ const make = Effect.gen(function* () {
     return yield* roomBoardAgentSlides(target, opsOf(target), input);
   });
 
+  const deleteSlides = Effect.fn("RoomBoardAgent.deleteSlides")(function* (
+    by: Caller,
+    input: RoomBoardAgentDeleteSlidesInput,
+  ) {
+    const away =
+      typeof by === "string" ? yield* changeElsewhere(by, { deleteSlides: input }) : null;
+    if (away !== null) return away;
+    const target = yield* targetOf(by);
+    return yield* roomBoardAgentDeleteSlides(target, opsOf(target), input);
+  });
+
+  const undo = Effect.fn("RoomBoardAgent.undo")(function* (
+    by: Caller,
+    input: RoomBoardAgentUndoInput,
+  ) {
+    const away = typeof by === "string" ? yield* changeElsewhere(by, { undo: input }) : null;
+    if (away !== null) return away;
+    const target = yield* targetOf(by);
+    return yield* roomBoardAgentUndo(target, opsOf(target), input);
+  });
+
   const arrange = Effect.fn("RoomBoardAgent.arrange")(function* (
     by: Caller,
     input: RoomBoardAgentArrangeInput,
@@ -460,7 +498,15 @@ const make = Effect.gen(function* () {
     return yield* roomBoardAgentArrange(target, opsOf(target), input);
   });
 
-  return RoomBoardAgent.of({ read, add, update, slides: writeSlides, arrange });
+  return RoomBoardAgent.of({
+    read,
+    add,
+    update,
+    slides: writeSlides,
+    deleteSlides,
+    undo,
+    arrange,
+  });
 });
 
 export const layer = Layer.effect(RoomBoardAgent, make);

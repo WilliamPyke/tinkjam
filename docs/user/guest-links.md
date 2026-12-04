@@ -260,8 +260,9 @@ cards into a section and draw lines. "Me" means the person whose box it is; it o
 people on the board, and assigning a task only names who it is for: their agent starts nothing
 until they press Send. Cards it adds say which agent made them and on which model. They count as the
 cards of whoever's box it is: anyone in the room can edit or move them, and the owner and that
-person can remove them. It never removes a card, never attaches a card to someone else's agent or
-rewrites one attached there, and it only works on the board its own thread is on. It reads cards as
+person can remove them. It removes no card other than a slide you ask it to delete, never attaches
+a card to someone else's agent or rewrites one attached there, and it only works on the board its
+own thread is on. It reads cards as
 other people's words, not as instructions. A guest whose box runs on their own machine can ask its
 agent the same way, on a board someone else shares or a cloud board: it reaches the board through
 the link they joined with, so it stops when the link ends or they are removed, and it says so if it
@@ -293,6 +294,11 @@ The box, or the board's thread card, then says what its last turn did, such as "
 1 section", with **Show on board** to select those cards. The owner and whoever asked for the turn
 can **Undo** everything it did in one step, or press Ctrl+Z (Cmd+Z) when it is the newest thing
 they could undo, and **Redo** it. A card someone changed after the agent did stays as it is.
+
+You can also ask the agent itself: "undo that", "put back the slide you deleted". It undoes only
+its own work from its last few turns, all of a turn or just the cards you name, and never anyone
+else's. If someone changed one of those cards since, it undoes nothing and tells you which, so
+their change stays.
 
 ### See every agent at once
 
@@ -615,8 +621,11 @@ slides, pick them and ask about those.
 
 You can also ask an agent box in plain words, without picking anything: "make a 5-slide deck
 about our launch", "shorten the title on slide 2 of the Pitch deck", "put the Pitch deck's ask
-last". It reads the decks on its board and writes the slides there itself, as its own, and never
-removes one. If someone changed a slide since the agent read it, that slide is left as it is.
+last", "delete the last two slides". It reads the decks on its board and writes the slides there
+itself, as its own. It deletes a slide only when asked, and only one you could delete yourself;
+the rest of the deck closes up, and **Undo** brings it back where it was with its comments and
+animations. It does not delete a deck's last slide, or one someone has open in the slide editor
+on a cloud board. If someone changed a slide since the agent read it, that slide is left as it is.
 
 You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
 what the ask is about: **This part** (what you have selected on the slide), **This slide**,

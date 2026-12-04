@@ -35,6 +35,12 @@ const handlers = {
   t3_board_slides: McpToolAccess.actsAsCaller((input) =>
     asCaller((agent, threadId) => agent.slides(threadId, input)),
   ),
+  t3_board_delete_slides: McpToolAccess.actsAsCaller((input) =>
+    asCaller((agent, threadId) => agent.deleteSlides(threadId, input)),
+  ),
+  t3_board_undo: McpToolAccess.actsAsCaller((input) =>
+    asCaller((agent, threadId) => agent.undo(threadId, input)),
+  ),
   t3_board_arrange: McpToolAccess.actsAsCaller((input) =>
     asCaller((agent, threadId) => agent.arrange(threadId, input)),
   ),
