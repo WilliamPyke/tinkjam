@@ -1,6 +1,87 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec4 = [
+  {
+    title: "No freeze when a big board stops moving",
+    text: "Zooming or scrolling a large board no longer freezes it for a moment each time you pause, which a mouse wheel does on every notch. Slides on a board now load a few at a time, not all at once.",
+  },
+];
+
+const dec3 = [
+  {
+    title: "Big boards move smoothly",
+    text: "Scrolling, dragging and zooming a board with hundreds of cards no longer stutters: the board moves straight away and catches up the moment you stop.",
+  },
+  {
+    title: "Add a code folder when you bring your agent",
+    text: "Bring your agent now has a folder list for every computer. Choose Add a folder to pick a folder on that computer or copy one from a Git address, and your agent works there.",
+  },
+  {
+    title: "Your agent works on its own branch",
+    text: "When the folder you pick is a Git repository, your agent works in its own copy on a new branch, started from the branch you have checked out. Your own files are left alone. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Open a pull request from a board",
+    text: "Once your agent's branch can become a pull request, your own agent card shows Open pull request. It runs on your computer, with your sign-in.",
+  },
+  {
+    title: "See a teammate's changes",
+    text: "When someone's agent has pushed its branch to GitHub, their card shows See changes, which opens the comparison on GitHub. Needs the newest Tinkjam Sync on their computer.",
+  },
+];
+
+const dec2 = [
+  {
+    title: "Following a presentation",
+    text: "Someone following a presentation now sees the slide fill their screen; it makes room only while a poll or the questions are open. The board no longer says someone is presenting after they have left.",
+  },
+  {
+    title: "Agents ask before running commands",
+    text: "An agent on a board now asks before it runs a command on your computer, and changes files without asking. This is how it starts on a new board and when you bring your agent to a board. Your box shows what your agent may do beside its model; click it to change it. Full access is still there, and asks you to confirm. Boards you already have keep the access they had, so check it on your box. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "A switch for connection timings",
+    text: "Settings, Your computers now has a switch for each connected computer: Send connection timings. It says what is sent (how long connections between that computer and Tinkjam take, nothing from your boards or agent conversations) and turning it off applies at once. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Placeholders you type over",
+    text: "The grey words on a new slide, such as Title and Subtitle, are now true placeholders: double-click one and type, and your words replace it. Empty it and the hint comes back. The slide list shows the hints faintly so you can tell layouts apart; presenting and downloads never show them. Changing a slide's layout keeps a list as a list and shares its points evenly across columns.",
+  },
+  {
+    title: "Pick up a presentation, and undo slide actions",
+    text: "If you reload or lose your page while presenting, the board now says You were presenting, with Go on to pick up where you were, with everyone still following, and End to stop. Someone else can present straight away once your page is gone. In the slide editor, Undo and Redo now cover New slide, Duplicate, Delete, moving and pasting slides. Where a slide's Delete is greyed out, it says why.",
+  },
+  {
+    title: "Smaller slide fixes",
+    text: "A new table starts with a header row and striped rows, so it reads as a table. Redo brings back an edit you made on a new slide. Emptying a title you had filled shows its grey hint again. When a presenter reloads or closes their page, the board and everyone following know at once.",
+  },
+  {
+    title: "Typing in the same note",
+    text: "When two people type in the same note, nobody's words are lost without their knowing. Everyone sees who is typing in a note. If someone else's text was saved while you typed, a line under the note tells you, keeps what you wrote, and offers Keep mine or Use theirs. This works on boards kept in the cloud.",
+  },
+  {
+    title: "A line from your agent to a section",
+    text: "A line drawn from your agent's box to a section now gives your agent every card in that section, the same as a line drawn from the section to the box. The same goes for a line drawn from the box to a note, a task or a link. A line you drew that way before today still carries nothing: select it and press Flip.",
+  },
+  {
+    title: "Middle mouse button moves the board",
+    text: "Hold the middle mouse button and drag to move around a board, from anywhere on it.",
+  },
+  {
+    title: "Drawing a line from a big section",
+    text: "A section has one more blue dot for drawing a line, above its top edge by the title, so you need not scroll to the middle of a big section's side to find one.",
+  },
+  {
+    title: "Your agent can remove a line",
+    text: "Ask your agent to disconnect notes and it can: an agent can now remove a line between two cards, as well as draw one. It cannot remove a line that goes to someone else's agent. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Line controls stay put on a long line",
+    text: "Click a long line, or one between big cards, and its Curved, Elbow, Flip and Delete controls open just above where you clicked and stay there as you move the board.",
+  },
+];
+
 const dec1 = [
   {
     title: "Images from your computer",
@@ -181,78 +262,6 @@ const dec1 = [
   {
     title: "Agents build decks on the board",
     text: "Ask an agent box for a deck in plain words, such as \"make a 5-slide deck about our launch\" or \"shorten the title on slide 2\". It reads the decks on its board and writes the slides there itself: new decks, new slides, changes to one slide, and a new order. It never removes a slide, and leaves a slide alone if someone changed it since it read it. Agents also know how to make a click play or pause a video, and how to make a number count again each time its slide appears. Needs the newest Tinkjam Sync.",
-  },
-  {
-    title: "Following a presentation",
-    text: "Someone following a presentation now sees the slide fill their screen; it makes room only while a poll or the questions are open. The board no longer says someone is presenting after they have left.",
-  },
-  {
-    title: "Agents ask before running commands",
-    text: "An agent on a board now asks before it runs a command on your computer, and changes files without asking. This is how it starts on a new board and when you bring your agent to a board. Your box shows what your agent may do beside its model; click it to change it. Full access is still there, and asks you to confirm. Boards you already have keep the access they had, so check it on your box. Needs the newest Tinkjam Sync.",
-  },
-  {
-    title: "A switch for connection timings",
-    text: "Settings, Your computers now has a switch for each connected computer: Send connection timings. It says what is sent (how long connections between that computer and Tinkjam take, nothing from your boards or agent conversations) and turning it off applies at once. Needs the newest Tinkjam Sync.",
-  },
-  {
-    title: "Placeholders you type over",
-    text: "The grey words on a new slide, such as Title and Subtitle, are now true placeholders: double-click one and type, and your words replace it. Empty it and the hint comes back. The slide list shows the hints faintly so you can tell layouts apart; presenting and downloads never show them. Changing a slide's layout keeps a list as a list and shares its points evenly across columns.",
-  },
-  {
-    title: "Pick up a presentation, and undo slide actions",
-    text: "If you reload or lose your page while presenting, the board now says You were presenting, with Go on to pick up where you were, with everyone still following, and End to stop. Someone else can present straight away once your page is gone. In the slide editor, Undo and Redo now cover New slide, Duplicate, Delete, moving and pasting slides. Where a slide's Delete is greyed out, it says why.",
-  },
-  {
-    title: "Smaller slide fixes",
-    text: "A new table starts with a header row and striped rows, so it reads as a table. Redo brings back an edit you made on a new slide. Emptying a title you had filled shows its grey hint again. When a presenter reloads or closes their page, the board and everyone following know at once.",
-  },
-  {
-    title: "Typing in the same note",
-    text: "When two people type in the same note, nobody's words are lost without their knowing. Everyone sees who is typing in a note. If someone else's text was saved while you typed, a line under the note tells you, keeps what you wrote, and offers Keep mine or Use theirs. This works on boards kept in the cloud.",
-  },
-  {
-    title: "A line from your agent to a section",
-    text: "A line drawn from your agent's box to a section now gives your agent every card in that section, the same as a line drawn from the section to the box. The same goes for a line drawn from the box to a note, a task or a link. A line you drew that way before today still carries nothing: select it and press Flip.",
-  },
-  {
-    title: "Middle mouse button moves the board",
-    text: "Hold the middle mouse button and drag to move around a board, from anywhere on it.",
-  },
-  {
-    title: "Drawing a line from a big section",
-    text: "A section has one more blue dot for drawing a line, above its top edge by the title, so you need not scroll to the middle of a big section's side to find one.",
-  },
-  {
-    title: "Your agent can remove a line",
-    text: "Ask your agent to disconnect notes and it can: an agent can now remove a line between two cards, as well as draw one. It cannot remove a line that goes to someone else's agent. Needs the newest Tinkjam Sync.",
-  },
-  {
-    title: "Line controls stay put on a long line",
-    text: "Click a long line, or one between big cards, and its Curved, Elbow, Flip and Delete controls open just above where you clicked and stay there as you move the board.",
-  },
-  {
-    title: "No freeze when a big board stops moving",
-    text: "Zooming or scrolling a large board no longer freezes it for a moment each time you pause, which a mouse wheel does on every notch. Slides on a board now load a few at a time, not all at once.",
-  },
-  {
-    title: "Big boards move smoothly",
-    text: "Scrolling, dragging and zooming a board with hundreds of cards no longer stutters: the board moves straight away and catches up the moment you stop.",
-  },
-  {
-    title: "Add a code folder when you bring your agent",
-    text: "Bring your agent now has a folder list for every computer. Choose Add a folder to pick a folder on that computer or copy one from a Git address, and your agent works there.",
-  },
-  {
-    title: "Your agent works on its own branch",
-    text: "When the folder you pick is a Git repository, your agent works in its own copy on a new branch, started from the branch you have checked out. Your own files are left alone. Needs the newest Tinkjam Sync.",
-  },
-  {
-    title: "Open a pull request from a board",
-    text: "Once your agent's branch can become a pull request, your own agent card shows Open pull request. It runs on your computer, with your sign-in.",
-  },
-  {
-    title: "See a teammate's changes",
-    text: "When someone's agent has pushed its branch to GitHub, their card shows See changes, which opens the comparison on GitHub. Needs the newest Tinkjam Sync on their computer.",
   },
   {
     title: "Room for real decks",
@@ -624,6 +633,42 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>4 December</h2>
+      <ul class="changelog__list">
+        {
+          dec4.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>3 December</h2>
+      <ul class="changelog__list">
+        {
+          dec3.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>2 December</h2>
+      <ul class="changelog__list">
+        {
+          dec2.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>1 December</h2>
       <ul class="changelog__list">
