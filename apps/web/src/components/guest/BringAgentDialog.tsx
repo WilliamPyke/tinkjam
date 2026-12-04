@@ -202,6 +202,26 @@ export function BringAgentDialog({
       });
     }
   };
+  /** Connects this browser to a computer without bringing its agent, so its folders show. */
+  const connect = async (computer: BringAgentComputer) => {
+    if (computer.status === "ready") return;
+    if (computer.saved) return void list.retry(computer);
+    const mine = opening.current;
+    const result = await registerEnvironment(
+      new RelayConnectionRegistration({
+        target: new RelayConnectionTarget({
+          environmentId: computer.environmentId,
+          label: computer.name,
+        }),
+      }),
+    );
+    if (result._tag === "Failure" && mine === opening.current) {
+      setError({
+        message: `Could not reach ${computer.name}. Check that Tinkjam Sync is running on it.`,
+        retry: null,
+      });
+    }
+  };
   const cancelWaiting = () => {
     waitingFor.current = null;
     setPending(null);
@@ -293,6 +313,7 @@ export function BringAgentDialog({
                           working={waiting || bringing}
                           disabled={busy !== null || pending !== null}
                           onBring={(project) => void choose(computer, project)}
+                          onConnect={() => void connect(computer)}
                           onCancel={waiting ? cancelWaiting : null}
                         />
                       </ComputerRow>
@@ -388,6 +409,7 @@ export function WaitingForComputer({ next }: { readonly next: string }) {
 
 const NO_PROJECT = "none";
 const ADD_FOLDER = "add";
+const CONNECTING = "connecting";
 
 /** On a computer's row: the folder its agent works in, Bring my agent, and Cancel while it waits. */
 function BringControls({
@@ -396,6 +418,7 @@ function BringControls({
   working,
   disabled,
   onBring,
+  onConnect,
   onCancel,
 }: {
   readonly computer: BringAgentComputer;
@@ -404,6 +427,8 @@ function BringControls({
   readonly working: boolean;
   readonly disabled: boolean;
   readonly onBring: (project: EnvironmentProject | null) => void;
+  /** Connects this browser to the computer, which is how its folders get listed. */
+  readonly onConnect: () => void;
   /** Stops waiting for this computer; null when it is not being waited on. */
   readonly onCancel: (() => void) | null;
 }) {
@@ -429,8 +454,10 @@ function BringControls({
   const items = [
     { value: NO_PROJECT, label: "No folder" },
     ...projects.map((entry) => ({ value: entry.id, label: entry.title })),
-    // Adding a folder needs this browser connected to the computer, not only the account.
-    ...(computer.status === "ready" ? [{ value: ADD_FOLDER, label: "Add a folder…" }] : []),
+    // Its folders, and adding one, need this browser connected to the computer.
+    computer.status === "ready"
+      ? { value: ADD_FOLDER, label: "Add a folder or Git repository…" }
+      : { value: CONNECTING, label: `Getting folders from ${computer.name}…` },
   ];
   return (
     <>
@@ -444,7 +471,10 @@ function BringControls({
                   open: "add-project",
                   pick: { environmentId: computer.environmentId, onAdded: setChoice },
                 });
-              } else if (next) setChoice(next);
+              } else if (next && next !== CONNECTING) setChoice(next);
+            }}
+            onOpenChange={(opened) => {
+              if (opened && computer.status !== "ready") onConnect();
             }}
             items={items}
           >
@@ -453,7 +483,11 @@ function BringControls({
             </SelectTrigger>
             <SelectPopup>
               {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
+                <SelectItem
+                  key={item.value}
+                  value={item.value}
+                  disabled={item.value === CONNECTING}
+                >
                   {item.label}
                 </SelectItem>
               ))}
