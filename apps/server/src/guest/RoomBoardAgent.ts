@@ -18,8 +18,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { plainLine, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
-import { roomBoxOn } from "@t3tools/shared/guestRoom";
-import { EMPTY_ROOM_BOARD, applyRoomBoardChange } from "@t3tools/shared/roomBoard";
+import { roomBoardAfterChange, roomBoxOn } from "@t3tools/shared/guestRoom";
+import { EMPTY_ROOM_BOARD } from "@t3tools/shared/roomBoard";
 import { ROOM_SLIDE_FORMAT } from "@t3tools/shared/roomSlideFormat";
 import {
   roomBoardAgentAdd,
@@ -105,10 +105,9 @@ interface Target extends RoomBoardAgentTarget {
 }
 
 /**
- * The board a thread's agent works on: the one its own thread or thread box is on. It reads it, and
- * adds and changes cards there as the room's owner would, marked as its own, through the same rules
- * as any change. Of cards it removes only slides, and it takes back only its own work. A thread here whose box is on a room another server shares
- * asks that server, which does the same for that box, as its guest's.
+ * The board a thread's agent works on: its own thread's or thread box's. It changes cards there as
+ * the room's owner would, marked as its own, by the rules of any change; it removes only slides
+ * and undoes only its own work. A box on a room another server shares asks that server instead.
  */
 export class RoomBoardAgent extends Context.Service<
   RoomBoardAgent,
@@ -362,18 +361,20 @@ const make = Effect.gen(function* () {
 
   /**
    * One change, checked against the board as this call left it so a refusal says why, then made
-   * as the owner's, marked as this agent's. Returns why the board did not take it, if it did not.
+   * as the owner's, marked as this agent's, where the room's own copy checks it again as it is
+   * then. Returns why the board did not take it, if it did not.
    */
   const apply = Effect.fn("RoomBoardAgent.apply")(function* (
     target: Target,
     change: RoomBoardChange,
   ) {
     const at = DateTime.formatIso(yield* DateTime.now);
-    const checked = applyRoomBoardChange(
-      target.board,
+    const checked = roomBoardAfterChange(
+      { board: target.board },
       roomScope(target.room),
       target.author,
       change,
+      target.agent,
       at,
     );
     if (Result.isFailure(checked)) return checked.failure;
@@ -414,7 +415,9 @@ const make = Effect.gen(function* () {
     const away = yield* elsewhere(caller);
     let view: RoomBoardAgentView;
     if (away !== null) {
-      view = yield* links.readBoard(away.threadId, slides).pipe(Effect.mapError(fromLink));
+      view = yield* links
+        .readBoard(away.threadId, slides, away.request.turnId)
+        .pipe(Effect.mapError(fromLink));
       // A host from before slide pages answers without them.
       if (slides !== undefined && slides.length > 0 && view.pages === undefined) {
         return yield* fail("host_outdated");

@@ -227,8 +227,9 @@ export const boardFor = (
   guestId: GuestId,
   boxId: string,
   slides?: ReadonlyArray<string>,
+  turnId?: string,
 ): Result.Result<RoomBoardAgentView, RoomFailure> =>
-  Result.map(agentTarget(room, guestId, boxId), (target) =>
+  Result.map(agentTarget(room, guestId, boxId, { turnId }), (target) =>
     roomBoardAgentView(target, nameOf(room), slides),
   );
 

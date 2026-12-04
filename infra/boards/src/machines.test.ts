@@ -6,8 +6,11 @@ import {
   GuestId,
   GuestShareId,
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
+  ROOM_BOARD_AGENT_TURNS_MAX,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_MAX_SLIDES,
@@ -16,10 +19,11 @@ import {
   SharedThreadExport,
   ThreadId,
   type GuestTurnRequest,
+  type RoomBoardAgentTurn,
   type RoomBoardChange,
   type RoomBoardNote,
 } from "@t3tools/contracts";
-import { roomBoardUsage } from "@t3tools/shared/roomBoard";
+import { roomBoardAgentKeptLength, roomBoardUsage } from "@t3tools/shared/roomBoard";
 import { roomSlidePageHash } from "@t3tools/shared/roomSlides";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -512,6 +516,9 @@ describe("a person's own machine on a cloud board", () => {
     });
     const xOf = (on: CloudRoom, id: string) => on.board?.notes.find((note) => note.id === id)?.x;
     expect([xOf(deleted.room, "s1"), xOf(deleted.room, "s2")]).toEqual([undefined, 0]);
+    // Read in the same run, its work there is marked as this turn's.
+    const work = Result.getOrThrow(boardFor(deleted.room, ada, "box-ada", [], "box-ada-run"));
+    expect(work.yourWork?.map((one) => [one.turn, one.now])).toEqual([["box-ada-run", true]]);
     // Kept as the board is kept, and read back as a reloaded host reads it.
     const reloaded = roomOfChunks(roomChunks(deleted.room));
     const graces = asAgent(reloaded, grace, "box-grace", { undo: { turn: "box-ada-run" } });
@@ -590,6 +597,49 @@ describe("a cloud board's storage", () => {
         note: comment(`gone-${index}`),
         at: NOW,
       }));
+      // The agent turns it keeps, each at its most, with the deleted slides they keep for undo.
+      const state = { text: wide(ROOM_BOARD_NOTE_MAX_LENGTH), x: 0, y: 0 };
+      const line = (id: string) => ({ id, from: `note:${id}-from`, to: `note:${id}-to` });
+      const deleted = (id: string, length: number) => ({
+        id,
+        note: {
+          id,
+          ...state,
+          kind: "artifact" as const,
+          slide: true as const,
+          artifact: { ...slide, body: head + page(length) },
+        },
+        edges: [line(`${id}-line`)],
+      });
+      // What it keeps is counted as stored, so one slide per turn fills it as many would.
+      const keptLength = (length: number) => JSON.stringify([deleted("deleted-0", length)]).length;
+      const perChar = keptLength(1) - keptLength(0);
+      const length = Math.floor(
+        (ROOM_BOARD_AGENT_KEPT_MAX_LENGTH / ROOM_BOARD_AGENT_TURNS_MAX - keptLength(0)) / perChar,
+      );
+      const agentTurns: Array<RoomBoardAgentTurn> = Array.from(
+        { length: ROOM_BOARD_AGENT_TURNS_MAX },
+        (_, turn) => ({
+          id: `run-${turn}`,
+          boxId: "box",
+          at: NOW,
+          cards: Array.from({ length: ROOM_BOARD_MAX_NOTES * 2 }, (_, card) => ({
+            id: `note-${card}`,
+            before: state,
+            after: state,
+          })),
+          edges: Array.from({ length: ROOM_BOARD_MAX_EDGES }, (_, at) =>
+            line(`drawn-${turn}-${at}`),
+          ),
+          unlinked: Array.from({ length: ROOM_BOARD_MAX_EDGES }, (_, at) =>
+            line(`gone-${turn}-${at}`),
+          ),
+          removed: [deleted(`deleted-${turn}`, length)],
+        }),
+      );
+      const keptAll = roomBoardAgentKeptLength({ positions: {}, notes: [], agentTurns });
+      expect(keptAll).toBeLessThanOrEqual(ROOM_BOARD_AGENT_KEPT_MAX_LENGTH);
+      expect(keptAll).toBeGreaterThan(ROOM_BOARD_AGENT_KEPT_MAX_LENGTH * 0.95);
       const room: CloudRoom = {
         ...twoPeople(),
         board: { positions: {}, notes, removed },
@@ -609,6 +659,14 @@ describe("a cloud board's storage", () => {
         expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
       }
       expect(roomOfChunks(chunks)).toEqual(room);
+      // Agent turns at their most, deleted slides kept included, still fit what one room stores.
+      const withTurns: CloudRoom = { ...room, board: { ...room.board!, agentTurns } };
+      const turnChunks = roomChunks(withTurns);
+      expect(turnChunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS);
+      for (const chunk of turnChunks) {
+        expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
+      }
+      expect(roomOfChunks(turnChunks)).toEqual(withTurns);
       // Every change sends the board to everyone on it, without the bodies of versions replaced.
       const sent = viewFor(room, null).board ?? { notes: [] };
       expect(sent.notes.every((note) => (note.artifact?.previous?.body ?? "") === "")).toBe(true);

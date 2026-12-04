@@ -1676,15 +1676,20 @@ describe("an agent's turn on the board", () => {
     expect(redone.edges).toEqual([{ id: "e1", from: "note:a", to: "card:thread" }]);
     expect(redone.agentTurns?.[0]?.undone).toBeUndefined();
 
-    // A card moved since its redo, and a line someone drew to one it added, stay on undo.
-    const moved = by(by(redone, null, put("pricing", { text: "Pricing", x: 950 })), ana, {
+    // A card moved since its redo leaves the whole turn as it is, on the board it is applied to.
+    const moved = by(redone, null, put("pricing", { text: "Pricing", x: 950 }));
+    expect(applyRoomBoardChange(moved, scope, sam, undo, later)).toEqual(
+      Result.fail(expect.stringContaining("(pricing)")),
+    );
+    // A card it added that someone drew a line to stays on undo, while the rest goes back.
+    const linked = by(redone, ana, {
       type: "edge.put",
       edgeId: "e2",
       from: "note:t",
       to: "note:a",
     });
-    const again = by(moved, sam, undo);
-    expect(noteOf(again, "pricing")?.x).toBe(950);
+    const again = by(linked, sam, undo);
+    expect(noteOf(again, "pricing")?.x).toBe(0);
     expect(noteOf(again, "a")).toBeDefined();
     expect(again.edges?.map((edge) => edge.id)).toEqual(["e2"]);
   });

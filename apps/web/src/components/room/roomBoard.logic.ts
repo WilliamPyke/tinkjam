@@ -50,6 +50,8 @@ import {
   ROOM_BOARD_TASK_SIZE,
   roomArtifactSource,
   roomBoardAgentTurnTorn,
+  type RoomBoardAgentTurnOutcome,
+  type RoomBoardAgentTurnTear,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
   roomBoxIdOfRef,
@@ -4520,17 +4522,50 @@ export function boardAgentTurnToUndo(
 }
 
 /**
- * The cards an agent's turn moved or edited that taking it back (`undone`) or doing it again would
- * leave as they are, because someone changed them since. Going ahead would leave the board half as
- * the agent left it and half as it was, so a turn with any is not taken back at all.
+ * Why taking back (`undone`) or doing again an agent's turn would leave part of it as it is, in a
+ * line, or undefined when it would not. Going ahead would leave the board half as the agent left
+ * it and half as it was, so a turn with any is not taken back at all.
  */
 export function boardAgentTurnTorn(
   board: RoomBoard,
   turn: RoomBoardAgentTurn,
   undone: boolean,
   viewer: GuestId | null,
-): ReadonlyArray<string> {
-  return roomBoardAgentTurnTorn(board, turn, undone, viewer);
+): string | undefined {
+  const torn = roomBoardAgentTurnTorn(board, turn, undone, viewer);
+  const why = (kind: RoomBoardAgentTurnTear) => torn.filter((one) => one.why === kind).length;
+  const changed = why("changed");
+  if (changed > 0) {
+    return `Someone moved or edited ${changed === 1 ? "1 of its cards" : `${changed} of its cards`} since, so the board was left as it is.`;
+  }
+  if (why("no-copy") > 0) {
+    return undone
+      ? "The board kept no earlier copy of a page it wrote, so the board was left as it is."
+      : "Slides and pages it added cannot be added again, so the board was left as it is.";
+  }
+  if (why("no-room") > 0) {
+    return "The board holds as many cards, slides or pages as it can, so the board was left as it is.";
+  }
+  return torn.length === 0
+    ? undefined
+    : "It would leave two slides on one spot or a gap in a deck, so the board was left as it is.";
+}
+
+/** What an undo of an agent's turn did to its lines other than put them back, in a line. */
+export function boardAgentTurnLinesLine(
+  outcome: Pick<RoomBoardAgentTurnOutcome, "unpinned" | "unlined">,
+): string | undefined {
+  const unpinned = outcome.unpinned.length;
+  const unlined = outcome.unlined.length;
+  const parts = [
+    unpinned === 0
+      ? ""
+      : `${counted(unpinned, "line", "lines")} came back without ${unpinned === 1 ? "its pin" : "their pins"}: only the person whose agent ${unpinned === 1 ? "it leads" : "they lead"} to pins cards there.`,
+    unlined === 0
+      ? ""
+      : `${counted(unlined, "line", "lines")} could not be drawn again: ${outcome.unlined[0]?.why ?? ""}`,
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? undefined : parts.join(" ");
 }
 
 const counted = (count: number, one: string, many: string) =>

@@ -465,6 +465,7 @@ export class GuestShareService extends Context.Service<
       roomToken: string,
       boxId: string,
       slides?: ReadonlyArray<string>,
+      turnId?: string,
     ) => Effect.Effect<
       GuestSafe<RoomBoardAgentView>,
       GuestShareAccessError | RoomBoardAgent.RoomBoardAgentError
@@ -2011,9 +2012,10 @@ const make = Effect.gen(function* () {
     token: string,
     boxId: string,
     slides?: ReadonlyArray<string>,
+    turnId?: string,
   ) {
     const { thread, box } = yield* roomGuestBox(token, boxId);
-    const view = yield* boardAgent.read(box, slides);
+    const view = yield* boardAgent.read(turnId === undefined ? box : { ...box, turnId }, slides);
     const { redactor } = yield* redactorFor(thread);
     return redactor.redact(view);
   });

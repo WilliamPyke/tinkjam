@@ -107,6 +107,7 @@ import {
   ROOM_BOARD_ARTIFACTS_FULL,
   roomArtifactSource,
   roomBoardAfterAgentTurn,
+  roomBoardSlideKeptForUndo,
   roomBoardUsage,
   roomBoardNoteOfRef,
   roomBoxCodeWindows,
@@ -234,6 +235,7 @@ import {
   boardEditKey,
   boardGroupMove,
   boardAgentTurnToUndo,
+  boardAgentTurnLinesLine,
   boardAgentTurnTorn,
   boardAgentTurnsSeen,
   boardEntryWithAttached,
@@ -2142,7 +2144,7 @@ export function RoomBoard({
   const hiddenComment = (note: RoomBoardNote) =>
     note.kind === "comment" &&
     ((note.resolved === true && !showResolved && note.id !== openComment) ||
-      (note.anchor !== undefined && !shown.notes.some((slide) => slide.id === note.anchor?.slide)));
+      (note.anchor !== undefined && roomBoardSlideKeptForUndo(shown, note.anchor.slide)));
   const draftNote: RoomBoardNote | null =
     draftComment === null
       ? null
@@ -2664,15 +2666,17 @@ export function RoomBoard({
   const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
     if (onChange === undefined) return false;
     const torn = boardAgentTurnTorn(shown, turn, undone, viewer);
-    if (torn.length > 0) {
+    if (torn !== undefined) {
       toastManager.add({
         type: "info",
         title: undone ? "Did not undo the agent's work" : "Did not redo the agent's work",
-        description: `Someone moved or edited ${torn.length === 1 ? "1 of its cards" : `${torn.length} of its cards`} since, so the board was left as it is.`,
+        description: torn,
       });
       return false;
     }
-    const left = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at).left;
+    const outcome = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at);
+    const left = outcome.left;
+    const lines = boardAgentTurnLinesLine(outcome);
     void queueChange(`agent-turn:${turn.id}`, () =>
       onChange({ type: "agent-turn.undo", turnId: turn.id, undone }),
     );
@@ -2681,6 +2685,13 @@ export function RoomBoard({
         type: "info",
         title: left.length === 1 ? "Left 1 card as it is" : `Left ${left.length} cards as they are`,
         description: "Someone changed them after the agent did.",
+      });
+    }
+    if (lines !== undefined) {
+      toastManager.add({
+        type: "info",
+        title: "Some lines came back differently",
+        description: lines,
       });
     }
     return true;

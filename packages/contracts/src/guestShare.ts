@@ -1058,8 +1058,8 @@ export const ROOM_BOARD_AGENT_TURNS_MAX = 8;
 /** Slides one agent turn deletes at most, each kept in the turn so it can be put back. */
 export const ROOM_BOARD_AGENT_MAX_DELETES = 20;
 /**
- * The characters of deleted slides' pages all of a board's agent turns keep for undo. The board
- * goes to every open page on every change, so the oldest kept pages go first past it.
+ * The characters of deleted slides, pages and lines as stored, that all of a board's agent turns
+ * keep for undo. The board goes to every open page on every change, so a delete past it is refused.
  */
 export const ROOM_BOARD_AGENT_KEPT_MAX_LENGTH = 300_000;
 
@@ -1107,14 +1107,13 @@ export const RoomBoardAgentTurn = Schema.Struct({
   ),
   /**
    * The slides it deleted, whole, with the lines that went with them, so undoing the turn puts
-   * them back. One whose page the board no longer keeps (`ROOM_BOARD_AGENT_KEPT_MAX_LENGTH`) has
-   * no `note` and cannot come back.
+   * them back. A delete the board could not keep here is refused.
    */
   removed: Schema.optional(
     Schema.Array(
       Schema.Struct({
         id: RoomBoardNoteId,
-        note: Schema.optional(RoomBoardNote),
+        note: RoomBoardNote,
         edges: Schema.optional(Schema.Array(RoomBoardEdge)),
       }),
     ).check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_DELETES)),
@@ -1456,7 +1455,8 @@ export const RoomBoardAgentView = Schema.Struct({
   omitted: Schema.optional(Schema.Struct({ cards: Schema.Number, lines: Schema.Number })),
   /**
    * This box's recent turns that changed the board, newest last, for t3_board_undo: what each
-   * did and to which cards. `now` marks this turn's. Absent from an older server.
+   * did and to which cards. `keptFor` is how many more agent turns on the board, any agent's, keep
+   * it to undo (0: the next one ends it). `now` marks this turn's. Absent from an older server.
    */
   yourWork: Schema.optional(
     Schema.Array(
@@ -1465,6 +1465,7 @@ export const RoomBoardAgentView = Schema.Struct({
         at: Schema.String,
         did: Schema.String,
         cards: Schema.Array(Schema.String),
+        keptFor: Schema.optional(Schema.Number),
         undone: Schema.optional(Schema.Literal(true)),
         now: Schema.optional(Schema.Literal(true)),
       }),

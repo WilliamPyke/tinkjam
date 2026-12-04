@@ -42,6 +42,8 @@ import {
   roomArtifactDraft,
   roomArtifactSource,
   roomBoardUsage,
+  roomBoardAgentDeleteUnkept,
+  roomBoardNewlyGiven,
   roomBoardWithAgentChange,
   roomBoardWithBoxRunDone,
   roomBoardWithCardsSent,
@@ -347,6 +349,10 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
 
 export const ROOM_AGENT_UNDO_NOT_YOURS =
   "This is not your work: an agent can undo only what it did itself.";
+export const ROOM_AGENT_TURN_OTHER_BOX =
+  "This turn is another thread box's work: each box's agent records only its own.";
+export const ROOM_AGENT_UNDO_GIVES =
+  "Nothing was undone: putting it back would give a card to another person's agent, and only they attach cards to their agent.";
 
 /**
  * A change to the room's board by a guest (`author`) or the owner (null), and when `agent` is set,
@@ -372,18 +378,34 @@ export function roomBoardAfterChange(
   ) {
     return Result.fail(ROOM_BOX_NOT_YOURS);
   }
+  if (agent === undefined) return applyRoomBoardChange(before, scope, author, change, at);
+  // A box's agent records its work under its own turns only, never another box's.
+  if (before.agentTurns?.some((turn) => turn.id === agent.turnId && turn.boxId !== agent.boxId)) {
+    return Result.fail(ROOM_AGENT_TURN_OTHER_BOX);
+  }
   // An agent takes back only its own box's work, as its own person's: never anyone else's.
-  if (agent !== undefined && change.type === "agent-turn.undo") {
+  if (change.type === "agent-turn.undo") {
     const turn = before.agentTurns?.find((candidate) => candidate.id === change.turnId);
     if (turn !== undefined && (turn.boxId !== agent.boxId || (turn.guestId ?? null) !== author)) {
       return Result.fail(ROOM_AGENT_UNDO_NOT_YOURS);
     }
   }
-  return Result.map(applyRoomBoardChange(before, scope, author, change, at), (changed) =>
-    agent === undefined
-      ? changed
-      : roomBoardWithAgentChange(before, changed, change, agent, at, author),
-  );
+  return Result.flatMap(applyRoomBoardChange(before, scope, author, change, at), (changed) => {
+    const after = roomBoardWithAgentChange(before, changed, change, agent, at, author);
+    // What an agent deletes it can always put back, while the board keeps its turn.
+    const unkept =
+      change.type === "note.remove"
+        ? roomBoardAgentDeleteUnkept(before, after, change.noteId, agent)
+        : undefined;
+    if (unkept !== undefined) return Result.fail(unkept);
+    if (
+      change.type === "agent-turn.undo" &&
+      roomBoardNewlyGiven(before, after, author).length > 0
+    ) {
+      return Result.fail(ROOM_AGENT_UNDO_GIVES);
+    }
+    return Result.succeed(after);
+  });
 }
 
 /**

@@ -1396,7 +1396,13 @@ export class BoardRoom extends DurableObject<Env> {
         const slides = url.searchParams.has("slides")
           ? roomAskSlidesParam(url.searchParams.get("slides"))
           : undefined;
-        const view = boardFor(room, guest.id, boxId, slides);
+        const view = boardFor(
+          room,
+          guest.id,
+          boxId,
+          slides,
+          url.searchParams.get("turn")?.slice(0, 256) || undefined,
+        );
         return Result.isFailure(view)
           ? failureResponse(view.failure)
           : Response.json(view.success, { headers: NO_STORE });

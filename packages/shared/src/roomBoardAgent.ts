@@ -2,6 +2,7 @@ import {
   ROOM_BOARD_AGENT_ARRANGED_CAP,
   ROOM_BOARD_AGENT_MAX_ARRANGED,
   ROOM_BOARD_AGENT_MAX_DELETES,
+  ROOM_BOARD_AGENT_TURNS_MAX,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
@@ -51,8 +52,9 @@ import {
   roomArtifactSource,
   roomBoardAfterAgentTurn,
   roomBoardAgentTurnCards,
-  roomBoardAgentTurnPart,
-  roomBoardAgentTurnTorn,
+  roomBoardAgentTurnSplit,
+  roomBoardNewlyGiven,
+  type RoomBoardAgentTurnTear,
   roomBoardNoteOfRef,
   roomBoardNoteSize,
   roomBoxIdOfRef,
@@ -475,16 +477,27 @@ export function roomBoardAgentView(
     cards: all.length - cards.length,
     lines: Math.max(0, lines.length - ROOM_BOARD_AGENT_VIEW_MAX_LINES),
   };
-  const work = (board.agentTurns ?? [])
-    .filter((turn) => isMine(target, turn))
-    .map((turn) => ({
-      turn: turn.id,
-      at: turn.at,
-      did: turnSummary(turn),
-      cards: roomBoardAgentTurnCards(turn).slice(0, ROOM_BOARD_MAX_NOTES),
-      ...(turn.undone === true ? { undone: true as const } : {}),
-      ...(turn.id === target.turnId ? { now: true as const } : {}),
-    }));
+  const turns = board.agentTurns ?? [];
+  const isBox = (id: string) =>
+    board.notes.some((note) => note.id === id && note.kind === "thread");
+  const work = turns.flatMap((turn, index) =>
+    isMine(target, turn)
+      ? [
+          {
+            turn: turn.id,
+            at: turn.at,
+            did: turnSummary(turn),
+            cards: roomBoardAgentTurnCards(turn)
+              .filter((id) => !isBox(id))
+              .slice(0, ROOM_BOARD_MAX_NOTES),
+            // The board keeps the last turns of every agent on it together.
+            keptFor: ROOM_BOARD_AGENT_TURNS_MAX - turns.length + index,
+            ...(turn.undone === true ? { undone: true as const } : {}),
+            ...(turn.id === target.turnId ? { now: true as const } : {}),
+          },
+        ]
+      : [],
+  );
   const decks = boardDecks(board).flatMap((deck) =>
     deck.sectionId === undefined
       ? []
@@ -1702,11 +1715,22 @@ const UNDO_NEEDS_TURN =
 const UNDO_RECORD_FULL =
   "This turn changed as many cards as the board keeps to undo. Delete this slide in your next turn.";
 
+const ANY_CARD = { hasCard: () => true, hasPerson: () => true };
+
+/** The name of a person other than the agent's whose box `given` names, if any. */
+const givenTo = (
+  target: RoomBoardAgentTarget,
+  given: ReadonlyArray<{ readonly card: string; readonly boxId: string }>,
+) =>
+  someoneElsesBox(
+    target,
+    given.map((one) => one.boxId),
+  );
+
 /**
- * Deletes slides the agent read, from the version it read, closing the gap in their deck. Each
- * delete is kept in the turn's record, slide, page, comments' place and lines, so undoing the turn
- * puts it back. Never a deck's last slide, one someone changed since the read or has open in the
- * slide editor, nor one that goes to another person's agent.
+ * Deletes slides the agent read, from the version it read, closing the gap in their deck; each is
+ * kept whole in the turn's record for undo, or not deleted. Never a deck's last slide, one changed
+ * since the read or open in the slide editor, nor one that would go to another person's agent.
  */
 export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
@@ -1775,6 +1799,24 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
       refuse(UNDO_RECORD_FULL);
       continue;
     }
+    // The deck closed up must not take a card to another person's agent either.
+    const moved = new Map(moves.map((move) => [move.noteId, move]));
+    const closed: RoomBoard = {
+      ...board,
+      notes: board.notes.flatMap((one) => {
+        if (one.id === id) return [];
+        const move = moved.get(one.id);
+        if (move !== undefined) return [{ ...one, x: move.x, y: move.y }];
+        return [one.id === shrink?.sectionId ? { ...one, size: shrink.size } : one];
+      }),
+    };
+    const whose = givenTo(target, roomBoardNewlyGiven(board, closed, target.me));
+    if (whose !== undefined) {
+      refuse(
+        `Closing up its deck would send a card to ${whose}'s agent. Only ${whose} attaches cards to their agent: tell your user instead.`,
+      );
+      continue;
+    }
     const no = yield* ops.apply({ type: "note.remove", noteId: id });
     if (no !== undefined) {
       refuse(no);
@@ -1810,13 +1852,27 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
   return result;
 });
 
-const ANY_CARD = { hasCard: () => true, hasPerson: () => true };
+/** Why an undo or redo of the agent's own turn was not made, for the agent. */
+function tearReason(why: RoomBoardAgentTurnTear, redo: boolean): string {
+  const nothing = redo ? "nothing was done again" : "nothing was undone";
+  switch (why) {
+    case "changed":
+      return `Someone changed this since, so ${nothing}: their change stays. ${redo ? "Tell your user." : "Undo the rest with `cards`, or tell your user."}`;
+    case "no-copy":
+      return redo
+        ? `Its page is not kept, so ${nothing}: a redo cannot add a slide or page again. Write it again with t3_board_slides if your user asks.`
+        : `The board kept no earlier copy of this page, so ${nothing}. Undo the rest with \`cards\`, or tell your user.`;
+    case "no-room":
+      return `The board has no room to bring this back (it holds as many cards, slides or pages as it can), so ${nothing}. Tell your user.`;
+    case "deck":
+      return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}: a slide was added or moved there since, or \`cards\` leaves out slides that moved with it. Name those too, or tell your user.`;
+  }
+}
 
 /**
- * Takes back, or with `redo` does again, one of this agent's own turns on the board, through the
- * same record and change a person's Undo of agent work uses: whole, or only the cards `cards`
- * names. Never another box's or another person's work, and never over a person's later change:
- * a turn with a card someone changed since is left whole, saying which.
+ * Takes back, or with `redo` does again, one of this agent's own turns, through the record a
+ * person's Undo uses: whole, or only the cards `cards` names. Never another's work, never half,
+ * never giving a card to another person's agent; the host checks the same again on its board.
  */
 export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
@@ -1840,7 +1896,7 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
     return refusal(
       input.turn ?? "turn",
       input.turn !== undefined
-        ? "The board no longer keeps this work to undo. Read the board for `yourWork`."
+        ? "The board no longer keeps this work to undo: it keeps the last few agent turns of everyone on it. Read the board for `yourWork`."
         : redo
           ? "You have no undone work on this board to do again."
           : "You have no work on this board left to undo.",
@@ -1850,6 +1906,8 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
   if ((turn.undone === true) !== redo) {
     return refusal(turn.id, redo ? "This work is not undone." : "This work is already undone.");
   }
+  const isBox = (id: string) =>
+    target.board.notes.some((note) => note.id === id && note.kind === "thread");
   const touched = new Set(roomBoardAgentTurnCards(turn));
   const named = input.cards === undefined ? undefined : new Set(input.cards);
   const refused: Array<{ readonly card: string; readonly reason: string }> = [];
@@ -1858,31 +1916,28 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
   }
   const picked = named === undefined ? undefined : [...named].filter((id) => touched.has(id));
   if (picked !== undefined && picked.length === 0) return { done: [], refused };
-  const part =
-    picked === undefined ? turn : roomBoardAgentTurnPart(turn, (id) => picked.includes(id));
-  const torn = roomBoardAgentTurnTorn(target.board, part, !redo, target.me);
-  if (torn.length > 0) {
-    const reason =
-      "Someone changed this since, so nothing was undone: their change stays. Undo the rest with `cards`, or tell your user.";
-    return { done: [], refused: [...refused, ...torn.map((card) => ({ card, reason }))] };
-  }
+  const part = picked === undefined ? turn : roomBoardAgentTurnSplit(turn, new Set(picked)).part;
   const after = roomBoardAfterAgentTurn(target.board, ANY_CARD, part, !redo, target.me, turn.at);
-  const left = after.left;
-  // Never by an undo either: a card put back where it would go to another person's agent.
-  const goesTo = (board: RoomBoard, id: string) =>
-    someoneElsesBox({ ...target, board }, boxesReachedFrom(board, roomBoardNoteRef(id)));
-  const given = roomBoardAgentTurnCards(part).flatMap((card) => {
-    const whose = goesTo(after.board, card);
-    return whose === undefined || goesTo(target.board, card) !== undefined ? [] : [{ card, whose }];
-  });
-  if (given.length > 0) {
+  if (after.torn.length > 0) {
     return {
       done: [],
       refused: [
         ...refused,
-        ...given.map(({ card, whose }) => ({
+        ...after.torn.map(({ id, why }) => ({ card: id, reason: tearReason(why, redo) })),
+      ],
+    };
+  }
+  // Never by an undo either: a card put back where it would go to another person's agent.
+  const given = roomBoardNewlyGiven(target.board, after.board, target.me);
+  const whose = givenTo(target, given);
+  if (whose !== undefined) {
+    return {
+      done: [],
+      refused: [
+        ...refused,
+        ...[...new Set(given.map((one) => one.card))].map((card) => ({
           card,
-          reason: `Putting this back would give it to ${whose}'s agent, so nothing was undone. Only ${whose} attaches cards to their agent: undo the rest with \`cards\`, or tell your user.`,
+          reason: `Putting this back would give it to ${whose}'s agent, so nothing was ${redo ? "done again" : "undone"}. Only ${whose} attaches cards to their agent: undo the rest with \`cards\`, or tell your user.`,
         })),
       ],
     };
@@ -1894,15 +1949,23 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
     ...(picked === undefined ? {} : { cards: picked }),
   });
   if (no !== undefined) return { done: [], refused: [...refused, { card: turn.id, reason: no }] };
-  const stayed = new Set(left);
+  const stayed = new Set(after.left);
   const result: RoomBoardAgentResult = {
-    done: roomBoardAgentTurnCards(part).filter((id) => !stayed.has(id)),
+    done: (picked ?? roomBoardAgentTurnCards(part)).filter((id) => !stayed.has(id) && !isBox(id)),
     refused: [
       ...refused,
-      ...left.map((card) => ({
+      ...after.left.map((card) => ({
         card,
         reason:
-          "Left as it is: someone changed it since, or the board has no room or no copy to bring it back.",
+          "Left on the board: someone took up this card you added since, so it is theirs too.",
+      })),
+      ...after.unpinned.map((edge) => ({
+        card: idOfRef(edge.from),
+        reason: `Its line to ${idOfRef(edge.to)} is back, but not pinned: it leads to another person's agent, and only they pin cards there.`,
+      })),
+      ...after.unlined.map(({ edge, why }) => ({
+        card: idOfRef(edge.from),
+        reason: `Its line to ${idOfRef(edge.to)} was not put back: ${why}`,
       })),
     ],
   };
