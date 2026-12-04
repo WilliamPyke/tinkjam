@@ -1874,6 +1874,8 @@ function tearReason(why: RoomBoardAgentTurnTear, redo: boolean): string {
       return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}. Tell your user.`;
     case "theirs":
       return `This now goes to another person's agent, and an agent never changes or deletes such a card, so ${nothing}. Tell your user.`;
+    case "line":
+      return `This line now goes to another person's agent, and only that person removes it, so ${nothing}. Tell your user.`;
     case "last":
       return `This is now its deck's last slide, and a deck keeps at least one, so ${nothing}. Tell your user.`;
   }

@@ -479,6 +479,16 @@ describe("a person's own machine on a cloud board", () => {
       });
       room = change(room, by, { type: "artifact.write", noteId: id, body: page(id) });
     }
+    room = change(room, grace, {
+      type: "note.put",
+      noteId: "c1",
+      text: "Grace: the margin figure is confidential",
+      x: 100,
+      y: 650,
+      kind: "comment",
+      anchor: { slide: "s1", x: 100, y: 100 },
+    });
+    room = change(room, ada, { type: "note.put", noteId: "an", text: "Ada's note", x: 50, y: 50 });
     const read = Result.getOrThrow(boardFor(room, ada, "box-ada", ["s1", "s2", "s3"]));
     const version = (id: string) => read.pages?.find((one) => one.id === id)?.version ?? "";
     const asAgent = (
@@ -532,6 +542,38 @@ describe("a person's own machine on a cloud board", () => {
     expect(undone.result.refused).toEqual([]);
     const back = undone.room.board?.notes.find((note) => note.id === "s1");
     expect([back?.x, back?.artifact?.body, xOf(undone.room, "s2")]).toEqual([0, page("s1"), 520]);
+    // Grace's comment on s1 reaches no agent until someone sends it, while s1 can come back and
+    // once it cannot: not Ada's agent, not Grace's own.
+    const unsent = (on: CloudRoom) => {
+      for (const [by, boxId] of [
+        [ada, "box-ada"],
+        [grace, "box-grace"],
+      ] as const) {
+        const view = JSON.stringify(Result.getOrThrow(boardFor(on, by, boxId)));
+        expect(view).not.toContain("margin figure");
+        expect(view).not.toContain('"c1"');
+      }
+    };
+    unsent(deleted.room);
+    let later = deleted.room;
+    for (let index = 0; index < 8; index++) {
+      later = Result.getOrThrow(
+        changeBoardAsAgent(
+          later,
+          ada,
+          {
+            boxId: "box-ada",
+            turnId: `later-${index}`,
+            change: { arrange: { ops: [{ do: "move", card: "an", x: 60 + index, y: 50 }] } },
+          },
+          NOW,
+          () => "unused",
+        ),
+      ).room;
+    }
+    expect(later.board?.agentTurns?.some((turn) => turn.id === "box-ada-run")).toBe(false);
+    expect(later.board?.notes.find((note) => note.id === "c1")?.anchor?.slide).toBe("s1");
+    unsent(later);
   });
 
   it("undoes and redoes a box's agent laying out a deck, for its person and the agent", () => {

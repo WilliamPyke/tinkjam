@@ -2146,6 +2146,10 @@ export function RoomBoard({
     note.kind === "comment" &&
     ((note.resolved === true && !showResolved && note.id !== openComment) ||
       (note.anchor !== undefined && roomBoardSlideKeptForUndo(shown, note.anchor.slide)));
+  // A pin on a slide follows the slide. One whose slide can no longer come back is moved by hand.
+  const shownIds = new Set(shown.notes.map((note) => note.id));
+  const pinFree = (note: RoomBoardNote) =>
+    note.anchor === undefined || !shownIds.has(note.anchor.slide);
   const draftNote: RoomBoardNote | null =
     draftComment === null
       ? null
@@ -9029,7 +9033,7 @@ export function RoomBoard({
                           <PinLinkHandle from={noteRef(note.id)} link={link} />
                         )
                       }
-                      movable={canEdit && note !== draftNote && note.anchor === undefined}
+                      movable={canEdit && note !== draftNote && pinFree(note)}
                       onDrag={dragPin}
                       onDrop={dropPin}
                       onToggle={togglePin}

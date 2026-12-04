@@ -1,8 +1,9 @@
 import {
   GuestId,
   ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
+  ROOM_BOARD_MAX_COORDINATE,
+  RoomBoard,
   RoomBoardAgentArrangeInput,
-  type RoomBoard,
   type RoomBoardAgentArrangeOp,
   type RoomBoardAgentSlidesInput,
   type RoomBoardChange,
@@ -30,6 +31,7 @@ import {
   roomBoardNoteSize,
   roomBoardSlideKeptForUndo,
   roomBoardWithAgentChange,
+  roomBoxesReachedFrom,
 } from "./roomBoard.ts";
 import {
   roomBoardAgentArrange,
@@ -42,6 +44,7 @@ import {
 } from "./roomBoardAgent.ts";
 import { boardSectionDeck } from "./roomSlides.ts";
 
+const isRoomBoard = Schema.is(RoomBoard);
 const sam = GuestId.make("guest:sam");
 const bob = GuestId.make("guest:bob");
 const AT = "2026-11-19T10:00:00.000Z";
@@ -803,6 +806,13 @@ describe("an agent deleting slides and undoing its own work", () => {
       expect(noteOf(target, "s1")).toBeUndefined();
       expect(at(target.board, "s3")?.slice(0, 2)).toEqual([8_544, 120]);
       expect(at(target.board, "s2")?.slice(0, 2)).toEqual([30_000, 30_000]);
+      // Still a slide here once a person writes it as a plain page.
+      person({ type: "artifact.write", noteId: "s3", body: "<p>plain page now</p>" });
+      const plain = yield* roomBoardAgentUndo(target, ops, { cards: ["s3"] });
+      expect(plain.refused).toEqual([
+        { card: "s3", reason: expect.stringContaining("only with the whole turn") },
+      ]);
+      expect(at(target.board, "s3")?.slice(0, 2)).toEqual([8_544, 120]);
     }),
   );
 
@@ -844,6 +854,70 @@ describe("an agent deleting slides and undoing its own work", () => {
       expect(target.board.edges?.some((edge) => edge.id === "e3")).toBe(false);
     }),
   );
+
+  it.effect("never removes a line again once it goes to another person's agent", () =>
+    Effect.gen(function* () {
+      const { target, ops, person } = agentOn(DELETABLE, LINED);
+      yield* roomBoardAgentUpdate(target, ops, { changes: [{ id: "s1", removeLineTo: "a" }] });
+      yield* roomBoardAgentUndo(target, ops, {});
+      person({ type: "edge.put", edgeId: "e4", from: "note:a", to: "note:box:sam" }, sam);
+      const fresh = agentOn(target.board.notes, target.board.edges, undefined, "run:2");
+      const freshly = yield* roomBoardAgentUpdate(fresh.target, fresh.ops, {
+        changes: [{ id: "s1", removeLineTo: "a" }],
+      });
+      expect(freshly.refused[0]?.reason).toContain("Sam's agent");
+      const redone = yield* roomBoardAgentUndo(target, ops, { redo: true });
+      expect(redone).toEqual({
+        done: [],
+        refused: [{ card: "s1", reason: expect.stringContaining("only that person removes it") }],
+      });
+      const byOwner = applyRoomBoardChange(
+        target.board,
+        scope,
+        null,
+        { type: "agent-turn.undo", turnId: "run:1", undone: false },
+        AT,
+      );
+      assert(Result.isFailure(byOwner));
+      expect(byOwner.failure).toContain("a line that now goes to someone else's agent");
+      expect(target.board.edges?.some((edge) => edge.id === "e3")).toBe(true);
+    }),
+  );
+
+  it("never does a turn again into another person's agent once its box is gone", () => {
+    // Sam's agent's edit of b, undone; b now goes to the owner's agent, and Sam's box is gone.
+    const board: RoomBoard = {
+      positions: {},
+      notes: NOTES.filter((note) => note.id !== "box:sam"),
+      edges: [{ id: "eb", from: "note:b", to: "note:box:me" }],
+      agentTurns: [
+        {
+          id: "run:sam",
+          boxId: "box:sam",
+          guestId: sam,
+          askedBy: sam,
+          at: AT,
+          undone: true,
+          cards: [
+            {
+              id: "b",
+              before: { text: "B", x: 500, y: 300 },
+              after: { text: "B, by Sam's agent", x: 500, y: 300 },
+            },
+          ],
+        },
+      ],
+    };
+    const redone = applyRoomBoardChange(
+      board,
+      scope,
+      sam,
+      { type: "agent-turn.undo", turnId: "run:sam", undone: false },
+      AT,
+    );
+    assert(Result.isFailure(redone));
+    expect(redone.failure).toContain("someone else's agent");
+  });
 
   it.effect("never undoes a person's or another agent's work", () =>
     Effect.gen(function* () {
@@ -1209,6 +1283,19 @@ describe("an agent deleting slides and undoing its own work", () => {
       yield* roomBoardAgentDeleteSlides(target, ops, {
         slides: [{ id: "s1", version: versionOf(target, "s1") }],
       });
+      // A comment on a slide reaches no agent until someone sends it, before s1 goes for good
+      // and after: not the owner's agent, not Sam's, in no card, line, summary or work of theirs.
+      const keptOut = () => {
+        for (const reader of [target, { ...target, boxId: "box:sam", me: sam }]) {
+          const read = JSON.stringify(roomBoardAgentView(reader, () => undefined));
+          expect(read).not.toContain("Tighten this");
+          expect(read).not.toContain("Sam: cut this");
+          expect(read).not.toMatch(/"c[12]"/);
+        }
+        // Its own line still takes Sam's comment only to Sam's box, for Sam to send.
+        expect([...roomBoxesReachedFrom(target.board, "note:c2")]).toEqual(["box:sam"]);
+      };
+      keptOut();
       const keptFor = () => roomBoardAgentView(target, () => undefined).yourWork?.[0]?.keptFor;
       expect(keptFor()).toBe(7);
       // Its comment c1 waits off the board while s1 can come back.
@@ -1238,7 +1325,8 @@ describe("an agent deleting slides and undoing its own work", () => {
       for (const id of ["c1", "c2"]) {
         const comment = noteOf(target, id);
         assert(comment !== undefined, id);
-        expect(comment.anchor).toBeUndefined();
+        // Still naming s1, so it stays out of agents' reads, drawn where it now is.
+        expect(comment.anchor?.slide).toBe("s1");
         const size = roomBoardNoteSize(comment);
         const onASlide = slides.some(
           (slide) =>
@@ -1251,8 +1339,46 @@ describe("an agent deleting slides and undoing its own work", () => {
       }
       expect(noteOf(target, "c1")?.y).toBe(120);
       expect(target.board.edges).toContainEqual(samsLine);
+      keptOut();
       const late = yield* roomBoardAgentUndo(target, ops, {});
       expect(late.refused[0]?.reason).toContain("no work on this board left to undo");
+    }),
+  );
+
+  it.effect("keeps a gone slide's comment inside the board's limits", () =>
+    Effect.gen(function* () {
+      // The deck at the board's left edge: its comment has no room left of where s1 was.
+      const shift = -ROOM_BOARD_MAX_COORDINATE + 10 - 8_000;
+      const inDeck = new Set(["d", "s1", "s2", "s3", "c1"]);
+      const { target, ops } = agentOn(
+        DELETABLE.map((note) =>
+          inDeck.has(note.id)
+            ? {
+                ...note,
+                x: note.x + shift,
+                ...(note.anchor === undefined ? {} : { anchor: { slide: "s1", x: 400, y: 300 } }),
+              }
+            : note,
+        ),
+        LINED,
+      );
+      yield* roomBoardAgentDeleteSlides(target, ops, {
+        slides: [{ id: "s1", version: versionOf(target, "s1") }],
+      });
+      for (let index = 0; index < 8; index++) {
+        const after = roomBoardAfterChange(
+          { board: target.board },
+          scope,
+          sam,
+          { type: "note.put", noteId: "b", text: "B", x: 600 + index, y: 300 },
+          { boxId: "box:sam", turnId: `run:sam${index}`, askedBy: sam },
+          AT,
+        );
+        assert(Result.isSuccess(after));
+        target.board = after.success;
+      }
+      expect(noteOf(target, "c1")?.x).toBe(-ROOM_BOARD_MAX_COORDINATE);
+      expect(isRoomBoard(target.board)).toBe(true);
     }),
   );
 
@@ -1485,6 +1611,15 @@ describe("an agent deleting slides and undoing its own work", () => {
       expect(noteOnly).toEqual({ done: ["a"], refused: [] });
       expect(noteOf(mixed.target, "a")?.text).toBe("A");
       expect(placed(mixed.target.board)).toEqual(mixedLaid);
+      expect(
+        applyRoomBoardChange(
+          mixed.target.board,
+          scope,
+          null,
+          { type: "agent-turn.undo", turnId: "run:1", undone: true, cards: ["nope"] },
+          AT,
+        ),
+      ).toEqual(Result.fail("This turn did not change any of these cards."));
     }),
   );
 

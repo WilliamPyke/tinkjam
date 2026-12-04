@@ -301,8 +301,8 @@ added or deleted come back only with the whole turn. If someone changed one of t
 or a slide can't come back where it was, it undoes nothing and tells you which, so their change
 stays. The board keeps the last 8 turns of all its agents together, so older work can no longer be
 undone, and a slide deleted in a turn it no longer keeps goes for good. Its comments stay on the
-board, beside where it was. Redo can't add slides back, so it is not offered for a turn that added
-some.
+board, beside where it was, and still reach an agent only when someone sends them. Redo can't add
+slides back, so it is not offered for a turn that added some.
 
 ### See every agent at once
 

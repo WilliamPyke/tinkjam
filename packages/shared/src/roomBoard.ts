@@ -6,6 +6,7 @@ import {
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
+  ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_PULL_REQUESTS,
@@ -717,9 +718,9 @@ export function roomBoardWithAgentChange(
 
 /**
  * The board keeping its last agent turns of `turns`. A slide deleted in a turn that goes can no
- * longer come back. Its comments, often other people's, are never deleted for it: each stays with
- * its lines, no longer on a slide, left of where the slide was and clear of every slide, so none
- * reads as being about the slide that took its place.
+ * longer come back. Its comments stay with their lines, left of it and clear of every slide, and
+ * keep their pin naming it: like any comment on a slide, they reach no agent until someone sends
+ * them.
  */
 function withAgentTurnsKept(board: RoomBoard, turns: ReadonlyArray<RoomBoardAgentTurn>): RoomBoard {
   const kept = turns.slice(-ROOM_BOARD_AGENT_TURNS_MAX);
@@ -742,8 +743,7 @@ function withAgentTurnsKept(board: RoomBoard, turns: ReadonlyArray<RoomBoardAgen
   const notes = board.notes.map((note) => {
     const slide = slideOf(note);
     if (slide === undefined) return note;
-    const { anchor: _anchor, ...comment } = note;
-    const size = roomBoardNoteSize(comment);
+    const size = roomBoardNoteSize(note);
     let x = slide.x - size.w - 24;
     for (;;) {
       const inWay = clear.find(
@@ -756,7 +756,10 @@ function withAgentTurnsKept(board: RoomBoard, turns: ReadonlyArray<RoomBoardAgen
       if (inWay === undefined) break;
       x = inWay.x - size.w - 24;
     }
-    const moved = { ...comment, x, y: slide.y };
+    // Inside the board's limits, or the board no longer loads.
+    const limit = (at: number, span: number) =>
+      Math.min(ROOM_BOARD_MAX_COORDINATE - span, Math.max(-ROOM_BOARD_MAX_COORDINATE, at));
+    const moved = { ...note, x: limit(x, size.w), y: limit(slide.y, size.h) };
     clear.push(moved);
     return moved;
   });
@@ -898,6 +901,7 @@ export type RoomBoardAgentTurnTear =
   | "no-keep"
   | "deck"
   | "theirs"
+  | "line"
   | "last";
 
 /** What taking back (`undone`) or doing again an agent's turn does to the board. */
@@ -1087,12 +1091,18 @@ const keptLengthOf = (turns: ReadonlyArray<RoomBoardAgentTurn>): number =>
     0,
   );
 
+/** Whose agent made a turn: its box's person, or the turn's own once the box is gone. */
+const turnPerson = (board: RoomBoard, turn: RoomBoardAgentTurn) =>
+  board.notes.some((note) => note.id === turn.boxId)
+    ? roomBoxPerson(board, turn.boxId)
+    : (turn.guestId ?? null);
+
 /**
  * Whether a card, or the page it shows, goes to the agent of someone other than the person of the
  * turn's box: an agent never changes or deletes such a card, so doing its turn again does not.
  */
 const goesToOthers = (board: RoomBoard, turn: RoomBoardAgentTurn, id: string) => {
-  const person = roomBoxPerson(board, turn.boxId);
+  const person = turnPerson(board, turn);
   const source = roomArtifactSource(board, id);
   return [id, ...(source === undefined ? [] : [source.id])].some((one) =>
     [...roomBoxesReachedFrom(board, roomBoardNoteRef(one))].some(
@@ -1289,6 +1299,19 @@ export function roomBoardAfterAgentTurn(
       tear(first.id, "no-keep");
     }
     const unlinked = new Set((turn.unlinked ?? []).map((edge) => edge.id));
+    // As removing it afresh: never a line that now goes to another person's agent.
+    const person = turnPerson(next, turn);
+    for (const edge of next.edges ?? []) {
+      if (!unlinked.has(edge.id)) continue;
+      const boxes = [
+        roomBoxIdOfRef(next, edge.from),
+        roomBoxIdOfRef(next, edge.to),
+        ...roomBoxesReachedFrom(next, edge.to),
+      ];
+      if (boxes.some((boxId) => boxId !== undefined && roomBoxPerson(next, boxId) !== person)) {
+        tear(idOfRef(edge.from), "line");
+      }
+    }
     next = roomBoardWithEdges(next, (edge) => !unlinked.has(edge.id));
     for (const page of turn.pages ?? []) {
       const note = roomArtifactSource(next, page.id);
@@ -1368,6 +1391,9 @@ export function roomBoardAgentTurnTornLine(
   if (count("theirs") > 0) {
     return "It would change or delete a card that now goes to someone else's agent, which an agent never does. Change it by hand if you mean to. The board was left as it is.";
   }
+  if (count("line") > 0) {
+    return "It would remove a line that now goes to someone else's agent, which only they remove. The board was left as it is.";
+  }
   if (count("last") > 0) {
     return "It would delete the last slide of a deck, which an agent never does. The board was left as it is.";
   }
@@ -1393,7 +1419,8 @@ export function roomBoardAgentTurnDeck(
       step.after.section === true ||
       (note === undefined
         ? step.after.kind === "artifact"
-        : note.section === true || isSlideCard(board, note));
+        : // Added as a slide, it stays one here whatever its page says now.
+          note.section === true || note.slide === true || isSlideCard(board, note));
     return (
       inDeck &&
       (step.before === undefined ||
@@ -1975,6 +2002,9 @@ export function applyRoomBoardChange(
           return Result.fail(ROOM_AGENT_UNDO_DECK_WHOLE);
         }
         const { part, rest } = roomBoardAgentTurnSplit(turn, named);
+        if (roomBoardAgentTurnCards(part).length === 0) {
+          return Result.fail("This turn did not change any of these cards.");
+        }
         const outcome = roomBoardAfterAgentTurn(board, scope, part, true, author, at);
         const why = torn(outcome);
         if (why !== undefined) return Result.fail(why);
