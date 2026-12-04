@@ -25,7 +25,9 @@ import {
   applyRoomBoardChange,
   roomBoardAfterAgentTurn,
   roomBoardAgentKeptLength,
+  roomBoardAgentTurnCards,
   roomBoardAgentTurnRedoable,
+  roomBoardNoteSize,
   roomBoardSlideKeptForUndo,
   roomBoardWithAgentChange,
 } from "./roomBoard.ts";
@@ -611,6 +613,15 @@ describe("roomBoardAgentSlides", () => {
   );
 });
 
+/** Every subset of `items` but the empty one and all of them. */
+const properSubsets = <T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> => {
+  const subsets: Array<ReadonlyArray<T>> = [];
+  for (let mask = 1; mask < 2 ** items.length - 1; mask++) {
+    subsets.push(items.filter((_, index) => Math.floor(mask / 2 ** index) % 2 === 1));
+  }
+  return subsets;
+};
+
 /** An agent of `boxId` working on a board through the change path every host takes. */
 function agentOn(
   notes: ReadonlyArray<RoomBoardNote>,
@@ -781,16 +792,17 @@ describe("an agent deleting slides and undoing its own work", () => {
       ]);
       expect(noteOf(target, "s1")).toBeUndefined();
       expect(at(target.board, "s2")?.slice(0, 2)).toEqual([30_000, 30_000]);
-      // The rest it can take back by name; the person's move stays.
+      // Slides it moved or deleted never come back by name: some alone would stack or part them.
       const part = yield* roomBoardAgentUndo(target, ops, { cards: ["s1", "s3", "nope"] });
+      expect(part.done).toEqual([]);
       expect(part.refused).toEqual([
         { card: "nope", reason: "This turn did not change this card." },
+        { card: "s1", reason: expect.stringContaining("only with the whole turn") },
+        { card: "s3", reason: expect.stringContaining("only with the whole turn") },
       ]);
-      expect([...part.done].toSorted()).toEqual(["s1", "s3"]);
-      expect(at(target.board, "s1")?.slice(0, 2)).toEqual([8_040, 120]);
-      expect(at(target.board, "s3")?.slice(0, 2)).toEqual([9_048, 120]);
+      expect(noteOf(target, "s1")).toBeUndefined();
+      expect(at(target.board, "s3")?.slice(0, 2)).toEqual([8_544, 120]);
       expect(at(target.board, "s2")?.slice(0, 2)).toEqual([30_000, 30_000]);
-      expect(roomBoardAgentView(target, () => undefined).yourWork?.[0]?.cards).toEqual(["s2"]);
     }),
   );
 
@@ -1023,11 +1035,11 @@ describe("an agent deleting slides and undoing its own work", () => {
       expect(undone.refused).toEqual([deckReason, { ...deckReason, card: "s4" }]);
       expect(spots(added.target)).toEqual(before);
 
-      // Undoing only the slides that closed the gap would leave s1's place empty: name s1 too.
+      // Undoing only the slides that closed the gap would leave s1's place empty.
       const part = yield* deleteOne();
       const closed = yield* roomBoardAgentUndo(part.target, part.ops, { cards: ["s2", "s3"] });
       expect(closed.done).toEqual([]);
-      expect(closed.refused.map((one) => one.card)).toEqual(["s2", "s1"]);
+      expect(closed.refused.map((one) => one.card)).toEqual(["s2", "s3"]);
       expect(spots(part.target)).toEqual([
         ["s2", 8_040],
         ["s3", 8_544],
@@ -1098,6 +1110,49 @@ describe("an agent deleting slides and undoing its own work", () => {
           ),
         ),
       ).toBe(true);
+
+      // Its own turn stacked s1 on s2: the redo is refused, and the reason blames nobody.
+      const stack = agentOn(DELETABLE, LINED);
+      yield* roomBoardAgentArrange(stack.target, stack.ops, {
+        ops: [{ do: "move", card: "s1", x: 8_544, y: 120 }],
+      });
+      expect((yield* roomBoardAgentUndo(stack.target, stack.ops, {})).refused).toEqual([]);
+      const restack = yield* roomBoardAgentUndo(stack.target, stack.ops, { redo: true });
+      expect(restack.refused.map((one) => one.reason)).toEqual([
+        "This would leave two slides on one spot or an empty place in its deck, so nothing was done again. Tell your user.",
+        "This would leave two slides on one spot or an empty place in its deck, so nothing was done again. Tell your user.",
+      ]);
+      const byPerson = applyRoomBoardChange(
+        stack.target.board,
+        scope,
+        null,
+        { type: "agent-turn.undo", turnId: "run:1", undone: false },
+        AT,
+      );
+      expect(byPerson).toEqual(
+        Result.fail(
+          "It would leave two slides on one spot or a gap in a deck, so the board was left as it is.",
+        ),
+      );
+
+      // A loose slide it added comes away though another loose slide sits lower, far off.
+      const looseAdd = agentOn(DELETABLE, LINED);
+      const far = { ...slideNote("far", 20_000, "Far"), y: 9_000, guestId: sam };
+      looseAdd.target.board = { ...looseAdd.target.board, notes: [...DELETABLE, far] };
+      expect(
+        yield* looseAdd.ops.apply({
+          type: "note.put",
+          noteId: "n",
+          text: "",
+          x: 1_200,
+          y: 6_000,
+          kind: "artifact",
+          slide: true,
+        }),
+      ).toBeUndefined();
+      yield* looseAdd.ops.apply({ type: "artifact.write", noteId: "n", body: page("New") });
+      expect((yield* roomBoardAgentUndo(looseAdd.target, looseAdd.ops, {})).refused).toEqual([]);
+      expect(noteOf(looseAdd.target, "n")).toBeUndefined();
     }),
   );
 
@@ -1133,9 +1188,24 @@ describe("an agent deleting slides and undoing its own work", () => {
     expect(sent).toEqual(Result.fail(ROOM_AGENT_TURN_OTHER_BOX));
   });
 
-  it.effect("says how long a delete stays undoable, and its comments go once it is not", () =>
+  it.effect("says how long a delete stays undoable, and its comments stay once it is not", () =>
     Effect.gen(function* () {
-      const { target, ops } = agentOn(DELETABLE, LINED);
+      const samsComment: RoomBoardNote = {
+        id: "c2",
+        text: "Sam: cut this",
+        x: 8_300,
+        y: 200,
+        kind: "comment",
+        guestId: sam,
+        anchor: { slide: "s1", x: 0.5, y: 0.5 },
+      };
+      const samsLine: RoomBoardEdge = {
+        id: "e9",
+        from: "note:c2",
+        to: "note:box:sam",
+        guestId: sam,
+      };
+      const { target, ops } = agentOn([...DELETABLE, samsComment], [...LINED, samsLine]);
       yield* roomBoardAgentDeleteSlides(target, ops, {
         slides: [{ id: "s1", version: versionOf(target, "s1") }],
       });
@@ -1162,10 +1232,91 @@ describe("an agent deleting slides and undoing its own work", () => {
       samsTurn(7);
       expect(roomBoardAgentView(target, () => undefined).yourWork).toBeUndefined();
       expect(roomBoardSlideKeptForUndo(target.board, "s1")).toBe(false);
-      // s1 can no longer come back, so its comment goes with it, as for a person's delete.
-      expect(noteOf(target, "c1")).toBeUndefined();
+      // s1 can no longer come back. Its comments stay, with their lines, on no slide: not on s2,
+      // which took s1's place.
+      const slides = target.board.notes.filter((note) => note.kind === "artifact");
+      for (const id of ["c1", "c2"]) {
+        const comment = noteOf(target, id);
+        assert(comment !== undefined, id);
+        expect(comment.anchor).toBeUndefined();
+        const size = roomBoardNoteSize(comment);
+        const onASlide = slides.some(
+          (slide) =>
+            comment.x < slide.x + roomBoardNoteSize(slide).w &&
+            slide.x < comment.x + size.w &&
+            comment.y < slide.y + roomBoardNoteSize(slide).h &&
+            slide.y < comment.y + size.h,
+        );
+        expect(onASlide, id).toBe(false);
+      }
+      expect(noteOf(target, "c1")?.y).toBe(120);
+      expect(target.board.edges).toContainEqual(samsLine);
       const late = yield* roomBoardAgentUndo(target, ops, {});
       expect(late.refused[0]?.reason).toContain("no work on this board left to undo");
+    }),
+  );
+
+  it.effect("does a delete again only where a fresh delete would be made now", () =>
+    Effect.gen(function* () {
+      const undoneDelete = Effect.fnUntraced(function* (editing?: (id: string) => boolean) {
+        const agent = agentOn(DELETABLE, LINED, editing);
+        yield* roomBoardAgentDeleteSlides(agent.target, agent.ops, {
+          slides: [{ id: "s1", version: versionOf(agent.target, "s1") }],
+        });
+        expect((yield* roomBoardAgentUndo(agent.target, agent.ops, {})).refused).toEqual([]);
+        return agent;
+      });
+      const personRedo = (board: RoomBoard) =>
+        applyRoomBoardChange(
+          board,
+          scope,
+          null,
+          { type: "agent-turn.undo", turnId: "run:1", undone: false },
+          AT,
+        );
+
+      // Sam lines s1 to his agent since: a fresh delete is refused, and so is the redo.
+      const linked = yield* undoneDelete();
+      linked.person({ type: "edge.put", edgeId: "es", from: "note:s1", to: "note:box:sam" }, sam);
+      const fresh = agentOn(
+        linked.target.board.notes,
+        linked.target.board.edges,
+        undefined,
+        "run:2",
+      );
+      const freshly = yield* roomBoardAgentDeleteSlides(fresh.target, fresh.ops, {
+        slides: [{ id: "s1", version: versionOf(fresh.target, "s1") }],
+      });
+      expect(freshly.refused[0]?.reason).toContain("Sam's agent");
+      const redone = yield* roomBoardAgentUndo(linked.target, linked.ops, { redo: true });
+      expect(redone).toEqual({
+        done: [],
+        refused: [{ card: "s1", reason: expect.stringContaining("another person's agent") }],
+      });
+      expect(noteOf(linked.target, "s1")).toBeDefined();
+      const byOwner = personRedo(linked.target.board);
+      assert(Result.isFailure(byOwner));
+      expect(byOwner.failure).toContain("someone else's agent");
+
+      // People deleted the rest of its deck since: a redo would take the deck's last slide.
+      const last = yield* undoneDelete();
+      last.person({ type: "note.remove", noteId: "s2" });
+      last.person({ type: "note.remove", noteId: "s3" });
+      const lastRedo = yield* roomBoardAgentUndo(last.target, last.ops, { redo: true });
+      expect(lastRedo.refused).toEqual([
+        { card: "s1", reason: expect.stringContaining("last slide") },
+      ]);
+      expect(noteOf(last.target, "s1")).toBeDefined();
+
+      // On a cloud board, someone opened it in the slide editor since.
+      let open = false;
+      const opened = yield* undoneDelete((id) => open && id === "s1");
+      open = true;
+      const openRedo = yield* roomBoardAgentUndo(opened.target, opened.ops, { redo: true });
+      expect(openRedo.refused).toEqual([
+        { card: "s1", reason: expect.stringContaining("open in the slide editor") },
+      ]);
+      expect(noteOf(opened.target, "s1")).toBeDefined();
     }),
   );
 
@@ -1272,6 +1423,27 @@ describe("an agent deleting slides and undoing its own work", () => {
         expect(result.refused, name).toEqual([]);
         const laid = agent.target.board;
         expect(placed(laid), name).not.toEqual(first);
+        // No part of it, by the agent or sent to the host, moves a slide: slides go back whole.
+        const turn = laid.agentTurns?.find((one) => one.id === "run:1");
+        assert(turn !== undefined, name);
+        const slidesOf = (board: RoomBoard) =>
+          placed({ ...board, notes: board.notes.filter((note) => note.kind === "artifact") });
+        for (const cards of properSubsets(roomBoardAgentTurnCards(turn))) {
+          const partly = agentOn(notes);
+          partly.target.board = laid;
+          yield* roomBoardAgentUndo(partly.target, partly.ops, { cards });
+          expect(slidesOf(partly.target.board), `${name} ${cards}`).toEqual(slidesOf(laid));
+          const sent = applyRoomBoardChange(
+            laid,
+            scope,
+            null,
+            { type: "agent-turn.undo", turnId: "run:1", undone: true, cards },
+            AT,
+          );
+          if (Result.isSuccess(sent)) {
+            expect(slidesOf(sent.success), `${name} ${cards}`).toEqual(slidesOf(laid));
+          }
+        }
         // The person's Undo and Redo.
         const undone = personUndo(laid, true);
         assert(
@@ -1293,6 +1465,26 @@ describe("an agent deleting slides and undoing its own work", () => {
         expect(again.refused, name).toEqual([]);
         expect(placed(agent.target.board), name).toEqual(placed(laid));
       }
+      // A slide outside every section is no deck: deleting one moves nobody's other slides.
+      const looseDelete = agentOn(notes);
+      const looseFirst = placed(looseDelete.target.board);
+      yield* roomBoardAgentDeleteSlides(looseDelete.target, looseDelete.ops, {
+        slides: [{ id: "B", version: versionOf(looseDelete.target, "B") }],
+      });
+      expect(placed(looseDelete.target.board)).toEqual(looseFirst.filter((one) => one[0] !== "B"));
+      // A turn that also laid out slides can still have a note's edit undone by name.
+      const mixed = agentOn(notes);
+      yield* roomBoardAgentUpdate(mixed.target, mixed.ops, {
+        changes: [{ id: "a", text: "A, edited" }],
+      });
+      yield* roomBoardAgentArrange(mixed.target, mixed.ops, {
+        ops: [{ do: "layout", cards: ["s3", "s1", "s2"], as: "row", in: "d" }],
+      });
+      const mixedLaid = placed(mixed.target.board);
+      const noteOnly = yield* roomBoardAgentUndo(mixed.target, mixed.ops, { cards: ["a"] });
+      expect(noteOnly).toEqual({ done: ["a"], refused: [] });
+      expect(noteOf(mixed.target, "a")?.text).toBe("A");
+      expect(placed(mixed.target.board)).toEqual(mixedLaid);
     }),
   );
 

@@ -296,11 +296,13 @@ can **Undo** everything it did in one step, or press Ctrl+Z (Cmd+Z) when it is t
 they could undo, and **Redo** it. A card someone changed after the agent did stays as it is.
 
 You can also ask the agent itself: "undo that", "put back the slide you deleted". It undoes only
-its own work, all of a turn or just the cards you name, and never anyone else's. If someone changed
-one of those cards since, or a slide can't come back where it was, it undoes nothing and tells you
-which, so their change stays. The board keeps the last 8 turns of all its agents together, so
-older work can no longer be undone, and a slide deleted in a turn it no longer keeps goes for good,
-with its comments. Redo can't add slides back, so it is not offered for a turn that added some.
+its own work, all of a turn or just the cards you name, and never anyone else's. Slides it moved,
+added or deleted come back only with the whole turn. If someone changed one of those cards since,
+or a slide can't come back where it was, it undoes nothing and tells you which, so their change
+stays. The board keeps the last 8 turns of all its agents together, so older work can no longer be
+undone, and a slide deleted in a turn it no longer keeps goes for good. Its comments stay on the
+board, beside where it was. Redo can't add slides back, so it is not offered for a turn that added
+some.
 
 ### See every agent at once
 
@@ -625,11 +627,12 @@ You can also ask an agent box in plain words, without picking anything: "make a 
 about our launch", "shorten the title on slide 2 of the Pitch deck", "put the Pitch deck's ask
 last", "delete the last two slides". It reads the decks on its board and writes the slides there
 itself, as its own. It deletes a slide only when asked, and only one you could delete yourself;
-the rest of the deck closes up, and **Undo** brings it back where it was with its comments and
-animations while the board still keeps that turn. It does not delete a deck's last slide, one
-someone has open in the slide editor on a cloud board, or one the board has no room left to keep
-for undo. That room frees up as agents' deletes are undone or their turns get older. If someone
-changed a slide since the agent read it, that slide is left as it is.
+the rest of the deck closes up (slides outside a section stay where they are), and **Undo** brings
+it back where it was with its comments and animations while the board still keeps that turn. It
+does not delete a deck's last slide, one someone has open in the slide editor on a cloud board, or
+one the board has no room left to keep for undo. That room frees up as agents' deletes are undone
+or their turns get older. If someone changed a slide since the agent read it, that slide is left as
+it is.
 
 You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
 what the ask is about: **This part** (what you have selected on the slide), **This slide**,

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
@@ -1063,6 +1064,21 @@ export const ROOM_BOARD_AGENT_MAX_DELETES = 20;
  */
 export const ROOM_BOARD_AGENT_KEPT_MAX_LENGTH = 300_000;
 
+const RoomBoardAgentTurnPageStamp = Schema.Struct({
+  id: RoomBoardNoteId,
+  was: Schema.optional(Schema.String),
+});
+// Builds before the stamp kept a bare id: it reads as a page without one, which undo refuses.
+const RoomBoardAgentTurnPage = Schema.Union([RoomBoardNoteId, RoomBoardAgentTurnPageStamp]).pipe(
+  Schema.decodeTo(
+    Schema.toType(RoomBoardAgentTurnPageStamp),
+    SchemaTransformation.transform({
+      decode: (page) => (typeof page === "string" ? { id: page } : page),
+      encode: (page) => page,
+    }),
+  ),
+);
+
 /** What one turn of a thread box's agent did to the board. Only the owner's server writes it. */
 export const RoomBoardAgentTurn = Schema.Struct({
   /** The run, as `RoomBoardAgentMark.turnId`. */
@@ -1102,7 +1118,7 @@ export const RoomBoardAgentTurn = Schema.Struct({
    * while the page is still the turn's and the version kept before it is that one.
    */
   pages: Schema.optional(
-    Schema.Array(Schema.Struct({ id: RoomBoardNoteId, was: Schema.optional(Schema.String) })).check(
+    Schema.Array(RoomBoardAgentTurnPage).check(
       Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES + ROOM_BOARD_MAX_ARTIFACTS),
     ),
   ),
@@ -1390,7 +1406,7 @@ export const RoomBoardAgentUndoInput = Schema.Struct({
       .check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2))
       .annotate({
         description:
-          "Only these cards and slides of that turn, with the lines it drew or removed at them. Absent: all of it.",
+          "Only these cards of that turn, with the lines it drew or removed at them; never slides or sections it moved, added or deleted. Absent: all of it.",
       }),
   ),
   redo: Schema.optional(

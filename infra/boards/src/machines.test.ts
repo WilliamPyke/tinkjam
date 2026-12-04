@@ -23,7 +23,11 @@ import {
   type RoomBoardChange,
   type RoomBoardNote,
 } from "@t3tools/contracts";
-import { roomBoardAgentKeptLength, roomBoardUsage } from "@t3tools/shared/roomBoard";
+import {
+  ROOM_AGENT_UNDO_DECK_WHOLE,
+  roomBoardAgentKeptLength,
+  roomBoardUsage,
+} from "@t3tools/shared/roomBoard";
 import { roomSlidePageHash } from "@t3tools/shared/roomSlides";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -515,7 +519,8 @@ describe("a person's own machine on a cloud board", () => {
       refused: [{ card: "s3", reason: expect.stringContaining("whoever added this card") }],
     });
     const xOf = (on: CloudRoom, id: string) => on.board?.notes.find((note) => note.id === id)?.x;
-    expect([xOf(deleted.room, "s1"), xOf(deleted.room, "s2")]).toEqual([undefined, 0]);
+    // Outside every section nothing closes up: Grace's s3 stays where she put it.
+    expect(["s1", "s2", "s3"].map((id) => xOf(deleted.room, id))).toEqual([undefined, 520, 1_040]);
     // Read in the same run, its work there is marked as this turn's.
     const work = Result.getOrThrow(boardFor(deleted.room, ada, "box-ada", [], "box-ada-run"));
     expect(work.yourWork?.map((one) => [one.turn, one.now])).toEqual([["box-ada-run", true]]);
@@ -595,6 +600,23 @@ describe("a person's own machine on a cloud board", () => {
     const again = asAgent(byAgent.room, "run-2", { undo: { redo: true } });
     expect(again.result.refused).toEqual([]);
     expect(spots(again.room)).toEqual(spots(laid.room));
+    // Never a part of it: one slide back alone would sit under another.
+    const part = asAgent(laid.room, "run-2", { undo: { turn: "run-1", cards: ["s1"] } });
+    expect(part.result).toEqual({
+      done: [],
+      refused: [{ card: "s1", reason: expect.stringContaining("only with the whole turn") }],
+    });
+    expect(spots(part.room)).toEqual(spots(laid.room));
+    expect(
+      changeBoard(
+        laid.room,
+        ada,
+        { type: "agent-turn.undo", turnId: "run-1", undone: true, cards: ["s1"] },
+        NOW,
+      ),
+    ).toEqual(
+      Result.fail({ message: ROOM_AGENT_UNDO_DECK_WHOLE, reason: "rejected", status: 409 }),
+    );
   });
 });
 

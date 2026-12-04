@@ -53,6 +53,7 @@ import {
   roomArtifactSource,
   roomBoardAfterAgentTurn,
   roomBoardAgentTurnCards,
+  roomBoardAgentTurnDeck,
   roomBoardAgentTurnSplit,
   roomBoardNewlyGiven,
   type RoomBoardAgentTurnTear,
@@ -1774,8 +1775,10 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
       );
       continue;
     }
+    // Slides outside every section are no deck: deleting one moves no other, anyone's.
     const deck = boardDeckOf(board, id);
-    if (deck.slides.length <= 1) {
+    const loose = deck.sectionId === undefined;
+    if (!loose && deck.slides.length <= 1) {
       refuse(LAST_SLIDE);
       continue;
     }
@@ -1783,7 +1786,7 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
       refuse(UNDO_NEEDS_TURN);
       continue;
     }
-    const moves = boardDeckGapMoves(deck, id);
+    const moves = loose ? [] : boardDeckGapMoves(deck, id);
     const shrink = boardDeckShrink(board, deck, id);
     const section =
       shrink === undefined ? undefined : board.notes.find((one) => one.id === shrink.sectionId);
@@ -1868,7 +1871,11 @@ function tearReason(why: RoomBoardAgentTurnTear, redo: boolean): string {
     case "no-keep":
       return `Deleting this again would pass the ${ROOM_BOARD_AGENT_KEPT_MAX_LENGTH.toLocaleString("en-US")} characters of deleted slides the board keeps so they can be undone, so ${nothing}. Space frees up when agent turns are undone or leave the board's last ${ROOM_BOARD_AGENT_TURNS_MAX}. Tell your user.`;
     case "deck":
-      return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}: a slide was added or moved there since, or \`cards\` leaves out slides that moved with it. Name those too, or tell your user.`;
+      return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}. Tell your user.`;
+    case "theirs":
+      return `This now goes to another person's agent, and an agent never changes or deletes such a card, so ${nothing}. Tell your user.`;
+    case "last":
+      return `This is now its deck's last slide, and a deck keeps at least one, so ${nothing}. Tell your user.`;
   }
 }
 
@@ -1919,16 +1926,42 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
   }
   const picked = named === undefined ? undefined : [...named].filter((id) => touched.has(id));
   if (picked !== undefined && picked.length === 0) return { done: [], refused };
+  // Slides move back only all together, as the turn moved them: some alone would stack or part them.
+  const deck = new Set(roomBoardAgentTurnDeck(target.board, turn));
+  const parted = picked?.filter((id) => deck.has(id)) ?? [];
+  if (parted.length > 0) {
+    return {
+      done: [],
+      refused: [
+        ...refused,
+        ...parted.map((card) => ({
+          card,
+          reason:
+            "This turn moved, added or deleted slides, and those are undone only with the whole turn, so nothing was undone. Leave out `cards` to undo all of it, or tell your user.",
+        })),
+      ],
+    };
+  }
+  // As a fresh delete: never a slide someone has open in the slide editor.
+  const open = redo
+    ? (turn.removed ?? []).filter(
+        (entry) =>
+          target.editing?.(entry.id) === true &&
+          target.board.notes.some((note) => note.id === entry.id),
+      )
+    : [];
+  if (open.length > 0) {
+    return {
+      done: [],
+      refused: open.map((entry) => ({
+        card: entry.id,
+        reason:
+          "Someone has this slide open in the slide editor, so nothing was done again. Try again once they close it.",
+      })),
+    };
+  }
   const part = picked === undefined ? turn : roomBoardAgentTurnSplit(turn, new Set(picked)).part;
-  const after = roomBoardAfterAgentTurn(
-    target.board,
-    ANY_CARD,
-    part,
-    !redo,
-    target.me,
-    turn.at,
-    turn,
-  );
+  const after = roomBoardAfterAgentTurn(target.board, ANY_CARD, part, !redo, target.me, turn.at);
   if (after.torn.length > 0) {
     return {
       done: [],
