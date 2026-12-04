@@ -110,6 +110,7 @@ import { SLIDE_EXPORT_CHOICES, SlideExportMenu } from "./SlideExport";
 import type { SlideExportKind } from "./slideExport.logic";
 import { SlideNotes } from "./SlideNotes";
 import { slideSkipped } from "./slidePresent.logic";
+import { AgentWaitingBar } from "../AgentWaiting";
 import { SlidePanel, type SlidePanelTab } from "./SlidePanel";
 import {
   PICTURE_ADDRESS_ONLY,
@@ -2433,6 +2434,7 @@ export function SlideEditor({
             ) : null}
           </div>
           {exportPanel}
+          <AgentWaitingBar />
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
       <Menu

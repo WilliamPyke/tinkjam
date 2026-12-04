@@ -510,12 +510,15 @@ export function BoxApproval({
   threadRef,
   onOpen,
   onAnswer,
+  full = false,
 }: {
   readonly threadRef: ScopedThreadRef;
   /** Opens the box's conversation, when the box has no button of its own for it. */
   readonly onOpen?: (() => void) | undefined;
-  /** Opens the box's conversation to answer its agent's question. */
-  readonly onAnswer: () => void;
+  /** Opens the box's conversation to answer its agent's question; absent where it cannot. */
+  readonly onAnswer: (() => void) | undefined;
+  /** Shows what it asks in full, as where it is answered away from its box. */
+  readonly full?: boolean;
 }) {
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const approval = requests?.approvals[0];
@@ -540,15 +543,26 @@ export function BoxApproval({
         onPointerDown={stopPointer}
       >
         <p className="text-2xs font-medium text-warning-foreground">Your agent asks</p>
-        <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <p
+          className={cn(
+            "whitespace-pre-wrap [overflow-wrap:anywhere]",
+            full ? "max-h-40 overflow-y-auto" : "line-clamp-3",
+          )}
+        >
           {question.question}
         </p>
-        <div>
-          <Button size="micro" variant="outline" onClick={onAnswer}>
-            <MessagesSquareIcon />
-            Answer in the conversation
-          </Button>
-        </div>
+        {onAnswer === undefined ? (
+          <p className="text-2xs text-muted-foreground">
+            Answer it in the conversation, from the board.
+          </p>
+        ) : (
+          <div>
+            <Button size="micro" variant="outline" onClick={onAnswer}>
+              <MessagesSquareIcon />
+              Answer in the conversation
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
@@ -559,7 +573,12 @@ export function BoxApproval({
       className="flex flex-col gap-1.5 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-xs"
       onPointerDown={stopPointer}
     >
-      <p className="line-clamp-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <p
+        className={cn(
+          "font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]",
+          full ? "max-h-48 overflow-y-auto" : "line-clamp-2",
+        )}
+      >
         {approval.detail || APPROVAL_FALLBACK[approval.requestKind]}
       </p>
       {approval.responseCapability === "live" ? null : (

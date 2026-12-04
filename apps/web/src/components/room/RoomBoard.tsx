@@ -575,6 +575,7 @@ import {
   boardSlideTitle,
   isBoardSlide,
 } from "./boardSlide.logic";
+import { RegisterAgentPlaces } from "./AgentWaiting";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
 import { SlideCommentCount } from "./slides/SlideComments";
@@ -1337,6 +1338,7 @@ export function RoomBoard({
   ownerWritingArtifactId = null,
   needsApproval = false,
   renderBoxApproval,
+  boxThreadKey,
   askInComments = false,
   readCodePatch,
   onRefreshPullRequest,
@@ -1481,6 +1483,8 @@ export function RoomBoard({
    * Absent, or null for a box: others see only that it waits.
    */
   readonly renderBoxApproval?: ((boxId: string) => ReactNode) | undefined;
+  /** The thread behind one of the viewer's own boxes, by its key, where this client has it. */
+  readonly boxThreadKey?: ((boxId: string) => string | undefined) | undefined;
   /**
    * The viewer's own boxes run on their own agent, so a comment thread can ask one to answer it
    * through `onPromptBox`. Off for a guest whose box prompts wait for the owner.
@@ -9473,6 +9477,24 @@ export function RoomBoard({
         </div>
         {/* The slide editor and Present float over the board in portals; outside the surface, no
             key, paste or copy meant for them reaches the board behind. */}
+        {boxThreadKey === undefined ? null : (
+          <RegisterAgentPlaces
+            places={threadBoxes.flatMap((box) => {
+              const key = canPromptBoardBox(box, viewer) ? boxThreadKey(box.id) : undefined;
+              return key === undefined
+                ? []
+                : [{ key, boxId: box.id, name: box.title || "Untitled agent box" }];
+            })}
+            open={
+              slideEditor === null
+                ? (boxId) => {
+                    showBox(boxId);
+                    openBoxConversationById(boxId);
+                  }
+                : null
+            }
+          />
+        )}
         {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
           <SlideEditor
             slides={deckSlides(slideEditorDeck)}
