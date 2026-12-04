@@ -3,6 +3,7 @@ import {
   CLOUD_BOARD_ACCOUNT_CLAIM_ROUTE,
   CLOUD_BOARD_ACCOUNT_OPEN_ROUTE,
   CLOUD_BOARD_ACCOUNT_OUTLINE_ROUTE,
+  CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE,
   CLOUD_BOARD_OUTLINE_ROUTE,
   CLOUD_BOARD_ACCOUNT_ROUTE,
   CLOUD_BOARD_COPIES_ROUTE,
@@ -29,6 +30,7 @@ import {
   CloudBoardRoleRequest,
   type CloudBoardLinkResult,
   CloudBoardAccountClaimRequest,
+  CloudBoardAccountPictureRequest,
   CloudBoardCreateResult,
   GuestRedeemResult,
   type CloudBoardAccountBoard,
@@ -173,6 +175,7 @@ import {
   outlineFor,
   retitledAccountBoard,
   withAccountBoard,
+  withAccountPicture,
   withAccountSession,
   withWorkspaceMember,
   withoutAccountBoard,
@@ -300,6 +303,9 @@ const decodeCreated = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoar
 const decodeRedeemed = Schema.decodeUnknownOption(Schema.fromJsonString(GuestRedeemResult));
 const decodeClaim = Schema.decodeUnknownOption(
   Schema.fromJsonString(CloudBoardAccountClaimRequest),
+);
+const decodePicture = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CloudBoardAccountPictureRequest),
 );
 const decodeTitle = Schema.decodeUnknownOption(Schema.fromJsonString(CloudBoardTitleRequest));
 const decodeRemove = Schema.decodeUnknownOption(
@@ -526,6 +532,14 @@ async function accountRoute(request: Request, env: Env, url: URL): Promise<Respo
       board: kept ?? opened.board,
     };
     return Response.json(result, { headers: NO_STORE });
+  }
+  if (path === CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE && request.method === "POST") {
+    const body = await readBody(request, JSON_MAX_BODY_BYTES);
+    if (typeof body !== "string") return failureResponse(body);
+    const picture = decodePicture(body);
+    if (Option.isNone(picture)) return failureResponse(roomFailure("bad_request"));
+    const shown = await boardOf(env, shareId).showAccountPicture(account, picture.value.imageUrl);
+    return shown ? noContent() : failureResponse(roomFailure("ended"));
   }
   if (path === CLOUD_BOARD_ACCOUNT_OUTLINE_ROUTE && request.method === "GET") {
     const outline = await boardOf(env, shareId).outlineFor({ account });
@@ -1706,6 +1720,17 @@ export class BoardRoom extends DurableObject<Env> {
       this.sendCursors(Date.now());
     }
     return this.withPreview(linked.success.board);
+  }
+
+  /**
+   * Called by the Worker once it verified `account`: shows their account's picture for their
+   * person here. False when the account is nobody on this board.
+   */
+  async showAccountPicture(account: string, imageUrl: string | undefined): Promise<boolean> {
+    const next = withAccountPicture(this.room, account, imageUrl);
+    if (next === null) return false;
+    await this.save(next);
+    return true;
   }
 
   /** Called by the Worker once it verified who reads: the board's outline, or null if they may not. */

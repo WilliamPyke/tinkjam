@@ -6,6 +6,7 @@ import {
   type RoomBoardEdge,
   type RoomBoardNote,
   type RoomCursor,
+  type ThreadGuest,
 } from "@t3tools/contracts";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -58,11 +59,13 @@ function renderBoard(
     withCommandMenu = false,
     containerSize,
     cards,
+    guests,
   }: {
     /** Renders the app's command menu around the board, as the app does. */
     readonly withCommandMenu?: boolean;
     readonly containerSize?: { readonly width: number; readonly height: number };
     readonly cards?: ComponentProps<typeof RoomBoard>["cards"];
+    readonly guests?: ReadonlyArray<ThreadGuest>;
     readonly messages?: ComponentProps<typeof RoomBoard>["messages"];
     readonly onCursor?: ComponentProps<typeof RoomBoard>["onCursor"];
     readonly onUseNote?: ComponentProps<typeof RoomBoard>["onUseNote"];
@@ -86,7 +89,11 @@ function renderBoard(
     <RoomLiveContext value={live}>
       <RoomBoard
         title="Launch"
-        room={{ messages: [], board: { positions: {}, notes: [...notes], edges: [...lines] } }}
+        room={{
+          messages: [],
+          ...(guests === undefined ? {} : { guests }),
+          board: { positions: {}, notes: [...notes], edges: [...lines] },
+        }}
         viewKey={viewKey}
         online={[]}
         messages={messages}
@@ -2061,6 +2068,58 @@ describe("RoomBoard keys and pointer", () => {
     await expect
       .element(screen.getByRole("button", { name: "Use as message" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("RoomBoard faces", () => {
+  it("shows an agent's task as the face of whoever brought it, with its kind's mark", async () => {
+    const sam = GuestId.make("sam");
+    const lee = GuestId.make("lee");
+    const joinedAt = "2026-12-01T10:00:00.000Z";
+    const picture = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="teal"/></svg>',
+    )}`;
+    const board = renderBoard(
+      [
+        {
+          id: "t",
+          text: "Task 1",
+          x: 0,
+          y: 0,
+          kind: "task",
+          guestId: sam,
+          agent: { boxId: "b", model: "GPT-6-Astra" },
+          assignee: { guestId: sam },
+        },
+        { id: "u", text: "Task 2", x: 300, y: 0, kind: "task", assignee: { guestId: lee } },
+      ],
+      undefined,
+      {
+        guests: [
+          { id: sam, name: "Sam", joinedAt, imageUrl: picture },
+          // A picture that does not load leaves their initial.
+          { id: lee, name: "Lee", joinedAt, imageUrl: "data:image/png;base64,AAAA" },
+        ],
+      },
+    );
+    await using screen = await board.screen;
+    const face = screen.getByRole("img", { name: "Sam's agent, GPT-6-Astra" });
+    await expect.element(face).toBeVisible();
+    // The words are in its name and on hover, not a line on the card.
+    await expect.element(screen.getByText("Sam's agent · GPT-6-Astra")).not.toBeInTheDocument();
+    const faceElement = face.element();
+    expect(faceElement.querySelector("[data-person-face] img")?.getAttribute("src")).toBe(picture);
+    // Imported here: a top-level import of the marks made the 200-slide test below stall.
+    const { artAgentFor } = await import("../brand/agentArt");
+    expect(faceElement.querySelector("[data-agent-mark] img")?.getAttribute("src")).toBe(
+      artAgentFor("codex")?.icon,
+    );
+    // Who a task is for shows their picture too, and their initial where it does not load.
+    const forSam = screen.getByRole("img", { name: "For Sam" }).element();
+    expect(forSam.querySelector("img")?.getAttribute("src")).toBe(picture);
+    const forLee = screen.getByRole("img", { name: "For Lee" });
+    await vi.waitFor(() => expect(forLee.element().querySelector("img")).toBeNull());
+    await expect.element(forLee).toHaveTextContent("L");
   });
 });
 

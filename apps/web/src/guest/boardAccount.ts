@@ -1,12 +1,15 @@
 import {
   CLOUD_BOARD_ACCOUNT_CLAIM_ROUTE,
   CLOUD_BOARD_ACCOUNT_OPEN_ROUTE,
+  CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE,
   CLOUD_BOARD_ACCOUNT_ROUTE,
   CloudBoardAccountList,
   CloudBoardAccountOpenResult,
   GUEST_SHARE_PARAM,
+  isAccountPictureUrl,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
@@ -131,6 +134,31 @@ export function saveBoardAccountName(name: string): Promise<boolean> | null {
   // Known from this moment, before sign-in reports it back: nothing after this asks for it again.
   appAtomRegistry.set(boardAccountAtom, { ...account, name, realName: true });
   return account.saveName(name);
+}
+
+/**
+ * Shows the signed-in account's picture on the cloud board `shareId` while the board shows
+ * another (`shown`) for its person there. Null `shareId`: not a board it can be shown on.
+ */
+export function useAccountPictureOn(shareId: string | null, shown: string | undefined): void {
+  const account = useAtomValue(boardAccountAtom);
+  const userId = account?.userId;
+  const picture =
+    account?.imageUrl !== undefined && isAccountPictureUrl(account.imageUrl)
+      ? account.imageUrl
+      : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host the account's picture when the board shows another
+  useEffect(() => {
+    if (shareId === null || userId === undefined || picture === shown) return;
+    void accountRequest(
+      `${CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(picture === undefined ? {} : { imageUrl: picture }),
+      },
+    );
+  }, [shareId, userId, picture, shown]);
 }
 
 /** Who is signed in: their id and how others see them, or null. */

@@ -2257,7 +2257,14 @@ export function boardCursorColor(
 export const boardPersonKey = (guestId: string | undefined) => guestId ?? "owner";
 
 export interface BoardPeople {
-  readonly guests: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly guests: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    /** Their account's picture on a cloud board. */
+    readonly imageUrl?: string | undefined;
+    /** Their team account, with its picture, on a thread's board. */
+    readonly member?: { readonly avatarUrl?: string | undefined } | undefined;
+  }>;
   /** The guest looking, or null for the owner. */
   readonly viewer: string | null;
   /** What the owner is called, when they chose a name to show. */
@@ -2286,6 +2293,16 @@ export function boardPersonName(people: BoardPeople, guestId: string | undefined
   if ((guestId ?? null) === people.viewer) return "You";
   if (guestId === undefined) return people.ownerName ?? "Owner";
   return people.guests.find((guest) => guest.id === guestId)?.name ?? "Guest";
+}
+
+/** Someone's account picture where the board has one, to show in place of their initial. */
+export function boardPersonPicture(
+  people: BoardPeople,
+  guestId: string | undefined,
+): string | undefined {
+  if (guestId === undefined) return undefined;
+  const guest = people.guests.find((candidate) => candidate.id === guestId);
+  return guest?.imageUrl ?? guest?.member?.avatarUrl;
 }
 
 /** Whose agent someone's is, as a sentence names it: "Sam's agent", or "your agent". */
@@ -2917,16 +2934,22 @@ export function boardCommentAskBoxes(
 }
 
 /** Who wrote an agent's answer in a comment thread, and on what: "Sam's agent · Haiku". */
-export const boardCommentAgentAuthor = (
-  reply: {
-    readonly guestId?: string | undefined;
-    readonly agent: Pick<NonNullable<RoomBoardReply["agent"]>, "model">;
-  },
-  people: BoardPeople,
-): string =>
-  [sentenceStart(boardAgentName(people, reply.guestId)), reply.agent.model]
-    .filter((part) => part !== undefined && part.trim() !== "")
-    .join(" · ");
+export const boardCommentAgentAuthor = (reply: BoardAgentAuthor, people: BoardPeople): string =>
+  boardAgentAuthorParts(reply, people).join(" · ");
+
+/** An agent's face as read out and on hover: "Your agent, GPT-6", or "Sam's agent". */
+export const boardAgentFaceLabel = (reply: BoardAgentAuthor, people: BoardPeople): string =>
+  boardAgentAuthorParts(reply, people).join(", ");
+
+interface BoardAgentAuthor {
+  readonly guestId?: string | undefined;
+  readonly agent: Pick<NonNullable<RoomBoardReply["agent"]>, "model">;
+}
+
+const boardAgentAuthorParts = (reply: BoardAgentAuthor, people: BoardPeople) =>
+  [sentenceStart(boardAgentName(people, reply.guestId)), reply.agent.model].filter(
+    (part): part is string => part !== undefined && part.trim() !== "",
+  );
 
 /** What an open comment thread says while an agent answers it: "Sam's agent is replying… · Writing". */
 export const boardCommentReplying = (

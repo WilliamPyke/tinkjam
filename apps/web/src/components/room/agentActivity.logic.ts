@@ -218,6 +218,12 @@ export function boardAgentDriver(names: ReadonlyArray<string | undefined>): stri
   return null;
 }
 
+/** The mark of the kind of agent a box runs, from its model's names, or null for a robot. */
+export function boardAgentIcon(names: ReadonlyArray<string | undefined>): string | null {
+  const driver = boardAgentDriver(names);
+  return driver === null ? null : (artAgentFor(driver)?.icon ?? null);
+}
+
 /** The key a followed agent goes by beside people's: never a guest id or "owner". */
 export const boardAgentKey = (boxId: string) => `agent-box:${boxId}`;
 export const boardAgentKeyBox = (key: string): string | null =>

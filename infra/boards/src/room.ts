@@ -90,6 +90,8 @@ export interface CloudGuest {
   readonly accountId?: string;
   /** The workspace member this person is, once the board knows. */
   readonly workspaceMemberId?: string;
+  /** Their account's picture, a Clerk image address, as their account last said. */
+  readonly imageUrl?: string;
   /** Sessions the account opened on its other devices, each the same person as this one. */
   readonly accountSessions?: ReadonlyArray<string>;
   /**
@@ -874,11 +876,12 @@ export function viewFor(
     title: room.title,
     guestName: guest?.name ?? VIEWER_NAME,
     ...(guest === null ? {} : { guestId: guest.id }),
-    guests: room.guests.map(({ id, name, joinedAt, workspaceMemberId }): ThreadGuest => ({
+    guests: room.guests.map(({ id, name, joinedAt, workspaceMemberId, imageUrl }): ThreadGuest => ({
       id,
       name,
       joinedAt,
       ...(workspaceMemberId === undefined || guest === null ? {} : { workspaceMemberId }),
+      ...(imageUrl === undefined || guest === null ? {} : { imageUrl }),
     })),
     direct: false,
     signIn: false,

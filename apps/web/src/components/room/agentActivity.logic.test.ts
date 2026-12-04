@@ -1,10 +1,12 @@
 import type { RoomBoard, RoomBoardAgentTurn, RoomBoardNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { artAgentFor } from "../brand/agentArt";
 import {
   agentStepsQueued,
   boardAgentCursorName,
   boardAgentDriver,
+  boardAgentIcon,
   boardAgentSteps,
   slideElementSpot,
 } from "./agentActivity.logic";
@@ -196,6 +198,9 @@ describe("agent names", () => {
     expect(boardAgentDriver(["codex"])).toBe("codex");
     expect(boardAgentDriver(["GPT-5"])).toBe("codex");
     expect(boardAgentDriver(["my-local-model"])).toBeNull();
+    // Its mark: the OpenAI one for a GPT model, a robot (null) for one that does not say.
+    expect(boardAgentIcon(["GPT-6-Astra"])).toBe(artAgentFor("codex")?.icon);
+    expect(boardAgentIcon([undefined, "my-local-model"])).toBeNull();
   });
 });
 

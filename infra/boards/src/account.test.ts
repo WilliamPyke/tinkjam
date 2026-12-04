@@ -14,6 +14,7 @@ import {
   outlineFor,
   retitledAccountBoard,
   withAccountBoard,
+  withAccountPicture,
   withAccountSession,
   withoutAccountBoard,
 } from "./account.ts";
@@ -205,6 +206,25 @@ describe("accounts on a cloud board", () => {
     expect(guestBySession(room, "device-0")).toBeUndefined();
     expect(guestBySession(room, "device-9")?.id).toBe(maker);
     expect(guestBySession(room, "maker-session")?.id).toBe(maker);
+  });
+
+  it("shows an account's own picture to the people on the board, and only a Clerk one", () => {
+    const room = Result.getOrThrow(link(boardWithTwo(), "user_grace", "two-session")).room;
+    const picture = "https://img.clerk.com/grace.png";
+    const shown = withAccountPicture(room, "user_grace", picture)!;
+    const grace = (view: ReturnType<typeof viewFor>) =>
+      view.guests.find((guest) => guest.id === "guest-two");
+    expect(grace(viewFor(shown, shown.guests[0]!))?.imageUrl).toBe(picture);
+    // Nobody looking on from the view link is shown it.
+    expect(grace(viewFor(shown, null))?.imageUrl).toBeUndefined();
+    // The same picture again changes nothing; none, or one from anywhere else, takes it away.
+    expect(withAccountPicture(shown, "user_grace", picture)).toBe(shown);
+    const elsewhere = withAccountPicture(shown, "user_grace", "https://tracker.example/grace.png")!;
+    expect(grace(viewFor(elsewhere, elsewhere.guests[0]!))?.imageUrl).toBeUndefined();
+    const none = withAccountPicture(shown, "user_grace", undefined)!;
+    expect(none.guests.find((guest) => guest.id === "guest-two")).not.toHaveProperty("imageUrl");
+    // An account that is nobody on the board shows nothing.
+    expect(withAccountPicture(shown, "user_eve", picture)).toBeNull();
   });
 
   it("forgets the account with the person when they leave or are removed", () => {

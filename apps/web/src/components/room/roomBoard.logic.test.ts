@@ -60,6 +60,7 @@ import {
   boardArtifactVersionNote,
   boardArtifactViewSource,
   boardDrawnLineEnds,
+  boardAgentFaceLabel,
   boardCommentAgentAuthor,
   boardCommentAskBoxes,
   boardCommentPromptCard,
@@ -137,6 +138,7 @@ import {
   boardSidePoint,
   boardPeopleOf,
   boardPersonName,
+  boardPersonPicture,
   boardPanelMaxWidth,
   boardPinScale,
   boardProgressLine,
@@ -2113,6 +2115,21 @@ describe("boardPeopleOf", () => {
     expect(boardPersonName(people, "unknown")).toBe("Guest");
     expect(boardPeopleOf(guests, undefined, [])).toBe(guests);
   });
+
+  it("shows someone's account picture from a cloud board, else their team account's", () => {
+    const people = {
+      guests: [
+        { id: "cloud", name: "Ada", imageUrl: "https://img.clerk.com/ada" },
+        { id: "team", name: "Grace", member: { avatarUrl: "https://img.clerk.com/grace" } },
+        { id: "none", name: "Lee" },
+      ],
+      viewer: "cloud",
+    };
+    expect(boardPersonPicture(people, "cloud")).toBe("https://img.clerk.com/ada");
+    expect(boardPersonPicture(people, "team")).toBe("https://img.clerk.com/grace");
+    expect(boardPersonPicture(people, "none")).toBeUndefined();
+    expect(boardPersonPicture(people, undefined)).toBeUndefined();
+  });
 });
 
 describe("boardCursorColor", () => {
@@ -3077,6 +3094,9 @@ describe("boardArtifactAuthor", () => {
     expect(boardCommentAgentAuthor({ guestId: sam, agent }, owner)).toBe("Sam's agent · Haiku");
     expect(boardCommentAgentAuthor({ agent }, asSam)).toBe("Owner's agent · Haiku");
     expect(boardCommentAgentAuthor({ agent: {} }, owner)).toBe("Your agent");
+    // An agent's face says the same aloud and on hover.
+    expect(boardAgentFaceLabel({ guestId: sam, agent }, owner)).toBe("Sam's agent, Haiku");
+    expect(boardAgentFaceLabel({ agent: {} }, owner)).toBe("Your agent");
     // The same card the owner's agent made reads as theirs to everyone else, named.
     const replayed = { agent: { model: "Board: notes to tasks" } };
     expect(boardCommentAgentAuthor(replayed, owner)).toBe("Your agent · Board: notes to tasks");

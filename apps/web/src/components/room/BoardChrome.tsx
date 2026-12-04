@@ -13,6 +13,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { useOptionalSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { PersonFace } from "./BoardFaces";
 
 /**
  * The board's shared looks. Chrome is quiet (the theme's card, a hairline, a soft shadow) so the
@@ -234,22 +235,22 @@ export function PersonDot({
 }
 
 /**
- * Who put a card on the board: their initial in their colour, named on hover, or beside it in a
- * card's footer (`named`).
+ * Who put a card on the board: their picture, or their initial in their colour, named on hover, or
+ * beside it in a card's footer (`named`).
  */
 export function AddedBy({
   name,
   color,
+  imageUrl,
   named = false,
 }: {
   readonly name: string;
   readonly color: string;
+  readonly imageUrl: string | undefined;
   readonly named?: boolean;
 }) {
   const dot = (
-    <PersonDot color={color} className="size-4 text-3xs leading-none font-semibold">
-      {name.trim().charAt(0).toUpperCase()}
-    </PersonDot>
+    <PersonFace name={name} color={color} imageUrl={imageUrl} className="size-4 text-3xs" />
   );
   if (named) {
     return (

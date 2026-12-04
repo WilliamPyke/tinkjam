@@ -2257,6 +2257,8 @@ export const ThreadGuest = Schema.Struct({
   member: Schema.optional(GuestTeamMember),
   /** The workspace member this person on a cloud board is, once the board knows. */
   workspaceMemberId: Schema.optional(TrimmedNonEmptyString),
+  /** Their account's picture on a cloud board, shown in place of their initial. Display only. */
+  imageUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
   /** Set once the guest signs in, so the owner knows who they are beyond a typed name. */
   account: Schema.optional(GuestAccount),
   /** The owner lets this guest's messages reach the agent without sending each one. */

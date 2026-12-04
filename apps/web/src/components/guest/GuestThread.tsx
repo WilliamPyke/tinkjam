@@ -63,7 +63,7 @@ import { ScrollToEndButton } from "../chat/TimelineOverlays";
 import type { TimelineRow } from "../chat/timelineRowContext";
 import { useTimelineFollow } from "../chat/useTimelineFollow";
 import { linkEndsLabel } from "../chat/guestLinkTiming";
-import { PersonDot } from "../room/BoardChrome";
+import { PersonFace } from "../room/BoardFaces";
 import { RoomReplyProvider } from "../room/RoomReplyComments";
 import { EMPTY_ROOM_BOARD, boardCursorColor } from "../room/roomBoard.logic";
 import { Button } from "../ui/button";
@@ -492,7 +492,7 @@ function ContinueOnMyMachine({
   );
 }
 
-/** The other people in the room as a row of initials in their colours, named in a tooltip. */
+/** The other people in the room as a row of faces, named in a tooltip. */
 function GuestPeople({
   guests,
   viewer,
@@ -516,16 +516,16 @@ function GuestPeople({
         aria-label={`With ${names}`}
       >
         {others.slice(0, 4).map((guest) => (
-          <PersonDot
+          <PersonFace
             key={guest.id}
+            name={guest.name}
             color={boardCursorColor(guests, guest.id)}
+            imageUrl={guest.imageUrl ?? guest.member?.avatarUrl}
             className={cn(
-              "size-6 text-2xs font-semibold ring-2 ring-card",
+              "size-6 text-2xs ring-2 ring-card",
               !online.includes(guest.id) && "opacity-50",
             )}
-          >
-            {Array.from(guest.name.trim())[0]?.toUpperCase() ?? "?"}
-          </PersonDot>
+          />
         ))}
         {others.length > 4 ? (
           <span className="ps-2.5 text-xs text-muted-foreground tabular-nums">
