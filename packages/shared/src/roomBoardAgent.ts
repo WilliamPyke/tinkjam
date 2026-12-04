@@ -1,5 +1,6 @@
 import {
   ROOM_BOARD_AGENT_ARRANGED_CAP,
+  ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
   ROOM_BOARD_AGENT_MAX_ARRANGED,
   ROOM_BOARD_AGENT_MAX_DELETES,
   ROOM_BOARD_AGENT_TURNS_MAX,
@@ -1861,9 +1862,11 @@ function tearReason(why: RoomBoardAgentTurnTear, redo: boolean): string {
     case "no-copy":
       return redo
         ? `Its page is not kept, so ${nothing}: a redo cannot add a slide or page again. Write it again with t3_board_slides if your user asks.`
-        : `The board kept no earlier copy of this page, so ${nothing}. Undo the rest with \`cards\`, or tell your user.`;
+        : `The board no longer keeps this page as it was before your turn (only one earlier version is kept, and undoing a later turn replaced it), so ${nothing}. Undo the rest with \`cards\`, or tell your user.`;
     case "no-room":
       return `The board has no room to bring this back (it holds as many cards, slides or pages as it can), so ${nothing}. Tell your user.`;
+    case "no-keep":
+      return `Deleting this again would pass the ${ROOM_BOARD_AGENT_KEPT_MAX_LENGTH.toLocaleString("en-US")} characters of deleted slides the board keeps so they can be undone, so ${nothing}. Space frees up when agent turns are undone or leave the board's last ${ROOM_BOARD_AGENT_TURNS_MAX}. Tell your user.`;
     case "deck":
       return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}: a slide was added or moved there since, or \`cards\` leaves out slides that moved with it. Name those too, or tell your user.`;
   }
@@ -1917,7 +1920,15 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
   const picked = named === undefined ? undefined : [...named].filter((id) => touched.has(id));
   if (picked !== undefined && picked.length === 0) return { done: [], refused };
   const part = picked === undefined ? turn : roomBoardAgentTurnSplit(turn, new Set(picked)).part;
-  const after = roomBoardAfterAgentTurn(target.board, ANY_CARD, part, !redo, target.me, turn.at);
+  const after = roomBoardAfterAgentTurn(
+    target.board,
+    ANY_CARD,
+    part,
+    !redo,
+    target.me,
+    turn.at,
+    turn,
+  );
   if (after.torn.length > 0) {
     return {
       done: [],

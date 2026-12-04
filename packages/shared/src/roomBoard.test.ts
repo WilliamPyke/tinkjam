@@ -1679,7 +1679,7 @@ describe("an agent's turn on the board", () => {
     // A card moved since its redo leaves the whole turn as it is, on the board it is applied to.
     const moved = by(redone, null, put("pricing", { text: "Pricing", x: 950 }));
     expect(applyRoomBoardChange(moved, scope, sam, undo, later)).toEqual(
-      Result.fail(expect.stringContaining("(pricing)")),
+      Result.fail("Someone moved or edited 1 of its cards since, so the board was left as it is."),
     );
     // A card it added that someone drew a line to stays on undo, while the rest goes back.
     const linked = by(redone, ana, {

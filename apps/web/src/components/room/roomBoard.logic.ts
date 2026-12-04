@@ -50,8 +50,8 @@ import {
   ROOM_BOARD_TASK_SIZE,
   roomArtifactSource,
   roomBoardAgentTurnTorn,
+  roomBoardAgentTurnTornLine,
   type RoomBoardAgentTurnOutcome,
-  type RoomBoardAgentTurnTear,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
   roomBoxIdOfRef,
@@ -4526,30 +4526,13 @@ export function boardAgentTurnToUndo(
  * line, or undefined when it would not. Going ahead would leave the board half as the agent left
  * it and half as it was, so a turn with any is not taken back at all.
  */
-export function boardAgentTurnTorn(
+export const boardAgentTurnTorn = (
   board: RoomBoard,
   turn: RoomBoardAgentTurn,
   undone: boolean,
   viewer: GuestId | null,
-): string | undefined {
-  const torn = roomBoardAgentTurnTorn(board, turn, undone, viewer);
-  const why = (kind: RoomBoardAgentTurnTear) => torn.filter((one) => one.why === kind).length;
-  const changed = why("changed");
-  if (changed > 0) {
-    return `Someone moved or edited ${changed === 1 ? "1 of its cards" : `${changed} of its cards`} since, so the board was left as it is.`;
-  }
-  if (why("no-copy") > 0) {
-    return undone
-      ? "The board kept no earlier copy of a page it wrote, so the board was left as it is."
-      : "Slides and pages it added cannot be added again, so the board was left as it is.";
-  }
-  if (why("no-room") > 0) {
-    return "The board holds as many cards, slides or pages as it can, so the board was left as it is.";
-  }
-  return torn.length === 0
-    ? undefined
-    : "It would leave two slides on one spot or a gap in a deck, so the board was left as it is.";
-}
+): string | undefined =>
+  roomBoardAgentTurnTornLine(roomBoardAgentTurnTorn(board, turn, undone, viewer), undone);
 
 /** What an undo of an agent's turn did to its lines other than put them back, in a line. */
 export function boardAgentTurnLinesLine(

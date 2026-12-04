@@ -107,6 +107,7 @@ import {
   ROOM_BOARD_ARTIFACTS_FULL,
   roomArtifactSource,
   roomBoardAfterAgentTurn,
+  roomBoardAgentTurnRedoable,
   roomBoardSlideKeptForUndo,
   roomBoardUsage,
   roomBoardNoteOfRef,
@@ -2696,9 +2697,12 @@ export function RoomBoard({
     }
     return true;
   };
-  /** Undo or Redo for one agent turn, absent for whoever may not take it back. */
+  /** Undo or Redo for one agent turn, absent for whoever may not take it back or never could. */
   const agentTurnUndo = (turn: RoomBoardAgentTurn) =>
-    canEdit && onChange !== undefined && canUndoRoomAgentTurn(turn, viewer)
+    canEdit &&
+    onChange !== undefined &&
+    canUndoRoomAgentTurn(turn, viewer) &&
+    (turn.undone !== true || roomBoardAgentTurnRedoable(shown, turn))
       ? (undone: boolean) => undoAgentTurn(turn, undone)
       : undefined;
   // A link card's title read from its source, once it arrives: only while nobody named it.

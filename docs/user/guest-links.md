@@ -299,7 +299,8 @@ You can also ask the agent itself: "undo that", "put back the slide you deleted"
 its own work, all of a turn or just the cards you name, and never anyone else's. If someone changed
 one of those cards since, or a slide can't come back where it was, it undoes nothing and tells you
 which, so their change stays. The board keeps the last 8 turns of all its agents together, so
-older work can no longer be undone, and Redo can't add slides back.
+older work can no longer be undone, and a slide deleted in a turn it no longer keeps goes for good,
+with its comments. Redo can't add slides back, so it is not offered for a turn that added some.
 
 ### See every agent at once
 
@@ -627,7 +628,8 @@ itself, as its own. It deletes a slide only when asked, and only one you could d
 the rest of the deck closes up, and **Undo** brings it back where it was with its comments and
 animations while the board still keeps that turn. It does not delete a deck's last slide, one
 someone has open in the slide editor on a cloud board, or one the board has no room left to keep
-for undo. If someone changed a slide since the agent read it, that slide is left as it is.
+for undo. That room frees up as agents' deletes are undone or their turns get older. If someone
+changed a slide since the agent read it, that slide is left as it is.
 
 You can also ask from the slide editor: choose **Ask an agent** in its top bar (or press A). Pick
 what the ask is about: **This part** (what you have selected on the slide), **This slide**,

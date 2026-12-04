@@ -1097,24 +1097,28 @@ export const RoomBoardAgentTurn = Schema.Struct({
     Schema.Array(RoomBoardEdge).check(Schema.isMaxLength(ROOM_BOARD_MAX_EDGES)),
   ),
   /**
-   * The artifacts and slides already on the board whose page it rewrote. Undoing the turn puts
-   * back the version each kept from before it, while the page is still the turn's.
+   * The artifacts and slides already on the board whose page it rewrote, each with a stamp of the
+   * version it replaced (who wrote it, when, and a hash of it). Undoing the turn puts that version back only
+   * while the page is still the turn's and the version kept before it is that one.
    */
   pages: Schema.optional(
-    Schema.Array(RoomBoardNoteId).check(
+    Schema.Array(Schema.Struct({ id: RoomBoardNoteId, was: Schema.optional(Schema.String) })).check(
       Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES + ROOM_BOARD_MAX_ARTIFACTS),
     ),
   ),
   /**
-   * The slides it deleted, whole, with the lines that went with them, so undoing the turn puts
-   * them back. A delete the board could not keep here is refused.
+   * The slides it deleted, whole, with the lines that went with them (without their sent marks),
+   * so undoing the turn puts them back. A delete the board could not keep here is refused. Once
+   * the turn is undone the slide is back on the board, so only `back` stays: where it came back
+   * and a stamp of its page, which a redo deletes again only as it is.
    */
   removed: Schema.optional(
     Schema.Array(
       Schema.Struct({
         id: RoomBoardNoteId,
-        note: RoomBoardNote,
+        note: Schema.optional(RoomBoardNote),
         edges: Schema.optional(Schema.Array(RoomBoardEdge)),
+        back: Schema.optional(Schema.Struct({ ...RoomBoardPoint.fields, page: Schema.String })),
       }),
     ).check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_DELETES)),
   ),

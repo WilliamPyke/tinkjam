@@ -656,45 +656,44 @@ export function roomBoardWithAgentChange(
     // A line it drew and took away again is nothing to undo.
     if (edges.some((edge) => edge.id === gone.id)) {
       edges = edges.filter((edge) => edge.id !== gone.id);
-    } else if (unlinked.length < ROOM_BOARD_MAX_EDGES) unlinked = [...unlinked, gone];
+    } else if (unlinked.length < ROOM_BOARD_MAX_EDGES) unlinked = [...unlinked, lineAsDrawn(gone)];
   } else if (change.type === "artifact.write") {
     const source = roomArtifactSource(board, change.noteId);
     if (source === undefined) return board;
-    if (!addedNow(source.id) && !pages.includes(source.id)) pages = [...pages, source.id];
+    if (!addedNow(source.id) && !pages.some((page) => page.id === source.id)) {
+      const replaced = roomArtifactSource(before, change.noteId)?.artifact;
+      pages = [
+        ...pages,
+        {
+          id: source.id,
+          ...(replaced === undefined ? {} : { was: roomArtifactVersionStamp(replaced) }),
+        },
+      ];
+    }
   } else if (change.type === "note.remove") {
     const gone = before.notes.find((note) => note.id === change.noteId);
     if (gone === undefined) return board;
     const step = cards.find((card) => card.id === gone.id);
     cards = cards.filter((card) => card !== step);
-    pages = pages.filter((id) => id !== gone.id);
+    pages = pages.filter((page) => page.id !== gone.id);
     const ref = roomBoardNoteRef(gone.id);
     edges = edges.filter((edge) => edge.from !== ref && edge.to !== ref);
     // A card it added and deleted again is nothing to undo.
-    if (step === undefined || step.before !== undefined) {
-      let artifact = gone.artifact;
-      if (artifact?.previous !== undefined) {
-        const { previous: _previous, ...page } = artifact;
-        artifact = page;
-      }
+    if (
+      (step === undefined || step.before !== undefined) &&
+      removed.length < ROOM_BOARD_AGENT_MAX_DELETES
+    ) {
       // It comes back where the turn found it, with the page it had, not the versions before.
-      const note: RoomBoardNote = {
-        ...gone,
-        ...(step?.before === undefined
-          ? {}
+      const found =
+        step?.before === undefined
+          ? gone
           : {
+              ...gone,
               x: step.before.x,
               y: step.before.y,
               ...(step.before.size === undefined ? {} : { size: step.before.size }),
-            }),
-        ...(artifact === undefined ? {} : { artifact }),
-      };
-      const lines = (before.edges ?? []).filter((edge) => edge.from === ref || edge.to === ref);
-      if (removed.length < ROOM_BOARD_AGENT_MAX_DELETES) {
-        removed = [
-          ...removed,
-          { id: gone.id, note, ...(lines.length === 0 ? {} : { edges: lines }) },
-        ];
-      }
+            };
+      removed = [...removed, keptSlide(found, before.edges ?? [])];
     }
   } else {
     return board;
@@ -713,13 +712,71 @@ export function roomBoardWithAgentChange(
     ...(pages.length === 0 ? {} : { pages }),
     ...(removed.length === 0 ? {} : { removed }),
   };
-  return {
-    ...board,
-    agentTurns: [...turns.filter((other) => other !== known), turn].slice(
-      -ROOM_BOARD_AGENT_TURNS_MAX,
-    ),
-  };
+  return withAgentTurnsKept(board, [...turns.filter((other) => other !== known), turn]);
 }
+
+/**
+ * The board keeping its last agent turns of `turns`. A slide deleted in a turn that goes can no
+ * longer come back, so the comments on it go too, as when a person deletes a slide.
+ */
+function withAgentTurnsKept(board: RoomBoard, turns: ReadonlyArray<RoomBoardAgentTurn>): RoomBoard {
+  const kept = turns.slice(-ROOM_BOARD_AGENT_TURNS_MAX);
+  const stillKept = new Set(kept.flatMap((turn) => (turn.removed ?? []).map((entry) => entry.id)));
+  const onBoard = new Set(board.notes.map((note) => note.id));
+  const gone = new Set(
+    turns
+      .slice(0, -ROOM_BOARD_AGENT_TURNS_MAX)
+      .flatMap((turn) => (turn.removed ?? []).map((entry) => entry.id))
+      .filter((id) => !stillKept.has(id) && !onBoard.has(id)),
+  );
+  const onGone = (note: RoomBoardNote) =>
+    note.kind === "comment" && note.anchor !== undefined && gone.has(note.anchor.slide);
+  if (!board.notes.some(onGone)) return { ...board, agentTurns: kept };
+  const refs = new Set(board.notes.filter(onGone).map((note) => roomBoardNoteRef(note.id)));
+  return roomBoardWithEdges(
+    { ...board, notes: board.notes.filter((note) => !onGone(note)), agentTurns: kept },
+    (edge) => !refs.has(edge.from) && !refs.has(edge.to),
+  );
+}
+
+/** A line as drawing it by hand makes it: without the marks of what was sent along it. */
+function lineAsDrawn(edge: RoomBoardEdge): RoomBoardEdge {
+  const {
+    sentAt: _sentAt,
+    sentFor: _sentFor,
+    sentCards: _sentCards,
+    doneAt: _doneAt,
+    doneFor: _doneFor,
+    doneCards: _doneCards,
+    ...line
+  } = edge;
+  return line;
+}
+
+const textHash = (text: string, seed: number) => {
+  let value = seed;
+  for (let index = 0; index < text.length; index++) {
+    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193) >>> 0;
+  }
+  return value.toString(36);
+};
+
+/** A short hash of a text, the same on every host. */
+export const roomTextHash = (text: string): string =>
+  `${textHash(text, 0x811c9dc5)}${textHash(text, 0x2f5bea)}`;
+
+/** Names one version of a page: who wrote it, when, and what it says. */
+const roomArtifactVersionStamp = (version: RoomArtifactContent): string =>
+  roomTextHash(
+    [
+      version.updatedAt,
+      version.turnId,
+      version.byHand === true ? "hand" : "",
+      version.guestId ?? "",
+      version.boxId ?? "",
+      version.body,
+    ].join("\n"),
+  );
 
 /** Whether the turn's agent wrote `version` of a page in that turn, not a person by hand. */
 const isTurnsPage = (version: RoomArtifactContent | undefined, turn: RoomBoardAgentTurn) =>
@@ -810,7 +867,7 @@ function noteInState(
 }
 
 /** Why taking back, or doing again, an agent's turn would leave part of it as it is. */
-export type RoomBoardAgentTurnTear = "changed" | "no-copy" | "no-room" | "deck";
+export type RoomBoardAgentTurnTear = "changed" | "no-copy" | "no-room" | "no-keep" | "deck";
 
 /** What taking back (`undone`) or doing again an agent's turn does to the board. */
 export interface RoomBoardAgentTurnOutcome {
@@ -823,6 +880,8 @@ export interface RoomBoardAgentTurnOutcome {
   readonly unpinned: ReadonlyArray<RoomBoardEdge>;
   /** Lines not put back, because drawing them now is not allowed, and why. */
   readonly unlined: ReadonlyArray<{ readonly edge: RoomBoardEdge; readonly why: string }>;
+  /** The turn's record after it: undone or not, and the deleted slides it keeps. */
+  readonly record: RoomBoardAgentTurn;
 }
 
 /**
@@ -891,19 +950,29 @@ function deckKeyOf(board: RoomBoard, note: RoomBoardNote): string {
   return inner?.id ?? "";
 }
 
-const spotKey = (note: RoomBoardNote) => `${note.x},${note.y}`;
+/** Whether `note` reads after `than` in a deck: on a lower row, or further right on its row. */
+function readsAfter(note: RoomBoardNote, than: RoomBoardNote): boolean {
+  const a = roomBoardNoteSize(note);
+  const b = roomBoardNoteSize(than);
+  const below = note.y + a.h / 2 - (than.y + b.h / 2);
+  return Math.abs(below) <= Math.min(a.h, b.h) / 2 ? note.x > than.x : below > 0;
+}
 
 /**
- * The slides that would sit badly once `before` became `after` because of the turn's slides `ids`:
- * two slides on one spot, or an empty place in a deck with slides after it, that were not so before.
+ * The slides an undo (`undone`) or redo of `part` of the turn `whole`, which made `after` from
+ * `before`, would leave badly placed. A whole turn undone or done again brings back a state the
+ * board had, so only what changed since, or a part left as the turn left it, makes any.
  */
 function deckFaults(
   before: RoomBoard,
   after: RoomBoard,
-  ids: ReadonlySet<string>,
+  part: RoomBoardAgentTurn,
+  whole: RoomBoardAgentTurn,
+  undone: boolean,
 ): ReadonlyArray<string> {
   const was = before.notes.filter((note) => isSlideCard(before, note));
   const now = after.notes.filter((note) => isSlideCard(after, note));
+  const ids = new Set(roomBoardAgentTurnCards(part));
   if (!now.some((note) => ids.has(note.id)) && !was.some((note) => ids.has(note.id))) return [];
   const faults = new Set<string>();
   const overlapping = (slides: ReadonlyArray<RoomBoardNote>) => {
@@ -924,38 +993,102 @@ function deckFaults(
     }
     return pairs;
   };
+  // Two slides on one spot that were not before, unless the turn itself left them so: where the
+  // record puts each slide in the state the change brings back.
+  const recorded = new Map<string, { readonly x: number; readonly y: number }>();
+  const inPart = new Set(part.cards.map((step) => step.id));
+  for (const step of whole.cards) {
+    const state = undone && inPart.has(step.id) ? step.before : step.after;
+    if (state !== undefined) recorded.set(step.id, state);
+  }
+  if (undone)
+    for (const entry of part.removed ?? []) if (entry.note) recorded.set(entry.id, entry.note);
+  const asRecorded = (id: string) => {
+    const note = now.find((one) => one.id === id);
+    const place = recorded.get(id);
+    return note !== undefined && place !== undefined && note.x === place.x && note.y === place.y;
+  };
   const overlappedBefore = overlapping(was);
   for (const [key, pair] of overlapping(now)) {
     if (overlappedBefore.has(key) || !(ids.has(pair[0]) || ids.has(pair[1]))) continue;
+    if (asRecorded(pair[0]) && asRecorded(pair[1])) continue;
     for (const id of pair) faults.add(id);
   }
-  const decks = new Set([
-    ...was.filter((note) => ids.has(note.id)).map((note) => deckKeyOf(before, note)),
-    ...now.filter((note) => ids.has(note.id)).map((note) => deckKeyOf(after, note)),
-  ]);
-  for (const deck of decks) {
-    const inBefore = was.filter((note) => deckKeyOf(before, note) === deck);
-    const inAfter = now.filter((note) => deckKeyOf(after, note) === deck);
-    const spots = [...new Map([...inBefore, ...inAfter].map((note) => [spotKey(note), note]))]
-      .map(([, note]) => note)
-      .sort((a, b) => a.y - b.y || a.x - b.x)
-      .map(spotKey);
-    const holes = (slides: ReadonlyArray<RoomBoardNote>) => {
-      const taken = new Set(slides.map(spotKey));
-      const last = spots.findLastIndex((spot) => taken.has(spot));
-      return spots.slice(0, Math.max(0, last)).filter((spot) => !taken.has(spot)).length;
+  // An undo of part of a turn leaves the rest as the turn left it: it must not empty a place
+  // where a slide of the rest stood before the turn (deleted, or still where the turn put it).
+  if (undone) {
+    const stillTheTurns = (id: string) => {
+      const step = whole.cards.find((one) => one.id === id);
+      const note = now.find((one) => one.id === id);
+      return step === undefined
+        ? note === undefined
+        : note !== undefined && note.x === step.after.x && note.y === step.after.y;
     };
-    if (holes(inAfter) <= holes(inBefore)) continue;
-    for (const note of [...inBefore, ...inAfter]) if (ids.has(note.id)) faults.add(note.id);
+    const places = [
+      ...whole.cards.flatMap((step) =>
+        step.before === undefined ? [] : [{ id: step.id, x: step.before.x, y: step.before.y }],
+      ),
+      ...(whole.removed ?? []).flatMap((entry) =>
+        entry.note === undefined ? [] : [{ id: entry.id, x: entry.note.x, y: entry.note.y }],
+      ),
+    ];
+    for (const place of places) {
+      if (!stillTheTurns(place.id)) continue;
+      const leaving = was.find((note) => note.x === place.x && note.y === place.y);
+      if (leaving === undefined || now.some((note) => note.x === place.x && note.y === place.y)) {
+        continue;
+      }
+      faults.add(leaving.id);
+      faults.add(place.id);
+    }
+  }
+  // A slide it takes off the board leaves none after it in its deck that the record does not
+  // name: the turn moved every later slide, so such a one came since and would sit beyond a gap.
+  const named = new Set(roomBoardAgentTurnCards(whole));
+  const stays = new Set(now.map((note) => note.id));
+  for (const gone of was) {
+    if (stays.has(gone.id)) continue;
+    const deck = deckKeyOf(before, gone);
+    for (const other of was) {
+      if (named.has(other.id) || !stays.has(other.id)) continue;
+      if (deckKeyOf(before, other) === deck && readsAfter(other, gone)) faults.add(other.id);
+    }
   }
   return [...faults];
 }
 
+type RoomBoardKeptSlide = NonNullable<RoomBoardAgentTurn["removed"]>[number];
+
+/** A deleted slide as a turn keeps it: its page without the versions before, its lines as drawn. */
+function keptSlide(note: RoomBoardNote, edges: ReadonlyArray<RoomBoardEdge>): RoomBoardKeptSlide {
+  const ref = roomBoardNoteRef(note.id);
+  let artifact = note.artifact;
+  if (artifact?.previous !== undefined) {
+    const { previous: _previous, ...page } = artifact;
+    artifact = page;
+  }
+  const lines = edges.filter((edge) => edge.from === ref || edge.to === ref).map(lineAsDrawn);
+  return {
+    id: note.id,
+    note: { ...note, ...(artifact === undefined ? {} : { artifact }) },
+    ...(lines.length === 0 ? {} : { edges: lines }),
+  };
+}
+
+const pageStampOf = (board: RoomBoard, id: string) =>
+  roomTextHash(roomArtifactSource(board, id)?.artifact?.body ?? "");
+
+/** The characters, as stored, of the deleted slides these turns keep for undo. */
+const keptLengthOf = (turns: ReadonlyArray<RoomBoardAgentTurn>): number =>
+  turns.reduce(
+    (total, turn) => total + (turn.removed === undefined ? 0 : JSON.stringify(turn.removed).length),
+    0,
+  );
+
 /**
- * The board with an agent's turn taken back (`undone`) or done again by `author`, and what that
- * cannot take back or do again: cards, pages and slides someone changed since, deleted slides
- * with no copy or no room to come back, slides it would leave on one spot or with a gap. Its own
- * lines go unless pinned; lines it removed come back as `author` could draw them now.
+ * The board with an agent's turn, or the part `turn` is of `whole`, taken back (`undone`) or done
+ * again by `author`; what that cannot do and why; and the turn's record after it. Its own lines
+ * go unless pinned; lines it removed come back as `author` could draw them now.
  */
 export function roomBoardAfterAgentTurn(
   board: RoomBoard,
@@ -964,6 +1097,7 @@ export function roomBoardAfterAgentTurn(
   undone: boolean,
   author: GuestId | null,
   at: string,
+  whole: RoomBoardAgentTurn = turn,
 ): RoomBoardAgentTurnOutcome {
   const left: Array<string> = [];
   const torn: Array<{ readonly id: string; readonly why: RoomBoardAgentTurnTear }> = [];
@@ -971,6 +1105,7 @@ export function roomBoardAfterAgentTurn(
   const unlined: Array<{ readonly edge: RoomBoardEdge; readonly why: string }> = [];
   const tear = (id: string, why: RoomBoardAgentTurnTear) => torn.push({ id, why });
   let next = board;
+  let kept: Array<RoomBoardKeptSlide> = [];
   if (undone) {
     // Its lines first, so a line still on a card it added is someone else's.
     for (const drawn of turn.edges ?? []) {
@@ -983,15 +1118,15 @@ export function roomBoardAfterAgentTurn(
       const note = next.notes.find((candidate) => candidate.id === step.id);
       if (note === undefined) continue;
       const ref = roomBoardNoteRef(note.id);
-      const kept =
+      const stays =
         !isInState(note, step.after) ||
         (step.before === undefined &&
           (note.reactions !== undefined ||
             note.color !== undefined ||
             (note.artifact !== undefined && note.artifact.turnId !== turn.id) ||
             next.edges?.some((edge) => edge.from === ref || edge.to === ref) === true));
-      if (kept && step.before !== undefined) tear(note.id, "changed");
-      else if (kept) left.push(note.id);
+      if (stays && step.before !== undefined) tear(note.id, "changed");
+      else if (stays) left.push(note.id);
       else if (step.before !== undefined) {
         next = withNote(next, note, noteInState(note, step.before, author, at));
       } else next = { ...next, notes: next.notes.filter((other) => other !== note) };
@@ -999,6 +1134,10 @@ export function roomBoardAfterAgentTurn(
     // Slides it deleted come back once the slides that closed the gap went back.
     for (const gone of [...(turn.removed ?? [])].reverse()) {
       if (next.notes.some((note) => note.id === gone.id)) continue;
+      if (gone.note === undefined) {
+        tear(gone.id, "no-copy");
+        continue;
+      }
       const back = roomArtifactChangeWithinLimits(
         next,
         {
@@ -1016,13 +1155,23 @@ export function roomBoardAfterAgentTurn(
       }
       next = withLinesBack(back.success, scope, gone.edges ?? [], author, unpinned, unlined);
     }
+    // Back on the board, a slide needs no copy kept: a redo deletes it again only as it is.
+    kept = (turn.removed ?? []).map((gone) => {
+      const note = next.notes.find((candidate) => candidate.id === gone.id);
+      return note === undefined
+        ? gone
+        : { id: gone.id, back: { x: note.x, y: note.y, page: pageStampOf(next, gone.id) } };
+    });
     next = withLinesBack(next, scope, turn.unlinked ?? [], author, unpinned, unlined);
-    for (const id of turn.pages ?? []) {
-      const note = roomArtifactSource(next, id);
+    for (const page of turn.pages ?? []) {
+      const note = roomArtifactSource(next, page.id);
       if (note === undefined) continue;
-      if (!isTurnsPage(note.artifact, turn)) tear(id, "changed");
-      else if (note.artifact?.previous === undefined) tear(id, "no-copy");
-      else next = withPageSwapped(next, note);
+      const earlier = note.artifact?.previous;
+      if (!isTurnsPage(note.artifact, turn)) tear(page.id, "changed");
+      // Only the version it replaced: never one undone since, or one someone restored over.
+      else if (earlier === undefined || roomArtifactVersionStamp(earlier) !== page.was) {
+        tear(page.id, "no-copy");
+      } else next = withPageSwapped(next, note);
     }
   } else {
     for (const step of turn.cards) {
@@ -1076,59 +1225,120 @@ export function roomBoardAfterAgentTurn(
     for (const gone of turn.removed ?? []) {
       const note = next.notes.find((candidate) => candidate.id === gone.id);
       if (note === undefined) continue;
+      const back =
+        gone.back ??
+        (gone.note === undefined
+          ? undefined
+          : { x: gone.note.x, y: gone.note.y, page: roomTextHash(gone.note.artifact?.body ?? "") });
       // Deleted again only as it came back: anyone's change since keeps it.
       if (
-        note.x !== gone.note.x ||
-        note.y !== gone.note.y ||
-        roomArtifactSource(next, note.id)?.artifact?.body !== gone.note.artifact?.body
+        back === undefined ||
+        note.x !== back.x ||
+        note.y !== back.y ||
+        pageStampOf(next, note.id) !== back.page
       ) {
         tear(gone.id, "changed");
         continue;
       }
+      kept.push(keptSlide(note, next.edges ?? []));
       const ref = roomBoardNoteRef(note.id);
       next = roomBoardWithEdges(
         { ...next, notes: next.notes.filter((other) => other !== note) },
         (edge) => edge.from !== ref && edge.to !== ref,
       );
     }
+    const others = (board.agentTurns ?? []).filter((other) => other.id !== turn.id);
+    const first = kept[0];
+    if (
+      first !== undefined &&
+      keptLengthOf(others) + JSON.stringify(kept).length > ROOM_BOARD_AGENT_KEPT_MAX_LENGTH
+    ) {
+      tear(first.id, "no-keep");
+    }
     const unlinked = new Set((turn.unlinked ?? []).map((edge) => edge.id));
     next = roomBoardWithEdges(next, (edge) => !unlinked.has(edge.id));
-    for (const id of turn.pages ?? []) {
-      const note = roomArtifactSource(next, id);
+    for (const page of turn.pages ?? []) {
+      const note = roomArtifactSource(next, page.id);
       if (note === undefined) continue;
-      if (isTurnsPage(note.artifact?.previous, turn)) next = withPageSwapped(next, note);
-      else tear(id, "changed");
+      const shown = note.artifact;
+      if (
+        shown !== undefined &&
+        isTurnsPage(shown.previous, turn) &&
+        roomArtifactVersionStamp(shown) === page.was
+      ) {
+        next = withPageSwapped(next, note);
+      } else tear(page.id, "changed");
     }
   }
   const tornIds = new Set(torn.map((one) => one.id));
-  for (const id of deckFaults(board, next, new Set(roomBoardAgentTurnCards(turn)))) {
+  for (const id of deckFaults(board, next, turn, whole, undone)) {
     if (!tornIds.has(id)) tear(id, "deck");
   }
-  return { board: next, left, torn, unpinned, unlined };
+  const { undone: _undone, removed: _removed, ...plain } = turn;
+  const record: RoomBoardAgentTurn = {
+    ...plain,
+    ...(kept.length === 0 ? {} : { removed: kept }),
+    ...(undone ? { undone: true as const } : {}),
+  };
+  return { board: next, left, torn, unpinned, unlined, record };
 }
 
 const ANY_ROOM_CARD: RoomBoardScope = { hasCard: () => true, hasPerson: () => true };
 
 /**
- * What taking back (`undone`) or doing again an agent's turn cannot, and why. Going ahead would
- * leave the board half as the agent left it, so a turn with any is not taken back at all.
+ * What taking back (`undone`) or doing again an agent's turn, or the part of it `turn` is of
+ * `whole`, cannot, and why. Going ahead would leave the board half as the agent left it, so a
+ * turn with any is not taken back at all.
  */
 export const roomBoardAgentTurnTorn = (
   board: RoomBoard,
   turn: RoomBoardAgentTurn,
   undone: boolean,
   author: GuestId | null,
+  whole: RoomBoardAgentTurn = turn,
 ): RoomBoardAgentTurnOutcome["torn"] =>
-  roomBoardAfterAgentTurn(board, ANY_ROOM_CARD, turn, undone, author, turn.at).torn;
+  roomBoardAfterAgentTurn(board, ANY_ROOM_CARD, turn, undone, author, turn.at, whole).torn;
 
-/** Why the board leaves an agent's turn whole, in words for whoever asked. */
-const ROOM_BOARD_AGENT_TURN_TEAR: Readonly<Record<RoomBoardAgentTurnTear, string>> = {
-  changed: "Someone changed it since, and their change stays.",
-  "no-copy": "The board kept no copy of it to bring back.",
-  "no-room":
-    "The board has no room to bring it back: it holds as many cards, slides or pages as it can.",
-  deck: "Putting it back would leave two slides on one spot, or an empty place in a deck.",
-};
+/**
+ * Whether a person's Redo could ever do this undone turn again: never once it added a slide or
+ * page that its undo took away, since the board keeps no copy of it.
+ */
+export const roomBoardAgentTurnRedoable = (board: RoomBoard, turn: RoomBoardAgentTurn): boolean =>
+  !turn.cards.some(
+    (step) =>
+      step.before === undefined &&
+      step.after.kind === "artifact" &&
+      !board.notes.some((note) => note.id === step.id),
+  );
+
+/**
+ * Why the board leaves an agent's turn whole, in a line for the person who pressed Undo or Redo,
+ * or undefined when nothing does.
+ */
+export function roomBoardAgentTurnTornLine(
+  torn: RoomBoardAgentTurnOutcome["torn"],
+  undone: boolean,
+): string | undefined {
+  const count = (why: RoomBoardAgentTurnTear) => torn.filter((one) => one.why === why).length;
+  const changed = count("changed");
+  if (changed > 0) {
+    return `Someone moved or edited ${changed === 1 ? "1 of its cards" : `${changed} of its cards`} since, so the board was left as it is.`;
+  }
+  if (count("no-copy") > 0) {
+    return undone
+      ? "The board no longer keeps the page as it was before, so the board was left as it is."
+      : "Slides and pages it added cannot be added again, so the board was left as it is.";
+  }
+  if (count("no-room") > 0) {
+    return "The board holds as many cards, slides or pages as it can, so the board was left as it is.";
+  }
+  if (count("no-keep") > 0) {
+    return "The board has no space left to keep deleted slides so they can come back. Space frees up as agents' work is undone or gets older. The board was left as it is.";
+  }
+  return torn.length === 0
+    ? undefined
+    : "It would leave two slides on one spot or a gap in a deck: a slide was added or moved there since. Move it back first. The board was left as it is.";
+}
 
 const idOfRef = (ref: string) => ref.slice(ref.indexOf(":") + 1);
 
@@ -1146,7 +1356,7 @@ export function roomBoardAgentTurnSplit(
   const side = (mine: boolean): RoomBoardAgentTurn => {
     const keptEdges = edges?.filter((edge) => lineAt(edge) === mine) ?? [];
     const keptUnlinked = unlinked?.filter((edge) => lineAt(edge) === mine) ?? [];
-    const keptPages = pages?.filter((id) => named.has(id) === mine) ?? [];
+    const keptPages = pages?.filter((page) => named.has(page.id) === mine) ?? [];
     const keptRemoved = removed?.filter((entry) => named.has(entry.id) === mine) ?? [];
     return {
       ...shared,
@@ -1167,7 +1377,7 @@ export function roomBoardAgentTurnSplit(
 export const roomBoardAgentTurnCards = (turn: RoomBoardAgentTurn): ReadonlyArray<string> => [
   ...new Set([
     ...turn.cards.map((step) => step.id),
-    ...(turn.pages ?? []),
+    ...(turn.pages ?? []).map((page) => page.id),
     ...(turn.removed ?? []).map((entry) => entry.id),
     ...[...(turn.edges ?? []), ...(turn.unlinked ?? [])].flatMap((edge) => [
       idOfRef(edge.from),
@@ -1205,10 +1415,7 @@ export function roomBoardNewlyGiven(
 
 /** The characters, as stored, of the deleted slides all of a board's agent turns keep for undo. */
 export const roomBoardAgentKeptLength = (board: RoomBoard): number =>
-  (board.agentTurns ?? []).reduce(
-    (total, turn) => total + (turn.removed === undefined ? 0 : JSON.stringify(turn.removed).length),
-    0,
-  );
+  keptLengthOf(board.agentTurns ?? []);
 
 /**
  * Why an agent's delete of `noteId`, which made `after` from `before`, could not be undone, if it
@@ -1236,7 +1443,7 @@ export function roomBoardAgentDeleteUnkept(
     return `A turn deletes at most ${ROOM_BOARD_AGENT_MAX_DELETES} slides so it can undo them. Delete the rest in your next turn.`;
   }
   if (roomBoardAgentKeptLength(after) > ROOM_BOARD_AGENT_KEPT_MAX_LENGTH) {
-    return `Not deleted: the board keeps ${ROOM_BOARD_AGENT_KEPT_MAX_LENGTH.toLocaleString("en-US")} characters of deleted slides so they can be undone, and this one does not fit now. Delete fewer or smaller slides, or tell your user: they can delete it themselves.`;
+    return `Not deleted: it does not fit now. The board keeps up to ${ROOM_BOARD_AGENT_KEPT_MAX_LENGTH.toLocaleString("en-US")} characters of slides that agents deleted, so each can be undone, and the deletes in its last ${ROOM_BOARD_AGENT_TURNS_MAX} agent turns (anyone's) fill it. Space frees up when one of those turns is undone or leaves the last ${ROOM_BOARD_AGENT_TURNS_MAX}. Delete fewer or smaller slides, or tell your user: they can delete it themselves.`;
   }
   return undefined;
 }
@@ -1691,18 +1898,14 @@ export function applyRoomBoardChange(
         return Result.fail("Only the owner and whoever asked for it can undo an agent's work.");
       }
       // Whole or not at all, checked on the board it is applied to.
-      const torn = (outcome: RoomBoardAgentTurnOutcome) => {
-        const first = outcome.torn[0];
-        return first === undefined
-          ? undefined
-          : `Nothing was ${change.undone ? "undone" : "done again"}: ${ROOM_BOARD_AGENT_TURN_TEAR[first.why]} (${first.id})`;
-      };
+      const torn = (outcome: RoomBoardAgentTurnOutcome) =>
+        roomBoardAgentTurnTornLine(outcome.torn, change.undone);
       if (change.cards !== undefined) {
         if (!change.undone || turn.undone === true) {
           return Result.fail("Only work not taken back yet can be taken back in part.");
         }
         const { part, rest } = roomBoardAgentTurnSplit(turn, new Set(change.cards));
-        const outcome = roomBoardAfterAgentTurn(board, scope, part, true, author, at);
+        const outcome = roomBoardAfterAgentTurn(board, scope, part, true, author, at, turn);
         const why = torn(outcome);
         if (why !== undefined) return Result.fail(why);
         // A turn with nothing left to take back is no longer offered.
@@ -1715,15 +1918,15 @@ export function applyRoomBoardChange(
         });
       }
       if ((turn.undone === true) === change.undone) return Result.succeed(board);
-      const { undone: _undone, ...rest } = turn;
-      const marked = change.undone ? { ...rest, undone: true as const } : rest;
       const outcome = roomBoardAfterAgentTurn(board, scope, turn, change.undone, author, at);
       const why = torn(outcome);
       if (why !== undefined) return Result.fail(why);
       const next = outcome.board;
       return Result.succeed({
         ...next,
-        agentTurns: next.agentTurns?.map((candidate) => (candidate === turn ? marked : candidate)),
+        agentTurns: next.agentTurns?.map((candidate) =>
+          candidate === turn ? outcome.record : candidate,
+        ),
       });
     }
     case "box.model": {
