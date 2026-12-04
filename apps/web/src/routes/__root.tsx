@@ -28,6 +28,7 @@ import { ConnectComputerDialogHost } from "../components/ConnectComputerDialog";
 import { isSignInPath } from "../components/sidebar/mainAppLocation";
 import { AdvancedOnlyPage } from "../components/shell/AdvancedOnlyPage";
 import { DocumentTitleSync } from "../components/shell/DocumentTitleSync";
+import { AgentWaitingBar, AgentWaitingSignals } from "../components/room/AgentWaiting";
 import { OfflineNote } from "../components/shell/OfflineNote";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
@@ -232,6 +233,8 @@ function RootRouteBranch() {
       <NewBoardDialogHost />
       <ConnectComputerDialogHost />
       <DocumentTitleSync />
+      <AgentWaitingSignals />
+      <AgentWaitingBar />
       <OfflineNote />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
