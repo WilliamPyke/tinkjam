@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { EnvironmentId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { act, render } from "../../test/render";
-import { CommandPalette } from "./CommandPalette";
+import "~/index.css";
+// The host loads the palette on first open; loading it up front keeps that off each test's clock.
+import "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 import { openCommandPalette } from "../commandPaletteBus";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { Button } from "./ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 
 vi.mock("@effect/atom-react", async (original) => ({
   ...(await original<typeof import("@effect/atom-react")>()),
@@ -146,4 +152,35 @@ it("keeps the caret in place when an edit briefly makes the folder path not a pa
   await expect.element(input()).toHaveValue("/workspace/project");
   await userEvent.keyboard("w");
   await expect.element(input()).toHaveValue("/wworkspace/project");
+});
+
+it("hands an added folder back to the dialog that asked for one, which stays open", async () => {
+  const onAdded = vi.fn();
+  const onOpenChange = vi.fn();
+  const pick = { environmentId: EnvironmentId.make("local"), onAdded };
+  await using _screen = await render(
+    <CommandPalette>
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogPopup>
+          <DialogTitle>Bring your agent</DialogTitle>
+          <Button onClick={() => openCommandPalette({ open: "add-project", pick })}>
+            Add a folder…
+          </Button>
+        </DialogPopup>
+      </Dialog>
+    </CommandPalette>,
+  );
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await expect.element(page.getByText("Local folder", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("combobox")).not.toBeInTheDocument();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "Add a folder…" }).click();
+  await page.getByText("Local folder", { exact: true }).click();
+  await page.getByRole("combobox").fill("/workspace/app");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("combobox")).not.toBeInTheDocument();
+  expect(onAdded).toHaveBeenCalledOnce();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("button", { name: "Add a folder…" })).toBeVisible();
 });

@@ -3,7 +3,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Tracer from "effect/Tracer";
 
-import { RelayClientTracer, withLocalTracing, withRelayClientTracing } from "./relayTracing.ts";
+import {
+  RelayClientTracer,
+  RelayClientTracingOn,
+  withLocalTracing,
+  withRelayClientTracing,
+} from "./relayTracing.ts";
 
 function collectingTracer(spans: Array<string>): Tracer.Tracer {
   return Tracer.make({
@@ -36,6 +41,28 @@ describe("withRelayClientTracing", () => {
       );
 
       expect(userSpans).toEqual(["user.operation"]);
+      expect(productSpans).toEqual(["relay.operation"]);
+    }),
+  );
+
+  it.effect("keeps relay operations local while relay tracing is switched off", () =>
+    Effect.gen(function* () {
+      const userSpans: Array<string> = [];
+      const productSpans: Array<string> = [];
+      let on = false;
+      const relayOperation = Effect.void.pipe(
+        Effect.withSpan("relay.operation"),
+        withRelayClientTracing,
+        Effect.provideService(RelayClientTracer, Option.some(collectingTracer(productSpans))),
+        Effect.provideService(RelayClientTracingOn, () => on),
+        Effect.withTracer(collectingTracer(userSpans)),
+      );
+
+      yield* relayOperation;
+      on = true;
+      yield* relayOperation;
+
+      expect(userSpans).toEqual(["relay.operation"]);
       expect(productSpans).toEqual(["relay.operation"]);
     }),
   );

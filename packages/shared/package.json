@@ -211,6 +211,70 @@
       "types": "./src/relayJwt.ts",
       "import": "./src/relayJwt.ts"
     },
+    "./roomBoard": {
+      "types": "./src/roomBoard.ts",
+      "import": "./src/roomBoard.ts"
+    },
+    "./roomEmbed": {
+      "types": "./src/roomEmbed.ts",
+      "import": "./src/roomEmbed.ts"
+    },
+    "./guestRoom": {
+      "types": "./src/guestRoom.ts",
+      "import": "./src/guestRoom.ts"
+    },
+    "./roomUpdates": {
+      "types": "./src/roomUpdates.ts",
+      "import": "./src/roomUpdates.ts"
+    },
+    "./roomBoardAgent": {
+      "types": "./src/roomBoardAgent.ts",
+      "import": "./src/roomBoardAgent.ts"
+    },
+    "./boardPreview": {
+      "types": "./src/boardPreview.ts",
+      "import": "./src/boardPreview.ts"
+    },
+    "./boardLayout": {
+      "types": "./src/boardLayout.ts",
+      "import": "./src/boardLayout.ts"
+    },
+    "./roomSlides": {
+      "types": "./src/roomSlides.ts",
+      "import": "./src/roomSlides.ts"
+    },
+    "./roomSlideFormat": {
+      "types": "./src/roomSlideFormat.ts",
+      "import": "./src/roomSlideFormat.ts"
+    },
+    "./roomSlideTable": {
+      "types": "./src/roomSlideTable.ts",
+      "import": "./src/roomSlideTable.ts"
+    },
+    "./roomSlideChart": {
+      "types": "./src/roomSlideChart.ts",
+      "import": "./src/roomSlideChart.ts"
+    },
+    "./roomSlideVideo": {
+      "types": "./src/roomSlideVideo.ts",
+      "import": "./src/roomSlideVideo.ts"
+    },
+    "./roomSlidePoll": {
+      "types": "./src/roomSlidePoll.ts",
+      "import": "./src/roomSlidePoll.ts"
+    },
+    "./roomSlidePlay": {
+      "types": "./src/roomSlidePlay.ts",
+      "import": "./src/roomSlidePlay.ts"
+    },
+    "./roomSlideFurniture": {
+      "types": "./src/roomSlideFurniture.ts",
+      "import": "./src/roomSlideFurniture.ts"
+    },
+    "./boardOutline": {
+      "types": "./src/boardOutline.ts",
+      "import": "./src/boardOutline.ts"
+    },
     "./oauthScope": {
       "types": "./src/oauthScope.ts",
       "import": "./src/oauthScope.ts"
@@ -226,6 +290,10 @@
     "./cliArgs": {
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"
+    },
+    "./ownDomains": {
+      "types": "./src/ownDomains.ts",
+      "import": "./src/ownDomains.ts"
     },
     "./connectAuth": {
       "types": "./src/connectAuth.ts",
@@ -282,6 +350,10 @@
     "./threadLinks": {
       "types": "./src/threadLinks.ts",
       "import": "./src/threadLinks.ts"
+    },
+    "./guestLinks": {
+      "types": "./src/guestLinks.ts",
+      "import": "./src/guestLinks.ts"
     },
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
@@ -530,6 +602,10 @@
     "./PtyAdapter": {
       "types": "./src/PtyAdapter.ts",
       "import": "./src/PtyAdapter.ts"
+    },
+    "./assistantLineBreaks": {
+      "types": "./src/assistantLineBreaks.ts",
+      "import": "./src/assistantLineBreaks.ts"
     },
     "./markdownMath": {
       "types": "./src/markdownMath.ts",

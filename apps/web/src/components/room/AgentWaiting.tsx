@@ -1,0 +1,315 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import { setDocumentAttention } from "~/documentTitle";
+import { getClientSettings } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  type AgentPlace,
+  setAgentPlaces,
+  useAgentPlaces,
+  useWaitingAgents,
+} from "~/state/agentWaiting";
+import { environmentThreadShells } from "~/state/threads";
+import { hasDesktopNotifications } from "~/threadNotifications";
+
+import { cn } from "~/lib/utils";
+
+import { Button } from "../ui/button";
+import {
+  agentWantText,
+  newlyWaiting,
+  type WaitingAgent,
+  waitingAgentBoard,
+  waitingTitle,
+} from "./agentWaiting.logic";
+import { BoxApproval } from "./RoomBoardThreadBox";
+import { ROOM_BOARD_ROOM_BOX } from "@t3tools/contracts";
+import { roomBoardLocation } from "./roomBoardNavigation";
+
+/** The open board's own agents, so the bar can name them and go to them. */
+export function RegisterAgentPlaces({
+  places,
+  open,
+}: {
+  readonly places: ReadonlyArray<{
+    readonly key: string;
+    readonly boxId: string;
+    readonly name: string;
+  }>;
+  /** Shows a box and its conversation; null while the board cannot, as under the slide editor. */
+  readonly open: ((boxId: string) => void) | null;
+}) {
+  const [board] = useState(() => Symbol("board"));
+  const openRef = useRef(open);
+  const signature = `${open === null ? "-" : "+"}${places
+    .map((place) => `${place.key}\t${place.boxId}\t${place.name}`)
+    .join("\n")}`;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest way to the board for the places registered outside React
+  useLayoutEffect(() => {
+    openRef.current = open;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this board's agents to the app-wide store the bar reads
+  useEffect(() => {
+    const reachable = signature.startsWith("+");
+    setAgentPlaces(
+      board,
+      new Map(
+        places.map((place): [string, AgentPlace] => [
+          place.key,
+          {
+            name: place.name,
+            open: reachable ? () => openRef.current?.(place.boxId) : null,
+          },
+        ]),
+      ),
+    );
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `signature` stands for `places` and `open`
+  }, [board, signature]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes this board's agents back out of the store when it closes
+  useEffect(() => () => setAgentPlaces(board, null), [board]);
+  return null;
+}
+
+// The places that can show the bar, newest last: the app, and a full-screen editor over it, which
+// keeps everything outside itself from being pressed.
+const hosts: Array<string> = [];
+const hostListeners = new Set<() => void>();
+let topHost: string | null = null;
+const publishHosts = () => {
+  topHost = hosts.at(-1) ?? null;
+  for (const listener of hostListeners) listener();
+};
+const subscribeHosts = (listener: () => void) => {
+  hostListeners.add(listener);
+  return () => void hostListeners.delete(listener);
+};
+
+function useTopHost(): boolean {
+  const id = useId();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes a place in the stack of bar hosts, which lives outside React
+  useLayoutEffect(() => {
+    hosts.push(id);
+    publishHosts();
+    return () => {
+      hosts.splice(hosts.indexOf(id), 1);
+      publishHosts();
+    };
+  }, [id]);
+  return useSyncExternalStore(subscribeHosts, () => topHost === id);
+}
+
+// An agent to show once the board it is on has opened and registered it.
+let openOnArrival: string | null = null;
+
+/** Goes to a waiting agent: its box on the board open now, its board, or its conversation. */
+function useGoToAgent(): (agent: WaitingAgent) => void {
+  const places = useAgentPlaces();
+  const navigate = useNavigate();
+  return (agent) => {
+    const place = places.get(agent.key);
+    if (place !== undefined) {
+      place.open?.();
+      return;
+    }
+    const threads = appAtomRegistry.get(
+      environmentThreadShells.environmentThreadsAtom(agent.environmentId),
+    );
+    const board = waitingAgentBoard(threads, agent.threadId);
+    if (board !== null) {
+      openOnArrival = board === agent.threadId ? null : agent.key;
+      void navigate(
+        roomBoardLocation(
+          scopeThreadRef(agent.environmentId, board),
+          board === agent.threadId ? ROOM_BOARD_ROOM_BOX : undefined,
+        ),
+      );
+      return;
+    }
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: agent.environmentId, threadId: agent.threadId },
+    });
+  };
+}
+
+const nameOf = (agent: WaitingAgent, places: ReadonlyMap<string, AgentPlace>) =>
+  places.get(agent.key)?.name ?? agent.title;
+
+/**
+ * What says, wherever this person is in the app, that their agents wait on them: the tab's title,
+ * a notice from their computer while the tab is in the background (once they allowed it), and
+ * the board an agent is on, shown once it opens. Mounted once, beside the app.
+ */
+export function AgentWaitingSignals() {
+  const waiting = useWaitingAgents();
+  const places = useAgentPlaces();
+  const go = useGoToAgent();
+  const goRef = useRef(go);
+  const seenRef = useRef<ReadonlySet<string> | null>(null);
+  // The thread lists arrive after the app opens: what was asked before then is not news.
+  const [openedAt] = useState(() => Date.now());
+  const shownRef = useRef(new Map<string, Notification>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest navigation for notices clicked later
+  useLayoutEffect(() => {
+    goRef.current = go;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the waiting count into document.title, which lives outside React
+  useEffect(() => {
+    setDocumentAttention(waitingTitle(waiting.length));
+  }, [waiting.length]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the tab's title when the app goes away
+  useEffect(() => () => setDocumentAttention(null), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the agent the person asked for once its board registers it
+  useEffect(() => {
+    if (openOnArrival === null) return;
+    const place = places.get(openOnArrival);
+    if (place?.open == null) return;
+    openOnArrival = null;
+    place.open();
+  }, [places]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows and closes the computer's own notices, which live outside React
+  useEffect(() => {
+    const first = seenRef.current === null;
+    const { fresh, seen } = newlyWaiting(seenRef.current ?? new Set(), waiting);
+    seenRef.current = seen;
+    const keys = new Set(waiting.map((agent) => agent.key));
+    for (const [key, notice] of shownRef.current) {
+      if (keys.has(key)) continue;
+      notice.close();
+      shownRef.current.delete(key);
+    }
+    // What already waited when the app opened is on screen; only a new request is announced.
+    const news = fresh.filter((agent) => Date.parse(agent.since) >= openedAt);
+    if (first || news.length === 0) return;
+    if (document.visibilityState === "visible" && document.hasFocus()) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    // The app's own notices, when turned on in Settings, already say it.
+    if (hasDesktopNotifications(getClientSettings().notificationMode)) return;
+    for (const agent of news) {
+      try {
+        const notice = new Notification(`${nameOf(agent, places)} ${agentWantText(agent.wants)}`, {
+          body: "Open Tinkjam to answer it.",
+          tag: `tinkjam-waiting:${agent.key}`,
+        });
+        shownRef.current.get(agent.key)?.close();
+        shownRef.current.set(agent.key, notice);
+        notice.addEventListener("click", () => {
+          notice.close();
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+          goRef.current(agent);
+        });
+      } catch {
+        // Some browsers expose Notification but refuse to show one.
+      }
+    }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `places` only names agents; a new name is no reason to announce again
+  }, [waiting]);
+  return null;
+}
+
+const noticesAskable = () =>
+  typeof Notification !== "undefined" &&
+  Notification.permission === "default" &&
+  !hasDesktopNotifications(getClientSettings().notificationMode);
+
+/**
+ * A pill that stays while any of this person's agents waits on them: who, and what it wants. Its
+ * Review opens each one's request in full, to approve or decline right there, or to go to it.
+ * The app shows one, and a full-screen editor its own, since it keeps the app's from being pressed.
+ */
+export function AgentWaitingBar() {
+  const top = useTopHost();
+  const waiting = useWaitingAgents();
+  const places = useAgentPlaces();
+  const go = useGoToAgent();
+  const params = useParams({ strict: false });
+  const [open, setOpen] = useState(false);
+  const [askable, setAskable] = useState(noticesAskable);
+  // A conversation open in the chat view already shows its own request.
+  const shown = waiting.filter(
+    (agent) => agent.environmentId !== params.environmentId || agent.threadId !== params.threadId,
+  );
+  const first = shown[0];
+  if (!top || first === undefined) return null;
+  const Icon = first.wants === "question" ? MessageCircleQuestionIcon : ShieldQuestionIcon;
+  return (
+    <div
+      className={cn(
+        "pointer-events-none fixed inset-x-0 top-14 z-[46] flex justify-center px-4",
+        // A narrow window's top bars take two rows, and the slide editor's panel opens on the right.
+        "max-md:top-[5.25rem] max-md:justify-start",
+      )}
+      data-agent-waiting
+    >
+      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-warning/40">
+        <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-sm">
+          <Icon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
+          <p role="status" className="min-w-0 flex-1 truncate">
+            <span className="font-medium">{nameOf(first, places)}</span>{" "}
+            {agentWantText(first.wants)}
+            {shown.length > 1 ? (
+              <span className="text-muted-foreground"> and {shown.length - 1} more</span>
+            ) : null}
+          </p>
+          <Button
+            size="compact"
+            variant={open ? "ghost" : "outline"}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Close" : "Review"}
+          </Button>
+        </div>
+        {open ? (
+          <div className="flex max-h-[min(28rem,60dvh)] flex-col gap-3 overflow-y-auto border-t border-border px-3 py-2.5">
+            {shown.map((agent) => {
+              const place = places.get(agent.key);
+              const goable = place === undefined || place.open !== null;
+              return (
+                <section
+                  key={agent.key}
+                  aria-label={nameOf(agent, places)}
+                  className="flex flex-col gap-1.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]">
+                      <span className="font-medium">{nameOf(agent, places)}</span>{" "}
+                      {agentWantText(agent.wants)}
+                    </p>
+                    {goable ? (
+                      <Button size="micro" variant="ghost-muted" onClick={() => go(agent)}>
+                        Go to agent
+                      </Button>
+                    ) : null}
+                  </div>
+                  <BoxApproval
+                    full
+                    threadRef={scopeThreadRef(agent.environmentId, agent.threadId)}
+                    onAnswer={goable ? () => go(agent) : undefined}
+                  />
+                </section>
+              );
+            })}
+            {askable ? (
+              <div>
+                <Button
+                  size="micro"
+                  variant="ghost-muted"
+                  onClick={() =>
+                    void Notification.requestPermission().then(() => setAskable(noticesAskable()))
+                  }
+                >
+                  Tell me when this tab is in the background
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -10,7 +10,18 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
+import {
+  GUEST_MESSAGE_MAX_LENGTH,
+  GUEST_NAME_MAX_LENGTH,
+  ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_MAX_SLIDES,
+  ROOM_SLIDE_MAX_LENGTH,
+  ROOM_BOARD_NOTE_MAX_LENGTH,
+  RoomBoardNote,
+  RoomAskFocus,
+  RoomSlideOutline,
+  RoomSlideStamps,
+} from "./guestShare.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
@@ -25,6 +36,10 @@ export const COMPOSER_CONTEXT_KINDS = [
   "skill",
   "thread",
   "environment",
+  "room-updates",
+  "room-cards",
+  "room-artifact",
+  "room-comment",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -40,6 +55,7 @@ const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
 export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
 export const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
 const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
+export const COMPOSER_CONTEXT_ROOM_UPDATES_TEXT_MAX_CHARS = 64_000;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
@@ -213,7 +229,7 @@ export const ThreadContextRecord = Schema.Struct({
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
 /**
- * One of the user's machines (a T3 Code environment), mentioned so the agent
+ * One of the user's machines (a Tinkjam environment), mentioned so the agent
  * links it or works there. Only identity travels: the agent links it by id,
  * and the user's client supplies its addresses.
  */
@@ -223,6 +239,124 @@ export const EnvironmentContextRecord = Schema.Struct({
   environmentId: EnvironmentId,
 });
 export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
+
+/**
+ * What other people and their agents said in a shared room, which the user caught up on and
+ * attached to a message of their own. The agent reads `text` as other people's words.
+ */
+export const RoomUpdatesContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("room-updates"),
+  messageCount: NonNegativeInt,
+  /** Older messages, or the end of a long one, were left out. */
+  truncated: Schema.Boolean,
+  text: BoundedString(COMPOSER_CONTEXT_ROOM_UPDATES_TEXT_MAX_CHARS),
+});
+export type RoomUpdatesContextRecord = typeof RoomUpdatesContextRecord.Type;
+
+const COMPOSER_CONTEXT_ROOM_CARDS_MAX = 60;
+
+/** One card from a room's board, as the sender attached it, with who wrote it. */
+export const RoomBoardContextCard = Schema.Struct({
+  /** As the board names the card, such as "Note from Sam" or 'Artifact "Plan"'. */
+  label: ContextLabel,
+  /**
+   * The room's owner, their agent or a guest's (an artifact's content), or a guest. Absent when
+   * unknown.
+   */
+  author: Schema.optional(Schema.Literals(["owner", "owner_agent", "guest", "guest_agent"])),
+  /** The author's name: a guest's, or the name the owner shows guests when they set one. */
+  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(GUEST_NAME_MAX_LENGTH))),
+  /** The person whose agent reads the card wrote it, as the machine that runs that agent knows. */
+  mine: Schema.optional(Schema.Literal(true)),
+  /** Someone other than its author who changed its text last. */
+  editedBy: Schema.optional(
+    Schema.Struct({
+      author: Schema.Literals(["owner", "guest"]),
+      name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(GUEST_NAME_MAX_LENGTH))),
+    }),
+  ),
+  text: BoundedString(ROOM_ARTIFACT_MAX_LENGTH),
+  /**
+   * The card as arrows name it (`note:<id>`). With it, the owner's server names the card and its
+   * author from its own board instead of taking the sender's words for them.
+   */
+  ref: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(170))),
+});
+export type RoomBoardContextCard = typeof RoomBoardContextCard.Type;
+
+/**
+ * Cards the room's owner connected to the thread card on their board and sent with a message.
+ * The agent reads each as the words of the person who wrote it.
+ */
+export const RoomCardsContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("room-cards"),
+  cards: Schema.Array(RoomBoardContextCard).check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_ROOM_CARDS_MAX),
+  ),
+});
+export type RoomCardsContextRecord = typeof RoomCardsContextRecord.Type;
+
+/**
+ * The artifact card on the owner's board that the reply to this message fills. The agent is
+ * told so; the owner's server writes the reply into the card once the turn completes.
+ */
+export const RoomArtifactContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("room-artifact"),
+  shareId: GuestShareId,
+  noteId: RoomBoardNote.fields.id,
+  title: BoundedString(ROOM_BOARD_NOTE_MAX_LENGTH),
+  /** What the artifact shows now, so the agent can revise it. */
+  current: Schema.optional(BoundedString(ROOM_SLIDE_MAX_LENGTH)),
+  /**
+   * Set when the reply rewrites a section's slides instead (`noteId` is the section): each slide
+   * card in order, which the reply names by id to replace.
+   */
+  deck: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: RoomBoardNote.fields.id,
+        body: BoundedString(ROOM_SLIDE_MAX_LENGTH),
+      }),
+    ).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
+  /** The slides shown, `current` or `deck`, with their restore stamps then. */
+  slidesRestored: Schema.optional(RoomSlideStamps),
+  /** For a deck: its other slides, as lines whose pages `deck` leaves out. */
+  outline: Schema.optional(
+    Schema.Array(RoomSlideOutline).check(Schema.isMaxLength(ROOM_BOARD_MAX_SLIDES)),
+  ),
+  /** For a deck: the reply gives only the slides it changes, adds or removes. */
+  changes: Schema.optional(Schema.Literal(true)),
+  /** For a slide: the parts the person picked, which the reply changes and nothing else. */
+  parts: RoomAskFocus.fields.parts,
+  /** Who wrote `current`, as a card names its author. Absent when not known. */
+  author: RoomBoardContextCard.fields.author,
+  name: RoomBoardContextCard.fields.name,
+  /** The room thread whose share holds the card. Absent from an older client. */
+  threadId: Schema.optional(ThreadId),
+  /** The thread box the message was sent from. Absent from an older client. */
+  boxId: Schema.optional(RoomBoardNote.fields.id),
+});
+export type RoomArtifactContextRecord = typeof RoomArtifactContextRecord.Type;
+
+/**
+ * The comment thread on the owner's board that the reply to this message is posted in. The agent
+ * is told so; the owner's server posts the reply there once the turn completes.
+ */
+export const RoomCommentContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("room-comment"),
+  shareId: GuestShareId,
+  noteId: RoomBoardNote.fields.id,
+  /** The room thread whose share holds the comment thread. Absent on a guest's machine. */
+  threadId: Schema.optional(ThreadId),
+  /** The thread box the message was sent from. */
+  boxId: Schema.optional(RoomBoardNote.fields.id),
+});
+export type RoomCommentContextRecord = typeof RoomCommentContextRecord.Type;
 
 const isJson = Schema.is(Schema.Json);
 
@@ -255,6 +389,10 @@ export const KnownComposerContextRecord = Schema.Union([
   SkillContextRecord,
   ThreadContextRecord,
   EnvironmentContextRecord,
+  RoomUpdatesContextRecord,
+  RoomCardsContextRecord,
+  RoomArtifactContextRecord,
+  RoomCommentContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 
