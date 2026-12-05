@@ -2,6 +2,7 @@ import type {
   CloudBoardLinkKind,
   CloudBoardLinkSharing,
   CloudBoardRole,
+  RoomBoard,
   ThreadGuest,
 } from "@t3tools/contracts";
 import {
@@ -36,7 +37,8 @@ import { cn } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
 
 import { useDeleteCloudBoard, useForgetJoinedBoard } from "../boards/removeJoinedBoard";
-import { PersonDot } from "../room/BoardChrome";
+import { artAgentFor } from "../brand/agentArt";
+import { AgentFace, PersonFace } from "../room/BoardFaces";
 import { markBoardGuideStep } from "../room/boardGuideState";
 import { boardCursorColor } from "../room/roomBoard.logic";
 import {
@@ -74,8 +76,10 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
+  type BoardRosterPerson,
   boardLinkSharing,
   boardPeopleSummary,
+  boardRoster,
   boardShareControls,
   demotionNote,
   linkAccessNote,
@@ -146,6 +150,7 @@ export function CloudBoardSharing({
   viewing,
   copies = false,
   sharing,
+  board,
 }: {
   readonly share: JoinedGuestShare;
   readonly title: string;
@@ -164,6 +169,8 @@ export function CloudBoardSharing({
   readonly copies?: boolean;
   /** Who the links let in, as the host says; absent from an older host. */
   readonly sharing?: CloudBoardLinkSharing | undefined;
+  /** The board, for the agents people brought to it. */
+  readonly board?: Pick<RoomBoard, "notes"> | undefined;
 }) {
   const editLink = links.edit == null ? null : cloudBoardLink(share, links.edit);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -290,61 +297,63 @@ export function CloudBoardSharing({
   };
 
   const shareLabel = `Share this board. ${here.length <= 1 ? "Only you" : `${here.length} people`} here now.`;
-  // Who is here, as overlapping faces beside Share; a narrower board folds them behind its menu.
+  // Who is here, as overlapping faces beside Share; a narrower board folds them behind its menu,
+  // and a phone's header has room for three circles: faces, or two and a count. Either opens the
+  // list of who is on the board and the agents they brought.
+  const roster = boardRoster({ guests, viewer, online, board });
+  const faceOf = (guest: ThreadGuest, className: string) => (
+    <PersonFace
+      key={guest.id}
+      name={guest.name}
+      color={boardCursorColor(guests, guest.id)}
+      imageUrl={guest.imageUrl}
+      className={className}
+    />
+  );
+  const peopleLabel =
+    here.length === 1 ? "1 person here. See who" : `${here.length} people here. See who`;
   const faces: ReactNode =
     here.length === 0 ? null : (
-      <span
-        aria-hidden
-        className="flex shrink-0 items-center -space-x-1.5 @max-[62rem]/board:hidden"
+      <BoardRosterPopover
+        roster={roster}
+        guests={guests}
+        label={peopleLabel}
+        className="flex @max-[62rem]/board:hidden"
         data-cloud-board-faces
       >
-        {here.slice(0, 4).map((guest, index) => (
-          <PersonDot
-            key={guest.id}
-            color={boardCursorColor(guests, guest.id)}
-            className={cn(
-              "size-7 text-xs font-semibold ring-2 ring-background",
-              index > 1 && "@max-[66rem]/board:hidden",
-            )}
-          >
-            {initialOf(guest.name)}
-          </PersonDot>
-        ))}
+        {here
+          .slice(0, 4)
+          .map((guest, index) =>
+            faceOf(
+              guest,
+              cn("size-7 text-xs ring-2 ring-background", index > 1 && "@max-[66rem]/board:hidden"),
+            ),
+          )}
         {here.length > 4 ? (
           <span className="inline-grid size-7 place-items-center rounded-full bg-muted text-2xs font-semibold text-muted-foreground ring-2 ring-background @max-[66rem]/board:hidden">
             +{here.length - 4}
           </span>
         ) : null}
-      </span>
+      </BoardRosterPopover>
     );
-  // A phone's header has room for three circles: faces, or two and a count. They open Share, which
-  // lists everyone.
   const phoneFaces: ReactNode =
     here.length === 0 ? null : (
-      <button
-        type="button"
-        aria-label={
-          here.length === 1 ? "1 person here. See who" : `${here.length} people here. See who`
-        }
-        className="hidden shrink-0 items-center -space-x-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-xl/board:flex pointer-coarse:after:absolute pointer-coarse:after:-inset-2 relative"
-        onClick={() => setOpen(true)}
+      <BoardRosterPopover
+        roster={roster}
+        guests={guests}
+        label={peopleLabel}
+        className="hidden @max-xl/board:flex"
         data-cloud-board-phone-faces
       >
-        {here.slice(0, here.length > 3 ? 2 : 3).map((guest) => (
-          <PersonDot
-            key={guest.id}
-            color={boardCursorColor(guests, guest.id)}
-            className="size-6 text-2xs font-semibold ring-2 ring-background"
-          >
-            {initialOf(guest.name)}
-          </PersonDot>
-        ))}
+        {here
+          .slice(0, here.length > 3 ? 2 : 3)
+          .map((guest) => faceOf(guest, "size-6 text-2xs ring-2 ring-background"))}
         {here.length > 3 ? (
           <span className="inline-grid h-6 min-w-6 place-items-center rounded-full bg-muted px-1 text-2xs font-semibold text-muted-foreground tabular-nums ring-2 ring-background">
             +{here.length - 2}
           </span>
         ) : null}
-      </button>
+      </BoardRosterPopover>
     );
   const shareMark: ReactNode = (
     <>
@@ -779,8 +788,6 @@ function AccessChangeDialog({
   );
 }
 
-const initialOf = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? "?";
-
 const joinedOn = (at: string) =>
   new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
@@ -825,12 +832,12 @@ function BoardPeople({
         return (
           <li key={guest.id} className="flex min-w-0 items-center gap-3 text-sm">
             <span className="relative shrink-0">
-              <PersonDot
+              <PersonFace
+                name={guest.name}
                 color={boardCursorColor(guests, guest.id)}
-                className={cn("size-8 text-sm font-semibold", !isHere && "opacity-50")}
-              >
-                {initialOf(guest.name)}
-              </PersonDot>
+                imageUrl={guest.imageUrl}
+                className={cn("size-8 text-sm", !isHere && "opacity-50")}
+              />
               {isHere ? (
                 <span
                   aria-hidden
@@ -909,5 +916,95 @@ function BoardPeople({
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * The faces of who is here, as a button that opens who is on the board: you, the others here, and
+ * anyone away whose agent is on it, each with the agents they brought.
+ */
+function BoardRosterPopover({
+  roster,
+  guests,
+  label,
+  className,
+  children,
+  ...props
+}: {
+  readonly roster: ReadonlyArray<BoardRosterPerson>;
+  readonly guests: ReadonlyArray<ThreadGuest>;
+  readonly label: string;
+  readonly className: string;
+  readonly children: ReactNode;
+} & Record<`data-${string}`, boolean>) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            className={cn(
+              "relative shrink-0 cursor-pointer items-center -space-x-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
+              className,
+            )}
+            {...props}
+          />
+        }
+      >
+        {children}
+      </PopoverTrigger>
+      <PopoverPopup align="end" sideOffset={8} width="sm">
+        <div className="flex flex-col gap-3" data-cloud-board-roster>
+          <PopoverTitle>On this board</PopoverTitle>
+          <ul className="flex flex-col gap-2.5">
+            {roster.map(({ guest, you, here, agents }) => {
+              const color = boardCursorColor(guests, guest.id);
+              return (
+                <li key={guest.id} className="flex min-w-0 flex-col gap-1.5" data-roster-person>
+                  <span className="flex min-w-0 items-center gap-2 text-sm">
+                    <PersonFace
+                      name={guest.name}
+                      color={color}
+                      imageUrl={guest.imageUrl}
+                      className={cn("size-6 text-2xs", !here && "opacity-50")}
+                    />
+                    <span className="min-w-0 truncate">
+                      <span className="font-medium">{guest.name}</span>
+                      {you ? <span className="text-muted-foreground"> (you)</span> : null}
+                      {here ? null : <span className="text-muted-foreground"> · away</span>}
+                    </span>
+                  </span>
+                  {agents.length === 0 ? null : (
+                    <ul className="flex flex-col gap-1.5 ps-8">
+                      {agents.map((agent) => (
+                        <li
+                          key={agent.id}
+                          className="flex min-w-0 items-center gap-2 text-sm"
+                          data-roster-agent
+                        >
+                          <AgentFace
+                            name={guest.name}
+                            color={color}
+                            imageUrl={guest.imageUrl}
+                            icon={
+                              agent.driver === null
+                                ? null
+                                : (artAgentFor(agent.driver)?.icon ?? null)
+                            }
+                            label={`${you ? "Your" : `${guest.name}'s`} ${agent.kind ?? "agent"}`}
+                          />
+                          <span className="min-w-0 truncate">{agent.name}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }

@@ -36,6 +36,8 @@ import { useInlineActionConfirm } from "../pullRequest/useInlineActionConfirm";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
+import { boardAgentIcon } from "./agentActivity.logic";
+import { AgentFace, PersonFace } from "./BoardFaces";
 import { MentionText, useMentionPicker } from "./BoardMentions";
 import { AddReaction, ReactionChips } from "./RoomBoardReactions";
 import {
@@ -47,6 +49,7 @@ import {
   boardCommentReplying,
   boardCursorColor,
   boardPersonName,
+  boardPersonPicture,
 } from "./roomBoard.logic";
 import {
   boardLiveRect,
@@ -60,39 +63,43 @@ import { holdPointer } from "./roomBoardPointer";
 // How far a held pointer goes before a press on a pin is a drag, not a click, in screen pixels.
 const DRAG_SLOP = 4;
 
-/** The first letter of someone's own name, never of "You". */
-function initialOf(people: BoardPeople, guestId: string | undefined): string {
-  const name =
-    guestId === undefined
-      ? (people.ownerName ?? "Owner")
-      : (people.guests.find((guest) => guest.id === guestId)?.name ?? "Guest");
-  return Array.from(name.trim())[0]?.toUpperCase() ?? "?";
-}
-
+/** Who wrote a comment, as their own name's face, never "You"'s. */
 function Avatar({
   people,
   guestId,
   large = false,
-  agent = false,
+  agent,
 }: {
   readonly people: BoardPeople;
   readonly guestId: string | undefined;
   readonly large?: boolean;
-  /** Whose agent it is: a bot in their colour instead of their initial. */
-  readonly agent?: boolean;
+  /** Whose agent it is: their face with the agent kind's mark. */
+  readonly agent?: { readonly model?: string | undefined } | undefined;
 }) {
+  const name =
+    guestId === undefined
+      ? (people.ownerName ?? "Owner")
+      : (people.guests.find((guest) => guest.id === guestId)?.name ?? "Guest");
+  const color = boardCursorColor(people.guests, guestId);
+  const imageUrl = boardPersonPicture(people, guestId);
+  if (agent !== undefined) {
+    return (
+      <AgentFace
+        name={name}
+        color={color}
+        imageUrl={imageUrl}
+        icon={boardAgentIcon([agent.model])}
+      />
+    );
+  }
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid shrink-0 place-items-center font-semibold text-white",
-        // A pin's avatar fills the teardrop its button cuts.
-        large ? "size-full text-sm" : "size-5 rounded-full text-2xs",
-      )}
-      style={{ backgroundColor: boardCursorColor(people.guests, guestId) }}
-    >
-      {agent ? <BotIcon className="size-3" /> : initialOf(people, guestId)}
-    </span>
+    <PersonFace
+      name={name}
+      color={color}
+      imageUrl={imageUrl}
+      // A pin's avatar fills the teardrop its button cuts.
+      className={large ? "size-full rounded-none text-sm" : "size-5 text-2xs"}
+    />
   );
 }
 
@@ -278,7 +285,7 @@ function CommentEntry({
   return (
     <li ref={scrollIntoViewOnMount} className="group/comment flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1.5">
-        <Avatar people={people} guestId={guestId} agent={agent !== undefined} />
+        <Avatar people={people} guestId={guestId} agent={agent} />
         <span className="min-w-0 truncate text-xs font-medium">
           {agent === undefined
             ? boardPersonName(people, guestId)
@@ -348,7 +355,7 @@ function AgentReplying({
       ref={scrollIntoViewOnMount}
       className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
     >
-      <Avatar people={people} guestId={progress.guestId} agent />
+      <Avatar people={people} guestId={progress.guestId} agent={progress} />
       <span className="min-w-0 truncate">{boardCommentReplying(progress, people)}</span>
     </li>
   );

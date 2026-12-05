@@ -1,6 +1,14 @@
-import type { CloudBoardLinkSharing, CloudBoardRole } from "@t3tools/contracts";
+import type {
+  CloudBoardLinkSharing,
+  CloudBoardRole,
+  RoomBoard,
+  ThreadGuest,
+} from "@t3tools/contracts";
 
 import type { BoardLinks } from "~/guest/boardLinks.logic";
+
+import { artAgentFor } from "../brand/agentArt";
+import { boardAgentDriver } from "../room/agentActivity.logic";
 
 export const viewingLabel = (viewing: number) => `${viewing} viewing`;
 
@@ -91,3 +99,58 @@ export const demotionNote = (name: string, sharing: CloudBoardLinkSharing): stri
 /** A quiet note beside someone whose own access is lower than the link's, so the list never lies. */
 export const linkAccessNote = (role: CloudBoardRole, sharing: CloudBoardLinkSharing) =>
   role === "view" && sharing === "edit" ? "the link lets them edit" : null;
+
+/** An agent someone brought to the board, as the people list names it. */
+export interface BoardRosterAgent {
+  readonly id: string;
+  /** Its box's title, else what kind of agent it is. */
+  readonly name: string;
+  /** The driver that runs it, for its kind's mark, or null when its model does not say. */
+  readonly driver: string | null;
+  /** What kind of agent it is ("Claude"), or null when its model does not say. */
+  readonly kind: string | null;
+}
+
+export interface BoardRosterPerson {
+  readonly guest: ThreadGuest;
+  readonly you: boolean;
+  readonly here: boolean;
+  readonly agents: ReadonlyArray<BoardRosterAgent>;
+}
+
+/**
+ * Who the people list shows: you, then the others here now, then anyone away whose agent is on
+ * the board, each with the agents they brought.
+ */
+export function boardRoster(input: {
+  readonly guests: ReadonlyArray<ThreadGuest>;
+  readonly viewer: string;
+  readonly online: ReadonlyArray<string>;
+  readonly board: Pick<RoomBoard, "notes"> | undefined;
+}): ReadonlyArray<BoardRosterPerson> {
+  const boxes = (input.board?.notes ?? []).filter((note) => note.kind === "thread");
+  const people = input.guests.map((guest): BoardRosterPerson => {
+    const agents = boxes
+      .filter((note) => note.guestId === guest.id)
+      .map((note): BoardRosterAgent => {
+        const driver = boardAgentDriver([
+          note.boxModel?.selection.instanceId,
+          note.boxModel?.name,
+          note.thread?.turns.at(-1)?.model,
+        ]);
+        const title = note.text.trim();
+        const kind = driver === null ? null : (artAgentFor(driver)?.name ?? null);
+        return { id: note.id, name: title || kind || "Agent", driver, kind };
+      });
+    return {
+      guest,
+      you: guest.id === input.viewer,
+      here: guest.id === input.viewer || input.online.includes(guest.id),
+      agents,
+    };
+  });
+  const rank = (person: BoardRosterPerson) => (person.you ? 0 : person.here ? 1 : 2);
+  return people
+    .filter((person) => person.here || person.agents.length > 0)
+    .toSorted((left, right) => rank(left) - rank(right));
+}

@@ -72,7 +72,7 @@ import {
 } from "~/guest/guestShares";
 import { CLOUD_BOARD_PATH } from "~/guest/boardAddress";
 import { boardLinksOf } from "~/guest/boardLinks.logic";
-import { boardAccountsEnabled, useBoardAccount } from "~/guest/boardAccount";
+import { boardAccountsEnabled, useAccountPictureOn, useBoardAccount } from "~/guest/boardAccount";
 import { cloudBoardsHost } from "~/guest/cloudBoardsHost";
 import {
   boardViewLinkOf,
@@ -724,6 +724,11 @@ function GuestThreadSession({
   });
   const livePresent = useCloudLivePresent(endpoint, view);
   const liveEdit = useCloudLiveEdit(endpoint, view);
+  const seat = view?.viewOnly === true ? undefined : view?.guestId;
+  useAccountPictureOn(
+    seat !== undefined && (isCloudShare(share) || view?.cloud === true) ? share.shareId : null,
+    view?.guests.find((guest) => guest.id === seat)?.imageUrl,
+  );
   // Once the board has had to retry, the wait keeps saying so until it opens.
   if (retrying && !struggling) setStruggling(true);
   if (view === null || projection === null) {
@@ -1104,6 +1109,7 @@ function GuestThreadSession({
         viewing={viewing ?? 0}
         copies={view.copies === true}
         sharing={view.sharing}
+        board={view.board}
       />
     );
   const viewOnlyBar =

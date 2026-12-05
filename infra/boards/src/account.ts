@@ -6,6 +6,7 @@ import {
   type CloudBoardAccountBoard,
   type GuestId,
   type RoomBoardOutline,
+  isAccountPictureUrl,
 } from "@t3tools/contracts";
 import { boardOutline } from "@t3tools/shared/boardOutline";
 import * as Result from "effect/Result";
@@ -44,6 +45,27 @@ export const withWorkspaceMember = (
     guests: room.guests.map((candidate) =>
       candidate === guest ? { ...candidate, workspaceMemberId: memberId } : candidate,
     ),
+  };
+};
+
+/**
+ * `room` with `account`'s person showing `imageUrl`, their account's picture, or no picture when
+ * it is absent or not one of the account's own. Null when the account is nobody here.
+ */
+export const withAccountPicture = (
+  room: CloudRoom | null,
+  account: string,
+  imageUrl: string | undefined,
+): CloudRoom | null => {
+  const guest = accountGuestOf(room, account);
+  if (room === null || guest === undefined || guest.locked === true) return null;
+  const shown = imageUrl !== undefined && isAccountPictureUrl(imageUrl) ? imageUrl : undefined;
+  if (guest.imageUrl === shown) return room;
+  const { imageUrl: _before, ...rest } = guest;
+  const next: CloudGuest = shown === undefined ? rest : { ...rest, imageUrl: shown };
+  return {
+    ...room,
+    guests: room.guests.map((candidate) => (candidate === guest ? next : candidate)),
   };
 };
 

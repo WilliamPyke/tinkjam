@@ -220,6 +220,7 @@ import {
   boardChangeQueueKey,
   boardLineRedrawRefusal,
   boardEditSent,
+  boardAgentFaceLabel,
   boardCommentAgentAuthor,
   boardCommentLineTo,
   boardConnector,
@@ -266,6 +267,7 @@ import {
   boardPeopleOf,
   boardPersonKey,
   boardPersonName,
+  boardPersonPicture,
   boardPinScale,
   boardPromptCard,
   boardPromptContext,
@@ -372,7 +374,8 @@ import {
   useAgentActivity,
   useAgentsAtWork,
 } from "./AgentCursors";
-import { boardAgentKeyBox } from "./agentActivity.logic";
+import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
+import { AgentFace } from "./BoardFaces";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
   AgentWorkMark,
@@ -10328,6 +10331,19 @@ function BoardNote({
     note.agent === undefined
       ? boardPersonName(people, note.guestId)
       : boardCommentAgentAuthor({ guestId: note.guestId, agent: note.agent }, people);
+  const authorColor = boardCursorColor(people.guests, note.guestId);
+  const authorPicture = boardPersonPicture(people, note.guestId);
+  // An agent's card shows whose agent it is as a face with its kind's mark; the words go on hover.
+  const agentFace =
+    note.agent === undefined ? null : (
+      <AgentFace
+        name={boardPersonName(people, note.guestId)}
+        color={authorColor}
+        imageUrl={authorPicture}
+        icon={boardAgentIcon([note.agent.model])}
+        label={boardAgentFaceLabel({ guestId: note.guestId, agent: note.agent }, people)}
+      />
+    );
   const plain = note.kind === undefined && note.pinnedTo === undefined;
   const artifact = note.kind === "artifact";
   const slideCard = artifact ? slide : undefined;
@@ -10604,9 +10620,9 @@ function BoardNote({
                           : `${author} on a reply`}
           </span>
           {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
-          {box === undefined && titled && linked === null && !thread ? (
-            <AddedBy name={author} color={boardCursorColor(people.guests, note.guestId)} />
-          ) : null}
+          {box === undefined && titled && linked === null && !thread
+            ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
+            : null}
           <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
             {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
             {folded || onUse === undefined ? null : (
@@ -10813,6 +10829,7 @@ function BoardNote({
                   assignee={note.assignee}
                   name={boardPersonName(people, note.assignee.guestId)}
                   color={boardCursorColor(guests, note.assignee.guestId)}
+                  imageUrl={boardPersonPicture(people, note.assignee.guestId)}
                 />
               </span>
             )}
@@ -10832,7 +10849,11 @@ function BoardNote({
         )}
         {paper && note.pinnedTo === undefined ? (
           <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-1.5 pb-3">
-            <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">{author}</p>
+            {agentFace ?? (
+              <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
+                {author}
+              </p>
+            )}
             {agentStatus}
           </div>
         ) : null}
@@ -10921,9 +10942,7 @@ function BoardNote({
             onUse={embed?.onUse}
             framed={note.framed === true}
             onFrame={onFramePage === undefined ? undefined : (framed) => onFramePage(note, framed)}
-            addedBy={
-              <AddedBy name={author} color={boardCursorColor(people.guests, note.guestId)} named />
-            }
+            addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} named />}
             actions={bringIn}
           />
         )}
