@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { guestEnvironmentId, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { type GuestShareEndpoint, guestShareRequest } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -1383,6 +1384,10 @@ function GuestThreadSession({
                 view.shareId,
               )}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              boxThreadKey={(boxId) => {
+                const ref = boxThread(boxId);
+                return ref === undefined ? undefined : threadKey(ref);
+              }}
               renderBoxApproval={(boxId) => {
                 const ref = boxThread(boxId);
                 return ref === undefined ? null : (

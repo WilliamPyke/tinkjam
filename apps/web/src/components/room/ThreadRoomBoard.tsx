@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import {
   GUEST_NAME_MAX_LENGTH,
@@ -605,6 +606,10 @@ export function ThreadRoomBoard({
               resolvingRequests={requests.busyIds}
               ownerWritingArtifactId={writingArtifactId}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              boxThreadKey={(boxId) => {
+                const ref = boxThreadRef(boxId);
+                return ref === null ? undefined : threadKey(ref);
+              }}
               renderBoxApproval={(boxId) => {
                 const ref = boxThreadRef(boxId);
                 return ref === null ? null : (

@@ -238,6 +238,12 @@ When your agent asks, its box shows what it wants to do, with **Approve** and **
 choices under the **…** button. Only you see them. A question from your agent shows on the box
 with **Answer in the conversation**.
 
+Wherever you are in Tinkjam, even on another board or in the slide editor, a note at the top says
+which of your agents is waiting and what it wants, and the tab's title starts with "Needs you". Its
+**Review** shows the whole command, to approve or decline there, and **Go to agent** takes you to it.
+To hear about it while Tinkjam is in a background tab, choose **Tell me when this tab is in the
+background** there and allow notifications. It all clears as soon as you answer, wherever you do.
+
 Grok and Kiro cannot ask about commands alone, so they ask before every change. Codex runs commands
 that stay inside the project's sandbox without asking, and asks before anything outside it. Cursor
 does not ask in this mode and runs commands in its sandbox; choose **Asks before every change** to
