@@ -1,6 +1,10 @@
 import {
   ROOM_BOARD_AGENT_ARRANGED_CAP,
+  ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
   ROOM_BOARD_AGENT_MAX_ARRANGED,
+  ROOM_BOARD_AGENT_MAX_DELETES,
+  ROOM_BOARD_AGENT_TURNS_MAX,
+  ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_SECTION_SIZE,
@@ -18,7 +22,10 @@ import {
   type RoomBoardAgentArrangeInput,
   type RoomBoardAgentArrangeOp,
   type RoomBoardAgentArrangeResult,
+  type RoomBoardAgentDeleteSlidesInput,
   type RoomBoardAgentResult,
+  type RoomBoardAgentTurn,
+  type RoomBoardAgentUndoInput,
   type RoomBoardAgentSlidesInput,
   type RoomBoardAgentUpdateInput,
   type RoomBoardAgentView,
@@ -38,11 +45,18 @@ import {
   boardReadingOrder,
   boardSectionColumns,
 } from "./boardLayout.ts";
+import { ROOM_AGENT_UNDO_NOT_YOURS } from "./guestRoom.ts";
 import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 import {
   ROOM_BOARD_SECTION_SIZE,
   roomArtifactChangeWithinLimits,
   roomArtifactSource,
+  roomBoardAfterAgentTurn,
+  roomBoardAgentTurnCards,
+  roomBoardAgentTurnDeck,
+  roomBoardAgentTurnSplit,
+  roomBoardNewlyGiven,
+  type RoomBoardAgentTurnTear,
   roomBoardNoteOfRef,
   roomBoardNoteSize,
   roomBoxIdOfRef,
@@ -54,9 +68,11 @@ import {
 } from "./roomBoard.ts";
 import {
   ROOM_SLIDE_FIRST,
+  boardDeckGapMoves,
   boardDeckMoves,
   boardDeckOf,
   boardDeckOrderMoves,
+  boardDeckShrink,
   boardDeckSpot,
   boardDecks,
   boardSectionDeck,
@@ -100,6 +116,10 @@ export interface RoomBoardAgentTarget {
    * guest whose own box it is.
    */
   readonly me: GuestId | null;
+  /** The turn the agent is in, which its changes are recorded under so they can be undone. */
+  readonly turnId?: string | undefined;
+  /** Whether a person has this slide open in the slide editor now, where the host knows. */
+  readonly editing?: ((slideId: string) => boolean) | undefined;
   board: RoomBoard;
 }
 
@@ -459,6 +479,27 @@ export function roomBoardAgentView(
     cards: all.length - cards.length,
     lines: Math.max(0, lines.length - ROOM_BOARD_AGENT_VIEW_MAX_LINES),
   };
+  const turns = board.agentTurns ?? [];
+  const isBox = (id: string) =>
+    board.notes.some((note) => note.id === id && note.kind === "thread");
+  const work = turns.flatMap((turn, index) =>
+    isMine(target, turn)
+      ? [
+          {
+            turn: turn.id,
+            at: turn.at,
+            did: turnSummary(turn),
+            cards: roomBoardAgentTurnCards(turn)
+              .filter((id) => !isBox(id))
+              .slice(0, ROOM_BOARD_MAX_NOTES),
+            // The board keeps the last turns of every agent on it together.
+            keptFor: ROOM_BOARD_AGENT_TURNS_MAX - turns.length + index,
+            ...(turn.undone === true ? { undone: true as const } : {}),
+            ...(turn.id === target.turnId ? { now: true as const } : {}),
+          },
+        ]
+      : [],
+  );
   const decks = boardDecks(board).flatMap((deck) =>
     deck.sectionId === undefined
       ? []
@@ -524,7 +565,31 @@ export function roomBoardAgentView(
       ...(candidate.guestId === target.me ? { me: true } : {}),
     })),
     ...(omitted.cards === 0 && omitted.lines === 0 ? {} : { omitted }),
+    ...(work.length === 0 ? {} : { yourWork: work }),
   };
+}
+
+/** Whether a turn on the board is this agent's own: its box's, for its own person. */
+const isMine = (target: RoomBoardAgentTarget, turn: RoomBoardAgentTurn) =>
+  turn.boxId === target.boxId && (turn.guestId ?? null) === target.me;
+
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What one turn did, in a line an agent reads. */
+function turnSummary(turn: RoomBoardAgentTurn): string {
+  const added = turn.cards.filter((step) => step.before === undefined).length;
+  const parts = [
+    added === 0 ? "" : `added ${counted(added, "card", "cards")}`,
+    turn.cards.length === added
+      ? ""
+      : `changed or moved ${counted(turn.cards.length - added, "card", "cards")}`,
+    turn.pages === undefined ? "" : `rewrote ${counted(turn.pages.length, "page", "pages")}`,
+    turn.removed === undefined ? "" : `deleted ${counted(turn.removed.length, "slide", "slides")}`,
+    turn.edges === undefined ? "" : `drew ${counted(turn.edges.length, "line", "lines")}`,
+    turn.unlinked === undefined ? "" : `removed ${counted(turn.unlinked.length, "line", "lines")}`,
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? "nothing left to undo" : parts.join(", ");
 }
 
 /**
@@ -1641,6 +1706,314 @@ export const roomBoardAgentSlides = Effect.fnUntraced(function* <E, R>(
     done,
     ...(made.length === 0 ? {} : { sections: made }),
     refused,
+  };
+  return result;
+});
+
+const LAST_SLIDE =
+  "This is its deck's last slide, and a deck keeps at least one. Tell your user: they can delete the deck's section on the board.";
+const UNDO_NEEDS_TURN =
+  "This board keeps no record of this turn's changes, so a delete could not be undone. Tell your user instead.";
+const UNDO_RECORD_FULL =
+  "This turn changed as many cards as the board keeps to undo. Delete this slide in your next turn.";
+
+const ANY_CARD = { hasCard: () => true, hasPerson: () => true };
+
+/** The name of a person other than the agent's whose box `given` names, if any. */
+const givenTo = (
+  target: RoomBoardAgentTarget,
+  given: ReadonlyArray<{ readonly card: string; readonly boxId: string }>,
+) =>
+  someoneElsesBox(
+    target,
+    given.map((one) => one.boxId),
+  );
+
+/**
+ * Deletes slides the agent read, from the version it read, closing the gap in their deck; each is
+ * kept whole in the turn's record for undo, or not deleted. Never a deck's last slide, one changed
+ * since the read or open in the slide editor, nor one that would go to another person's agent.
+ */
+export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  input: RoomBoardAgentDeleteSlidesInput,
+) {
+  const done: Array<string> = [];
+  const refused: Array<{ readonly card: string; readonly reason: string }> = [];
+  for (const { id, version } of input.slides) {
+    const refuse = (reason: string) => refused.push({ card: id, reason });
+    const board = target.board;
+    const note = board.notes.find((candidate) => candidate.id === id);
+    if (note === undefined || boardSlideBody(board, note) === undefined) {
+      refuse(NO_SLIDE);
+      continue;
+    }
+    const read = SLIDE_VERSION.exec(version);
+    if (read === null) {
+      refuse(SLIDE_READ_FIRST);
+      continue;
+    }
+    if (roomSlidesChangedSince(board, [{ id, n: Number(read[1]), h: read[2] ?? "" }]).length > 0) {
+      refuse(SLIDE_CHANGED);
+      continue;
+    }
+    const source = roomArtifactSource(board, id);
+    const elsewhere = someoneElsesBox(target, [
+      ...boxesReachedFrom(board, roomBoardNoteRef(id)),
+      ...(source === undefined ? [] : boxesReachedFrom(board, roomBoardNoteRef(source.id))),
+    ]);
+    if (elsewhere !== undefined) {
+      refuse(
+        `This slide goes to ${elsewhere}'s agent with their next message, so only a person deletes it. Tell your user instead.`,
+      );
+      continue;
+    }
+    if (target.editing?.(id) === true) {
+      refuse(
+        "Someone has this slide open in the slide editor. Leave it, or try again once they close it.",
+      );
+      continue;
+    }
+    // Slides outside every section are no deck: deleting one moves no other, anyone's.
+    const deck = boardDeckOf(board, id);
+    const loose = deck.sectionId === undefined;
+    if (!loose && deck.slides.length <= 1) {
+      refuse(LAST_SLIDE);
+      continue;
+    }
+    if (target.turnId === undefined) {
+      refuse(UNDO_NEEDS_TURN);
+      continue;
+    }
+    const moves = loose ? [] : boardDeckGapMoves(deck, id);
+    const shrink = boardDeckShrink(board, deck, id);
+    const section =
+      shrink === undefined ? undefined : board.notes.find((one) => one.id === shrink.sectionId);
+    const turn = board.agentTurns?.find(
+      (candidate) => candidate.id === target.turnId && candidate.undone !== true,
+    );
+    const recorded = new Set(turn?.cards.map((step) => step.id));
+    const steps = new Set([...moves.map((move) => move.noteId), ...(section ? [section.id] : [])]);
+    if (
+      (turn?.removed?.length ?? 0) >= ROOM_BOARD_AGENT_MAX_DELETES ||
+      recorded.size + [...steps].filter((one) => !recorded.has(one)).length >
+        ROOM_BOARD_MAX_NOTES * 2
+    ) {
+      refuse(UNDO_RECORD_FULL);
+      continue;
+    }
+    // The deck closed up must not take a card to another person's agent either.
+    const moved = new Map(moves.map((move) => [move.noteId, move]));
+    const closed: RoomBoard = {
+      ...board,
+      notes: board.notes.flatMap((one) => {
+        if (one.id === id) return [];
+        const move = moved.get(one.id);
+        if (move !== undefined) return [{ ...one, x: move.x, y: move.y }];
+        return [one.id === shrink?.sectionId ? { ...one, size: shrink.size } : one];
+      }),
+    };
+    const whose = givenTo(target, roomBoardNewlyGiven(board, closed, target.me));
+    if (whose !== undefined) {
+      refuse(
+        `Closing up its deck would send a card to ${whose}'s agent. Only ${whose} attaches cards to their agent: tell your user instead.`,
+      );
+      continue;
+    }
+    const no = yield* ops.apply({ type: "note.remove", noteId: id });
+    if (no !== undefined) {
+      refuse(no);
+      continue;
+    }
+    done.push(id);
+    // The gap closes as when a person deletes a slide in the slide editor.
+    let gap: string | undefined;
+    for (const move of moves) {
+      const slide = target.board.notes.find((one) => one.id === move.noteId);
+      if (slide === undefined) continue;
+      gap ??= yield* ops.apply({
+        type: "note.put",
+        noteId: slide.id,
+        text: slide.text,
+        x: move.x,
+        y: move.y,
+      });
+    }
+    if (gap === undefined && section !== undefined && shrink !== undefined) {
+      gap = yield* ops.apply({
+        type: "note.put",
+        noteId: section.id,
+        text: section.text,
+        x: section.x,
+        y: section.y,
+        size: shrink.size,
+      });
+    }
+    if (gap !== undefined) refuse(`Deleted, but its place in the deck stays empty: ${gap}`);
+  }
+  const result: RoomBoardAgentResult = { done, refused };
+  return result;
+});
+
+/** Why an undo or redo of the agent's own turn was not made, for the agent. */
+function tearReason(why: RoomBoardAgentTurnTear, redo: boolean): string {
+  const nothing = redo ? "nothing was done again" : "nothing was undone";
+  switch (why) {
+    case "changed":
+      return `Someone changed this since, so ${nothing}: their change stays. ${redo ? "Tell your user." : "Undo the rest with `cards`, or tell your user."}`;
+    case "no-copy":
+      return redo
+        ? `Its page is not kept, so ${nothing}: a redo cannot add a slide or page again. Write it again with t3_board_slides if your user asks.`
+        : `The board no longer keeps this page as it was before your turn (only one earlier version is kept, and undoing a later turn replaced it), so ${nothing}. Undo the rest with \`cards\`, or tell your user.`;
+    case "no-room":
+      return `The board has no room to bring this back (it holds as many cards, slides or pages as it can), so ${nothing}. Tell your user.`;
+    case "no-keep":
+      return `Deleting this again would pass the ${ROOM_BOARD_AGENT_KEPT_MAX_LENGTH.toLocaleString("en-US")} characters of deleted slides the board keeps so they can be undone, so ${nothing}. Space frees up when agent turns are undone or leave the board's last ${ROOM_BOARD_AGENT_TURNS_MAX}. Tell your user.`;
+    case "deck":
+      return `This would leave two slides on one spot or an empty place in its deck, so ${nothing}. Tell your user.`;
+    case "theirs":
+      return `This now goes to another person's agent, and an agent never changes or deletes such a card, so ${nothing}. Tell your user.`;
+    case "line":
+      return `This line now goes to another person's agent, and only that person removes it, so ${nothing}. Tell your user.`;
+    case "last":
+      return `This is now its deck's last slide, and a deck keeps at least one, so ${nothing}. Tell your user.`;
+  }
+}
+
+/**
+ * Takes back, or with `redo` does again, one of this agent's own turns, through the record a
+ * person's Undo uses: whole, or only the cards `cards` names. Never another's work, never half,
+ * never giving a card to another person's agent; the host checks the same again on its board.
+ */
+export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  input: RoomBoardAgentUndoInput,
+) {
+  const refusal = (card: string, reason: string): RoomBoardAgentResult => ({
+    done: [],
+    refused: [{ card, reason }],
+  });
+  const redo = input.redo === true;
+  if (redo && input.cards !== undefined) {
+    return refusal("cards", "A redo does a whole turn again: leave out `cards`.");
+  }
+  const turns = target.board.agentTurns ?? [];
+  const turn =
+    input.turn === undefined
+      ? turns.findLast((one) => isMine(target, one) && (one.undone === true) === redo)
+      : turns.find((one) => one.id === input.turn);
+  if (turn === undefined) {
+    return refusal(
+      input.turn ?? "turn",
+      input.turn !== undefined
+        ? "The board no longer keeps this work to undo: it keeps the last few agent turns of everyone on it. Read the board for `yourWork`."
+        : redo
+          ? "You have no undone work on this board to do again."
+          : "You have no work on this board left to undo.",
+    );
+  }
+  if (!isMine(target, turn)) return refusal(turn.id, ROOM_AGENT_UNDO_NOT_YOURS);
+  if ((turn.undone === true) !== redo) {
+    return refusal(turn.id, redo ? "This work is not undone." : "This work is already undone.");
+  }
+  const isBox = (id: string) =>
+    target.board.notes.some((note) => note.id === id && note.kind === "thread");
+  const touched = new Set(roomBoardAgentTurnCards(turn));
+  const named = input.cards === undefined ? undefined : new Set(input.cards);
+  const refused: Array<{ readonly card: string; readonly reason: string }> = [];
+  for (const id of named ?? []) {
+    if (!touched.has(id)) refused.push({ card: id, reason: "This turn did not change this card." });
+  }
+  const picked = named === undefined ? undefined : [...named].filter((id) => touched.has(id));
+  if (picked !== undefined && picked.length === 0) return { done: [], refused };
+  // Slides move back only all together, as the turn moved them: some alone would stack or part them.
+  const deck = new Set(roomBoardAgentTurnDeck(target.board, turn));
+  const parted = picked?.filter((id) => deck.has(id)) ?? [];
+  if (parted.length > 0) {
+    return {
+      done: [],
+      refused: [
+        ...refused,
+        ...parted.map((card) => ({
+          card,
+          reason:
+            "This turn moved, added or deleted slides, and those are undone only with the whole turn, so nothing was undone. Leave out `cards` to undo all of it, or tell your user.",
+        })),
+      ],
+    };
+  }
+  // As a fresh delete: never a slide someone has open in the slide editor.
+  const open = redo
+    ? (turn.removed ?? []).filter(
+        (entry) =>
+          target.editing?.(entry.id) === true &&
+          target.board.notes.some((note) => note.id === entry.id),
+      )
+    : [];
+  if (open.length > 0) {
+    return {
+      done: [],
+      refused: open.map((entry) => ({
+        card: entry.id,
+        reason:
+          "Someone has this slide open in the slide editor, so nothing was done again. Try again once they close it.",
+      })),
+    };
+  }
+  const part = picked === undefined ? turn : roomBoardAgentTurnSplit(turn, new Set(picked)).part;
+  const after = roomBoardAfterAgentTurn(target.board, ANY_CARD, part, !redo, target.me, turn.at);
+  if (after.torn.length > 0) {
+    return {
+      done: [],
+      refused: [
+        ...refused,
+        ...after.torn.map(({ id, why }) => ({ card: id, reason: tearReason(why, redo) })),
+      ],
+    };
+  }
+  // Never by an undo either: a card put back where it would go to another person's agent.
+  const given = roomBoardNewlyGiven(target.board, after.board, target.me);
+  const whose = givenTo(target, given);
+  if (whose !== undefined) {
+    return {
+      done: [],
+      refused: [
+        ...refused,
+        ...[...new Set(given.map((one) => one.card))].map((card) => ({
+          card,
+          reason: `Putting this back would give it to ${whose}'s agent, so nothing was ${redo ? "done again" : "undone"}. Only ${whose} attaches cards to their agent: undo the rest with \`cards\`, or tell your user.`,
+        })),
+      ],
+    };
+  }
+  const no = yield* ops.apply({
+    type: "agent-turn.undo",
+    turnId: turn.id,
+    undone: !redo,
+    ...(picked === undefined ? {} : { cards: picked }),
+  });
+  if (no !== undefined) return { done: [], refused: [...refused, { card: turn.id, reason: no }] };
+  const stayed = new Set(after.left);
+  const result: RoomBoardAgentResult = {
+    done: (picked ?? roomBoardAgentTurnCards(part)).filter((id) => !stayed.has(id) && !isBox(id)),
+    refused: [
+      ...refused,
+      ...after.left.map((card) => ({
+        card,
+        reason:
+          "Left on the board: someone took up this card you added since, so it is theirs too.",
+      })),
+      ...after.unpinned.map((edge) => ({
+        card: idOfRef(edge.from),
+        reason: `Its line to ${idOfRef(edge.to)} is back, but not pinned: it leads to another person's agent, and only they pin cards there.`,
+      })),
+      ...after.unlined.map(({ edge, why }) => ({
+        card: idOfRef(edge.from),
+        reason: `Its line to ${idOfRef(edge.to)} was not put back: ${why}`,
+      })),
+    ],
   };
   return result;
 });

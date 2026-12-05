@@ -15,6 +15,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-12-04",
     title: "Safer undo, folders for your agent, and big boards no longer freeze",
     items: [
+      "Ask your agent to delete slides and it can. The rest of the deck closes up. It will not delete a deck's last slide, a slide someone changed since it looked, or one someone has open. Undo on the board brings a deleted slide back where it was, with its comments and animations. Needs the newest Tinkjam Sync.",
+      "Ask your agent to undo what it did and it can: anything it changed on the board, from notes and tasks to lines, slide pages and deleted slides. It only undoes its own work, and if someone changed one of those cards since, it leaves your change and says so. Needs the newest Tinkjam Sync.",
       "Undo no longer takes back part of your agent's work, which could leave cards scattered: if someone moved or edited one of its cards since, Undo leaves it and says so. An undo of your agent's work or of five cards or more says what it did, with Redo to put it back.",
       "Open the folder list beside a computer in Bring your agent and Tinkjam connects to that computer and shows its folders, with Add a folder or Git repository at the end. Before, a computer you had not used from this browser only showed No folder.",
       "Your agent's box shows the folder it works in, or No folder. Press it, or Change folder in Agents, and pick another; your agent comes back in a new box there.",

@@ -28,7 +28,9 @@ import { roomArtifactRead } from "@t3tools/shared/roomSlides";
 import {
   roomBoardAgentAdd,
   roomBoardAgentArrange,
+  roomBoardAgentDeleteSlides,
   roomBoardAgentSlides,
+  roomBoardAgentUndo,
   roomBoardAgentUpdate,
   roomBoardAgentView,
   type RoomBoardAgentTarget,
@@ -201,9 +203,12 @@ function agentTarget(
   room: CloudRoom,
   guestId: GuestId,
   boxId: string,
+  turn?: Pick<RoomBoardAgentTarget, "turnId" | "editing">,
 ): Result.Result<RoomBoardAgentTarget, RoomFailure> {
   if (roomBoxOn(room, boxId)?.guestId !== guestId) return Result.fail(roomFailure("not_on_board"));
   return Result.succeed({
+    ...(turn?.turnId === undefined ? {} : { turnId: turn.turnId }),
+    ...(turn?.editing === undefined ? {} : { editing: turn.editing }),
     roomTitle: room.title,
     boxId,
     hasRoomCard: false,
@@ -222,14 +227,16 @@ export const boardFor = (
   guestId: GuestId,
   boxId: string,
   slides?: ReadonlyArray<string>,
+  turnId?: string,
 ): Result.Result<RoomBoardAgentView, RoomFailure> =>
-  Result.map(agentTarget(room, guestId, boxId), (target) =>
+  Result.map(agentTarget(room, guestId, boxId, { turnId }), (target) =>
     roomBoardAgentView(target, nameOf(room), slides),
   );
 
 /**
  * One board tool call of the agent of a person's own box: its cards are that person's, marked as
- * the box's agent's, by the same rules as on a room an owner's machine serves.
+ * the box's agent's, by the same rules as on a room an owner's machine serves. `editing` says
+ * whether someone has a slide open in the slide editor, which an agent then does not delete.
  */
 export function changeBoardAsAgent(
   room: CloudRoom,
@@ -237,6 +244,7 @@ export function changeBoardAsAgent(
   request: RoomBoardAgentChangeRequest,
   now: string,
   uuid: () => string,
+  editing?: (slideId: string) => boolean,
 ): Result.Result<
   {
     readonly room: CloudRoom;
@@ -244,7 +252,10 @@ export function changeBoardAsAgent(
   },
   RoomFailure
 > {
-  const target = agentTarget(room, guestId, request.boxId);
+  const target = agentTarget(room, guestId, request.boxId, {
+    turnId: request.turnId,
+    editing,
+  });
   if (Result.isFailure(target)) return Result.fail(target.failure);
   const model = sanitizeLinkedPrompt(request.model ?? "")
     .text.replace(/\s+/g, " ")
@@ -279,9 +290,13 @@ export function changeBoardAsAgent(
       ? roomBoardAgentArrange(target.success, ops, request.change.arrange)
       : "slides" in request.change
         ? roomBoardAgentSlides(target.success, ops, request.change.slides)
-        : "add" in request.change
-          ? roomBoardAgentAdd(target.success, ops, request.change.add)
-          : roomBoardAgentUpdate(target.success, ops, request.change.update),
+        : "deleteSlides" in request.change
+          ? roomBoardAgentDeleteSlides(target.success, ops, request.change.deleteSlides)
+          : "undo" in request.change
+            ? roomBoardAgentUndo(target.success, ops, request.change.undo)
+            : "add" in request.change
+              ? roomBoardAgentAdd(target.success, ops, request.change.add)
+              : roomBoardAgentUpdate(target.success, ops, request.change.update),
   );
   return Result.succeed({ room: current, result });
 }

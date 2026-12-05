@@ -107,6 +107,8 @@ import {
   ROOM_BOARD_ARTIFACTS_FULL,
   roomArtifactSource,
   roomBoardAfterAgentTurn,
+  roomBoardAgentTurnRedoable,
+  roomBoardSlideKeptForUndo,
   roomBoardUsage,
   roomBoardNoteOfRef,
   roomBoxCodeWindows,
@@ -235,6 +237,7 @@ import {
   boardEditKey,
   boardGroupMove,
   boardAgentTurnToUndo,
+  boardAgentTurnLinesLine,
   boardAgentTurnTorn,
   boardAgentTurnsSeen,
   boardEntryWithAttached,
@@ -2155,8 +2158,15 @@ export function RoomBoard({
   const commentNotes = shown.notes.filter((note) => note.kind === "comment");
   const resolvedComments = commentNotes.filter((note) => note.resolved === true).length;
   // Resolved threads are hidden until someone asks for them; an open one stays while it is open.
+  // A thread on a deleted slide waits off the board, to come back with the slide on an undo.
   const hiddenComment = (note: RoomBoardNote) =>
-    note.kind === "comment" && note.resolved === true && !showResolved && note.id !== openComment;
+    note.kind === "comment" &&
+    ((note.resolved === true && !showResolved && note.id !== openComment) ||
+      (note.anchor !== undefined && roomBoardSlideKeptForUndo(shown, note.anchor.slide)));
+  // A pin on a slide follows the slide. One whose slide can no longer come back is moved by hand.
+  const shownIds = new Set(shown.notes.map((note) => note.id));
+  const pinFree = (note: RoomBoardNote) =>
+    note.anchor === undefined || !shownIds.has(note.anchor.slide);
   const draftNote: RoomBoardNote | null =
     draftComment === null
       ? null
@@ -2678,15 +2688,17 @@ export function RoomBoard({
   const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
     if (onChange === undefined) return false;
     const torn = boardAgentTurnTorn(shown, turn, undone, viewer);
-    if (torn.length > 0) {
+    if (torn !== undefined) {
       toastManager.add({
         type: "info",
         title: undone ? "Did not undo the agent's work" : "Did not redo the agent's work",
-        description: `Someone moved or edited ${torn.length === 1 ? "1 of its cards" : `${torn.length} of its cards`} since, so the board was left as it is.`,
+        description: torn,
       });
       return false;
     }
-    const left = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at).left;
+    const outcome = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at);
+    const left = outcome.left;
+    const lines = boardAgentTurnLinesLine(outcome);
     void queueChange(`agent-turn:${turn.id}`, () =>
       onChange({ type: "agent-turn.undo", turnId: turn.id, undone }),
     );
@@ -2697,11 +2709,21 @@ export function RoomBoard({
         description: "Someone changed them after the agent did.",
       });
     }
+    if (lines !== undefined) {
+      toastManager.add({
+        type: "info",
+        title: "Some lines came back differently",
+        description: lines,
+      });
+    }
     return true;
   };
-  /** Undo or Redo for one agent turn, absent for whoever may not take it back. */
+  /** Undo or Redo for one agent turn, absent for whoever may not take it back or never could. */
   const agentTurnUndo = (turn: RoomBoardAgentTurn) =>
-    canEdit && onChange !== undefined && canUndoRoomAgentTurn(turn, viewer)
+    canEdit &&
+    onChange !== undefined &&
+    canUndoRoomAgentTurn(turn, viewer) &&
+    (turn.undone !== true || roomBoardAgentTurnRedoable(shown, turn))
       ? (undone: boolean) => undoAgentTurn(turn, undone)
       : undefined;
   // A link card's title read from its source, once it arrives: only while nobody named it.
@@ -9060,7 +9082,7 @@ export function RoomBoard({
                           <PinLinkHandle from={noteRef(note.id)} link={link} />
                         )
                       }
-                      movable={canEdit && note !== draftNote && note.anchor === undefined}
+                      movable={canEdit && note !== draftNote && pinFree(note)}
                       onDrag={dragPin}
                       onDrop={dropPin}
                       onToggle={togglePin}

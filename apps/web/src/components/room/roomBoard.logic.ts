@@ -49,7 +49,9 @@ import {
   ROOM_BOARD_SECTION_SIZE,
   ROOM_BOARD_TASK_SIZE,
   roomArtifactSource,
-  roomBoardAfterAgentTurn,
+  roomBoardAgentTurnTorn,
+  roomBoardAgentTurnTornLine,
+  type RoomBoardAgentTurnOutcome,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
   roomBoxIdOfRef,
@@ -3546,6 +3548,8 @@ const BOARD_TOOL_PHRASES: Readonly<Record<string, string>> = {
   t3_board_update: "Changing the board",
   t3_board_arrange: "Arranging the board",
   t3_board_slides: "Writing slides",
+  t3_board_delete_slides: "Deleting slides",
+  t3_board_undo: "Undoing its changes",
 };
 
 /**
@@ -4541,22 +4545,33 @@ export function boardAgentTurnToUndo(
 }
 
 /**
- * The cards an agent's turn moved or edited that taking it back (`undone`) or doing it again would
- * leave as they are, because someone changed them since. Going ahead would leave the board half as
- * the agent left it and half as it was, so a turn with any is not taken back at all.
+ * Why taking back (`undone`) or doing again an agent's turn would leave part of it as it is, in a
+ * line, or undefined when it would not. Going ahead would leave the board half as the agent left
+ * it and half as it was, so a turn with any is not taken back at all.
  */
-export function boardAgentTurnTorn(
+export const boardAgentTurnTorn = (
   board: RoomBoard,
   turn: RoomBoardAgentTurn,
   undone: boolean,
   viewer: GuestId | null,
-): ReadonlyArray<string> {
-  const anyCard = { hasCard: () => true, hasPerson: () => true };
-  const { left } = roomBoardAfterAgentTurn(board, anyCard, turn, undone, viewer, turn.at);
-  const changed = new Set(
-    turn.cards.filter((step) => step.before !== undefined).map((step) => step.id),
-  );
-  return left.filter((id) => changed.has(id));
+): string | undefined =>
+  roomBoardAgentTurnTornLine(roomBoardAgentTurnTorn(board, turn, undone, viewer), undone);
+
+/** What an undo of an agent's turn did to its lines other than put them back, in a line. */
+export function boardAgentTurnLinesLine(
+  outcome: Pick<RoomBoardAgentTurnOutcome, "unpinned" | "unlined">,
+): string | undefined {
+  const unpinned = outcome.unpinned.length;
+  const unlined = outcome.unlined.length;
+  const parts = [
+    unpinned === 0
+      ? ""
+      : `${counted(unpinned, "line", "lines")} came back without ${unpinned === 1 ? "its pin" : "their pins"}: only the person whose agent ${unpinned === 1 ? "it leads" : "they lead"} to pins cards there.`,
+    unlined === 0
+      ? ""
+      : `${counted(unlined, "line", "lines")} could not be drawn again: ${outcome.unlined[0]?.why ?? ""}`,
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? undefined : parts.join(" ");
 }
 
 const counted = (count: number, one: string, many: string) =>
@@ -4584,6 +4599,9 @@ export function boardAgentTurnLine(turn: RoomBoardAgentTurn): string {
   ).length;
   const changed = turn.cards.length - added.length - arranged;
   const lines = turn.edges?.length ?? 0;
+  const unlinked = turn.unlinked?.length ?? 0;
+  const pages = turn.pages?.length ?? 0;
+  const deleted = turn.removed?.length ?? 0;
   const adds = [
     tasks === 0 ? "" : counted(tasks, "task", "tasks"),
     notes === 0 ? "" : counted(notes, "note", "notes"),
@@ -4593,7 +4611,10 @@ export function boardAgentTurnLine(turn: RoomBoardAgentTurn): string {
     adds.length === 0 ? "" : `added ${listed(adds)}`,
     changed === 0 ? "" : `changed ${counted(changed, "card", "cards")}`,
     arranged === 0 ? "" : `arranged ${counted(arranged, "card", "cards")}`,
+    pages === 0 ? "" : `rewrote ${counted(pages, "page", "pages")}`,
+    deleted === 0 ? "" : `deleted ${counted(deleted, "slide", "slides")}`,
     lines === 0 ? "" : `drew ${counted(lines, "line", "lines")}`,
+    unlinked === 0 ? "" : `removed ${counted(unlinked, "line", "lines")}`,
   ]
     .filter((part) => part !== "")
     .join(", ");
