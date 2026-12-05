@@ -136,6 +136,9 @@ export function saveBoardAccountName(name: string): Promise<boolean> | null {
   return account.saveName(name);
 }
 
+// Each board and picture is told once per page, so two tabs holding different pictures stop.
+const toldPictures = new Set<string>();
+
 /**
  * Shows the signed-in account's picture on the cloud board `shareId` while the board shows
  * another (`shown`) for its person there. Null `shareId`: not a board it can be shown on.
@@ -150,6 +153,9 @@ export function useAccountPictureOn(shareId: string | null, shown: string | unde
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board host the account's picture when the board shows another
   useEffect(() => {
     if (shareId === null || userId === undefined || picture === shown) return;
+    const told = `${shareId} ${picture ?? ""}`;
+    if (toldPictures.has(told)) return;
+    toldPictures.add(told);
     void accountRequest(
       `${CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
       {

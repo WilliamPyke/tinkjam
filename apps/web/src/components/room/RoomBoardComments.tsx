@@ -49,6 +49,7 @@ import {
   boardCommentReplying,
   boardCursorColor,
   boardPersonName,
+  boardPersonOwnName,
   boardPersonPicture,
 } from "./roomBoard.logic";
 import {
@@ -76,10 +77,7 @@ function Avatar({
   /** Whose agent it is: their face with the agent kind's mark. */
   readonly agent?: { readonly model?: string | undefined } | undefined;
 }) {
-  const name =
-    guestId === undefined
-      ? (people.ownerName ?? "Owner")
-      : (people.guests.find((guest) => guest.id === guestId)?.name ?? "Guest");
+  const name = boardPersonOwnName(people, guestId);
   const color = boardCursorColor(people.guests, guestId);
   const imageUrl = boardPersonPicture(people, guestId);
   if (agent !== undefined) {

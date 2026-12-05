@@ -270,6 +270,7 @@ import {
   boardPeopleOf,
   boardPersonKey,
   boardPersonName,
+  boardPersonOwnName,
   boardPersonPicture,
   boardPinScale,
   boardPromptCard,
@@ -10359,7 +10360,7 @@ function BoardNote({
   const agentFace =
     note.agent === undefined ? null : (
       <AgentFace
-        name={boardPersonName(people, note.guestId)}
+        name={boardPersonOwnName(people, note.guestId)}
         color={authorColor}
         imageUrl={authorPicture}
         icon={boardAgentIcon([note.agent.model])}

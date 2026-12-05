@@ -2293,6 +2293,11 @@ export function boardPeopleOf(
 /** What the board calls someone: "You", the owner's name or "Owner", or a guest's name. */
 export function boardPersonName(people: BoardPeople, guestId: string | undefined): string {
   if ((guestId ?? null) === people.viewer) return "You";
+  return boardPersonOwnName(people, guestId);
+}
+
+/** Someone's own name, never "You": what their face's initial is taken from. */
+export function boardPersonOwnName(people: BoardPeople, guestId: string | undefined): string {
   if (guestId === undefined) return people.ownerName ?? "Owner";
   return people.guests.find((guest) => guest.id === guestId)?.name ?? "Guest";
 }

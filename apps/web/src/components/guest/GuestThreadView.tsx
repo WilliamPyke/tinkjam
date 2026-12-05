@@ -724,7 +724,7 @@ function GuestThreadSession({
   });
   const livePresent = useCloudLivePresent(endpoint, view);
   const liveEdit = useCloudLiveEdit(endpoint, view);
-  const seat = view?.viewOnly === true ? undefined : view?.guestId;
+  const seat = view?.guestId;
   useAccountPictureOn(
     seat !== undefined && (isCloudShare(share) || view?.cloud === true) ? share.shareId : null,
     view?.guests.find((guest) => guest.id === seat)?.imageUrl,

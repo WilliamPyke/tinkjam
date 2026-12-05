@@ -1,3 +1,4 @@
+import { isAccountPictureUrl } from "@t3tools/contracts";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -22,7 +23,11 @@ export function PersonFace({
   readonly className?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const picture = imageUrl === undefined || imageUrl === failed ? undefined : imageUrl;
+  // A board on someone's computer passes its members' pictures on: only account pictures show.
+  const picture =
+    imageUrl === undefined || imageUrl === failed || !isAccountPictureUrl(imageUrl)
+      ? undefined
+      : imageUrl;
   return (
     <span
       aria-hidden
