@@ -549,7 +549,16 @@ export function BoxApproval({
       </Button>
     );
   if (approval === undefined) {
-    if (question === undefined) return open;
+    if (question === undefined) {
+      if (requests == null) return open;
+      // The agent waits on something only its conversation can answer, such as a link it asks for.
+      return (
+        <div className="flex flex-wrap items-center gap-1 text-2xs text-warning-foreground">
+          <span>Open the conversation to answer it.</span>
+          {open}
+        </div>
+      );
+    }
     return (
       <div
         role="group"

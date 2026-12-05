@@ -27,7 +27,7 @@ const WANTS: Record<AgentWant, string> = {
   "file-change": "wants to change files",
   "file-read": "wants to read a file",
   permission: "wants your permission",
-  "mcp-elicitation": "wants to use an app",
+  "mcp-elicitation": "wants some details from you",
   question: "asks you a question",
 };
 

@@ -1,7 +1,27 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
-const dec4 = [
+const dec5 = [
+  {
+    title: "An alert when your agent waits on you",
+    text: "When one of your agents waits for you to approve a command, or asks you something, a note under the top bar says so on every page, the slide editor included, and the tab title starts with Needs you. Review shows the command in full with Approve and Decline; Go to agent takes you to it. You can also have your computer tell you while Tinkjam is in the background.",
+  },
+  {
+    title: "An Agent tab in the slide editor",
+    text: "The slide editor's side panel now has Design, Animate, Comments and Agent. Agent shows one of your agents: what it said, what it is doing now with Stop, and its requests to approve. Ask it about the slide from there. Ask an agent and the A key open it.",
+  },
+  {
+    title: "Your conversation follows you into a slide",
+    text: "With an agent's conversation open beside the board, double-click a slide and the editor opens on that agent's tab, with what you had typed and the slide as what you are asking about. Nothing goes until you press Send.",
+  },
+  {
+    title: "See who is on the board",
+    text: "Click the faces at the top of a board to see who is on it: you, the others, and each person's agents under them.",
+  },
+  {
+    title: "Profile pictures",
+    text: "People show their account picture wherever the board showed their initial. A card made by an agent shows the picture of the person whose agent it is, with a small mark for the kind of agent; point at it for the names.",
+  },
   {
     title: "Your agent can delete slides",
     text: "Ask your agent to delete slides and it can. The rest of the deck closes up. It will not delete a deck's last slide, a slide someone changed since it looked, or one someone has open. Undo on the board brings a deleted slide back where it was, with its comments and animations. Needs the newest Tinkjam Sync.",
@@ -10,6 +30,13 @@ const dec4 = [
     title: "Your agent can undo its own changes",
     text: "Ask your agent to undo what it did and it can: anything it changed on the board, from notes and tasks to lines, slide pages and deleted slides. It only undoes its own work, and if someone changed one of those cards since, it leaves your change and says so. Needs the newest Tinkjam Sync.",
   },
+  {
+    title: "What your agent may do is always in sight",
+    text: "In an agent's conversation, the control for what it may do on your computer now always shows beside the model, not only when you changed it. While a command waits for you, the conversation's top line says Waiting for you to approve instead of Working.",
+  },
+];
+
+const dec4 = [
   {
     title: "Safer undo",
     text: "Undo no longer takes back part of your agent's work, which could leave cards scattered: if someone moved or edited one of its cards since, Undo leaves it and says so. An undo of your agent's work or of five cards or more says what it did, with Redo to put it back.",
@@ -653,6 +680,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>5 December</h2>
+      <ul class="changelog__list">
+        {
+          dec5.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>4 December</h2>
       <ul class="changelog__list">

@@ -149,6 +149,8 @@ export function AgentWaitingSignals() {
   const go = useGoToAgent();
   const goRef = useRef(go);
   const seenRef = useRef<ReadonlySet<string> | null>(null);
+  // The thread lists arrive after the app opens: what was asked before then is not news.
+  const [openedAt] = useState(() => Date.now());
   const shownRef = useRef(new Map<string, Notification>());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest navigation for notices clicked later
   useLayoutEffect(() => {
@@ -180,12 +182,13 @@ export function AgentWaitingSignals() {
       shownRef.current.delete(key);
     }
     // What already waited when the app opened is on screen; only a new request is announced.
-    if (first || fresh.length === 0) return;
+    const news = fresh.filter((agent) => Date.parse(agent.since) >= openedAt);
+    if (first || news.length === 0) return;
     if (document.visibilityState === "visible" && document.hasFocus()) return;
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     // The app's own notices, when turned on in Settings, already say it.
     if (hasDesktopNotifications(getClientSettings().notificationMode)) return;
-    for (const agent of fresh) {
+    for (const agent of news) {
       try {
         const notice = new Notification(`${nameOf(agent, places)} ${agentWantText(agent.wants)}`, {
           body: "Open Tinkjam to answer it.",

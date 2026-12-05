@@ -12,11 +12,23 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-05",
+    title: "Alerts when your agent waits, an Agent tab for slides, and profile pictures",
+    items: [
+      "When one of your agents waits for you to approve a command, or asks you something, a note under the top bar says so on every page, the slide editor included, and the tab title starts with Needs you. Review shows the command in full with Approve and Decline; Go to agent takes you to it. You can also have your computer tell you while Tinkjam is in the background.",
+      "The slide editor's side panel now has Design, Animate, Comments and Agent. Agent shows one of your agents: what it said, what it is doing now with Stop, and its requests to approve. Ask it about the slide from there. Ask an agent and the A key open it.",
+      "With an agent's conversation open beside the board, double-click a slide and the editor opens on that agent's tab, with what you had typed and the slide as what you are asking about. Nothing goes until you press Send.",
+      "Click the faces at the top of a board to see who is on it: you, the others, and each person's agents under them.",
+      "People show their account picture wherever the board showed their initial. A card made by an agent shows the picture of the person whose agent it is, with a small mark for the kind of agent; point at it for the names.",
+      "Ask your agent to delete slides and it can. The rest of the deck closes up. It will not delete a deck's last slide, a slide someone changed since it looked, or one someone has open. Undo on the board brings a deleted slide back where it was, with its comments and animations. Needs the newest Tinkjam Sync.",
+      "Ask your agent to undo what it did and it can: anything it changed on the board, from notes and tasks to lines, slide pages and deleted slides. It only undoes its own work, and if someone changed one of those cards since, it leaves your change and says so. Needs the newest Tinkjam Sync.",
+      "In an agent's conversation, the control for what it may do on your computer now always shows beside the model, not only when you changed it. While a command waits for you, the conversation's top line says Waiting for you to approve instead of Working.",
+    ],
+  },
+  {
     date: "2026-12-04",
     title: "Safer undo, folders for your agent, and big boards no longer freeze",
     items: [
-      "Ask your agent to delete slides and it can. The rest of the deck closes up. It will not delete a deck's last slide, a slide someone changed since it looked, or one someone has open. Undo on the board brings a deleted slide back where it was, with its comments and animations. Needs the newest Tinkjam Sync.",
-      "Ask your agent to undo what it did and it can: anything it changed on the board, from notes and tasks to lines, slide pages and deleted slides. It only undoes its own work, and if someone changed one of those cards since, it leaves your change and says so. Needs the newest Tinkjam Sync.",
       "Undo no longer takes back part of your agent's work, which could leave cards scattered: if someone moved or edited one of its cards since, Undo leaves it and says so. An undo of your agent's work or of five cards or more says what it did, with Redo to put it back.",
       "Open the folder list beside a computer in Bring your agent and Tinkjam connects to that computer and shows its folders, with Add a folder or Git repository at the end. Before, a computer you had not used from this browser only showed No folder.",
       "Your agent's box shows the folder it works in, or No folder. Press it, or Change folder in Agents, and pick another; your agent comes back in a new box there.",
