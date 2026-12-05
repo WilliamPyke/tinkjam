@@ -15,7 +15,14 @@ import {
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { roomBoxExcerpt } from "@t3tools/shared/roomBoard";
 import { AppWindowIcon, MessagesSquareIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
-import { type PointerEvent, type ReactNode, use, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type PointerEvent,
+  type ReactNode,
+  use,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
@@ -321,7 +328,7 @@ export function BoxProgress({
         : "";
   return (
     <div role="status" className="flex flex-col gap-1">
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <BoardChip
           tone={progress.phase === "approval" ? "warning" : paused ? "neutral" : "primary"}
         >
@@ -502,6 +509,12 @@ export function BoxRequests({
 }
 
 /**
+ * Where a question is answered instead of the box's own way: the slide editor's Agent tab leaves
+ * the editor for the conversation, since the board's panel is hidden behind it.
+ */
+export const BoxAnswerContext = createContext<(() => void) | null>(null);
+
+/**
  * The first approval a box's run waits on, for the person whose agent it is: what it asks, cut to
  * a couple of lines, and the thread page's own answers. A question shows here and is answered in
  * the conversation.
@@ -525,6 +538,8 @@ export function BoxApproval({
   const question = requests?.userInputs[0]?.questions[0];
   const canRespond = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
+  const answerHere = use(BoxAnswerContext);
+  const answer = answerHere ?? onAnswer;
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open =
@@ -551,13 +566,13 @@ export function BoxApproval({
         >
           {question.question}
         </p>
-        {onAnswer === undefined ? (
+        {answer === undefined ? (
           <p className="text-2xs text-muted-foreground">
             Answer it in the conversation, from the board.
           </p>
         ) : (
           <div>
-            <Button size="micro" variant="outline" onClick={onAnswer}>
+            <Button size="micro" variant="outline" onClick={answer}>
               <MessagesSquareIcon />
               Answer in the conversation
             </Button>
