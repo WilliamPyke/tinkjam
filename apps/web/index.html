@@ -65,7 +65,7 @@
       )
         document.querySelector('meta[name="viewport"]').content += ", maximum-scale=1";
     </script>
-    <meta name="theme-color" content="#fdfcfb" />
+    <meta name="theme-color" content="#f1f1ef" />
     <meta
       name="description"
       content="Tinkjam: boards where your team and your agents work side by side."
@@ -80,22 +80,22 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#fdfcfb";
-        const DARK_BACKGROUND = "#121016";
+        const LIGHT_BACKGROUND = "#f1f1ef";
+        const DARK_BACKGROUND = "#0b0c0e";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#fdfcfb",
-            foreground: "#17141c",
+            background: "#f1f1ef",
+            foreground: "#15161a",
             accent: "#2f5bea",
           },
           dark: {
-            background: "#121016",
-            foreground: "#f6f3ee",
-            accent: "#5b7dff",
+            background: "#0b0c0e",
+            foreground: "#ecedef",
+            accent: "#5c84ff",
           },
         };
         // These are the runtime defaults used to complete a custom palette
@@ -467,7 +467,12 @@
         background: #ffffff;
         color: #262626;
         font-family:
-          -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+          "Geist Variable",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
       }
 
       html.dark body {

@@ -53,7 +53,7 @@ describe("applyAppearanceFontVariables", () => {
     }
   });
 
-  it("sets headings in Outfit until the person picks an interface font", () => {
+  it("sets headings in Geist until the person picks an interface font", () => {
     const root = document.documentElement;
     const style = root.getAttribute("style");
     const preferences = {
@@ -69,7 +69,7 @@ describe("applyAppearanceFontVariables", () => {
     const heading = () => getComputedStyle(root).getPropertyValue("--font-heading").trim();
     try {
       applyAppearanceFontVariables(root, preferences);
-      expect(heading()).toMatch(/^"Outfit Variable"/);
+      expect(heading()).toMatch(/^"Geist Variable"/);
 
       applyAppearanceFontVariables(root, { ...preferences, sans: "Georgia" });
       expect(heading()).toMatch(/^Georgia,/);
