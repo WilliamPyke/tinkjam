@@ -20,6 +20,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Paste an image or a GIF onto a board, or drop an image file on it, and it goes down as a picture card where your pointer is. GIFs keep moving, and a picture keeps its shape when you resize it. When what you copied has words as well, such as spreadsheet cells, the words go down instead. A board kept on someone's computer cannot keep pictures yet, and says so.",
       "A note now holds 800 characters, up from 280. Its words get smaller to fit the note, and past the smallest size it scrolls. On a board kept on someone's computer, a note past 280 characters needs the newest Tinkjam Sync there.",
       "A line between cards that touch or overlap now goes round them or over the gap instead of looping back through both, and a line from a card to the section it sits in meets the nearest edge.",
+      "A board now holds 100 cards, up from 50. A board kept on someone's computer holds 50 until the newest Tinkjam Sync is there.",
+      "Ask an agent about every card in a section, or run all of a section's tasks, and they go along one line from the section instead of a line from each. A comment thread pinned inside a section now goes with the section's line too.",
+      "A profile picture with see-through parts no longer shows your initial or colour behind it.",
     ],
   },
   {
