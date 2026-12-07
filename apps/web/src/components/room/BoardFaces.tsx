@@ -23,9 +23,12 @@ export function PersonFace({
   readonly className?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  // A board on someone's computer passes its members' pictures on: only account pictures show.
+  // A board on someone's computer passes its members' pictures on: only account pictures, or
+  // inline ones that fetch nothing, show.
   const picture =
-    imageUrl === undefined || imageUrl === failed || !isAccountPictureUrl(imageUrl)
+    imageUrl === undefined ||
+    imageUrl === failed ||
+    !(isAccountPictureUrl(imageUrl) || imageUrl.startsWith("data:image/"))
       ? undefined
       : imageUrl;
   return (
