@@ -62,6 +62,7 @@ import {
   roomBoxIdOfRef,
   roomBoxesReachedFrom as boxesReachedFrom,
   roomBoxPerson as personOfBox,
+  roomSectionCarried,
   roomSectionCards,
   roomTaskStatus,
   roomWindowBoxId,
@@ -437,14 +438,14 @@ export function roomBoardAgentView(
         : `${person(note.guestId)}'s agent`;
   const board = target.board;
   const yours = refOf(target.boxId);
-  // A section's line attaches every card in it.
+  // A section's line attaches every card and comment thread in it.
   const attached = new Set(
     (board.edges ?? [])
       .flatMap((edge) => (edge.from === yours ? [edge.to] : edge.to === yours ? [edge.from] : []))
       .flatMap((ref) => {
         const section = roomBoardNoteOfRef(board, ref);
         return section?.section === true
-          ? [ref, ...roomSectionCards(board, section).map((card) => roomBoardNoteRef(card.id))]
+          ? [ref, ...roomSectionCarried(board, section).map((card) => roomBoardNoteRef(card.id))]
           : [ref];
       }),
   );

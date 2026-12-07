@@ -118,6 +118,7 @@ import {
   roomBoxExcerpt,
   roomMarkWhere,
   roomMentionsIn,
+  roomSectionCarried,
   roomTaskStatus,
   roomWindowBoxId,
   ROOM_BOARD_FULL,
@@ -5273,6 +5274,17 @@ export function RoomBoard({
     const element = drawnItem(ref);
     if (element !== null) reveal(drawnRect(element));
   });
+  // Each section with what its line would give an agent, so cards that are all of one go along
+  // one line from it.
+  const askSections = () =>
+    shown.notes
+      .filter((note) => note.section === true)
+      .map((section) => ({
+        ref: noteRef(section.id),
+        cards: roomSectionCarried(shown, section)
+          .filter((card) => boardPromptCard(card, people) !== null)
+          .map((card) => noteRef(card.id)),
+      }));
   const askAgent = async (
     target: string,
     text: string,
@@ -5297,6 +5309,7 @@ export function RoomBoard({
       boxRef,
       ROOM_BOARD_MAX_EDGES,
       edited === null ? null : noteRef(edited.id),
+      askSections(),
     );
     const lines = plan.add.map((line) => ({ id: randomUUID(), ...line }));
     // Part of asking, which undo does not take back: the lines are marked sent once it goes.
@@ -5424,6 +5437,8 @@ export function RoomBoard({
       cards.map((card) => card.ref),
       boardBoxRef(group.boxId),
       ROOM_BOARD_MAX_EDGES,
+      null,
+      askSections(),
     );
     const lines = plan.add.map((line) => ({ id: randomUUID(), ...line }));
     withFlag(unrecorded, () => {

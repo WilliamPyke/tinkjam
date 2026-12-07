@@ -252,10 +252,16 @@ export function boardDraftBox(
   return ids.length === 1 && ids[0] !== undefined ? { boxId: ids[0] } : { pick: ids };
 }
 
+/** A section and everything a line from it carries, as refs. */
+export interface BoardAskSection {
+  readonly ref: string;
+  readonly cards: ReadonlyArray<string>;
+}
+
 /**
- * The lines an ask draws while the board has room: the box's line to the artifact it edits, if
- * missing, then one into the box from each card with none there yet. `going` is every card that
- * then has a line; one left without does not go, so everyone sees what the agent was given.
+ * The lines an ask draws while the board has room: the box's line to the artifact it edits, then
+ * one into the box per card not carried there yet, or one from a section for cards that are all
+ * it carries. `going` is every card then carried; one left without does not go.
  */
 export function boardAskLines(
   edges: ReadonlyArray<Pick<RoomBoardEdge, "from" | "to">>,
@@ -263,6 +269,7 @@ export function boardAskLines(
   boxRef: string,
   maxEdges: number,
   artifactRef: string | null = null,
+  sections: ReadonlyArray<BoardAskSection> = [],
 ): {
   readonly add: ReadonlyArray<{ readonly from: string; readonly to: string }>;
   readonly going: ReadonlyArray<string>;
@@ -277,13 +284,25 @@ export function boardAskLines(
   ) {
     add.push({ from: boxRef, to: artifactRef });
   }
+  const asked = new Set(refs);
+  const lined = (from: string) =>
+    edges.some((edge) => edge.from === from && edge.to === boxRef) ||
+    add.some((line) => line.from === from && line.to === boxRef);
   for (const ref of refs) {
-    if (edges.some((edge) => edge.from === ref && edge.to === boxRef)) {
+    const around = sections.filter((section) => section.cards.includes(ref));
+    if (lined(ref) || around.some((section) => lined(section.ref))) {
       going.push(ref);
-    } else if (room()) {
-      add.push({ from: ref, to: boxRef });
-      going.push(ref);
+      continue;
     }
+    if (!room()) continue;
+    // Only a section that carries nothing else: its line must not take along cards nobody chose.
+    const whole = around.find(
+      (section) =>
+        section.cards.every((card) => asked.has(card)) &&
+        section.cards.filter((card) => !lined(card)).length > 1,
+    );
+    add.push({ from: whole?.ref ?? ref, to: boxRef });
+    going.push(ref);
   }
   return { add, going };
 }

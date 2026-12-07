@@ -61,6 +61,7 @@ import {
   roomCommentRequestOf,
   roomMarkPromptText,
   roomMarkWhere,
+  roomSectionCarried,
   roomSectionCards,
   roomTaskStatus,
   roomWindowBoxId,
@@ -1799,6 +1800,15 @@ describe("roomBoardWithCardsSent", () => {
       ],
     };
     expect(roomSectionCards(tray, tray.notes[0]!).map((card) => card.id)).toEqual(["in1", "in2"]);
+    // A comment thread pinned inside goes along the section's line as its cards do.
+    expect(roomSectionCarried(tray, tray.notes[0]!).map((card) => card.id)).toEqual([
+      "in1",
+      "in2",
+      "pin",
+    ]);
+    expect(
+      roomBoardWithCardsSent(tray, "box", undefined, ["note:pin"], at).edges?.[0]?.sentCards,
+    ).toEqual({ other: { x: at }, box: { "note:pin": at } });
     const sent = roomBoardWithCardsSent(tray, "box", undefined, ["note:in1"], at);
     expect(sent.edges?.[0]?.sentCards).toEqual({ other: { x: at }, box: { "note:in1": at } });
     // A card moved out is no longer the section's; one never in it marks nothing.

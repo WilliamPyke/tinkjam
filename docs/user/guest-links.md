@@ -155,8 +155,8 @@ anywhere along its edge and the cards sitting mostly inside it move with it, as 
 arrow keys move it; drag a card out and it is no longer in it. Dragging inside a section pans the
 board, unless the section is selected: then it moves the section. Click its title to rename it.
 Resize it from its bottom corners, up to 20,000 pixels a side (other cards go up to 8,000), and
-colour it like a note. A section never goes to an agent and takes no
-lines. Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards
+colour it like a note. A section itself never goes to an agent; a line from it carries what is
+inside (see below). Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards
 on it asks whether to keep them where they are or delete them too. Enter or clicking away saves a section's, agent box's or artifact's title;
 Escape puts back the one it had.
 
@@ -284,7 +284,9 @@ want, or pick one of the suggestions that fit what you selected, such as **Turn 
 choose which of your boxes takes it, or **New agent box** to add one beside the cards. Each box
 shows the model it last ran on, and the model picker beside the list sets the model the prompt runs
 on, a new box's too. The cards go with that one prompt along lines into the box, as if you had
-drawn them, so everyone sees what the agent was given. Escape or clicking away closes it with
+drawn them, so everyone sees what the agent was given. Cards that are everything in a section go
+along one line from the section, and a card in a section that already has a line into the box
+needs no line of its own. Escape or clicking away closes it with
 nothing changed. It closes as soon as you send; if the prompt cannot be sent, the lines (and a box
 added for it) come off again and it opens again with what you typed. A guest's ask follows the same
 rules as their box: it may wait for the owner.
@@ -403,7 +405,8 @@ all of it before sending.
 
 A line from a section works as a line from every card in it: draw it from one of the dots on
 the section's sides to an agent box (or the artifact a box rewrites) and each card inside goes as above. A card
-counts while its middle is inside the section, so dragging one in or out changes what goes. The
+counts while its middle is inside the section, so dragging one in or out changes what goes. A
+comment thread pinned inside the section goes the same way; a comment on a slide does not. The
 box's message shows them as one chip, such as "Research (5 cards)".
 
 A line from an agent box to an artifact means that box's replies fill the artifact.

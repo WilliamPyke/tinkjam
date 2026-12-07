@@ -2327,7 +2327,7 @@ export function roomBoardWithCardsSent(
       reached.add(edge.from);
       next.push(edge.from);
       if (note.section !== true) continue;
-      const cards = roomSectionCards(board, note).map((card) => roomBoardNoteRef(card.id));
+      const cards = roomSectionCarried(board, note).map((card) => roomBoardNoteRef(card.id));
       held.set(edge.from, cards);
       for (const ref of cards) {
         if (roots.has(ref) || reached.has(ref)) continue;
@@ -2541,24 +2541,46 @@ export const roomBoardNoteSize = (
       : (NOTE_SIZES[note.kind] ?? ROOM_BOARD_NOTE_SIZE));
 
 /**
- * The cards in a section: those whose middle is inside it, as dragging it carries them. A line
- * from a section carries each as if it had a line of its own, so this is read whenever a line is,
- * and a card moved in or out later counts or stops counting. Never sections, boxes or comments.
+ * The cards in a section: those whose middle is inside it, as dragging it carries them. Never
+ * sections, boxes or comments.
  */
 export function roomSectionCards(
   board: Pick<RoomBoard, "notes">,
   section: RoomBoardNote,
 ): ReadonlyArray<RoomBoardNote> {
   if (section.section !== true) return [];
-  const area = roomBoardNoteSize(section);
   return board.notes.filter((note) => {
     if (note.section === true || note.kind === "thread" || note.kind === "comment") return false;
     if (note.pinnedTo !== undefined) return false;
-    const size = roomBoardNoteSize(note);
-    const x = note.x + size.w / 2;
-    const y = note.y + size.h / 2;
-    return x >= section.x && x <= section.x + area.w && y >= section.y && y <= section.y + area.h;
+    return middleInside(note, section);
   });
+}
+
+const middleInside = (note: RoomBoardNote, section: RoomBoardNote): boolean => {
+  const area = roomBoardNoteSize(section);
+  const size = roomBoardNoteSize(note);
+  const x = note.x + size.w / 2;
+  const y = note.y + size.h / 2;
+  return x >= section.x && x <= section.x + area.w && y >= section.y && y <= section.y + area.h;
+};
+
+/**
+ * What a line from a section carries, each as if it had a line of its own: the section's cards,
+ * and the comment threads whose pin is inside it. Read whenever a line is, so one moved in or out
+ * later counts or stops counting. A comment on a slide is not carried: it reaches an agent only
+ * in a prompt someone sends with it.
+ */
+export function roomSectionCarried(
+  board: Pick<RoomBoard, "notes">,
+  section: RoomBoardNote,
+): ReadonlyArray<RoomBoardNote> {
+  if (section.section !== true) return [];
+  const cards = new Set(roomSectionCards(board, section));
+  return board.notes.filter(
+    (note) =>
+      cards.has(note) ||
+      (note.kind === "comment" && note.anchor === undefined && middleInside(note, section)),
+  );
 }
 
 /** A thread box as lines name it: the room thread's own card, or a thread note. */
@@ -2603,7 +2625,7 @@ export function roomBoxesReachedFrom(board: RoomBoard, ref: string): ReadonlySet
       for (const section of sections) {
         const holder = roomBoardNoteRef(section.id);
         if (note === undefined || seen.has(holder)) continue;
-        if (!roomSectionCards(board, section).includes(note)) continue;
+        if (!roomSectionCarried(board, section).includes(note)) continue;
         seen.add(holder);
         next.push(holder);
       }

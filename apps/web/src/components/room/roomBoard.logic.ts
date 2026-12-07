@@ -62,7 +62,7 @@ import {
   roomLinkPromptText,
   roomMarkPromptText,
   roomPullRequestLabel,
-  roomSectionCards,
+  roomSectionCarried,
   roomTaskStatus,
   roomWindowBoxId,
 } from "@t3tools/shared/roomBoard";
@@ -3111,7 +3111,7 @@ export const boardBoxRef = (boxId: string): string =>
 /**
  * The cards a prompt from a thread box carries: each note with a line into the box, or into the
  * artifact it rewrites (`picked`, else the first it has a line to), and into those, once each,
- * nearest first; a section's line carries each card in it now. Thread boxes are never carried;
+ * nearest first; a section's line carries each card and comment thread in it now. Thread boxes are never carried;
  * the artifact goes as its own record.
  */
 export function boardPromptContext(
@@ -3187,7 +3187,7 @@ export function boardPromptContext(
         if (boardPromptCardStatus(note, [marked(edge)], boxId) !== "sent") going += 1;
         continue;
       }
-      const inside = roomSectionCards(board, note);
+      const inside = roomSectionCarried(board, note);
       held.set(edge.from, inside);
       for (const card of inside) {
         const ref = roomBoardNoteRef(card.id);

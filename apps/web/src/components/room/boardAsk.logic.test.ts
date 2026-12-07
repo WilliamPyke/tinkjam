@@ -255,6 +255,29 @@ describe("boardAskLines", () => {
     });
   });
 
+  it("draws one line from a section when the cards asked about are all it carries", () => {
+    const into = (from: string) => ({ from, to: "note:box" });
+    const sections = [{ ref: "note:list", cards: ["note:a", "note:b", "note:c"] }];
+    const plan = (edges: ReadonlyArray<{ from: string; to: string }>, refs: Array<string>) =>
+      boardAskLines(edges, refs, "note:box", 10, null, sections);
+    expect(plan([], ["note:a", "note:b", "note:c", "note:d"])).toEqual({
+      add: [into("note:list"), into("note:d")],
+      going: ["note:a", "note:b", "note:c", "note:d"],
+    });
+    // Some of a section: its line would take along a card nobody chose, so each has its own.
+    expect(plan([], ["note:a", "note:b"])).toEqual({
+      add: [into("note:a"), into("note:b")],
+      going: ["note:a", "note:b"],
+    });
+    // A section's line already there carries its cards: nothing more is drawn.
+    expect(plan([into("note:list")], ["note:b"])).toEqual({ add: [], going: ["note:b"] });
+    // One card left without a line gets its own, not a second way in for the rest.
+    expect(plan([into("note:a"), into("note:b")], ["note:a", "note:b", "note:c"])).toEqual({
+      add: [into("note:c")],
+      going: ["note:a", "note:b", "note:c"],
+    });
+  });
+
   it("draws the box's line to the artifact it edits first, unless it has one", () => {
     const edges = [{ from: "note:a", to: "note:box" }];
     const toArtifact = { from: "note:box", to: "note:art" };
