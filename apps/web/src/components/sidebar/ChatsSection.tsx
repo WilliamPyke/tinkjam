@@ -4,6 +4,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react";
 import { memo, useState } from "react";
 
+import { useBoardAccount } from "~/guest/boardAccount";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useGuestOnly, useHasComputer } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -39,9 +40,11 @@ export const ChatsSection = memo(function ChatsSection({
   const handleNewThread = useNewThreadHandler();
   const { isMobile, setOpenMobile } = useSidebar();
   const guestOnly = useGuestOnly();
+  const account = useBoardAccount();
   const hasComputer = useHasComputer();
   const [expanded, setExpanded] = useState(false);
-  if (guestOnly) return null;
+  // Opening any board makes a browser look like a guest's; signed in, it is the person's own.
+  if (guestOnly && account.status !== "signed-in") return null;
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
