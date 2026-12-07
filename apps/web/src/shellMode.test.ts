@@ -61,6 +61,13 @@ describe("shell mode", () => {
     expect(paletteActionShows("action:pull-requests", "advanced", false)).toBe(true);
   });
 
+  it("offers New chat in Simple with a computer, and leaves Advanced its new-thread actions", () => {
+    expect(paletteActionShows("action:new-chat", "simple", true)).toBe(true);
+    expect(paletteActionShows("action:new-chat", "simple")).toBe(false);
+    expect(paletteActionShows("action:new-chat", "advanced", true)).toBe(false);
+    expect(paletteActionShows("action:new-thread", "simple", true)).toBe(false);
+  });
+
   it("opens Settings on the short page in Simple and the full set in Advanced", () => {
     expect(settingsLandingPath("simple")).toBe("/settings");
     expect(settingsLandingPath("advanced")).toBe("/settings/general");

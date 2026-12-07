@@ -66,6 +66,13 @@ export function useHasComputer(): boolean {
   );
 }
 
+/** {@link useHasComputer} for handlers that run outside React. */
+export function readHasComputer(): boolean {
+  return [...appAtomRegistry.get(environmentPresentations.presentationsAtom).keys()].some(
+    (environmentId) => !isGuestEnvironment(environmentId),
+  );
+}
+
 /**
  * Whether this person is here only as a guest: they joined a shared thread and have no
  * environment of their own, so nothing can start a thread or take a project.

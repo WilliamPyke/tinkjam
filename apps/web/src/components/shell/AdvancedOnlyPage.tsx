@@ -14,8 +14,8 @@ export function AdvancedOnlyPage({ name }: { readonly name: string }) {
         <EmptyHeader className="max-w-md">
           <EmptyTitle>{name} is in Advanced mode</EmptyTitle>
           <EmptyDescription>
-            Advanced mode adds chats, projects, code changes and other developer tools beside your
-            boards. You can switch back any time.
+            Advanced mode adds projects, code changes and other developer tools beside your boards
+            and chats. You can switch back any time.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

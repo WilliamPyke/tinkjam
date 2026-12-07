@@ -39,7 +39,7 @@ import { BoardOutline, BoardOutlineToggle, useExpandedBoards } from "./BoardOutl
 const RECENT_BOARDS = 3;
 
 /** A small caps label over a group of rows, with an optional action at its end. */
-function SidebarLabel({ children, action }: { children: string; action?: ReactNode }) {
+export function SidebarLabel({ children, action }: { children: string; action?: ReactNode }) {
   return (
     <div className="flex h-7 items-center justify-between ps-2.5 pe-1 pt-3 pb-1.5">
       <p className="text-2xs font-semibold tracking-caps text-sidebar-muted-foreground uppercase">

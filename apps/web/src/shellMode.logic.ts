@@ -25,7 +25,7 @@ export function advancedOnlyPageName(
   return null;
 }
 
-// Command menu actions Simple lists: boards, looks, help and the ways to more. Others are Advanced's.
+// Command menu actions Simple lists: boards, chats, looks, help and the ways to more. Others are Advanced's.
 const SIMPLE_PALETTE_ACTIONS = new Set([
   "action:go-to-boards",
   "action:new-board",
@@ -40,14 +40,12 @@ const SIMPLE_PALETTE_ACTIONS = new Set([
   "action:switch-shell-mode",
 ]);
 
-export function paletteActionShows(
-  value: string,
-  mode: ShellMode,
-  pullRequestsAvailable = false,
-): boolean {
+export function paletteActionShows(value: string, mode: ShellMode, hasComputer = false): boolean {
+  // Simple's own way to a new chat; Advanced keeps its new-thread actions.
+  if (value === "action:new-chat") return mode === "simple" && hasComputer;
   if (mode === "advanced") return true;
   // Pull requests need a computer connected; without one the action is not offered.
-  if (value === "action:pull-requests") return pullRequestsAvailable;
+  if (value === "action:pull-requests") return hasComputer;
   return SIMPLE_PALETTE_ACTIONS.has(value);
 }
 

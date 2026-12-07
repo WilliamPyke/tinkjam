@@ -53,7 +53,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
@@ -260,6 +260,7 @@ import { roomBoardLocation } from "./room/roomBoardNavigation";
 import { listHomeBoards } from "./boards/boardsHome.logic";
 import { openHomeBoard, useHomeBoardSources } from "./boards/homeBoards";
 import { openBoardTemplates, useStartNewBoard } from "./boards/newBoard";
+import { startNewChat } from "./sidebar/newChat";
 import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialogHost";
 import { openNewTeamDialog } from "./teams/NewTeamDialog";
 import { openConnectComputer } from "./ConnectComputerDialog";
@@ -380,6 +381,7 @@ function OpenCommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const navigate = useNavigate();
+  const router = useRouter();
   const startNewBoard = useStartNewBoard();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
@@ -1314,6 +1316,18 @@ function OpenCommandPaletteDialog(props: {
         openBoardTemplates();
       },
     },
+    {
+      kind: "action",
+      value: "action:new-chat",
+      searchTerms: ["new chat", "chat", "agent", "ask", "talk"],
+      title: "New chat",
+      description: "A private chat with your agent",
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.new",
+      run: async () => {
+        await startNewChat(router, handleNewThread);
+      },
+    },
   );
 
   if (projects.length > 0) {
@@ -1901,7 +1915,7 @@ function OpenCommandPaletteDialog(props: {
       title: shellMode === "simple" ? "Switch to Advanced" : "Switch to Simple",
       description:
         shellMode === "simple"
-          ? "Adds chats, projects, code changes and other developer tools"
+          ? "Adds projects, code changes and other developer tools"
           : "Shows only your boards",
       icon: <WrenchIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
