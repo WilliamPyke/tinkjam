@@ -70,7 +70,7 @@ import { Textarea } from "../ui/textarea";
 import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip, PersonDot } from "./BoardChrome";
+import { BoardChip } from "./BoardChrome";
 import { PersonFace } from "./BoardFaces";
 import { useMentionPicker } from "./BoardMentions";
 import {
@@ -1750,7 +1750,7 @@ function PlanBoxLine({ box, running }: { readonly box: BoardPlanBox; readonly ru
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
       <span className="flex min-w-0 items-center gap-1">
-        <PersonDot color={box.color} className="size-1.5" />
+        <BotIcon aria-hidden className="size-3 shrink-0" />
         <span className="max-w-32 truncate">{box.name}</span>
       </span>
       {progress === undefined ? null : (

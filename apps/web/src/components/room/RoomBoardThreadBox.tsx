@@ -281,7 +281,7 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
       className={cn(
         "pointer-events-none absolute -inset-px z-0 rounded-[inherit]",
         state === "working"
-          ? "bg-linear-to-r from-primary via-primary/50 to-transparent [mask:linear-gradient(#000,#000)_top/100%_2px_no-repeat]"
+          ? "bg-linear-to-r from-primary via-primary/70 to-primary/10 [mask:linear-gradient(#000,#000)_top/100%_2px_no-repeat]"
           : "border border-board-wait ring-3 ring-board-wait-soft",
       )}
     />

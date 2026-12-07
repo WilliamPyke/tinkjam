@@ -11526,7 +11526,8 @@ function BoardCard({
         </span>
       )}
       <header className={cn("cursor-grab active:cursor-grabbing", BOARD_TITLE_BAR_CLASS)}>
-        {color === undefined ? null : <PersonDot color={color} className="size-2" />}
+        {/* Whose card it is, as a bar of their colour along the title. */}
+        {color === undefined ? null : <PersonDot color={color} className="h-3.5 w-0.5" />}
         <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
         {action}
         <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
