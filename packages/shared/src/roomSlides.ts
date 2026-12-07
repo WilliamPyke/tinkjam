@@ -6,6 +6,7 @@ import {
   ROOM_SLIDE_MAX_LENGTH,
   ROOM_TURN_POST_MAX_BYTES,
   ROOM_BOARD_MAX_SECTION_SIZE,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_MIN_CARD_SIZE,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomArtifactContent,
@@ -1213,6 +1214,9 @@ function withSlideWritten(
   return Result.isSuccess(kept) ? kept.success : undefined;
 }
 
+// The machine that asked may predate longer card texts, and refuses a longer title.
+const titleForOlderReaders = (title: string) => title.slice(0, ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH);
+
 /**
  * What a reply asked of `noteId` reads before it writes: an artifact's title and content, or a
  * section's slides as a deck. Undefined when it is neither.
@@ -1225,7 +1229,7 @@ export function roomArtifactRead(
   const note = roomArtifactSource(board, noteId);
   if (note !== undefined) {
     return {
-      title: note.text,
+      title: titleForOlderReaders(note.text),
       ...(note.artifact === undefined ? {} : { body: note.artifact.body }),
       slidesRestored: roomSlideStamps(board, [noteId]),
     };
@@ -1234,7 +1238,7 @@ export function roomArtifactRead(
   return deck === undefined
     ? undefined
     : {
-        title: deck.title,
+        title: titleForOlderReaders(deck.title),
         deck: deck.slides,
         slidesRestored: roomSlideStamps(
           board,

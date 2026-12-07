@@ -912,7 +912,7 @@ everyone sees a card land where it was dropped and a note once its author clicks
 Anyone in the room can move, resize, connect and edit any card, and tick or assign any task; each
 card names who added it. Only that person and the owner can delete a card, a comment included, or
 rename an agent box. A board holds up to 50 notes, tasks, links, comments, comment threads,
-artifacts and agent boxes of 280 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
+artifacts and agent boxes of 800 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
 prompts, and then only that person's own agent, or the owner's once the owner sends a guest's
 message.
 

@@ -13,6 +13,7 @@ import {
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
   ROOM_BOARD_THREAD_CARD,
@@ -341,6 +342,7 @@ import {
 import { type ArtifactLinks, type ArtifactMarking, RoomArtifactLive } from "./RoomBoardArtifact";
 import { type BoardMarkPin, type BoardPageLink, boardMarks } from "./boardMark.logic";
 import { useBoardDrawnHeights } from "./roomBoardHeights";
+import { useBoardTextFit } from "./boardTextFit";
 import { BoardGuide } from "./BoardGuide";
 import { boardGuideStepOfChange } from "./boardGuide.logic";
 import { type BoardLineShape, boardLine } from "./boardLineRoute.logic";
@@ -2636,10 +2638,14 @@ export function RoomBoard({
         return;
       }
       onRefused?.();
-      if (boardChangeOutgrowsOlderHosts(change)) {
+      const outgrows = boardChangeOutgrowsOlderHosts(change);
+      if (outgrows !== null) {
         toastManager.add({
           type: "info",
-          title: "That card cannot be made bigger",
+          title:
+            outgrows === "size"
+              ? "That card cannot be made bigger"
+              : `This board can hold ${ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH} characters a card for now`,
           description:
             "The computer keeping this board has an older version of Tinkjam. Update it there, then try again.",
         });
@@ -10560,6 +10566,9 @@ function BoardNote({
   );
   // Notes and tasks are paper in a paint; titled cards, links among them, are windows.
   const paper = note.kind === undefined || note.kind === "task";
+  // Paper keeps its size and its words shrink to fit it, as a sticky note's do.
+  const fitRef = useBoardTextFit(text, paper);
+  const textRows = note.kind === "link" ? 2 : titleLine ? 1 : note.kind === "task" ? 3 : 4;
   const cardExcerpt = excerpt === "" ? boardCardExcerpt(linked?.title ?? "") : excerpt;
   const cardKind =
     note.kind === "task"
@@ -10909,10 +10918,17 @@ function BoardNote({
                           ? "Agent box name"
                           : "Note"
             }
+            ref={fitRef}
             value={text}
             readOnly={!canChange}
             maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-            rows={note.kind === "link" ? 2 : titleLine ? 1 : note.kind === "task" ? 3 : 4}
+            rows={textRows}
+            // Paper's rows at its own size, whatever size its words shrink to.
+            style={
+              paper && size === undefined
+                ? { height: `calc(${textRows} * 1.375 * var(--text-ui-md) + 0.375rem)` }
+                : undefined
+            }
             placeholder={
               note.kind === "task"
                 ? "Write a task"
@@ -10932,9 +10948,10 @@ function BoardNote({
             }
             className={cn(
               "resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
-              // Paper reads like the designs' sticky notes: larger, medium-weight words.
+              // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
+              // that do not fit at the smallest size fade at the bottom while there is more.
               paper &&
-                "px-4 pt-0.5 pb-1 text-ui-md leading-snug font-medium placeholder:text-paint-ink-muted",
+                "px-4 pt-0.5 pb-1 text-ui-md leading-snug font-medium placeholder:text-paint-ink-muted data-[text-more]:mask-b-from-75%",
               note.kind === "task" && note.done === true && "text-paint-ink-muted line-through",
               // Finished with, so it reads quieter; its words stay as they were written.
               agentDone === true && "text-paint-ink-muted",

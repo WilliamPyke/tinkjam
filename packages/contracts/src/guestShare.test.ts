@@ -5,6 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   GuestRedeemRequest,
   ROOM_ARTIFACT_MAX_LENGTH,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
+  ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_SLIDE_MAX_LENGTH,
   RoomBoard,
   RoomBoardAgentAddInput,
@@ -33,6 +35,33 @@ describe("artifact.write", () => {
     // A page that only mentions slides past its head is not one.
     const body = `<html><head></head><body><meta name="tinkjam" content="slide">`;
     expect(isChange(write(body + "x".repeat(ROOM_ARTIFACT_MAX_LENGTH)))).toBe(false);
+  });
+});
+
+describe("a card's text", () => {
+  const isChange = Schema.is(RoomBoardChange);
+  const isAgentAdd = Schema.is(RoomBoardAgentAddInput);
+  const put = (text: string) => ({ type: "note.put", noteId: "n", text, x: 0, y: 0 });
+  const reply = (text: string) => ({ type: "comment.reply", noteId: "c", replyId: "r", text });
+  // Characters JSON writes as six: a control character, and half an emoji.
+  const control = String.fromCharCode(1);
+  const half = String.fromCharCode(0xd83d);
+  const emoji = String.fromCharCode(0xd83d, 0xde00);
+  const older = "x".repeat(ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH);
+
+  it("takes up to its limit, and past the older one nothing JSON writes as six characters", () => {
+    for (const change of [put, reply]) {
+      expect(isChange(change("x".repeat(ROOM_BOARD_NOTE_MAX_LENGTH)))).toBe(true);
+      expect(isChange(change("x".repeat(ROOM_BOARD_NOTE_MAX_LENGTH + 1)))).toBe(false);
+      // A text no longer than before may hold them, as it could.
+      expect(isChange(change(control.repeat(ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH)))).toBe(true);
+      expect(isChange(change(older + control))).toBe(false);
+      expect(isChange(change(older + half))).toBe(false);
+      expect(isChange(change(`${older}${emoji}\n\t"`))).toBe(true);
+    }
+    const card = (text: string) => isAgentAdd({ cards: [{ text }] });
+    expect(card("x".repeat(ROOM_BOARD_NOTE_MAX_LENGTH))).toBe(true);
+    expect(card(`${older}${control}x`)).toBe(false);
   });
 });
 

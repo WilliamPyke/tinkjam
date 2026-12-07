@@ -8,6 +8,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2TurnItem,
+  ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_TASK_CONTEXT_KIND,
   RunId,
   EnvironmentId,
@@ -1486,7 +1487,7 @@ it.effect("reads an artifact card for the user to send to their agent, and sends
       { status: 200, body: { title: " Plan\n", body: "<p>Hi\u200B</p>" } },
       404,
       429,
-      { status: 200, body: { title: "x".repeat(281) } },
+      { status: 200, body: { title: "x".repeat(ROOM_BOARD_NOTE_MAX_LENGTH + 1) } },
       410,
     ]);
     yield* Effect.gen(function* () {

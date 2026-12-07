@@ -99,8 +99,9 @@ function useOwnerRoom(threadRef: ScopedThreadRef | null) {
     serverEnvironment.changeGuestBoard.permissionAtom(threadRef?.environmentId ?? null),
   );
   const changeBoard = useAtomCommand(serverEnvironment.changeGuestBoard, "change the board");
-  // A server from before artifact views and copies, or the larger card sizes, refuses them, and
-  // the card stays as it was; the board says so for a size and for a page past the older cap.
+  // A server from before artifact views and copies, the larger card sizes or the longer texts
+  // refuses them, and the card stays as it was; the board says so for a size, a text, and a page
+  // past the older cap.
   const changeBoardQuietly = useAtomCommand(serverEnvironment.changeGuestBoard, {
     reportFailure: false,
     reportDefect: false,
@@ -110,7 +111,7 @@ function useOwnerRoom(threadRef: ScopedThreadRef | null) {
       ? (change: RoomBoardChange) =>
           (change.type === "artifact.copy" ||
             change.type === "artifact.view" ||
-            boardChangeOutgrowsOlderHosts(change) ||
+            boardChangeOutgrowsOlderHosts(change) !== null ||
             boardChangeOutgrowsOlderPageCap(kept?.board ?? null, change)
             ? changeBoardQuietly
             : changeBoard)({

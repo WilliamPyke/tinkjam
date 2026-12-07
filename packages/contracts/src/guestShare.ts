@@ -238,7 +238,29 @@ export const ThreadGuestTurn = Schema.Struct({
 });
 export type ThreadGuestTurn = typeof ThreadGuestTurn.Type;
 
-export const ROOM_BOARD_NOTE_MAX_LENGTH = 280;
+/**
+ * A card's text at its longest. A cloud board keeps every card's text several times over (its
+ * agents' last turns keep each card they changed), so this is what its storage's worst case allows:
+ * see the board host's storage test.
+ */
+export const ROOM_BOARD_NOTE_MAX_LENGTH = 800;
+/** What hosts and readers from before the longer notes take: they refuse a longer card text. */
+export const ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH = 280;
+/**
+ * Whether a card's text keeps within storage's worst case: past the older length, it holds no
+ * character JSON writes as six (`\u0001`, half an emoji), so it takes at most twice its length.
+ */
+export const isRoomBoardNoteTextCompact = (text: string): boolean =>
+  text.length <= ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH ||
+  !/[\u0000-\u0007\u000B\u000E-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+    text,
+  );
+const RoomBoardNoteText = Schema.String.check(
+  Schema.isMaxLength(ROOM_BOARD_NOTE_MAX_LENGTH),
+  Schema.makeFilter(isRoomBoardNoteTextCompact, {
+    expected: "text without control characters or half an emoji",
+  }),
+);
 export const ROOM_BOARD_MAX_NOTES = 50;
 /** How far from the board's origin a card or note can sit, in board pixels. */
 export const ROOM_BOARD_MAX_COORDINATE = 100_000;
@@ -860,7 +882,7 @@ export type RoomBoardNoteColor = typeof RoomBoardNoteColor.Type;
 export const RoomBoardNote = Schema.Struct({
   /** The client that adds the note names it. */
   id: RoomBoardNoteId,
-  text: Schema.String.check(Schema.isMaxLength(ROOM_BOARD_NOTE_MAX_LENGTH)),
+  text: RoomBoardNoteText,
   ...RoomBoardPoint.fields,
   /** The guest who added it. Absent on the owner's notes. */
   guestId: Schema.optional(GuestId),
@@ -1164,6 +1186,9 @@ const ROOM_BOARD_AGENT_CARDS_CAP = `At most ${ROOM_BOARD_AGENT_MAX_CARDS} cards 
 const ROOM_BOARD_AGENT_CHANGES_CAP = `At most ${ROOM_BOARD_AGENT_MAX_CHANGES} changes per call; send the rest in a second call.`;
 const RoomBoardAgentCardText = TrimmedNonEmptyString.check(
   Schema.isMaxLength(ROOM_BOARD_NOTE_MAX_LENGTH),
+  Schema.makeFilter(isRoomBoardNoteTextCompact, {
+    expected: "text without control characters or half an emoji",
+  }),
 );
 /** A card as an agent names it: its id, or `thread` for the room thread's own card. */
 const RoomBoardAgentCardId = TrimmedNonEmptyString.check(Schema.isMaxLength(170));
@@ -1717,7 +1742,7 @@ export const RoomBoardChange = Schema.Union([
     type: Schema.Literal("comment.reply"),
     noteId: RoomBoardNote.fields.id,
     replyId: RoomBoardReply.fields.id,
-    text: Schema.String.check(Schema.isMaxLength(ROOM_BOARD_NOTE_MAX_LENGTH)),
+    text: RoomBoardNote.fields.text,
     mentions: RoomBoardReply.fields.mentions,
   }),
   Schema.Struct({
