@@ -12,6 +12,17 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-07",
+    title: "Chats, following from the list, pasted images and longer notes",
+    items: [
+      "Chat with your agent on its own, away from any board. Chats sit under Boards in the sidebar, newest first: press New chat to start one. A chat works in the folder you used last, or asks which one. It needs your computer connected.",
+      "Click the faces at the top of a board, then click a person or an agent to follow their view; click them again, move the board yourself or press Escape to stop. The list says Following, and their face at the top gets a ring. Following an agent takes you to it straight away.",
+      "Paste an image or a GIF onto a board, or drop an image file on it, and it goes down as a picture card where your pointer is. GIFs keep moving, and a picture keeps its shape when you resize it. When what you copied has words as well, such as spreadsheet cells, the words go down instead. A board kept on someone's computer cannot keep pictures yet, and says so.",
+      "A note now holds 800 characters, up from 280. Its words get smaller to fit the note, and past the smallest size it scrolls. On a board kept on someone's computer, a note past 280 characters needs the newest Tinkjam Sync there.",
+      "A line between cards that touch or overlap now goes round them or over the gap instead of looping back through both, and a line from a card to the section it sits in meets the nearest edge.",
+    ],
+  },
+  {
     date: "2026-12-05",
     title: "Alerts when your agent waits, an Agent tab for slides, and profile pictures",
     items: [

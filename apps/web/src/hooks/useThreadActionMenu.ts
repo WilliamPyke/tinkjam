@@ -19,6 +19,7 @@ import { useRouter } from "@tanstack/react-router";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
+  simpleThreadActionMenuItems,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -152,10 +153,7 @@ export function useThreadActionMenu(input: {
         canShareWithGuest,
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       });
-      // Project settings is a page only Advanced lists.
-      const shown = isSimpleShell()
-        ? items.filter((item) => item.id !== "project-settings")
-        : items;
+      const shown = isSimpleShell() ? simpleThreadActionMenuItems(items) : items;
       const clicked = await settlePromise(() => api.contextMenu.show(shown, position));
       if (clicked._tag === "Failure" || clicked.value === null) return;
       const action: ThreadActionMenuId = clicked.value;
@@ -315,7 +313,9 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+              api.dialogs.confirm(
+                `Archive ${isSimpleShell() ? "chat" : "thread"} "${thread.title}"?`,
+              ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -338,8 +338,10 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  `Delete thread "${thread.title}"?`,
-                  "This permanently clears conversation history for this thread.",
+                  `Delete ${isSimpleShell() ? "chat" : "thread"} "${thread.title}"?`,
+                  isSimpleShell()
+                    ? "This permanently clears this chat."
+                    : "This permanently clears conversation history for this thread.",
                 ].join("\n"),
                 { variant: "destructive" },
               ),

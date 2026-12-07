@@ -98,6 +98,45 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
 }
 
+// Simple lists none of the workbench's sorting, projects or ids.
+const SIMPLE_HIDDEN = new Set<string>([
+  "new-thread-on-branch",
+  "pin",
+  "unpin",
+  "settle",
+  "unsettle",
+  "snooze",
+  "unsnooze",
+  "auto-settle",
+  "filter-by-project",
+  "turn-into-project",
+  "project-settings",
+  "copy-thread-id",
+]);
+const SIMPLE_LABELS: Partial<Record<string, string>> = {
+  find: "Find in chat",
+  rename: "Rename chat",
+  archive: "Archive chat",
+  "copy-thread": "Chat",
+};
+
+/** The menu as Simple shows it: a chat's words, without the workbench's items. */
+export function simpleThreadActionMenuItems<Id extends string>(
+  items: ReadonlyArray<ContextMenuItem<Id>>,
+): ReadonlyArray<ContextMenuItem<Id>> {
+  return items.flatMap((item) => {
+    if (SIMPLE_HIDDEN.has(item.id)) return [];
+    const children = item.children === undefined ? [] : simpleThreadActionMenuItems(item.children);
+    return [
+      {
+        ...item,
+        label: SIMPLE_LABELS[item.id] ?? item.label,
+        ...(item.children === undefined ? {} : { children }),
+      },
+    ];
+  });
+}
+
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
