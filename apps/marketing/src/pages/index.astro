@@ -14,10 +14,10 @@ const agents = [
   { name: "Gemini", icon: "/agents/gemini-icon.png", mono: false },
 ];
 const faces = [
-  { initial: "P", color: "var(--forest)" },
-  { initial: "S", color: "var(--raspberry)" },
-  { initial: "M", color: "var(--claude)", ink: "#17141C" },
-  { initial: "+4", color: "var(--sun)", ink: "#17141C" },
+  { initial: "P", tone: "green" },
+  { initial: "S", tone: "pink" },
+  { initial: "M", tone: "blue" },
+  { initial: "+4", tone: "more" },
 ];
 const arrow = "M2 2l5.5 13 2-5.5 5.5-2z";
 const descriptions = {
@@ -72,12 +72,9 @@ const samples = SAMPLE_BOARDS.map((board) => ({
               </span>
               <i class="handle handle--tl"></i><i class="handle handle--tr"></i><i
                 class="handle handle--bl"></i><i class="handle handle--br"></i>
-              <span class="cursor">
-                <svg viewBox="0 0 18 18"
-                  ><path d={arrow} fill="var(--accent)" stroke="var(--page)" stroke-width="1.2"
-                  ></path></svg
-                >
-                <span style="background:var(--btn)">You</span>
+              <span class="cursor cursor--you">
+                <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+                <span>You</span>
               </span>
             </span>
           </span>
@@ -87,7 +84,7 @@ const samples = SAMPLE_BOARDS.map((board) => ({
               <span class="faces is-on">
                 {
                   faces.map((face) => (
-                    <span class="face" style={`background:${face.color};color:${face.ink ?? "#fff"}`}>
+                    <span class={`face face--${face.tone}`}>
                       <span>{face.initial}</span>
                     </span>
                   ))
@@ -121,11 +118,9 @@ const samples = SAMPLE_BOARDS.map((board) => ({
           Bigger photos on the landing page, and lose the carousel.
           <div class="note__by">Priya</div>
         </div>
-        <div class="cursor drift cursor--priya" aria-hidden="true">
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="var(--forest)" stroke="var(--page)" stroke-width="1.2"></path></svg
-          >
-          <span style="background:var(--forest)">Priya</span>
+        <div class="cursor cursor--green drift cursor--priya" aria-hidden="true">
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Priya</span>
         </div>
         <button class="linker" type="button" data-linker>
           <span class="linker__dot" data-linker-dot></span>
@@ -158,11 +153,9 @@ const samples = SAMPLE_BOARDS.map((board) => ({
             <img src="/agents/figma.svg" width="11" height="16" alt="" />Spring photos
           </div>
         </div>
-        <div class="cursor drift cursor--maya" aria-hidden="true">
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="var(--claude)" stroke="var(--page)" stroke-width="1.2"></path></svg
-          >
-          <span style="background:var(--claude);color:#17141C">Maya</span>
+        <div class="cursor cursor--orange drift cursor--maya" aria-hidden="true">
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Maya</span>
         </div>
 
         <div class="bcard landing" aria-hidden="true" data-landing>
@@ -200,12 +193,9 @@ const samples = SAMPLE_BOARDS.map((board) => ({
         <div class="bcard comment" aria-hidden="true">
           <span class="comment__face">M</span>Much better. Can we try it in blue?
         </div>
-        <div class="cursor drift cursor--sam" aria-hidden="true" data-sam>
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="var(--raspberry)" stroke="var(--page)" stroke-width="1.2"
-            ></path></svg
-          >
-          <span style="background:var(--raspberry)">Sam</span>
+        <div class="cursor cursor--pink drift cursor--sam" aria-hidden="true" data-sam>
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Sam</span>
         </div>
         <button class="replay" type="button" data-replay hidden>Draw it again</button>
         <p class="sr-only" aria-live="polite" data-announce></p>
@@ -220,7 +210,7 @@ const samples = SAMPLE_BOARDS.map((board) => ({
           <a class="btn btn--lg" href={APP_URL}>Start a board</a>
           {
             samples.length === 0 ? null : (
-              <a class="navlink intro__sample" href={samples[0]?.url} data-samples-open>
+              <a class="btn btn--lg btn--quiet" href={samples[0]?.url} data-samples-open>
                 See a sample board
               </a>
             )
@@ -275,25 +265,19 @@ const samples = SAMPLE_BOARDS.map((board) => ({
   </dialog>
 
   <section class="panels">
-    <div class="panel panel--blue">
+    <div class="panel panel--board">
       <div aria-hidden="true">
-        <div class="cursor drift cursor--a">
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="var(--sun)" stroke="#2F5BEA" stroke-width="1"></path></svg
-          >
-          <span style="background:var(--sun)">Priya</span>
+        <div class="cursor cursor--green drift cursor--a">
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Priya</span>
         </div>
-        <div class="cursor drift cursor--b">
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="#FFFFFF" stroke="#2F5BEA" stroke-width="1"></path></svg
-          >
-          <span style="background:#FFFFFF">Sam</span>
+        <div class="cursor cursor--pink drift cursor--b">
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Sam</span>
         </div>
-        <div class="cursor drift cursor--c">
-          <svg viewBox="0 0 18 18"
-            ><path d={arrow} fill="var(--claude)" stroke="#2F5BEA" stroke-width="1"></path></svg
-          >
-          <span style="background:var(--claude)">Maya's Claude</span>
+        <div class="cursor cursor--orange drift cursor--c">
+          <svg viewBox="0 0 18 18"><path d={arrow}></path></svg>
+          <span>Maya's Claude</span>
         </div>
       </div>
       <h2>a shared workspace for modern teams</h2>
