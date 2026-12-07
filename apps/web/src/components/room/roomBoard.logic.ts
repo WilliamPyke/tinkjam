@@ -1089,19 +1089,109 @@ const TURN_LEG = 40;
 
 const isAcross = (side: BoardSide) => SIDE_OUT[side].y === 0;
 
+// Closer than this both ways, two boxes have no room for an arrow between them.
+const NO_ROOM = 16;
+// How far a line runs out from its side before anything may be in its way.
+const SIDE_LEAD = 24;
+
+const isEmpty = (box: BoardBox) => box.width === 0 && box.height === 0;
+const isInside = (box: BoardBox, point: BoardPoint, margin = 0) =>
+  point.x > box.x - margin &&
+  point.x < box.x + box.width + margin &&
+  point.y > box.y - margin &&
+  point.y < box.y + box.height + margin;
+
+/** Whether `inner` lies wholly within `outer`, as a card in a section does. */
+export const boardBoxHolds = (outer: BoardBox, inner: BoardBox): boolean =>
+  !isEmpty(outer) &&
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
+/** The side of `outer` nearest `inner`, which lies within it. */
+function nearestInsideSide(outer: BoardBox, inner: BoardBox): BoardSide {
+  const room: ReadonlyArray<readonly [BoardSide, number]> = [
+    ["top", inner.y - outer.y],
+    ["right", outer.x + outer.width - inner.x - inner.width],
+    ["bottom", outer.y + outer.height - inner.y - inner.height],
+    ["left", inner.x - outer.x],
+  ];
+  return room.reduce((best, each) => (each[1] < best[1] ? each : best))[0];
+}
+
+const ALL_SIDES: ReadonlyArray<BoardSide> = ["top", "right", "bottom", "left"];
+
+/**
+ * For boxes touching or overlapping: the sides whose ends, and the first stretch out of them,
+ * neither box covers, joined the shortest way. Often a turn round a corner, or an arch over the
+ * seam with both ends on the same side.
+ */
+function closeSides(
+  from: BoardBox,
+  to: BoardBox,
+  previous: readonly [BoardSide, BoardSide] | undefined,
+): readonly [BoardSide, BoardSide] | null {
+  const margin = ARROW_GAP * 2;
+  const cost = ([fromSide, toSide]: readonly [BoardSide, BoardSide]) => {
+    const a = boardSidePoint(from, fromSide);
+    const b = boardSidePoint(to, toSide);
+    const out = SIDE_OUT[fromSide];
+    const into = SIDE_OUT[toSide];
+    const aOut = { x: a.x + out.x * SIDE_LEAD, y: a.y + out.y * SIDE_LEAD };
+    const bOut = { x: b.x + into.x * SIDE_LEAD, y: b.y + into.y * SIDE_LEAD };
+    const covered =
+      isInside(to, a, margin) ||
+      isInside(to, aOut, margin) ||
+      isInside(from, b, margin) ||
+      isInside(from, bOut, margin);
+    return covered ? Infinity : Math.abs(aOut.x - bOut.x) + Math.abs(aOut.y - bOut.y);
+  };
+  let best: readonly [BoardSide, BoardSide] | null = null;
+  let least = Infinity;
+  for (const fromSide of ALL_SIDES) {
+    for (const toSide of ALL_SIDES) {
+      const pair = [fromSide, toSide] as const;
+      const spent = cost(pair);
+      if (spent < least) [best, least] = [pair, spent];
+    }
+  }
+  if (previous !== undefined && cost(previous) <= least + SIDE_HYSTERESIS) return previous;
+  return best;
+}
+
 /**
  * The sides a line between two boxes leaves and arrives by, so it never cuts through either box.
  * Boxes apart both ways, with the far one too steeply off for an S, get one turn: the higher box
  * by its side, the lower by its top. Else the facing pair across the wider gap. Given the sides
- * it uses now (`previous`), it keeps them, the same tuple, until another choice is clearly better.
+ * it uses now (`held`), it keeps them, the same tuple, until another choice is clearly better.
  */
 export function boardConnectorSides(
   from: BoardBox,
   to: BoardBox,
-  previous?: readonly [BoardSide, BoardSide],
+  held?: readonly [BoardSide, BoardSide],
 ): readonly [BoardSide, BoardSide] {
+  const keep = (next: readonly [BoardSide, BoardSide]) =>
+    held !== undefined && held[0] === next[0] && held[1] === next[1] ? held : next;
+  // A box within the other, as a card in a section, joins it by the same side, its nearest.
+  if (boardBoxHolds(from, to)) {
+    const side = nearestInsideSide(from, to);
+    return keep([side, side]);
+  }
+  if (boardBoxHolds(to, from)) {
+    const side = nearestInsideSide(to, from);
+    return keep([side, side]);
+  }
   const gapX = Math.max(to.x - (from.x + from.width), from.x - (to.x + to.width));
   const gapY = Math.max(to.y - (from.y + from.height), from.y - (to.y + to.height));
+  const wasSame = held !== undefined && held[0] === held[1];
+  const room = NO_ROOM + (wasSame ? SIDE_HYSTERESIS / 2 : 0);
+  if (Math.max(gapX, gapY) < room && !isEmpty(from) && !isEmpty(to)) {
+    const close = closeSides(from, to, held);
+    if (close !== null) return close;
+  }
+  // Same-side ends suit only boxes within or against each other.
+  const previous = wasSame ? undefined : held;
   const dx = to.x + to.width / 2 - (from.x + from.width / 2);
   const dy = to.y + to.height / 2 - (from.y + from.height / 2);
   const [upper, lower] = dy >= 0 ? [from, to] : [to, from];
@@ -1211,7 +1301,7 @@ const SLOT_BAND = 32;
 /**
  * Where a line between facing sides attaches along each: each end slides from its slot toward
  * the other end, so cards side by side but offset get a level or gentle line in place of a
- * tall S.
+ * tall S. Between a box and the one it lies within (`outer`), the outer end slides first.
  */
 function facingSlots(
   from: BoardBox,
@@ -1219,9 +1309,12 @@ function facingSlots(
   fromSide: BoardSide,
   toSide: BoardSide,
   slots: BoardLineSlots | undefined,
+  outer: "from" | "to" | undefined,
 ): readonly [number, number] {
   const held: readonly [number, number] = [slots?.from ?? 0.5, slots?.to ?? 0.5];
   if (isAcross(fromSide) !== isAcross(toSide)) return held;
+  // An arch keeps its ends apart, where neither box covers them.
+  if (fromSide === toSide && outer === undefined) return held;
   const across = isAcross(fromSide);
   const span = (box: BoardBox) => {
     const low = across ? box.y : box.x;
@@ -1256,7 +1349,8 @@ function facingSlots(
   const reachA = reach(a, held[0], pa, way > 0);
   const reachB = reach(b, held[1], pb, way < 0);
   excess = Math.min(excess, reachA + reachB);
-  const moveA = clamp(excess / 2, excess - reachB, reachA);
+  const share = outer === "from" ? excess : outer === "to" ? 0 : excess / 2;
+  const moveA = clamp(share, excess - reachB, reachA);
   pa += way * moveA;
   pb -= way * (excess - moveA);
   const slot = (side: typeof a, point: number) =>
@@ -1264,20 +1358,29 @@ function facingSlots(
   return [slot(a, pa), slot(b, pb)];
 }
 
+const inward = (way: BoardPoint): BoardPoint => ({ x: -way.x, y: -way.y });
+
 /**
  * Where a line starts and where its tip stops, just short of the far box, with the ways it leaves
  * (`out`) and the far side faces (`into`): by the sides `boardConnectorSides` picks or `ends.sides`.
+ * From or to a box the other lies within, it runs inside it, so that box's way points in.
  */
 export function boardLineEnds(from: BoardBox, to: BoardBox, ends?: BoardLineEnds) {
   const [fromSide, toSide] = ends?.sides ?? boardConnectorSides(from, to);
-  const [fromSlot, toSlot] = facingSlots(from, to, fromSide, toSide, ends?.slots);
+  const outer: "from" | "to" | undefined =
+    fromSide !== toSide
+      ? undefined
+      : boardBoxHolds(from, to)
+        ? "from"
+        : boardBoxHolds(to, from)
+          ? "to"
+          : undefined;
+  const [fromSlot, toSlot] = facingSlots(from, to, fromSide, toSide, ends?.slots, outer);
   const start = boardSidePoint(from, fromSide, fromSlot);
   const tip = boardSidePoint(to, toSide, toSlot);
-  const out = SIDE_OUT[fromSide];
-  const into = SIDE_OUT[toSide];
-  const across = Math.max(to.x - (from.x + from.width), from.x - (to.x + to.width), 0);
-  const down = Math.max(to.y - (from.y + from.height), from.y - (to.y + to.height), 0);
-  const arrowGap = Math.min(ARROW_GAP, Math.hypot(across, down) / 2);
+  const out = outer === "from" ? inward(SIDE_OUT[fromSide]) : SIDE_OUT[fromSide];
+  const into = outer === "to" ? inward(SIDE_OUT[toSide]) : SIDE_OUT[toSide];
+  const arrowGap = Math.min(ARROW_GAP, Math.hypot(tip.x - start.x, tip.y - start.y) / 2);
   const end = { x: tip.x + into.x * arrowGap, y: tip.y + into.y * arrowGap };
   return { start, end, out, into };
 }
@@ -1298,10 +1401,13 @@ export function boardConnector(
 ): { readonly path: string; readonly middle: BoardPoint } {
   const { start, end, out, into } = boardLineEnds(from, to, ends);
   const turning = out.x * into.x + out.y * into.y === 0;
+  // Both ends on one side: an arch out past the further end, as tall as it is wide, or near.
+  const arching = out.x === into.x && out.y === into.y;
   // How far each end's control point sits from it, the way that end faces.
   const bend = (way: BoardPoint, sign: number) => {
     const ahead = ((end.x - start.x) * way.x + (end.y - start.y) * way.y) * sign;
     const aside = Math.abs((end.x - start.x) * way.y) + Math.abs((end.y - start.y) * way.x);
+    if (arching) return clamp(aside / 3, MIN_HOOK, MAX_HOOK) + Math.max(0, ahead);
     if (ahead <= 0) return clamp((aside - ahead) / 4, MIN_HOOK, MAX_HOOK);
     return turning ? ahead * TURN_BEND : clamp(aside / 2, ahead / 2, ahead);
   };
@@ -1310,7 +1416,9 @@ export function boardConnector(
   // With no room to bend, each control point slides onto the straight run between the ends.
   const ahead = (end.x - start.x) * out.x + (end.y - start.y) * out.y;
   const room =
-    turning || ahead < 0 ? 1 : clamp((ahead - NO_BEND_GAP) / (SHORT_GAP - NO_BEND_GAP), 0, 1);
+    turning || arching || ahead < 0
+      ? 1
+      : clamp((ahead - NO_BEND_GAP) / (SHORT_GAP - NO_BEND_GAP), 0, 1);
   const control = (at: BoardPoint, way: BoardPoint, length: number, other: BoardPoint) => ({
     x: (at.x + way.x * length) * room + (at.x + (other.x - at.x) / 3) * (1 - room),
     y: (at.y + way.y * length) * room + (at.y + (other.y - at.y) / 3) * (1 - room),

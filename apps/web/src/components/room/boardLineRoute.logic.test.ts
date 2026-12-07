@@ -52,6 +52,14 @@ describe("boardElbow", () => {
     expect(boardElbow(card, boardNoteBox(at)).path.startsWith(path)).toBe(true);
   });
 
+  it("arches over cards too close for a line between them, and runs inside a section", () => {
+    expect(boardElbow(card, boardCardBox({ x: 320, y: 0 })).path).toBe(
+      "M160 0 L160 -20 Q160 -28 168 -28 L472 -28 Q480 -28 480 -20 L480 -4",
+    );
+    const section = box(0, 0, 700, 500);
+    expect(boardElbow(boardNoteBox({ x: 60, y: 60 }), section).path).toBe("M156 60 L156 4");
+  });
+
   it("finds the point halfway along its runs", () => {
     expect(boardElbow(card, boardNoteBox({ x: 520, y: 180 })).middle).toEqual({ x: 418, y: 186 });
   });

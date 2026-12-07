@@ -1573,15 +1573,12 @@ describe("boardConnector", () => {
     expect(boardConnector(card, boardCardBox({ x: 340, y: 230 })).path).toBe(
       "M320 212 C325.3 227.3, 330.7 242.7, 336 258",
     );
-    // Cards a pixel apart have no room for the arrow's gap, let alone a hook back.
+    // Cards a pixel apart have no room for an arrow between them: it arches over the seam.
     expect(boardConnector(card, boardCardBox({ x: 321, y: 0 })).path).toBe(
-      "M320 120 C320.2 120, 320.3 120, 320.5 120",
-    );
-    expect(boardConnector(card, boardCardBox({ x: 320, y: 0 })).path).toBe(
-      "M320 120 C320 120, 320 120, 320 120",
+      "M160 0 C160 -100, 481 -100, 481 -4",
     );
     expect(boardConnector(card, boardCardBox({ x: 0, y: 241 })).path).toBe(
-      "M160 240 C160 240.2, 160 240.3, 160 240.5",
+      "M320 120 C404.3 120, 404.3 361, 324 361",
     );
     // A long line bends in proportion: an even S, not two small hooks on a straight run.
     expect(boardConnector(card, boardNoteBox({ x: 2_000, y: 900 })).path).toBe(
@@ -1599,6 +1596,71 @@ describe("boardConnector", () => {
     expect(boardConnector(card, behind, undefined, { sides: ["right", "left"] }).path).toBe(
       "M320 212 C380 212, 236 428, 296 428",
     );
+  });
+
+  it.each([
+    // Both ends on one side, out past the further one, where neither card covers them.
+    [
+      "touching beside it",
+      boardCardBox({ x: 320, y: 0 }),
+      ["top", "top"],
+      "M160 0 C160 -100, 480 -100, 480 -4",
+    ],
+    [
+      "touching under it",
+      boardNoteBox({ x: 60, y: 240 }),
+      ["left", "left"],
+      "M0 120 C-64 120, -64 312, 56 312",
+    ],
+    [
+      "over its right side",
+      boardNoteBox({ x: 250, y: 40 }),
+      ["top", "top"],
+      "M160 0 C160 -62, 346 -62, 346 36",
+    ],
+    [
+      "over its top",
+      boardNoteBox({ x: 60, y: -100 }),
+      ["left", "left"],
+      "M0 120 C-49.3 120, -49.3 -28, 56 -28",
+    ],
+    // Round the corner, when the corner is clear.
+    [
+      "over its corner",
+      boardNoteBox({ x: 280, y: 180 }),
+      ["right", "top"],
+      "M320 120 C353.6 120, 376 142.4, 376 176",
+    ],
+    [
+      "touching above it",
+      boardNoteBox({ x: 200, y: -144 }),
+      ["top", "left"],
+      "M160 0 C160 -43.2, 174.4 -72, 196 -72",
+    ],
+    // Within it: from the nearest side, inside, lined up with the note, so the card covers it.
+    [
+      "on it",
+      boardNoteBox({ x: 100, y: 60 }),
+      ["right", "right"],
+      "M320 132 C311.3 132, 304.7 132, 296 132",
+    ],
+  ] as const)(
+    "joins a note %s by sides neither covers, never through either",
+    (_, note, sides, path) => {
+      expect(boardConnectorSides(card, note)).toEqual(sides);
+      expect(boardConnector(card, note).path).toBe(path);
+    },
+  );
+
+  it("joins a card and the section it is in from inside, by the nearest side", () => {
+    const section = { x: 0, y: 0, width: 700, height: 500 };
+    const inside = boardNoteBox({ x: 60, y: 60 });
+    expect(boardConnectorSides(inside, section)).toEqual(["top", "top"]);
+    // Up from the note to just under the section's top, square to both.
+    expect(boardConnector(inside, section).path).toBe("M156 60 C156 33.6, 156 30.4, 156 4");
+    const low = boardNoteBox({ x: 420, y: 300 });
+    expect(boardConnectorSides(section, low)).toEqual(["bottom", "bottom"]);
+    expect(boardConnector(section, low).path).toBe("M516 500 C516 476.2, 516 471.8, 516 448");
   });
 
   it("attaches at each box's own size, a measured height, or a pin's zoomed size", () => {
@@ -1660,6 +1722,19 @@ describe("boardConnector", () => {
     expect(boardConnectorSides(card, boardNoteBox({ x: 200, y: 500 }), sides)).toEqual([
       "bottom",
       "top",
+    ]);
+    // An arch over cards side by side stays a little way apart, then runs straight across.
+    const arch = boardConnectorSides(card, boardCardBox({ x: 320, y: 0 }));
+    expect(arch).toEqual(["top", "top"]);
+    expect(boardConnectorSides(card, boardCardBox({ x: 340, y: 0 }), arch)).toBe(arch);
+    expect(boardConnectorSides(card, boardCardBox({ x: 360, y: 0 }), arch)).toEqual([
+      "right",
+      "left",
+    ]);
+    // A line to the pointer runs straight to it, however close.
+    expect(boardConnectorSides(card, { x: 330, y: 120, width: 0, height: 0 })).toEqual([
+      "right",
+      "left",
     ]);
   });
 });
