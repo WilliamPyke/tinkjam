@@ -14,7 +14,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SidebarLabel } from "./BoardsSection";
 import { startNewChat } from "./newChat";
-import { privateChats } from "./privateChats.logic";
+import { hasUnlistedChats, privateChats } from "./privateChats.logic";
 
 // A short list keeps the boards in view; the rest open in place.
 const RECENT_CHATS = 8;
@@ -154,6 +154,14 @@ export const ChatsSection = memo(function ChatsSection({
           </SidebarMenuItem>
         ) : null}
       </SidebarMenu>
+      {hasUnlistedChats(threads) ? (
+        <p
+          className="px-2.5 py-1.5 text-xs text-pretty text-sidebar-muted-foreground"
+          data-sidebar-chats-update
+        >
+          Update Tinkjam Sync on your computer to list all your chats here.
+        </p>
+      ) : null}
     </div>
   );
 });

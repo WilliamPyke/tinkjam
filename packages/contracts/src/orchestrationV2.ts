@@ -2162,7 +2162,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   guestShared: Schema.optional(Schema.Boolean),
   /** The thread keeps a board while it is not shared. Absent from older servers. */
   hasRoomBoard: Schema.optional(Schema.Boolean),
-  /** Set while this thread, joined from someone else's board, shows its turns there. */
+  /**
+   * Whether this thread shows its turns on a cloud board or someone else's board. Absent from
+   * older servers, whose threads cannot be told apart from private chats.
+   */
   roomLinked: Schema.optional(Schema.Boolean),
   /** The owner's threads in thread boxes on this thread's board. Absent when there are none. */
   boardBoxThreadIds: Schema.optional(Schema.Array(ThreadId)),

@@ -36,6 +36,7 @@ type ChatCandidate = Pick<
 /**
  * The person's own conversations with their agent, newest first: on their own computers, not
  * archived, and not a board, an agent box on a board, a subagent or a task another computer ran.
+ * Only computers that say which threads are on a board list any.
  */
 export function privateChats<T extends ChatCandidate>(
   threads: readonly T[],
@@ -52,7 +53,8 @@ export function privateChats<T extends ChatCandidate>(
         thread.delegatedFrom === null &&
         thread.guestShared !== true &&
         thread.hasRoomBoard !== true &&
-        thread.roomLinked !== true &&
+        // An older computer leaves it unsaid, so its boards' agents would list as chats.
+        thread.roomLinked === false &&
         !onBoards.has(scopedThreadKey(ref)) &&
         !isShownUnderParent(ref, thread.lineage, delegatedUnderParent)
       );
@@ -108,4 +110,16 @@ export function newChatProjectRef(input: {
   return own.length === 1 && only !== undefined
     ? scopeProjectRef(only.environmentId, only.id)
     : null;
+}
+
+/** Whether one of the person's computers is too old to say which of its threads are chats. */
+export function hasUnlistedChats(
+  threads: readonly Pick<EnvironmentThreadShell, "environmentId" | "roomLinked" | "archivedAt">[],
+): boolean {
+  return threads.some(
+    (thread) =>
+      !isGuestEnvironment(thread.environmentId) &&
+      thread.archivedAt === null &&
+      thread.roomLinked === undefined,
+  );
 }

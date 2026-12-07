@@ -2505,10 +2505,10 @@ it.effect("marks a thread joined from someone else's board in its shell, until i
       projections.getThreadShell(threadId),
       (shell) => shell?.roomLinked,
     );
-    assert.isUndefined(yield* roomLinked);
+    assert.isFalse(yield* roomLinked);
     yield* setLink("join", "eve.t3.test");
     assert.isTrue(yield* roomLinked);
     yield* setLink("leave", null);
-    assert.isUndefined(yield* roomLinked);
+    assert.isFalse(yield* roomLinked);
   }).pipe(Effect.provide(layerTest)),
 );

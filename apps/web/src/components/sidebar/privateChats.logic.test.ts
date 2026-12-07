@@ -7,7 +7,7 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { newChatProjectRef, privateChats } from "./privateChats.logic";
+import { hasUnlistedChats, newChatProjectRef, privateChats } from "./privateChats.logic";
 
 const computer = EnvironmentId.make("computer");
 const otherComputer = EnvironmentId.make("other-computer");
@@ -26,7 +26,7 @@ function chat(
     delegated: boolean;
     guestShared: boolean;
     hasRoomBoard: boolean;
-    roomLinked: boolean;
+    roomLinked: boolean | undefined;
     boxes: string[];
   }> = {},
 ) {
@@ -49,7 +49,11 @@ function chat(
         : null,
     ...(fields.guestShared === undefined ? {} : { guestShared: fields.guestShared }),
     ...(fields.hasRoomBoard === undefined ? {} : { hasRoomBoard: fields.hasRoomBoard }),
-    ...(fields.roomLinked === undefined ? {} : { roomLinked: fields.roomLinked }),
+    ...(!("roomLinked" in fields)
+      ? { roomLinked: false }
+      : fields.roomLinked === undefined
+        ? {}
+        : { roomLinked: fields.roomLinked }),
     ...(fields.boxes === undefined
       ? {}
       : { boardBoxThreadIds: fields.boxes.map((box) => ThreadId.make(box)) }),
@@ -71,6 +75,7 @@ describe("privateChats", () => {
         chat("box"),
         chat("shared", { guestShared: true }),
         chat("on-their-board", { roomLinked: true }),
+        chat("older-computer", { roomLinked: undefined }),
         chat("subagent", { relationshipToParent: "subagent" }),
         chat("side", { sideChat: true }),
         chat("delegated", { delegated: true }),
@@ -135,5 +140,17 @@ describe("newChatProjectRef", () => {
     expect(
       newChatProjectRef({ openThread: null, openDraftProject: null, chats: [], projects }),
     ).toBeNull();
+  });
+});
+
+describe("hasUnlistedChats", () => {
+  it("is true only while one of the person's computers leaves board threads unmarked", () => {
+    expect(hasUnlistedChats([chat("new")])).toBe(false);
+    expect(hasUnlistedChats([chat("new"), chat("old", { roomLinked: undefined })])).toBe(true);
+    expect(
+      hasUnlistedChats([
+        chat("old", { roomLinked: undefined, environmentId: guestEnvironmentId("share") }),
+      ]),
+    ).toBe(false);
   });
 });

@@ -166,7 +166,7 @@ export interface EnvironmentThreadShell {
   readonly guestShared?: boolean;
   /** Keeps a board while it is not shared. */
   readonly hasRoomBoard?: boolean;
-  /** Joined from someone else's board, where its turns show. */
+  /** Shows its turns on a cloud board or someone else's board; absent from older servers. */
   readonly roomLinked?: boolean;
   /** The owner's threads in thread boxes on this thread's board. */
   readonly boardBoxThreadIds?: ReadonlyArray<ThreadId>;
@@ -329,7 +329,7 @@ export function presentThreadShell(
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     ...(thread.guestShared === true ? { guestShared: true } : {}),
     ...(thread.hasRoomBoard === true ? { hasRoomBoard: true } : {}),
-    ...(thread.roomLinked === true ? { roomLinked: true } : {}),
+    ...(thread.roomLinked === undefined ? {} : { roomLinked: thread.roomLinked }),
     ...(thread.boardBoxThreadIds === undefined
       ? {}
       : { boardBoxThreadIds: thread.boardBoxThreadIds }),
