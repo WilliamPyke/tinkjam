@@ -275,7 +275,7 @@ export function BringAgentDialog({
           <div className="flex flex-col gap-5">
             {computers.length > 0 ? (
               <section className="flex flex-col gap-2" data-bring-agent-computers>
-                <h3 className="text-sm font-semibold">Your computers</h3>
+                <h3 className="text-ui-sm font-medium">Your computers</h3>
                 <ul className="flex flex-col gap-2">
                   {computers.map((computer) => {
                     const waiting = pending?.environmentId === computer.environmentId;
@@ -323,7 +323,7 @@ export function BringAgentDialog({
               </section>
             ) : !phone && (list.loading || waitingForFirst) ? (
               <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">Your computers</h3>
+                <h3 className="text-ui-sm font-medium">Your computers</h3>
                 {list.loading ? (
                   <ComputersLoading />
                 ) : (
@@ -368,7 +368,7 @@ export function BringAgentDialog({
                 aria-expanded={anotherOpen}
                 aria-controls="bring-agent-another"
                 onClick={() => setAnotherOpen((value) => !value)}
-                className="rounded-md text-sm font-semibold text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="rounded-md text-ui-sm font-medium text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 data-bring-agent-another
               >
                 Connect another computer
@@ -384,7 +384,8 @@ export function BringAgentDialog({
 
 /**
  * Where the first computer will show: this page is looking, so nobody reloads it after pressing
- * Connect. The dot is the app's stepped status pulse, not a spinner, and still under reduced motion.
+ * Connect. Its first line takes the app's stepped status pulse, not a spinner, and is still under
+ * reduced motion.
  */
 export function WaitingForComputer({ next }: { readonly next: string }) {
   return (
@@ -393,12 +394,10 @@ export function WaitingForComputer({ next }: { readonly next: string }) {
       className="flex items-center gap-3 rounded-lg border border-dashed border-border px-3 py-2.5"
       data-waiting-for-computer
     >
-      <span
-        aria-hidden
-        className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-status-pulse"
-      />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">Waiting for your computer…</span>
+        <span className="block text-ui-sm font-medium motion-safe:animate-status-pulse">
+          Waiting for your computer…
+        </span>
         <span className="block text-xs text-muted-foreground">
           It shows up here by itself once you approve it. {next}
         </span>
@@ -537,7 +536,7 @@ export function ConnectComputerRoutes({
   return (
     <div className="flex flex-col gap-3" data-bring-agent-steps>
       <section className="flex flex-col gap-3 rounded-2xl border border-border bg-panel p-4">
-        <h3 className="text-sm font-semibold">Install Tinkjam Sync</h3>
+        <h3 className="text-ui-sm font-medium">Install Tinkjam Sync</h3>
         {os === null ? (
           <div className="flex flex-col gap-3 text-sm" data-sync-other-device>
             <p>
@@ -739,7 +738,7 @@ function Step({ number, children }: { readonly number: number; readonly children
     <li className="flex gap-2.5">
       <span
         aria-hidden
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold"
+        className="grid size-5 shrink-0 place-items-center rounded-sm bg-muted font-mono text-2xs font-medium"
       >
         {number}
       </span>

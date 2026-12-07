@@ -62,7 +62,7 @@ export function ConnectCliAuthorizeSurface() {
               ? "Tinkjam could not connect this computer"
               : "This link is incomplete"}
         </SplitHeading>
-        <p className="mt-3 text-base text-pretty text-muted-foreground">
+        <p className="mt-2 text-sm text-pretty text-muted-foreground">
           {declined ? "You can close this page." : `Nothing was connected. ${START_AGAIN}`}
         </p>
         <div className="mt-7">
@@ -99,7 +99,7 @@ export function ConnectCliAuthorizeSurface() {
         >
           <LaptopGlyph className="h-6.5 w-7.5" />
         </span>
-        <span className="min-w-0 text-lg font-semibold wrap-anywhere text-foreground">
+        <span className="min-w-0 text-sm font-medium wrap-anywhere text-foreground">
           {computerName ?? "This computer"}
         </span>
       </div>
@@ -107,7 +107,7 @@ export function ConnectCliAuthorizeSurface() {
         <div className="mt-7 flex flex-col gap-4" data-connect-account>
           {slow ? (
             <>
-              <p role="alert" className="text-base text-foreground">
+              <p role="alert" className="text-sm text-foreground">
                 Sign-in is taking a while to load. Check your internet connection.
               </p>
               <div>
@@ -130,7 +130,7 @@ export function ConnectCliAuthorizeSurface() {
         </div>
       ) : !isSignedIn ? (
         <>
-          <p className="mt-5 text-ui-md text-muted-foreground" data-connect-account>
+          <p className="mt-5 text-ui-sm text-muted-foreground" data-connect-account>
             Sign in, or create an account, to connect it to your boards.
           </p>
           <div className="mt-7">
@@ -141,7 +141,7 @@ export function ConnectCliAuthorizeSurface() {
         </>
       ) : (
         <>
-          <p className="mt-5 text-ui-md text-muted-foreground">
+          <p className="mt-5 text-ui-sm text-muted-foreground">
             Only approve a computer that is yours.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">

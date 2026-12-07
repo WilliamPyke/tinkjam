@@ -2960,8 +2960,9 @@ code {
   .brand-art-connector {
     position: absolute;
     bottom: 11rem;
+    /* From the computer card's right edge to the agent card's left edge. */
     left: 17.625rem;
-    width: 4.875rem;
+    right: 20.5rem;
     border-top: 1.5px dashed var(--contrast-muted-foreground);
   }
 
