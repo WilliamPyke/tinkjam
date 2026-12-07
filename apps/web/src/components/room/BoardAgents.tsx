@@ -214,7 +214,7 @@ function createEndedRuns(): EndedRuns {
 }
 
 const STATUS_TONES: Readonly<Record<BoardAgentStatus["kind"], BoardChipTone>> = {
-  "needs-you": "warning",
+  "needs-you": "wait",
   working: "primary",
   queued: "neutral",
   paused: "neutral",

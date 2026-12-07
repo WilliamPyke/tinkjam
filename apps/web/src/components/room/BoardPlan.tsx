@@ -1748,7 +1748,7 @@ function PlanBoxLine({ box, running }: { readonly box: BoardPlanBox; readonly ru
         <span className="max-w-32 truncate">{box.name}</span>
       </span>
       {progress === undefined ? null : (
-        <BoardChip tone={progress.phase === "approval" ? "warning" : "primary"}>
+        <BoardChip tone={progress.phase === "approval" ? "wait" : "primary"}>
           <BoardProgressLine progress={progress} />
         </BoardChip>
       )}

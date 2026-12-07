@@ -22,7 +22,7 @@ import { NoteColorPicker, sectionColorClassName, sectionLabelClassName } from ".
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
-const SECTION_TITLE_SIZE = "calc(17px * min(var(--board-line-scale, 1), 2.5))";
+const SECTION_TITLE_SIZE = "calc(13px * min(var(--board-line-scale, 1), 2.5))";
 
 /** A section's first words, short enough to be part of a control's accessible name. */
 const sectionExcerpt = (text: string) => {
@@ -101,11 +101,11 @@ export function BoardSection({
       aria-label={sectionName}
       className={cn(
         // Its title, edges and grips take the pointer; pressing inside pans or selects the board.
-        "group/item pointer-events-none absolute flex flex-col rounded-2xl border",
+        "group/item pointer-events-none absolute flex flex-col rounded-xl border",
         sectionColorClassName(note.color),
         selected &&
           cn(
-            "ring-2 ring-primary ring-offset-2 ring-offset-board-canvas",
+            "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
       )}
@@ -186,7 +186,7 @@ export function BoardSection({
         placeholder={canRename ? "Name this section" : "Untitled section"}
         className={cn(
           // In the frame's top corner, as wide as its title and no wider than the frame's bar.
-          "pointer-events-auto absolute top-1.5 left-3 field-sizing-content h-[1.6em] max-w-[calc(100%-6rem)] min-w-0 truncate rounded-sm bg-transparent px-1 font-heading font-semibold tracking-tight outline-none placeholder:font-semibold placeholder:text-paint-ink-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "pointer-events-auto absolute top-1.5 left-3 field-sizing-content h-[1.6em] max-w-[calc(100%-6rem)] min-w-0 truncate rounded-sm bg-transparent px-1 font-semibold outline-none placeholder:font-semibold placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
           sectionLabelClassName(note.color),
           grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
         )}

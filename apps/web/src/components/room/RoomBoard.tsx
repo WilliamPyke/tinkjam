@@ -10645,17 +10645,17 @@ function BoardNote({
         size === undefined && live?.w === undefined && "w-48",
         selected &&
           cn(
-            "ring-2 ring-primary ring-offset-2 ring-offset-board-canvas",
+            "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
         paper
-          ? cn(
-              "rounded-md text-paint-ink shadow-paint",
-              noteColorClassName(note.kind === "task" ? (note.color ?? "green") : note.color),
-            )
+          ? note.kind === "task" && note.color === undefined
+            ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
+              "rounded-lg border border-board-hairline bg-card text-paint-ink shadow-paint [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)] hover:border-board-ring-strong"
+            : cn("rounded-lg text-paint-ink shadow-paint", noteColorClassName(note.color))
           : titled
-            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-xl")
-            : "rounded-xl border border-board-hairline bg-card text-card-foreground shadow-paint",
+            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-lg")
+            : "rounded-lg border border-board-hairline bg-card text-card-foreground shadow-paint hover:border-board-ring-strong",
       )}
       style={{
         left: note.x,

@@ -8,22 +8,33 @@ import {
   SignalMediumIcon,
 } from "lucide-react";
 
+import { cn } from "~/lib/utils";
+
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip, type BoardChipTone } from "./BoardChrome";
 import { PersonFace } from "./BoardFaces";
 import { BOARD_PLAN_PRIORITIES, boardPlanDue } from "./boardPlan.logic";
 
 const PRIORITY_LOOK: Readonly<
-  Record<RoomTaskPriority, { readonly icon: LucideIcon; readonly tone: BoardChipTone }>
+  Record<RoomTaskPriority, { readonly icon: LucideIcon; readonly urgent: boolean }>
 > = {
-  urgent: { icon: FlameIcon, tone: "error" },
-  high: { icon: SignalHighIcon, tone: "warning" },
-  medium: { icon: SignalMediumIcon, tone: "info" },
-  low: { icon: SignalLowIcon, tone: "neutral" },
+  urgent: { icon: FlameIcon, urgent: true },
+  high: { icon: SignalHighIcon, urgent: false },
+  medium: { icon: SignalMediumIcon, urgent: false },
+  low: { icon: SignalLowIcon, urgent: false },
 };
 
 const priorityTitle = (priority: RoomTaskPriority) =>
   BOARD_PLAN_PRIORITIES.find((one) => one.priority === priority)?.title ?? priority;
+
+/** A task's small marks: quiet words beside an icon, red only for what is urgent or late. */
+const MARK_CLASS = "inline-flex max-w-full shrink-0 items-center gap-1 truncate text-2xs leading-4";
+
+const markTone = (alarm: boolean, paper: boolean) =>
+  alarm
+    ? "font-medium text-board-danger"
+    : paper
+      ? "text-paint-ink-muted"
+      : "text-muted-foreground";
 
 /** A task's priority as a small marker: its icon, with its name unless `iconOnly`. */
 export function TaskPriorityMark({
@@ -35,18 +46,23 @@ export function TaskPriorityMark({
   readonly iconOnly?: boolean;
   readonly paper?: boolean;
 }) {
-  const { icon: Icon, tone } = PRIORITY_LOOK[priority];
+  const { icon: Icon, urgent } = PRIORITY_LOOK[priority];
   const title = priorityTitle(priority);
   return (
-    <BoardChip
-      tone={tone}
-      aria-label={`Priority: ${title}`}
-      title={`Priority: ${title}`}
-      className={paper && tone === "neutral" ? "text-paint-ink-muted" : undefined}
-    >
-      <Icon aria-hidden className="size-3" />
-      {iconOnly ? null : title}
-    </BoardChip>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={`Priority: ${title}`}
+            className={cn(MARK_CLASS, markTone(urgent, paper))}
+          />
+        }
+      >
+        <Icon aria-hidden className="size-3" />
+        {iconOnly ? null : title}
+      </TooltipTrigger>
+      <TooltipPopup side="top">Priority: {title}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -56,7 +72,7 @@ export function TaskPriorityIcon({ priority }: { readonly priority: RoomTaskPrio
   return <Icon aria-hidden />;
 }
 
-/** A task's due day: when it is due, in the error tone once it passed and the task is not done. */
+/** A task's due day: when it is due, in red once it passed and the task is not done. */
 export function TaskDueChip({
   due,
   today,
@@ -70,16 +86,12 @@ export function TaskDueChip({
 }) {
   const { label, overdue } = boardPlanDue(due, today);
   const bareDay = !label.startsWith("Due") && !label.startsWith("Overdue");
-  const tone = overdue && !done ? "error" : "neutral";
   return (
-    <BoardChip
-      tone={tone}
-      className={paper && tone === "neutral" ? "text-paint-ink-muted" : undefined}
-    >
+    <span className={cn(MARK_CLASS, "font-mono", markTone(overdue && !done, paper))}>
       <CalendarIcon aria-hidden className="size-3" />
       {bareDay ? <span className="sr-only">{"Due "}</span> : null}
       {label}
-    </BoardChip>
+    </span>
   );
 }
 
