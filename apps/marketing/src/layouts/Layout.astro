@@ -39,19 +39,12 @@ const year = new Date().getFullYear();
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalUrl} />}
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F5F2" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1B1820" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F1F1EF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0C0E" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" href="/fonts/outfit-600-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link
-      rel="preload"
-      href="/fonts/instrument-sans-latin.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
+    <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:url" content={canonicalUrl} />
@@ -78,7 +71,7 @@ const year = new Date().getFullYear();
         <a class="navlink navlink--wide" href="/changelog">What's new</a>
         <a class="navlink navlink--wide" href="/download">Download</a>
         <a class="navlink" href={SIGN_IN_URL}>Sign in</a>
-        <a class="btn btn--dark" href={APP_URL}>Start a board</a>
+        <a class="btn btn--quiet" href={APP_URL}>Start a board</a>
       </nav>
     </header>
     <main id="main">

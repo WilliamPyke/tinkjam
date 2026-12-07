@@ -9,6 +9,7 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
 >
   <div class="page">
     <article class="prose download" data-download>
+      <div class="download__head">
       <h1>Download Tinkjam Sync</h1>
       <p>Tinkjam Sync connects the agents on your computer to your boards.</p>
 
@@ -25,7 +26,9 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
           ))
         }
       </div>
+      </div>
 
+      <div class="download__body">
       {
         SYNC_SYSTEMS.map((system) => (
           <section class="sync" data-os={system.os} aria-label={system.name}>
@@ -59,7 +62,9 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
           </section>
         ))
       }
+      </div>
 
+      <div class="download__foot">
       {
         CHECKSUMS_PUBLISHED ? (
           <p class="sync__more-row">
@@ -73,6 +78,7 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
         <a class="sync__more" href={SYNC_SOURCE_URL}>Source code</a>
       </p>
       <p class="download__soon">The full Tinkjam desktop app is coming soon.</p>
+      </div>
     </article>
   </div>
   <script is:inline>

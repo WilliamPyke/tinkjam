@@ -715,8 +715,24 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+      <nav class="changelog__dates" aria-label="Dates">
+        <a href="#7-december">7 December</a>
+        <a href="#5-december">5 December</a>
+        <a href="#4-december">4 December</a>
+        <a href="#3-december">3 December</a>
+        <a href="#2-december">2 December</a>
+        <a href="#1-december">1 December</a>
+        <a href="#30-november">30 November</a>
+        <a href="#28-november">28 November</a>
+        <a href="#27-november">27 November</a>
+        <a href="#26-november">26 November</a>
+        <a href="#20-november">20 November</a>
+        <a href="#19-november">19 November</a>
+        <a href="#17-november">17 November</a>
+        <a href="#earlier-this-week">Earlier this week</a>
+      </nav>
 
-      <h2>7 December</h2>
+      <h2 id="7-december">7 December</h2>
       <ul class="changelog__list">
         {
           dec7.map((entry) => (
@@ -728,7 +744,7 @@ const entries = [
         }
       </ul>
 
-      <h2>5 December</h2>
+      <h2 id="5-december">5 December</h2>
       <ul class="changelog__list">
         {
           dec5.map((entry) => (
@@ -740,7 +756,7 @@ const entries = [
         }
       </ul>
 
-      <h2>4 December</h2>
+      <h2 id="4-december">4 December</h2>
       <ul class="changelog__list">
         {
           dec4.map((entry) => (
@@ -752,7 +768,7 @@ const entries = [
         }
       </ul>
 
-      <h2>3 December</h2>
+      <h2 id="3-december">3 December</h2>
       <ul class="changelog__list">
         {
           dec3.map((entry) => (
@@ -764,7 +780,7 @@ const entries = [
         }
       </ul>
 
-      <h2>2 December</h2>
+      <h2 id="2-december">2 December</h2>
       <ul class="changelog__list">
         {
           dec2.map((entry) => (
@@ -776,7 +792,7 @@ const entries = [
         }
       </ul>
 
-      <h2>1 December</h2>
+      <h2 id="1-december">1 December</h2>
       <ul class="changelog__list">
         {
           dec1.map((entry) => (
@@ -788,7 +804,7 @@ const entries = [
         }
       </ul>
 
-      <h2>30 November</h2>
+      <h2 id="30-november">30 November</h2>
       <ul class="changelog__list">
         {
           nov30.map((entry) => (
@@ -800,7 +816,7 @@ const entries = [
         }
       </ul>
 
-      <h2>28 November</h2>
+      <h2 id="28-november">28 November</h2>
       <ul class="changelog__list">
         {
           nov28.map((entry) => (
@@ -812,7 +828,7 @@ const entries = [
         }
       </ul>
 
-      <h2>27 November</h2>
+      <h2 id="27-november">27 November</h2>
       <ul class="changelog__list">
         {
           nov27.map((entry) => (
@@ -824,7 +840,7 @@ const entries = [
         }
       </ul>
 
-      <h2>26 November</h2>
+      <h2 id="26-november">26 November</h2>
       <ul class="changelog__list">
         {
           today.map((entry) => (
@@ -836,7 +852,7 @@ const entries = [
         }
       </ul>
 
-      <h2>20 November</h2>
+      <h2 id="20-november">20 November</h2>
       <ul class="changelog__list">
         {
           lookAndSignIn.map((entry) => (
@@ -848,7 +864,7 @@ const entries = [
         }
       </ul>
 
-      <h2>19 November</h2>
+      <h2 id="19-november">19 November</h2>
       <ul class="changelog__list">
         {
           newest.map((entry) => (
@@ -860,7 +876,7 @@ const entries = [
         }
       </ul>
 
-      <h2>17 November</h2>
+      <h2 id="17-november">17 November</h2>
       <ul class="changelog__list">
         {
           latest.map((entry) => (
@@ -872,7 +888,7 @@ const entries = [
         }
       </ul>
 
-      <h2>Earlier this week</h2>
+      <h2 id="earlier-this-week">Earlier this week</h2>
       <ul class="changelog__list">
         {
           entries.map((entry) => (
