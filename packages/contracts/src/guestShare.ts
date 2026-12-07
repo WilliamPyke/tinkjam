@@ -335,6 +335,13 @@ const RoomBoardLength = Schema.Int.check(
 export const RoomBoardSize = Schema.Struct({ w: RoomBoardLength, h: RoomBoardLength });
 export type RoomBoardSize = typeof RoomBoardSize.Type;
 
+/** An image card's picture as it was kept, in its own pixels, so the card can keep its shape. */
+export const RoomBoardImage = Schema.Struct({
+  w: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+  h: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+});
+export type RoomBoardImage = typeof RoomBoardImage.Type;
+
 export const ROOM_BOARD_QUOTE_MAX_LENGTH = 280;
 
 export const ROOM_BOARD_MARK_SELECTOR_MAX_LENGTH = 300;
@@ -897,6 +904,11 @@ export const RoomBoardNote = Schema.Struct({
   quote: Schema.optional(Schema.String.check(Schema.isMaxLength(ROOM_BOARD_QUOTE_MAX_LENGTH))),
   /** A plain note that points at part of an artifact's page. Set when it is added, never after. */
   mark: Schema.optional(RoomBoardMark),
+  /**
+   * A link card that shows an image kept with its board, at `url` (`isRoomBoardPictureUrl`). Set
+   * when it is added, never after. Not a `kind`, so a client that predates it shows a link card.
+   */
+  image: Schema.optional(RoomBoardImage),
   /**
    * A comment thread that points at a spot on a slide. Its slide is set when it is added, never
    * after; anyone who can edit the board can move the spot, as they can move its pin.
@@ -1586,8 +1598,8 @@ export const RoomBoardChange = Schema.Union([
     ...RoomBoardSize.fields,
   }),
   /**
-   * Adds the note, or replaces the one with this id; `kind`, `url`, `pinnedTo`, `quote`, `mark` and
-   * `section` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
+   * Adds the note, or replaces the one with this id; `kind`, `url`, `pinnedTo`, `quote`, `mark`,
+   * `image` and `section` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
    * and `color` stay as they were, so an older client's edit keeps them; a null `assignee`, `due` or
    * `priority` clears it. `status` sets `done` too, and the two must agree when both are sent.
    */
@@ -1615,6 +1627,7 @@ export const RoomBoardChange = Schema.Union([
     framed: Schema.optional(Schema.Boolean),
     section: RoomBoardNote.fields.section,
     slide: RoomBoardNote.fields.slide,
+    image: RoomBoardNote.fields.image,
     /** Absent keeps those it had whose `@Name` the text still has. */
     mentions: RoomBoardNote.fields.mentions,
     /**
@@ -3150,6 +3163,17 @@ export const CLOUD_BOARD_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 export const CLOUD_BOARD_PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const CloudBoardPictureResult = Schema.Struct({ src: TrimmedNonEmptyString });
 export type CloudBoardPictureResult = typeof CloudBoardPictureResult.Type;
+
+const PICTURE_PATH = new RegExp(
+  `^${CLOUD_BOARD_PICTURES_ROUTE}/[A-Za-z0-9-]{8,64}/[A-Za-z0-9_-]{22}$`,
+);
+
+/** Whether an address names an image a board host keeps: the only images a card shows. */
+export const isRoomBoardPictureUrl = (value: string): boolean => {
+  if (!isRoomBoardUrl(value)) return false;
+  const url = new URL(value);
+  return url.search === "" && url.hash === "" && PICTURE_PATH.test(url.pathname);
+};
 
 /**
  * Keeps images of board `from` with this one (`?share=`), under the same ids, for slides pasted

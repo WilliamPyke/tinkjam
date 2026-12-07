@@ -183,6 +183,7 @@ import {
   boardNextNoteSpot,
   putBoardEdit,
   resizeBoardRect,
+  boardImageCardSize,
   resolveBoard,
   roomBoardHolds,
   roomCodeStatus,
@@ -1033,6 +1034,19 @@ describe("resolveBoard", () => {
     expect(resizeBoardRect(card, { x: "start" }, -50_000, 0, ROOM_BOARD_MAX_SECTION_SIZE).x).toBe(
       400 - ROOM_BOARD_MAX_SECTION_SIZE,
     );
+    // An image card keeps its picture's shape: new, at most 480 across, a tiny one grown to a
+    // card's least; resized, by the side dragged.
+    const photo = { w: 4000, h: 3000 };
+    expect(boardImageCardSize(photo)).toEqual({ w: 480, h: 360 });
+    expect(boardImageCardSize({ w: 2, h: 1 })).toEqual({ w: 240, h: 120 });
+    expect(boardImageCardSize(photo, { size: { w: 800, h: 100 }, byWidth: true })).toEqual({
+      w: 800,
+      h: 600,
+    });
+    expect(boardImageCardSize(photo, { size: { w: 800, h: 300 }, byWidth: false })).toEqual({
+      w: 400,
+      h: 300,
+    });
     // A note's move and resize from its top-left corner are one value: one change, one undo step.
     const dragged = resizeBoardRect(card, { x: "start", y: "start" }, -40, -20);
     const moved = settleBoardValue({ id: "n", text: "", ...dragged });

@@ -31,8 +31,9 @@ export function boardLinkSnapshot(board: RoomBoard, linkId: string): RoomBoardNo
 }
 
 /** A link card's title: the one someone gave it, else the one read from its address. */
-export const boardLinkTitle = (note: Pick<RoomBoardNote, "text" | "url">): string =>
+export const boardLinkTitle = (note: Pick<RoomBoardNote, "text" | "url" | "image">): string =>
   note.text.trim() ||
+  (note.image === undefined ? "" : "Image") ||
   (note.url === undefined ? "" : (roomEmbedOf(note.url)?.title ?? "")) ||
   "Link";
 

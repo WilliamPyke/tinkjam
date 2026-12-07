@@ -60,7 +60,10 @@ function renderBoard(
     containerSize,
     cards,
     guests,
+    uploadPicture,
   }: {
+    /** Keeps an image with the board, as a cloud board does; absent, as on someone's computer. */
+    readonly uploadPicture?: ComponentProps<typeof RoomBoard>["uploadSlidePicture"];
     /** Renders the app's command menu around the board, as the app does. */
     readonly withCommandMenu?: boolean;
     readonly containerSize?: { readonly width: number; readonly height: number };
@@ -108,6 +111,7 @@ function renderBoard(
         onTakeTask={onTakeTask}
         onOpenConversation={onOpenConversation}
         {...(cards === undefined ? {} : { cards })}
+        {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
       />
     </RoomLiveContext>
   );
@@ -3892,6 +3896,75 @@ describe("RoomBoard copy and paste", () => {
       shape: "elbow",
     });
     await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+  });
+
+  const PICTURE =
+    "https://boards.tinkjam.com/api/boards/pictures/share-one-0000/AAAAAAAAAAAAAAAAAAAAAA";
+  // One pixel, as a GIF: kept exactly as it is, so a GIF keeps moving.
+  const GIF = Uint8Array.from(
+    atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),
+    (char) => char.charCodeAt(0),
+  );
+  const pngOf = (width: number, height: number) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((blob) => (blob === null ? reject(new Error("no PNG")) : resolve(blob))),
+    );
+  };
+  const imagePaste = (image: Blob, text = "") => {
+    const data = new DataTransfer();
+    data.items.add(new File([image], "pasted", { type: image.type }));
+    if (text !== "") data.setData("text/plain", text);
+    return data;
+  };
+
+  it("pastes an image as a card of its own shape, kept with the board, a GIF as it is", async () => {
+    await using _viewport = await boardSizedViewport();
+    const upload = vi.fn(async (_image: Blob) => ({ src: PICTURE }));
+    const board = renderBoard([], undefined, { uploadPicture: upload });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    clip(surface, "paste", imagePaste(await pngOf(300, 150)));
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(1));
+    expect(sent(onChange, "note.put")[0]).toMatchObject({
+      kind: "link",
+      url: PICTURE,
+      image: { w: 300, h: 150 },
+      size: { w: 300, h: 150 },
+    });
+    await expect.element(screen.getByRole("group", { name: "Image by You" })).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: "Image by You" })).toBeInTheDocument();
+    const gif = new Blob([GIF], { type: "image/gif" });
+    clip(surface, "paste", imagePaste(gif));
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(2));
+    const kept = upload.mock.calls[1]?.[0];
+    expect(kept?.type).toBe("image/gif");
+    expect(new Uint8Array((await kept?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(GIF);
+    expect(sent(onChange, "note.put")[1]).toMatchObject({ image: { w: 1, h: 1 } });
+    // A spreadsheet's cells come with a picture of them: they paste as their words.
+    clip(surface, "paste", imagePaste(gif, "Q1\t120"));
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(3));
+    expect(sent(onChange, "note.put")[2]).toMatchObject({ text: "Q1\t120" });
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a board on someone's computer cannot keep a pasted image", async () => {
+    using add = vi.spyOn(toastManager, "add");
+    const board = renderBoard([]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    clip(surface, "paste", imagePaste(new Blob([GIF], { type: "image/gif" })));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Image not added",
+        description: "This board cannot keep pictures because it runs on someone's computer.",
+      }),
+    );
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("pastes a copied deck as a deck in the same order, and one undo takes all of it back", async () => {

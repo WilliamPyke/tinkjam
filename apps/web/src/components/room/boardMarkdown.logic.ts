@@ -178,7 +178,9 @@ function cardMarkdown(note: RoomBoardNote, people: BoardPeople): string | null {
       return boardTaskMarkdown(note, people);
     case "link":
     case "pull-request":
-      return note.url === undefined ? null : `- [${linkText(boardLinkTitle(note))}](${note.url})`;
+      return note.url === undefined
+        ? null
+        : `- ${note.image === undefined ? "" : "!"}[${linkText(boardLinkTitle(note))}](${note.url})`;
     default:
       return null;
   }

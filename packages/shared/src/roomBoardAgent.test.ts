@@ -360,7 +360,7 @@ describe("roomBoardAgentArrange", () => {
 });
 
 describe("roomBoardAgentView", () => {
-  it.effect("gives each card's size, colour and a link's address", () =>
+  it.effect("gives each card's size, colour and a link's address, never an image's", () =>
     Effect.gen(function* () {
       const { target } = yield* arrange(
         [],
@@ -368,6 +368,16 @@ describe("roomBoardAgentView", () => {
           { id: "box:me", text: "Mine", x: 0, y: 0, kind: "thread" },
           { id: "n", text: "N", x: 10, y: 20, color: "pink", size: { w: 300, h: 200 } },
           { id: "l", text: "Spec", x: 0, y: 500, kind: "link", url: "https://example.com/spec" },
+          {
+            id: "i",
+            text: "",
+            x: 400,
+            y: 500,
+            kind: "link",
+            url: "https://boards.tinkjam.com/api/boards/pictures/share-one-0000/AAAAAAAAAAAAAAAAAAAAAA",
+            image: { w: 640, h: 480 },
+            size: { w: 480, h: 360 },
+          },
           // A comment on a spot of a slide is left out.
           {
             id: "c",
@@ -402,6 +412,17 @@ describe("roomBoardAgentView", () => {
           w: 192,
           h: 144,
           url: "https://example.com/spec",
+        },
+        // Someone else's picture reaches an agent only in a message its person sends.
+        {
+          id: "i",
+          kind: "image",
+          text: "An image, 640 by 480 pixels",
+          by: "the owner",
+          x: 400,
+          y: 500,
+          w: 480,
+          h: 360,
         },
       ]);
       expect(view.cards[0]).toMatchObject({ id: "thread", w: 320, h: 420 });

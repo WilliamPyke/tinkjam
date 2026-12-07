@@ -14,7 +14,8 @@ retro or a feature plan. Boards live in the cloud, so they open and can be share
 computer is off.
 
 On a board, add notes, tasks, sections and lines, vote, and comment. Paste or drop a link and it
-becomes a card: Figma files, Google Docs, Sheets and Slides, and videos show live. Press
+becomes a card: Figma files, Google Docs, Sheets and Slides, and videos show live. Paste or drop
+an image or GIF and it becomes a picture on the board; GIFs keep playing. Press
 **Ctrl+K** (**Cmd+K** on a Mac) for the command menu, which lists everything you can do on the
 board and its keyboard shortcuts.
 

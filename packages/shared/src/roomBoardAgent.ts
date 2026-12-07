@@ -526,13 +526,22 @@ export function roomBoardAgentView(
         const section = sectionOf(board, note);
         const size = roomBoardNoteSize(note);
         const slide = boardSlideBody(board, note);
+        // An image's bytes and address stay off the board's read: only someone's Send carries it.
+        const image = note.kind === "link" ? note.image : undefined;
         return {
           id: note.id,
-          kind: note.section === true ? ("section" as const) : (note.kind ?? "note"),
+          kind:
+            note.section === true
+              ? ("section" as const)
+              : image === undefined
+                ? (note.kind ?? "note")
+                : "image",
           text:
-            slide === undefined || note.text.trim() !== ""
-              ? note.text
-              : boardSlideTitle(slide).slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
+            image !== undefined && note.text.trim() === ""
+              ? `An image, ${image.w} by ${image.h} pixels`
+              : slide === undefined || note.text.trim() !== ""
+                ? note.text
+                : boardSlideTitle(slide).slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
           by: by(note),
           ...(note.kind === "task"
             ? {
@@ -549,7 +558,9 @@ export function roomBoardAgentView(
           w: Math.round(size.w),
           h: Math.round(size.h),
           ...(note.color === undefined ? {} : { color: note.color }),
-          ...(note.kind === "link" && note.url !== undefined ? { url: note.url } : {}),
+          ...(note.kind === "link" && image === undefined && note.url !== undefined
+            ? { url: note.url }
+            : {}),
           ...(slide === undefined ? {} : { slide: true as const }),
         };
       }),

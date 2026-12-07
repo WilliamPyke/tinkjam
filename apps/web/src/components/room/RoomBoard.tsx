@@ -27,6 +27,7 @@ import {
   type RoomBoardNoteColor,
   type RoomBoardReaction,
   type RoomBoardEdge,
+  type RoomBoardImage,
   type RoomBoardReactionEmoji,
   type RoomBoardSize,
   type RoomBoardViewport,
@@ -57,6 +58,7 @@ import {
   FrameIcon,
   GitBranchIcon,
   LayoutGridIcon,
+  ImageIcon,
   LinkIcon,
   ListOrderedIcon,
   ListTodoIcon,
@@ -118,6 +120,7 @@ import {
   roomMentionsIn,
   roomTaskStatus,
   roomWindowBoxId,
+  ROOM_BOARD_FULL,
   type RoomBoardScope,
 } from "@t3tools/shared/roomBoard";
 
@@ -258,6 +261,7 @@ import {
   boardNoteBox,
   boardNoteMessage,
   boardNewNoteSize,
+  boardImageCardSize,
   boardNextNoteSpot,
   boardNoteQuote,
   boardNoteAgentStatuses,
@@ -444,6 +448,7 @@ import {
   boardClipOf,
   boardCopyOfSelection,
   boardPasteDataOf,
+  boardPastedImage,
   boardPastePlan,
   boardPasteSaid,
   readBoardClipboard,
@@ -593,7 +598,12 @@ import {
 } from "./slides/slideComments.logic";
 import { slideCommentsLink } from "./slides/slideCommentsLink";
 import { SLIDE_RESTORED_SINCE, type SlideDeckHistory } from "./slides/slideHistory.logic";
-import type { SlidePictureUpload } from "./slides/slidePicture";
+import {
+  type SlidePictureUpload,
+  draggingFiles,
+  pictureFileOf,
+  prepareSlidePicture,
+} from "./slides/slidePicture";
 import { slidePageRenewed } from "./slides/slidePoll.logic";
 import { SlideLayoutPicker } from "./slides/SlideLayoutPicker";
 import { slideDefaultPage } from "./slides/slideLayouts";
@@ -1535,7 +1545,10 @@ export function RoomBoard({
   readonly roomModel?: string | undefined;
   /** The board is on the cloud host, on nobody's machine. */
   readonly cloud?: RoomBoardCloud | undefined;
-  /** Keeps an image file with the board for a slide; absent where slides take image addresses only. */
+  /**
+   * Keeps an image file with the board, for a slide or an image card; absent where slides take
+   * image addresses only and no image card can be added.
+   */
   readonly uploadSlidePicture?: SlidePictureUpload | undefined;
   /**
    * Pages pasted from another board with their images kept with this one; null when they name
@@ -3379,21 +3392,26 @@ export function RoomBoard({
     const ref = noteRef(note.id);
     const next = resized(ref, ref, edges, from, dx, dy, boardMaxSide(note));
     // A slide's page stays 16:9: the side dragged sets the other, from the corner held still.
+    // An image keeps its own shape the same way.
+    const image = note.kind === "link" ? note.image : undefined;
     const slide = slideBodyOf(note) !== undefined;
+    const shaped = slide || image !== undefined;
     const size = slide
       ? boardSlideCardSize(
           edges.x === undefined ? boardSlideCardWidthFor(next.size.h) : next.size.w,
         )
-      : next.size;
+      : image !== undefined
+        ? boardImageCardSize(image, { size: next.size, byWidth: edges.x !== undefined })
+        : next.size;
     hold(
       { kind: "note", id: note.id },
       {
         ...now,
         ...(edges.x === "start"
-          ? { x: slide ? Math.round(from.x + from.width - size.w) : next.x }
+          ? { x: shaped ? Math.round(from.x + from.width - size.w) : next.x }
           : {}),
         ...(edges.y === "start"
-          ? { y: slide ? Math.round(from.y + from.height - size.h) : next.y }
+          ? { y: shaped ? Math.round(from.y + from.height - size.h) : next.y }
           : {}),
         size,
       },
@@ -3601,6 +3619,9 @@ export function RoomBoard({
           changeNote(note, (current) => ({ ...current, color }));
         }
       : undefined;
+  const openImage = (url: string | undefined) => {
+    if (url !== undefined) window.open(url, "_blank", "noopener,noreferrer");
+  };
   // Shows a link card's own page in it, or hides it, for everyone; whoever shows it has asked to
   // load it. A team's relay may not keep it yet, so only a room's cards offer it.
   const framePage =
@@ -4652,9 +4673,19 @@ export function RoomBoard({
   const pasteData = (data: BoardPasteData, pointer: BoardPoint | null): boolean => {
     if (!canEdit) return false;
     const copy = cards === undefined ? boardClipOf(data) : null;
-    if (copy === null) return pasteText(data.text, pointer);
+    if (copy === null) {
+      const image = cards === undefined ? boardPastedImage(data) : null;
+      if (image === null) return pasteText(data.text, pointer);
+      addImage(image, pointer);
+      return true;
+    }
+    // A slide's page and an image card name images, which come along to be kept with this board.
     const pages = copy.cards.flatMap(({ page }) => (page === undefined ? [] : [page]));
-    const brought = pages.length === 0 ? null : (copySlidePictures?.(pages) ?? null);
+    const images = copy.cards.flatMap(({ image, url }) =>
+      image === undefined || url === undefined ? [] : [url],
+    );
+    const named = [...pages, ...images];
+    const brought = named.length === 0 ? null : (copySlidePictures?.(named) ?? null);
     if (brought === null) {
       pasteCopy(copy, pointer);
       return true;
@@ -4662,11 +4693,17 @@ export function RoomBoard({
     void brought.then(
       (moved) => {
         let at = 0;
+        const next = () => moved[at++];
+        const withPages = copy.cards.map((card) =>
+          card.page === undefined ? card : { ...card, page: next() ?? card.page },
+        );
         pasteCopy(
           {
             ...copy,
-            cards: copy.cards.map((card) =>
-              card.page === undefined ? card : { ...card, page: moved[at++] ?? card.page },
+            cards: withPages.map((card) =>
+              card.image === undefined || card.url === undefined
+                ? card
+                : { ...card, url: next() ?? card.url },
             ),
           },
           pointer,
@@ -4676,6 +4713,54 @@ export function RoomBoard({
     );
     return true;
   };
+  /**
+   * An image pasted or dropped: made ready, kept with the board, then put down at its own shape
+   * where it was pointed at. A board on someone's computer keeps no images, so it says so.
+   */
+  const addImage = (file: Blob, pointer: BoardPoint | null, name = "") => {
+    if (!canEdit) return;
+    if (full) return sayImageNotAdded(ROOM_BOARD_FULL);
+    const upload = uploadSlidePicture;
+    if (upload === undefined) {
+      return sayImageNotAdded(
+        "This board cannot keep pictures because it runs on someone's computer.",
+      );
+    }
+    void (async () => {
+      const ready = await prepareSlidePicture(file, true);
+      if ("problem" in ready) return sayImageNotAdded(ready.problem);
+      const kept = await upload(ready.image);
+      if ("problem" in kept) return sayImageNotAdded(kept.problem);
+      landImage(kept.src, { w: ready.width, h: ready.height }, pointer, name);
+    })();
+  };
+  const sayImageNotAdded = (problem: string) => {
+    toastManager.add({ type: "error", title: "Image not added", description: problem });
+  };
+  // Lands once the image is kept, so it reads the board as it is then.
+  const landImage = useStableCallback(
+    (src: string, image: RoomBoardImage, pointer: BoardPoint | null, name: string) => {
+      if (!canEdit || full) return;
+      const size = boardImageCardSize(image);
+      const at = pointedSpot(size, pointer);
+      const id = randomUUID();
+      send(
+        { kind: "note", id },
+        settleBoardValue({
+          id,
+          text: name.slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
+          ...at,
+          ...(viewer === null ? {} : { guestId: viewer }),
+          kind: "link",
+          url: src,
+          image,
+          size,
+        }),
+      );
+      selectAdded(id);
+      reveal({ ...at, width: size.w, height: size.h }, true);
+    },
+  );
   // Lands after any images were brought, so it reads the board as it is then.
   const pasteCopy = useStableCallback((copy: BoardCopy, pointer: BoardPoint | null) =>
     landPaste(
@@ -4734,8 +4819,17 @@ export function RoomBoard({
   // A PowerPoint or PDF file dropped anywhere on the board comes in as a deck.
   const takesDeckDrop = (event: DragEvent<HTMLDivElement>) =>
     cards === undefined && canEdit && isBoardKey(event.target) && draggingDeck(event.dataTransfer);
+  // An image file dropped on the board comes in as an image card where it lands.
+  const takesImageDrop = (event: DragEvent<HTMLDivElement>) =>
+    cards === undefined &&
+    canEdit &&
+    isBoardKey(event.target) &&
+    draggingFiles(event.dataTransfer) &&
+    Array.from(event.dataTransfer.items).some(
+      (item) => item.kind === "file" && item.type.startsWith("image/"),
+    );
   const dragOverBoard = (event: DragEvent<HTMLDivElement>) => {
-    if (takesDeckDrop(event)) {
+    if (takesImageDrop(event) || takesDeckDrop(event)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       return;
@@ -4745,6 +4839,12 @@ export function RoomBoard({
     event.dataTransfer.dropEffect = "copy";
   };
   const dropOnBoard = (event: DragEvent<HTMLDivElement>) => {
+    const image = takesImageDrop(event) ? pictureFileOf(event.dataTransfer) : null;
+    if (image !== null) {
+      event.preventDefault();
+      addImage(image, pointerOnBoard(event), image.name);
+      return;
+    }
     if (takesDeckDrop(event)) {
       event.preventDefault();
       // Anything else gets a word on what can come in.
@@ -6461,8 +6561,12 @@ export function RoomBoard({
           : []),
         ...(use === undefined ? [] : [{ label: "Use as message", run: use }]),
         ...(give === undefined ? [] : [{ label: "Give to my agent", run: give }]),
+        ...(note.kind === "link" && note.image !== undefined && note.url !== undefined
+          ? [{ label: "Open image", run: () => openImage(note.url) }]
+          : []),
         ...(framePage !== undefined &&
         note.kind === "link" &&
+        note.image === undefined &&
         boardCanFramePage(note.url, boardOwnHosts())
           ? [
               {
@@ -10177,6 +10281,31 @@ function RefusedTextBar({ refused }: { readonly refused: RefusedTextChoice }) {
   );
 }
 
+/**
+ * An image card's picture, never stretched. It loads as it nears the view and decodes off the
+ * page's work; the browser stops a GIF's frames while it is out of view, as for any image.
+ */
+function BoardImageFill({ src, alt }: { readonly src: string; readonly alt: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden rounded-xl">
+      {failed ? (
+        <p className="px-3 text-center text-xs text-muted-foreground">This image could not load.</p>
+      ) : (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="size-full object-contain"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 function BoardNote({
   note,
   people,
@@ -10373,8 +10502,13 @@ function BoardNote({
   const thread = note.kind === "thread";
   const code = note.kind === "code";
   const pullRequest = note.kind === "pull-request";
+  // An image card is its picture, with its bar over it while hovered or selected.
+  const image = note.kind === "link" && note.image !== undefined ? (note.url ?? null) : null;
   // A link card is a window named after its source, with the page when the source frames it.
-  const linked = note.kind === "link" && note.url !== undefined ? boardEmbedOf(note.url) : null;
+  const linked =
+    note.kind === "link" && note.url !== undefined && image === null
+      ? boardEmbedOf(note.url)
+      : null;
   const titled = artifact || thread || code || pullRequest || linked !== null;
   const titleLine = titled;
   const mine = isRoomCardOwnedBy(note, people.viewer);
@@ -10413,21 +10547,23 @@ function BoardNote({
   const cardKind =
     note.kind === "task"
       ? "Task"
-      : note.kind === "link"
-        ? `Link by ${author}`
-        : slideCard !== undefined
-          ? `Slide ${slideCard.number}`
-          : artifact
-            ? "Artifact"
-            : code
-              ? "Code window"
-              : pullRequest
-                ? "Pull request"
-                : thread
-                  ? `Agent box for ${author}`
-                  : note.pinnedTo !== undefined
-                    ? `Comment by ${author}`
-                    : `Note by ${author}`;
+      : image !== null
+        ? `Image by ${author}`
+        : note.kind === "link"
+          ? `Link by ${author}`
+          : slideCard !== undefined
+            ? `Slide ${slideCard.number}`
+            : artifact
+              ? "Artifact"
+              : code
+                ? "Code window"
+                : pullRequest
+                  ? "Pull request"
+                  : thread
+                    ? `Agent box for ${author}`
+                    : note.pinnedTo !== undefined
+                      ? `Comment by ${author}`
+                      : `Note by ${author}`;
   const cardName = cardExcerpt === "" ? cardKind : `${cardKind}: ${cardExcerpt}`;
   // A task's actions sit in its menu, as on its Plan card: a card full of buttons is easy to
   // press by mistake. Any card drawn small folds its buttons into the menu too.
@@ -10509,6 +10645,7 @@ function BoardNote({
         slideCard?.onEdit?.();
       }}
     >
+      {image === null ? null : <BoardImageFill src={image} alt={text.trim() || cardKind} />}
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
       {liveDrag?.typing === undefined || liveDrag.landed ? null : (
         <TypingMark typing={liveDrag.typing} />
@@ -10573,6 +10710,11 @@ function BoardNote({
           className={cn(
             "flex cursor-grab items-center gap-1 active:cursor-grabbing",
             titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
+            image !== null &&
+              cn(
+                "absolute inset-x-0 top-0 z-10 h-7 rounded-t-xl bg-card/90 ps-2 pe-1",
+                !selected && BOARD_HOVER_CHROME_CLASS,
+              ),
           )}
         >
           {note.kind === "task" ? (
@@ -10595,6 +10737,8 @@ function BoardNote({
             </span>
           ) : linked !== null ? (
             <BoardEmbedIcon source={linked.source} />
+          ) : image !== null ? (
+            <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           ) : note.kind === "link" ? (
             <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : artifact ? (
@@ -10731,7 +10875,7 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {slideCard !== undefined || (pullRequest && note.text === "") ? null : (
+        {slideCard !== undefined || image !== null || (pullRequest && note.text === "") ? null : (
           <textarea
             aria-label={
               note.kind === "task"

@@ -17,7 +17,7 @@ import {
   ThreadId,
   isCloudBoardViewCredential,
   roomBoardAgentCard,
-  type RoomBoardChange,
+  RoomBoardChange,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
@@ -36,6 +36,7 @@ import { askAccess } from "./accessRequests.ts";
 import { lockedOutRefusal, withAccountSession } from "./account.ts";
 import { EMPTY_EDITORS } from "./editing.ts";
 import { EMPTY_AGENTS, machineGuestOf } from "./machines.ts";
+import { makePictureId, picturePath, picturesIn } from "./pictures.ts";
 import {
   CLOUD_BOARD_MAX_GUESTS,
   CLOUD_BOARD_MAX_VIEWERS,
@@ -118,6 +119,7 @@ const join = (room: CloudRoom, id: string, name = "Grace") =>
 const notePut = (noteId: string, extra: Partial<RoomBoardChange> = {}) =>
   ({ type: "note.put", noteId, text: "Hello", x: 10, y: 20, ...extra }) as RoomBoardChange;
 
+const decodeChange = Schema.decodeSync(Schema.fromJsonString(RoomBoardChange));
 const decodeEvent = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)),
 );
@@ -313,6 +315,40 @@ describe("cloud room", () => {
       reason: "rejected",
       message: "Only the owner and whoever added this card can remove it.",
     });
+  });
+
+  it("takes an image card only for an image a board keeps, and keeps the image while it shows", () => {
+    const id = makePictureId();
+    const src = `https://boards.tinkjam.com${picturePath("share-one-0000", id)}`;
+    // As the worker reads it off the wire.
+    const imageCard = (url: string) =>
+      decodeChange(
+        JSON.stringify(
+          notePut("image-1", { kind: "link", url, image: { w: 640, h: 480 }, text: "" }),
+        ),
+      );
+    const room = Result.getOrThrow(changeBoard(newRoom(), maker, imageCard(src), NOW));
+    expect(room.board?.notes[0]).toMatchObject({
+      kind: "link",
+      url: src,
+      image: { w: 640, h: 480 },
+    });
+    expect([...picturesIn(room.board, "share-one-0000")]).toEqual([id]);
+    for (const url of ["https://example.com/cat.gif", `${src}?x=1`]) {
+      const refused = changeBoard(newRoom(), maker, imageCard(url), NOW);
+      expect(Result.isFailure(refused) && refused.failure, url).toMatchObject({
+        reason: "rejected",
+        message: "An image card needs the address of an image the board keeps.",
+      });
+    }
+    // Set when it is added, never after.
+    const plain = Result.getOrThrow(
+      changeBoard(newRoom(), maker, notePut("link-1", { kind: "link", url: src }), NOW),
+    );
+    const later = Result.getOrThrow(
+      changeBoard(plain, maker, notePut("link-1", { image: { w: 1, h: 1 } }), NOW),
+    );
+    expect(later.board?.notes[0]).not.toHaveProperty("image");
   });
 
   it("refuses a note's text typed over text someone else changed since", () => {

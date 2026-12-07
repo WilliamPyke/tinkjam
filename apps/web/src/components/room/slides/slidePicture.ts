@@ -15,6 +15,9 @@ const OPENED_MAX_BYTES = 50 * 1024 * 1024;
 export const PICTURE_UNREADABLE =
   "Tinkjam could not open this image. Use a PNG, JPEG, GIF, WebP or SVG file.";
 const PICTURE_TOO_BIG = "This image is too big. Use one under 5 MB.";
+const MOVING_TOO_BIG = "This GIF is too big. Use one under 5 MB.";
+/** Kinds of image that can move, which redrawing would turn into a still. */
+const MOVING_TYPES = ["image/gif", "image/webp"];
 export const PICTURE_ADDRESS_ONLY =
   "Images can only be added by address on this board. Use Image, then paste the address.";
 
@@ -71,10 +74,12 @@ const encode = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
 
 /**
  * An image file made ready to keep, with its shape: large photos made smaller, and SVG, which could
- * carry script, drawn into a PNG, so only plain pictures ever reach the board.
+ * carry script, drawn into a PNG, so only plain pictures ever reach the board. With `keepMotion`,
+ * a GIF or WebP is kept as it is, at its own size, or refused when too big, never made a still.
  */
 export async function prepareSlidePicture(
   file: Blob,
+  keepMotion = false,
 ): Promise<
   | { readonly image: Blob; readonly width: number; readonly height: number }
   | { readonly problem: string }
@@ -88,6 +93,11 @@ export async function prepareSlidePicture(
     height: opened.naturalHeight || (svg ? 900 : 0),
   };
   if (natural.width === 0 || natural.height === 0) return { problem: PICTURE_UNREADABLE };
+  if (keepMotion && MOVING_TYPES.includes(file.type)) {
+    return file.size <= CLOUD_BOARD_PICTURE_MAX_BYTES
+      ? { image: file, ...natural }
+      : { problem: file.type === "image/gif" ? MOVING_TOO_BIG : PICTURE_TOO_BIG };
+  }
   const size = slidePictureSize(natural.width, natural.height);
   if (
     CLOUD_BOARD_PICTURE_TYPES.includes(file.type) &&
