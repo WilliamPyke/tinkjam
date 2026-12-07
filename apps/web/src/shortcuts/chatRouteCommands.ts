@@ -7,6 +7,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { startNewChat } from "../components/sidebar/newChat";
 import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
 import { createNewThreadHandler, resolveDefaultProjectRef } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
@@ -18,7 +19,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { isSimpleShell } from "../shellMode";
-import { readGuestOnly } from "../state/environments";
+import { readGuestOnly, readHasComputer } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
@@ -104,7 +105,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
-  // A browser that only joined guest links has nowhere to start a thread; Simple mode has no threads.
+  // A browser that only joined guest links has nowhere to start a thread; Simple starts only chats.
   const unlessGuestOnly =
     (handler: CommandHandler): CommandHandler =>
     (event) =>
@@ -130,7 +131,14 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         claim(event);
         void scratch.startScratchThread(environmentId);
       }),
-      "chat.new": unlessGuestOnly((event) => {
+      "chat.new": (event) => {
+        if (readGuestOnly()) return false;
+        if (isSimpleShell()) {
+          if (!readHasComputer()) return false;
+          claim(event);
+          void startNewChat(router, handleNewThread);
+          return;
+        }
         const groups = readProjectGroups();
         if (
           !shouldCreateNewThreadInCurrentProject(
@@ -144,7 +152,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
           return;
         }
         startNewLocal(event);
-      }),
+      },
       "preview.toggle": (event) => {
         claim(event);
         const threadRef = readRouteThreadRef();

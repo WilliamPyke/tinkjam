@@ -2488,3 +2488,27 @@ it.effect("brings a settled thread back when its guest sends a request", () =>
     assert.isNull(thread.settledAt);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("marks a thread joined from someone else's board in its shell, until it leaves", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const expiresAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 }));
+    const setLink = (id: string, host: string | null) =>
+      orchestrator.dispatch({
+        type: "thread.room-link.set",
+        commandId: CommandId.make(id),
+        threadId,
+        roomLink: host === null ? null : { host, expiresAt },
+      });
+    const roomLinked = Effect.map(
+      projections.getThreadShell(threadId),
+      (shell) => shell?.roomLinked,
+    );
+    assert.isUndefined(yield* roomLinked);
+    yield* setLink("join", "eve.t3.test");
+    assert.isTrue(yield* roomLinked);
+    yield* setLink("leave", null);
+    assert.isUndefined(yield* roomLinked);
+  }).pipe(Effect.provide(layerTest)),
+);

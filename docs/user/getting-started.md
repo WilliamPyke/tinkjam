@@ -59,10 +59,18 @@ board that everyone can use.
 
 ## Simple and Advanced
 
-Tinkjam opens in **Simple** mode on the web: boards, the Plan and your agents' boxes. **Advanced**
-mode adds the developer tools underneath: chats with your agents outside a board, projects, code
-changes, terminals, pull requests, usage and the full settings. Nothing is removed in Simple; it
-is only out of sight.
+Tinkjam opens in **Simple** mode on the web: boards, the Plan, your agents' boxes and your
+chats. **Advanced** mode adds the developer tools underneath: projects, code changes, terminals,
+pull requests, usage and the full settings. Nothing is removed in Simple; it is only out of
+sight.
+
+## Chats
+
+**Chats**, below your boards in the sidebar, are private conversations with your own agent,
+away from any board. Only you see them. Start one with **New chat** there, from the command menu,
+or with its shortcut. A new chat opens in the folder of the chat you have open, or of your latest
+one; when there is no clear choice, Tinkjam asks which folder. Chats need your computer connected
+with Tinkjam Sync.
 
 Switch with **Switch to Advanced** in your account menu or the command menu, or turn on
 **Advanced mode** in **Settings**. The choice is kept in this browser. The desktop app and a

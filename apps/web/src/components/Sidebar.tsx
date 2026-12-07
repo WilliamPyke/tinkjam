@@ -260,6 +260,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SharedWithMeSection } from "./sidebar/SharedWithMeSection";
 import { TeamsSection } from "./sidebar/TeamsSection";
 import { BoardsSection } from "./sidebar/BoardsSection";
+import { ChatsSection } from "./sidebar/ChatsSection";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipProvider } from "./ui/tooltip";
@@ -3277,7 +3278,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {boardsOnly ? null : (
+        {boardsOnly ? (
+          shellMode === "simple" ? (
+            <SidebarGroup>
+              <ChatsSection
+                threads={threads}
+                delegatedUnderParent={delegatedUnderParent}
+                activeThreadKey={routeRowThreadKey}
+              />
+            </SidebarGroup>
+          ) : null
+        ) : (
           <>
             {isSearchingThreads ? null : <SharedWithMeSection />}
             {isSearchingThreads ? null : <TeamsSection />}

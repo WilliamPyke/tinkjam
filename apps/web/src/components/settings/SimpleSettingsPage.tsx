@@ -634,8 +634,8 @@ function AdvancedSection() {
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-semibold">Advanced mode</span>
           <span className="text-xs text-pretty text-muted-foreground">
-            For developers. Adds chats, projects and code changes beside your boards. You can switch
-            back from Settings or the menu with your name.
+            For developers. Adds projects and code changes beside your boards and chats. You can
+            switch back from Settings or the menu with your name.
           </span>
         </span>
         <Switch
