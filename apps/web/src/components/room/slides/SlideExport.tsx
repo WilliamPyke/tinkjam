@@ -201,7 +201,7 @@ function SlideExportPanel({
     <div
       role="region"
       aria-label="Download slides"
-      className="fixed right-4 bottom-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2.5 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+      className="fixed right-4 bottom-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2.5 rounded-xl border border-board-hairline bg-popover p-4 text-popover-foreground shadow-board"
       data-slide-export
     >
       <p className="text-sm font-medium">{heading}</p>

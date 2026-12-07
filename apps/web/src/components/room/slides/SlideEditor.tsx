@@ -2236,7 +2236,7 @@ export function SlideEditor({
                 {notice !== null || draftOffer?.slideId !== stage.slideId ? null : (
                   <div
                     role="status"
-                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
                     data-slide-draft
                   >
                     <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -2279,7 +2279,7 @@ export function SlideEditor({
                 {notice === null ? null : (
                   <div
                     role="alert"
-                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
                     data-slide-notice
                   >
                     <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />

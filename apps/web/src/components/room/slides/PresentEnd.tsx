@@ -73,7 +73,7 @@ export function PresentEndSheet({
       <section
         role="dialog"
         aria-label="End the presentation"
-        className="flex w-[min(400px,calc(100vw-32px))] flex-col gap-4 rounded-xl bg-popover p-5 text-popover-foreground shadow-lg ring-1 ring-border"
+        className="flex w-[min(400px,calc(100vw-32px))] flex-col gap-4 rounded-xl bg-popover p-5 text-popover-foreground shadow-board ring-1 ring-board-hairline"
       >
         <div className="flex flex-col gap-1">
           <h2 className="text-sm font-medium">End the presentation?</h2>

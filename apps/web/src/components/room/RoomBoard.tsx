@@ -385,7 +385,7 @@ import {
   useAgentsAtWork,
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
-import { AgentFace } from "./BoardFaces";
+import { AgentFace, PersonFace } from "./BoardFaces";
 import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
@@ -11111,8 +11111,14 @@ function BoardNote({
         {paper && note.pinnedTo === undefined ? (
           <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-1.5 pb-3">
             {agentFace ?? (
-              <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
-                {author}
+              <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-paint-ink-muted">
+                <PersonFace
+                  name={boardPersonOwnName(people, note.guestId)}
+                  color={authorColor}
+                  imageUrl={authorPicture}
+                  className="size-4 text-3xs"
+                />
+                <span className="truncate">{author}</span>
               </p>
             )}
             {agentStatus}

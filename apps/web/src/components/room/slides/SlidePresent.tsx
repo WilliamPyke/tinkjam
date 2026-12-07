@@ -1356,7 +1356,7 @@ function KeysSheet({
       <section
         role="dialog"
         aria-label="Keyboard shortcuts"
-        className="w-[min(420px,calc(100vw-32px))] rounded-xl bg-popover p-5 text-popover-foreground shadow-lg ring-1 ring-border"
+        className="w-[min(420px,calc(100vw-32px))] rounded-xl bg-popover p-5 text-popover-foreground shadow-board ring-1 ring-board-hairline"
       >
         <div className="mb-3 flex items-center">
           <h2 className="text-sm font-medium">Keyboard shortcuts</h2>

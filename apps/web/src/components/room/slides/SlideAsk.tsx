@@ -100,7 +100,7 @@ export function SlideAgentStrip({
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+      className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
       data-slide-agent-strip
     >
       <BotIcon className="size-4 shrink-0 text-muted-foreground" />

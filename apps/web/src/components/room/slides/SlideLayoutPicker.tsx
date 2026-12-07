@@ -112,7 +112,7 @@ export function SlideLayoutPicker({
     <div
       role="dialog"
       aria-label={title}
-      className="flex max-h-full w-[632px] max-w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+      className="flex max-h-full w-[632px] max-w-full flex-col overflow-hidden rounded-xl border border-board-hairline bg-popover text-popover-foreground shadow-board"
       onKeyDown={onKeyDown}
     >
       <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
