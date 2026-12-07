@@ -6,6 +6,7 @@ import {
   hostedPairingRequestOn,
   isHostedStaticApp,
   onThisHostedApp,
+  pageLinkOrigin,
   readHostedPairingRequest,
 } from "./hostedPairing";
 
@@ -15,15 +16,15 @@ describe("hostedPairing", () => {
     vi.unstubAllGlobals();
   });
 
-  it("names the hosted app on whichever of our domains the page is on", () => {
+  it("names the hosted app at its current address, also from our older one", () => {
     vi.stubEnv("VITE_HOSTED_APP_URL", "https://app.tinkjam.com");
     const on = (href: string | null) => {
       vi.stubGlobal("window", href === null ? undefined : { location: new URL(href) });
       return configuredHostedAppUrl();
     };
-    expect(on("https://app.trellium.org/b/1")).toBe("https://app.trellium.org");
+    // A page still open at the older address names the current one in what it copies.
+    expect(on("https://app.trellium.org/b/1")).toBe("https://app.tinkjam.com");
     expect(on("https://app.tinkjam.com/b/1")).toBe("https://app.tinkjam.com");
-    // Anywhere else (the desktop app, a dev server, a stranger) gets the configured one.
     for (const href of ["t3code://app/index.html", "http://localhost:5733/", "https://x.test/"]) {
       expect(on(href), href).toBe("https://app.tinkjam.com");
     }
@@ -32,12 +33,16 @@ describe("hostedPairing", () => {
     expect(isHostedStaticApp(new URL("https://app.trellium.org.evil.test/"))).toBe(false);
     vi.stubGlobal("window", { location: new URL("https://app.trellium.org/") });
     expect(new URL(buildHostedPairingUrl({ host: "box.example.com", token: "t" })).origin).toBe(
-      "https://app.trellium.org",
+      "https://app.tinkjam.com",
     );
-    // A computer built for the new domain still hands this page links on its own one.
-    expect(onThisHostedApp("https://app.tinkjam.com/r/tulip-otter#x")).toBe(
-      "https://app.trellium.org/r/tulip-otter#x",
+    expect(pageLinkOrigin()).toBe("https://app.tinkjam.com");
+    // A computer that still names the older address hands this page links on the current one.
+    expect(onThisHostedApp("https://app.trellium.org/r/tulip-otter#x")).toBe(
+      "https://app.tinkjam.com/r/tulip-otter#x",
     );
+    // A computer's own app keeps its own address.
+    vi.stubGlobal("window", { location: new URL("http://localhost:5733/") });
+    expect(pageLinkOrigin()).toBe("http://localhost:5733");
     expect(onThisHostedApp("https://sam.example.org/guest#x")).toBe(
       "https://sam.example.org/guest#x",
     );

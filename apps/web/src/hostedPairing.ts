@@ -13,22 +13,29 @@ export interface HostedPairingRequest {
 export type HostedAppChannel = "latest" | "nightly";
 
 /**
- * The hosted app that links name and checks compare with. A page on the same app on another of
- * our domains is that app: what a person copies opens where their sign-in and joined boards live.
+ * The hosted app that links name and checks compare with: always its current address, also on a
+ * page still open at our older one, so nothing a person copies names the older address.
  */
 export function configuredHostedAppUrl(): string {
-  const configured = builtHostedAppUrl();
-  const page =
-    typeof window === "undefined" || window.location === undefined ? null : window.location.origin;
-  return page !== null && builtHostedAppOrigins().includes(page) ? page : configured;
+  return builtHostedAppUrl();
+}
+
+/**
+ * This page's origin for a link someone copies: the hosted app's current address when the page
+ * is that app, at either of our addresses, else the page's own (a computer's own app).
+ */
+export function pageLinkOrigin(): string {
+  const page = window.location.origin;
+  const current = originFromUrl(builtHostedAppUrl());
+  return current !== null && builtHostedAppOrigins().includes(page) ? current : page;
 }
 
 const builtHostedAppUrl = () =>
   import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
 
 /**
- * A link a computer made for the hosted app (a guest link, say), moved to the origin this page
- * is on when that is the same app on our other domain, so it opens where the sender's access is.
+ * A link a computer made for the hosted app (a guest link, say), moved to the app's current
+ * address when the computer still names our older one.
  */
 export function onThisHostedApp(link: string): string {
   if (!URL.canParse(link)) return link;

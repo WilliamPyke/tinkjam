@@ -34,6 +34,7 @@ import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { MOVED_SHARES_KEY, mergeMovedShares } from "../domainMove.logic";
+import { pageLinkOrigin } from "../hostedPairing";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { sharedThreadLocationOf } from "./boardAddress";
 import { stopBoardChangeRetries } from "./boardChangeRetries";
@@ -561,7 +562,7 @@ export const guestShareLocation = (
 
 /** The link a board opened from a view link was opened with, to hand on: anyone can watch with it. */
 export const guestViewLinkOf = (share: Pick<JoinedGuestShare, "host" | "token">): string => {
-  const url = new URL("/guest", window.location.origin);
+  const url = new URL("/guest", pageLinkOrigin());
   url.searchParams.set(GUEST_HOST_PARAM, share.host);
   url.hash = share.token;
   return url.toString();

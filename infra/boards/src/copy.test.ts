@@ -8,6 +8,7 @@ import {
   copiedBoard,
   copyRefusal,
   copyTitle,
+  limitKeyOf,
   takeBoardMaking,
 } from "./copy.ts";
 import { createRoom, joinRoom, viewFor, withCopies, type CloudRoom } from "./room.ts";
@@ -223,5 +224,9 @@ describe("copying a board", () => {
     const twice = takeBoardMaking(takeBoardMaking([], 0, joins) ?? [], 1, joins) ?? [];
     expect(takeBoardMaking(twice, 2, joins)).toBeNull();
     expect(takeBoardMaking(twice, 1_000, joins)).toEqual([1, 1_000]);
+    // Signed in, a person has a count of their own, whoever else is behind their address.
+    expect(limitKeyOf(null, "203.0.113.7")).toBe("203.0.113.7");
+    expect(limitKeyOf(null, null)).toBe("unknown");
+    expect(limitKeyOf("user_1", "203.0.113.7")).toBe("account:user_1");
   });
 });

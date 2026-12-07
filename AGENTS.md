@@ -36,7 +36,7 @@ This repository is Tinkjam, a fork of T3 Code. Where this section and the rest o
 - The working branch is `multiplayer-guest-rooms`. Branch from it and open pull requests against it, not `main`.
 - Sign-in runs on a Clerk development instance. Any address of the form `name+clerk_test@example.com` signs up with the code `424242`.
 - You do not need, and must not ask for or commit, deploy credentials, the Clerk secret key or release signing keys. Maintainers deploy.
-- `tinkjam.com` is the address. Links on the older `trellium.org` must keep working (`apps/web/src/domainMove.ts`).
+- `tinkjam.com` is the only address the app shows, copies or documents. Links people saved on the older `trellium.org` must still open: they are sent on to `tinkjam.com` (`apps/web/src/domainMove.ts`, `packages/shared/src/ownDomains.ts`, the board host's routes and allowed origins). Never produce a new `trellium.org` address.
 - On Windows, about 41 tests under `apps/server/src/cli` and `apps/server/src/cloud` fail for file-system reasons. Compare failures before and after your change instead of expecting none.
 
 ## What makes T3 Code special?

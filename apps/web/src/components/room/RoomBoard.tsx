@@ -115,6 +115,7 @@ import {
   roomBoardNoteOfRef,
   roomBoxCodeWindows,
   roomBoxIdOfRef,
+  roomLinesOfDoneTasks,
   roomBoxExcerpt,
   roomMarkWhere,
   roomMentionsIn,
@@ -3594,6 +3595,13 @@ export function RoomBoard({
   };
   const changeNote: ChangeNote = (note, update) =>
     send({ kind: "note", id: note.id }, settleBoardValue(update(noteNow(note))));
+  // A task ticked done leaves the agent boxes it had a line into, in the same step as the tick,
+  // so one Undo puts both back.
+  const unlineDone = (taskIds: ReadonlyArray<string>) => {
+    for (const edge of roomLinesOfDoneTasks(shown, taskIds)) {
+      send({ kind: "edge", id: edge.id }, null);
+    }
+  };
   // Where each task this person ticked was in the Plan before, for as long as this board is open.
   const beforeDone = useRef(new Map<string, BoardPlanSpot>());
   // Unticked, a task goes back to where it was before it was done, else to the bottom of To do.
@@ -3603,6 +3611,7 @@ export function RoomBoard({
         beforeDone.current.set(note.id, { status: roomTaskStatus(note), order: note.order });
       }
       changeNote(note, (current) => ({ ...current, done: true }));
+      if (note.done !== true) unlineDone([note.id]);
       return;
     }
     const before = beforeDone.current.get(note.id);
@@ -7417,6 +7426,10 @@ export function RoomBoard({
   const placeTasks = (
     placements: ReadonlyArray<{ id: string; status: RoomTaskStatus; order: number }>,
   ) => {
+    const ticked = placements.filter(
+      ({ id, status }) =>
+        status === "done" && shown.notes.some((note) => note.id === id && note.done !== true),
+    );
     for (const placement of placements) {
       const note = shown.notes.find((candidate) => candidate.id === placement.id);
       if (note === undefined) continue;
@@ -7425,6 +7438,7 @@ export function RoomBoard({
         order: placement.order,
       }));
     }
+    unlineDone(ticked.map(({ id }) => id));
   };
   // Where each task this person moved to Done was before, so unticking it takes it back there.
   const rememberUndone = (placements: ReadonlyArray<{ id: string; status: RoomTaskStatus }>) => {

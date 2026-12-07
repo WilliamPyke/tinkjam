@@ -33,7 +33,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { isElectron } from "../env";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { configuredHostedAppUrl, pageLinkOrigin } from "../hostedPairing";
 import { toastManager } from "../components/ui/toast";
 import {
   SIGN_IN_UNCONFIRMED,
@@ -447,7 +447,7 @@ export function cloudBoardLink(share: JoinedGuestShare, credential: string): str
   return buildGuestLink({
     host: share.host,
     credential,
-    hostedAppUrl: isElectron ? configuredHostedAppUrl() : window.location.origin,
+    hostedAppUrl: isElectron ? configuredHostedAppUrl() : pageLinkOrigin(),
   });
 }
 

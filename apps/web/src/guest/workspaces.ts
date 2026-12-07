@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import { pageLinkOrigin } from "../hostedPairing";
 import { appAtomRegistry, subscribeAtomChanges } from "../rpc/atomRegistry";
 import {
   accountRequest,
@@ -481,4 +482,4 @@ export async function joinWorkspace(code: string): Promise<CloudWorkspace | stri
 
 /** The link that invites someone to a workspace. Sent by the person; Tinkjam sends no email. */
 export const workspaceInviteLink = (code: string) =>
-  `${window.location.origin}${WORKSPACE_JOIN_PATH}#${code}`;
+  `${pageLinkOrigin()}${WORKSPACE_JOIN_PATH}#${code}`;

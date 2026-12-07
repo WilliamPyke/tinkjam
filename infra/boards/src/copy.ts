@@ -35,6 +35,13 @@ export function takeBoardMaking(
   return recent.length >= limit.count ? null : [...recent, now];
 }
 
+/**
+ * Whose count a limit takes from: a signed-in person's own, so people behind one address (an
+ * office, a workshop) never share it; else the address.
+ */
+export const limitKeyOf = (account: string | null, address: string | null): string =>
+  account === null ? (address ?? "unknown") : `account:${account}`;
+
 /** Joins from one address, and link checks from one address: other counts kept the same way. */
 export const JOINS_PER_ADDRESS = { count: 30, windowMs: 10 * 60_000 } as const;
 export const FRAME_CHECKS_PER_ADDRESS = { count: 300, windowMs: 10 * 60_000 } as const;
