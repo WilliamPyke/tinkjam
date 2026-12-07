@@ -18,7 +18,7 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 
 import { sharedNameIds } from "~/guest/boardAccount.logic";
 import type { BoardLinks } from "~/guest/boardLinks.logic";
@@ -39,8 +39,11 @@ import { ensureLocalApi } from "~/localApi";
 import { useDeleteCloudBoard, useForgetJoinedBoard } from "../boards/removeJoinedBoard";
 import { artAgentFor } from "../brand/agentArt";
 import { AgentFace, PersonFace } from "../room/BoardFaces";
+import { type BoardFollow, BoardFollowContext } from "../room/boardFollow";
+import { BoardChip } from "../room/BoardChrome";
+import { boardAgentKey } from "../room/agentActivity.logic";
 import { markBoardGuideStep } from "../room/boardGuideState";
-import { boardCursorColor } from "../room/roomBoard.logic";
+import { boardCursorColor, boardPersonKey } from "../room/roomBoard.logic";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -297,17 +300,18 @@ export function CloudBoardSharing({
   };
 
   const shareLabel = `Share this board. ${here.length <= 1 ? "Only you" : `${here.length} people`} here now.`;
-  // Who is here, as overlapping faces beside Share; a narrower board folds them behind its menu,
-  // and a phone's header has room for three circles: faces, or two and a count. Either opens the
-  // list of who is on the board and the agents they brought.
+  // Who is here, as overlapping faces beside Share; a narrower board has room for three circles:
+  // faces, or two and a count. Either opens the list of who is on the board and the agents they
+  // brought, where each can be followed. The face of whoever this board follows is ringed.
   const roster = boardRoster({ guests, viewer, online, board });
+  const following = use(BoardFollowContext)?.following ?? null;
   const faceOf = (guest: ThreadGuest, className: string) => (
     <PersonFace
       key={guest.id}
       name={guest.name}
       color={boardCursorColor(guests, guest.id)}
       imageUrl={guest.imageUrl}
-      className={className}
+      className={cn(className, following === guest.id && "z-10 ring-primary")}
     />
   );
   const peopleLabel =
@@ -342,7 +346,7 @@ export function CloudBoardSharing({
         roster={roster}
         guests={guests}
         label={peopleLabel}
-        className="hidden @max-xl/board:flex"
+        className="hidden @max-[62rem]/board:flex"
         data-cloud-board-phone-faces
       >
         {here
@@ -921,7 +925,8 @@ function BoardPeople({
 
 /**
  * The faces of who is here, as a button that opens who is on the board: you, the others here, and
- * anyone away whose agent is on it, each with the agents they brought.
+ * anyone away whose agent is on it, each with the agents they brought. Pressing someone else here,
+ * or an agent, follows their view, as in FigJam; pressing them again stops.
  */
 function BoardRosterPopover({
   roster,
@@ -937,6 +942,7 @@ function BoardRosterPopover({
   readonly className: string;
   readonly children: ReactNode;
 } & Record<`data-${string}`, boolean>) {
+  const follow = use(BoardFollowContext);
   return (
     <Popover>
       <PopoverTrigger
@@ -957,46 +963,55 @@ function BoardRosterPopover({
       <PopoverPopup align="end" sideOffset={8} width="sm">
         <div className="flex flex-col gap-3" data-cloud-board-roster>
           <PopoverTitle>On this board</PopoverTitle>
-          <ul className="flex flex-col gap-2.5">
+          <ul className="flex flex-col gap-1">
             {roster.map(({ guest, you, here, agents }) => {
               const color = boardCursorColor(guests, guest.id);
               return (
-                <li key={guest.id} className="flex min-w-0 flex-col gap-1.5" data-roster-person>
-                  <span className="flex min-w-0 items-center gap-2 text-sm">
+                <li key={guest.id} className="flex min-w-0 flex-col gap-1" data-roster-person>
+                  <RosterRow
+                    follow={follow}
+                    followKey={you || !here ? null : boardPersonKey(guest.id)}
+                    name={guest.name}
+                  >
                     <PersonFace
                       name={guest.name}
                       color={color}
                       imageUrl={guest.imageUrl}
                       className={cn("size-6 text-2xs", !here && "opacity-50")}
                     />
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium">{guest.name}</span>
                       {you ? <span className="text-muted-foreground"> (you)</span> : null}
                       {here ? null : <span className="text-muted-foreground"> · away</span>}
                     </span>
-                  </span>
+                  </RosterRow>
                   {agents.length === 0 ? null : (
-                    <ul className="flex flex-col gap-1.5 ps-8">
-                      {agents.map((agent) => (
-                        <li
-                          key={agent.id}
-                          className="flex min-w-0 items-center gap-2 text-sm"
-                          data-roster-agent
-                        >
-                          <AgentFace
-                            name={guest.name}
-                            color={color}
-                            imageUrl={guest.imageUrl}
-                            icon={
-                              agent.driver === null
-                                ? null
-                                : (artAgentFor(agent.driver)?.icon ?? null)
-                            }
-                            label={`${you ? "Your" : `${guest.name}'s`} ${agent.kind ?? "agent"}`}
-                          />
-                          <span className="min-w-0 truncate">{agent.name}</span>
-                        </li>
-                      ))}
+                    <ul className="flex flex-col gap-1 ps-8">
+                      {agents.map((agent) => {
+                        const whose = `${you ? "Your" : `${guest.name}'s`} ${agent.kind ?? "agent"}`;
+                        return (
+                          <li key={agent.id} className="flex min-w-0" data-roster-agent>
+                            <RosterRow
+                              follow={follow}
+                              followKey={boardAgentKey(agent.id)}
+                              name={whose}
+                            >
+                              <AgentFace
+                                name={guest.name}
+                                color={color}
+                                imageUrl={guest.imageUrl}
+                                icon={
+                                  agent.driver === null
+                                    ? null
+                                    : (artAgentFor(agent.driver)?.icon ?? null)
+                                }
+                                label={whose}
+                              />
+                              <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                            </RosterRow>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </li>
@@ -1006,5 +1021,51 @@ function BoardRosterPopover({
         </div>
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/**
+ * One person or agent in the list of who is on the board: a button that follows them and closes
+ * the list, or a plain row for someone who cannot be followed (you, someone away, off a board).
+ */
+function RosterRow({
+  follow,
+  followKey,
+  name,
+  children,
+}: {
+  readonly follow: BoardFollow | null;
+  readonly followKey: string | null;
+  readonly name: string;
+  readonly children: ReactNode;
+}) {
+  const row = "flex w-full min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-sm";
+  if (follow === null || followKey === null) return <span className={row}>{children}</span>;
+  const followed = follow.following === followKey;
+  return (
+    <PopoverClose
+      render={
+        <button
+          type="button"
+          aria-pressed={followed}
+          aria-label={followed ? `Stop following ${name}` : `Follow ${name}`}
+          className={cn(
+            row,
+            "group/follow cursor-pointer text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          )}
+          onClick={() => follow.onFollow(followKey)}
+          data-roster-follow={followed ? "following" : ""}
+        />
+      }
+    >
+      {children}
+      {followed ? (
+        <BoardChip tone="primary">Following</BoardChip>
+      ) : (
+        <span className="shrink-0 text-xs text-muted-foreground [@media(hover:hover)]:opacity-0 group-hover/follow:opacity-100 group-focus-visible/follow:opacity-100">
+          Follow
+        </span>
+      )}
+    </PopoverClose>
   );
 }
