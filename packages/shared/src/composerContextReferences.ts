@@ -1,6 +1,7 @@
 import {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   COMPOSER_CONTEXT_ROOM_UPDATES_TEXT_MAX_CHARS,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_COMMENT_AGENT_REPLY_MAX_LENGTH,
   type ComposerContextId,
   type ComposerContextKind,
@@ -223,7 +224,10 @@ export function roomArtifactContextRecord(input: {
   readonly boxId?: string;
 }): RoomArtifactContextRecord {
   const deck = input.deck;
-  const title = input.title.trim() || (deck === undefined ? "Untitled" : "Slides");
+  // A machine from before longer card texts refuses a longer title.
+  const title =
+    input.title.trim().slice(0, ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH) ||
+    (deck === undefined ? "Untitled" : "Slides");
   const current =
     deck !== undefined || input.current === undefined || input.current === ""
       ? undefined

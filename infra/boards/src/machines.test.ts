@@ -5,6 +5,7 @@ import {
   GUEST_TURN_REPLY_MAX_LENGTH,
   GuestId,
   GuestShareId,
+  isRoomBoardNoteTextCompact,
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_AGENT_KEPT_MAX_LENGTH,
   ROOM_BOARD_AGENT_TURNS_MAX,
@@ -14,6 +15,7 @@ import {
   ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_MAX_SLIDES,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_REMOVED_MAX,
   SharedThreadExport,
@@ -674,15 +676,26 @@ describe("a cloud board's storage", () => {
     (_, unit, kept) => {
       const wide = (length: number) => unit.repeat(length);
       const page = (length: number) => kept.repeat(length);
+      // A card's text at its most: as long as it may be, or as long as the older limit with every
+      // character one JSON writes as six, which a longer text may not hold.
+      const cardText = [
+        wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        wide(ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH),
+        kept.repeat(ROOM_BOARD_NOTE_MAX_LENGTH),
+      ]
+        .filter(isRoomBoardNoteTextCompact)
+        .reduce((most, text) =>
+          JSON.stringify(text).length > JSON.stringify(most).length ? text : most,
+        );
       const comment = (id: string): RoomBoardNote => ({
         id,
-        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        text: cardText,
         x: 0,
         y: 0,
         kind: "comment",
         replies: Array.from({ length: ROOM_BOARD_MAX_REPLIES }, (_, reply) => ({
           id: `reply-${reply}`,
-          text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+          text: cardText,
           at: NOW,
         })),
       });
@@ -693,7 +706,7 @@ describe("a cloud board's storage", () => {
           const version = { body: page(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
           return {
             id: `note-${index}`,
-            text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+            text: cardText,
             x: 0,
             y: 0,
             kind: "artifact",
@@ -710,7 +723,7 @@ describe("a cloud board's storage", () => {
       for (let index = 0; index < ROOM_BOARD_MAX_SLIDES; index++) {
         notes.push({
           id: `slide-${index}`,
-          text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+          text: cardText,
           x: 0,
           y: 0,
           kind: "artifact",
@@ -735,7 +748,7 @@ describe("a cloud board's storage", () => {
       const longId = (name: string) => name.padEnd(64, "-");
       const person = GuestId.make(longId("guest"));
       const state = {
-        text: wide(ROOM_BOARD_NOTE_MAX_LENGTH),
+        text: cardText,
         x: -1_000_000.123_456,
         y: -1_000_000.123_456,
         size: { w: 1_000.123_456, h: 1_000.123_456 },

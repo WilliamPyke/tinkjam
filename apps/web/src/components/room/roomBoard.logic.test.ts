@@ -2,6 +2,7 @@ import {
   ROOM_ARTIFACT_MAX_LENGTH,
   GuestId,
   GuestMessageId,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
@@ -1056,13 +1057,20 @@ describe("resolveBoard", () => {
     expect(settleBoardValue({ ...note, section: true as const }).size?.h).toBe(
       ROOM_BOARD_MAX_SECTION_SIZE,
     );
-    expect(boardChangeOutgrowsOlderHosts(put)).toBe(true);
+    expect(boardChangeOutgrowsOlderHosts(put)).toBe("size");
     expect(
       boardChangeOutgrowsOlderHosts(
         boardChangeOf({ kind: "note", id: "n" }, { ...note, size: { w: 1_600, h: 900 } }),
       ),
-    ).toBe(false);
-    expect(boardChangeOutgrowsOlderHosts(boardChangeOf(size, { w: 1_601, h: 300 }))).toBe(true);
+    ).toBe(null);
+    expect(boardChangeOutgrowsOlderHosts(boardChangeOf(size, { w: 1_601, h: 300 }))).toBe("size");
+    // So does a text longer than they took.
+    const long = (text: string) =>
+      boardChangeOutgrowsOlderHosts(
+        boardChangeOf({ kind: "note", id: "n" }, { ...note, size: { w: 300, h: 300 }, text }),
+      );
+    expect(long("x".repeat(ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH))).toBe(null);
+    expect(long("x".repeat(ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH + 1))).toBe("text");
   });
 
   it("knows a new page past six is one an older host refuses", () => {

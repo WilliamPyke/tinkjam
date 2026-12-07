@@ -3,6 +3,7 @@ import {
   ROOM_BOARD_DRAG_MAX_ITEMS,
   ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_LEGACY_MAX_CARD_SIZE,
+  ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
@@ -905,13 +906,18 @@ export const clampBoardSize = (
 };
 
 /**
- * Whether a change gives a card a side longer than hosts took before the larger sizes. Such a
- * host refuses it, and the card goes back to the size it had.
+ * What of a change hosts from before the larger sizes or the longer texts refuse: a card's side
+ * or its text. Such a host refuses the change, and the card goes back to what it had.
  */
-export const boardChangeOutgrowsOlderHosts = (change: RoomBoardChange): boolean => {
+export const boardChangeOutgrowsOlderHosts = (change: RoomBoardChange): "size" | "text" | null => {
   const size =
     change.type === "card.resize" ? change : change.type === "note.put" ? change.size : undefined;
-  return size !== undefined && Math.max(size.w, size.h) > ROOM_BOARD_LEGACY_MAX_CARD_SIZE;
+  if (size !== undefined && Math.max(size.w, size.h) > ROOM_BOARD_LEGACY_MAX_CARD_SIZE) {
+    return "size";
+  }
+  const text =
+    change.type === "note.put" || change.type === "comment.reply" ? change.text : undefined;
+  return text !== undefined && text.length > ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH ? "text" : null;
 };
 
 /** Whether a change adds a page past what hosts from before the larger cap hold, so one refuses it. */
