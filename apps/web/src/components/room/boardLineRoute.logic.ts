@@ -2,6 +2,7 @@ import {
   type BoardBox,
   type BoardLineEnds,
   type BoardPoint,
+  boardBoxHolds,
   boardConnector,
   boardLineEnds,
 } from "./roomBoard.logic";
@@ -253,11 +254,14 @@ function boardElbow(
   const arrive = stub(into, -1);
   const a = { x: round(start.x + out.x * leave), y: round(start.y + out.y * leave) };
   const b = { x: round(end.x + into.x * arrive), y: round(end.y + into.y * arrive) };
-  // Its own boxes with room around them, unless they sit too close together for that.
-  const own = [from, to].map((box) => {
-    const roomy = grow(box, ROUTE_CLEAR - 1);
-    return holds(roomy, a) || holds(roomy, b) ? grow(box, -1) : roomy;
-  });
+  // Its own boxes with room around them, unless they sit too close together for that. A box
+  // the other lies within, as a section its card, is where the line runs.
+  const own = [from, to]
+    .filter((box, index) => !boardBoxHolds(box, index === 0 ? to : from))
+    .map((box) => {
+      const roomy = grow(box, ROUTE_CLEAR - 1);
+      return holds(roomy, a) || holds(roomy, b) ? grow(box, -1) : roomy;
+    });
   const whole = (route: ReadonlyArray<BoardPoint>) => corners([start, ...route, end]);
   const plain = whole(
     orthogonalRoute(a, out, b, into, own) ?? [
