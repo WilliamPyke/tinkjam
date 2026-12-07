@@ -37,7 +37,7 @@ export function ConnectComputerNudge() {
           <BotIcon className="size-4.5" />
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-ui-md font-semibold text-foreground">
+          <h2 className="text-ui-sm font-medium text-foreground">
             Use your AI agents on your boards
           </h2>
           <p className="text-body">

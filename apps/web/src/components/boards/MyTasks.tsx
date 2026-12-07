@@ -1,6 +1,13 @@
 import type { CloudMyTask } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ListTodoIcon } from "lucide-react";
+import {
+  ListTodoIcon,
+  SignalHighIcon,
+  SignalIcon,
+  SignalLowIcon,
+  SignalMediumIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
@@ -45,13 +52,34 @@ function myTasksByBoard(tasks: ReadonlyArray<CloudMyTask>): ReadonlyArray<{
   }));
 }
 
-// The Plan's priority marks, as its task cards draw them.
-const PRIORITY_SWATCH: Readonly<Record<NonNullable<CloudMyTask["priority"]>, string>> = {
-  urgent: "bg-danger",
-  high: "bg-claude",
-  medium: "bg-sun",
-  low: "bg-brand-sky",
+// A priority is a signal-strength icon beside its word; only Urgent takes a colour.
+const PRIORITY_ICON: Readonly<Record<NonNullable<CloudMyTask["priority"]>, LucideIcon>> = {
+  urgent: SignalIcon,
+  high: SignalHighIcon,
+  medium: SignalMediumIcon,
+  low: SignalLowIcon,
 };
+
+function PriorityLabel({
+  priority,
+  title,
+}: {
+  readonly priority: CloudMyTask["priority"];
+  readonly title: string | undefined;
+}) {
+  const Icon = priority === undefined ? SignalLowIcon : PRIORITY_ICON[priority];
+  return (
+    <span
+      className={cn(
+        "flex items-center gap-1 text-2xs font-medium",
+        priority === "urgent" ? "text-danger" : "text-quiet",
+      )}
+    >
+      <Icon aria-hidden className="size-3.5" />
+      {title}
+    </span>
+  );
+}
 
 const myOpenTaskCount = (tasks: ReadonlyArray<CloudMyTask>) =>
   tasks.filter((task) => task.status !== "done").length;
@@ -135,7 +163,7 @@ export function MyTasks({
             className={cn(
               "tabular-nums",
               sidebar
-                ? "ms-auto shrink-0 text-xs font-semibold text-sidebar-muted-foreground"
+                ? "ms-auto shrink-0 font-mono text-2xs text-sidebar-muted-foreground"
                 : "text-muted-foreground",
             )}
           >
@@ -165,7 +193,7 @@ export function MyTasks({
           >
             {myTasksByBoard(tasks).map((board) => (
               <section key={board.shareId} className="flex flex-col">
-                <h3 className="truncate px-1 pb-1.5 text-2xs font-semibold tracking-caps text-quiet uppercase">
+                <h3 className="truncate px-1 pb-1.5 text-xs font-medium text-quiet">
                   {board.title}
                 </h3>
                 <ul className="flex flex-col gap-2">
@@ -173,27 +201,16 @@ export function MyTasks({
                     <li key={task.noteId}>
                       <button
                         type="button"
-                        className="flex w-full flex-col gap-2 rounded-xl border border-rule bg-raised px-3.5 py-3 text-start shadow-rest outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="flex w-full flex-col gap-2 rounded-lg border border-rule bg-raised px-3 py-2.5 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         onClick={() => void openTask(task)}
                         data-my-task
                       >
                         {priorityTitle(task) === undefined ? null : (
-                          <span className="flex items-center gap-1.5 text-2xs font-semibold text-body">
-                            <span
-                              aria-hidden
-                              className={cn(
-                                "size-2 rounded-xs",
-                                task.priority === undefined
-                                  ? "bg-quiet"
-                                  : PRIORITY_SWATCH[task.priority],
-                              )}
-                            />
-                            {priorityTitle(task)}
-                          </span>
+                          <PriorityLabel priority={task.priority} title={priorityTitle(task)} />
                         )}
                         <span
                           className={cn(
-                            "line-clamp-2 text-sm leading-snug font-medium text-foreground",
+                            "line-clamp-2 text-ui-sm leading-snug font-medium text-foreground",
                             task.status === "done" && "text-quiet line-through decoration-rule",
                           )}
                         >

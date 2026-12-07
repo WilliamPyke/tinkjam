@@ -103,18 +103,18 @@ export function SyncSteps({ os }: { readonly os: SyncOs }) {
   return (
     <ol className="flex flex-col border-b border-border">
       {steps.map((step, index) => (
-        <li key={step.text} className="flex gap-3.5 border-t border-border py-4 text-foreground">
+        <li key={step.text} className="flex gap-3 border-t border-border py-3.5 text-foreground">
           <span
             aria-hidden
             className={cn(
-              "inline-flex size-6.5 shrink-0 items-center justify-center rounded-full text-ui-sm font-semibold",
+              "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-sm font-mono text-2xs font-medium",
               index === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
             )}
           >
             {index + 1}
           </span>
           <span className="flex min-w-0 flex-col gap-1.5 pt-0.5">
-            <span className="font-semibold">{step.text}</span>
+            <span className="text-sm font-medium">{step.text}</span>
             {step.note === undefined ? null : (
               <span className="text-ui-sm text-muted-foreground">{step.note}</span>
             )}
@@ -134,20 +134,16 @@ export function SyncSteps({ os }: { readonly os: SyncOs }) {
 }
 
 /**
- * The page is looking for the computer, so nobody reloads it after approving it. The dot is
- * the app's stepped status pulse, and it holds still under reduced motion.
+ * The page is looking for the computer, so nobody reloads it after approving it. The line itself
+ * takes the app's stepped status pulse, and it holds still under reduced motion.
  */
 export function WaitingForSync() {
   return (
     <p
       role="status"
-      className="flex items-center gap-2.5 text-sm text-muted-foreground"
+      className="text-ui-sm text-muted-foreground motion-safe:animate-status-pulse"
       data-waiting-for-computer
     >
-      <span
-        aria-hidden
-        className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-status-pulse"
-      />
       Waiting for Tinkjam Sync on this computer
     </p>
   );

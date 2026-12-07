@@ -18,7 +18,7 @@ export const clerkAppearance = {
     showOptionalFields: false,
   },
   variables: {
-    borderRadius: "0.5rem",
+    borderRadius: "0.375rem",
     // Clerk reuses its primary color for filled buttons and bare links.
     colorPrimary: "var(--update-foreground)",
     colorPrimaryForeground: "var(--card)",
@@ -39,13 +39,13 @@ export const clerkAppearance = {
     // The board's dotted canvas behind the sign-in, as on the welcome and join pages.
     modalBackdrop:
       "dialog-backdrop z-50 bg-[radial-gradient(var(--color-board-dot)_1px,transparent_1px)] bg-size-[24px_24px]",
-    cardBox: "dialog-glass rounded-2xl border",
+    cardBox: "dialog-glass rounded-xl border",
     // "Last used" means nothing to someone on a new browser, or to two people sharing one.
     lastAuthenticationStrategyBadge: "hidden",
     card: "border-0 bg-transparent shadow-none",
     footer: "bg-transparent bg-none",
     header: "items-stretch text-start",
-    headerTitle: "text-xl font-semibold",
+    headerTitle: "text-base font-semibold",
     headerSubtitle: "text-sm text-muted-foreground",
     buttonArrowIcon: "hidden",
     formFieldErrorText: { color: "var(--error-foreground)" },
@@ -62,8 +62,8 @@ const linkElement =
   "pointer-coarse:-my-3 pointer-coarse:py-3 font-medium text-update-foreground underline underline-offset-3 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /**
- * The sign-in page's form, laid out as the page's own content: no card, the heading face, tall
- * fields, pill buttons. Every colour, font and radius is the person's theme, through its tokens.
+ * The sign-in page's form, laid out as the page's own content: no card, a 28px heading, 36px
+ * fields and buttons. Every colour, font and radius is the person's theme, through its tokens.
  */
 export const signInScreenAppearance = {
   options: {
@@ -77,34 +77,33 @@ export const signInScreenAppearance = {
     colorBackground: "var(--background)",
     colorMuted: "var(--background)",
     fontFamily: "var(--font-sans)",
-    fontSize: "1rem",
+    fontSize: "0.875rem",
   },
   elements: {
     rootBox: "w-full",
     cardBox: "w-full max-w-none overflow-visible rounded-none border-0 bg-transparent shadow-none",
-    card: "w-full gap-8 rounded-none border-0 bg-transparent p-0 shadow-none",
-    header: "items-stretch gap-2.5 text-start",
-    headerTitle:
-      "font-heading text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.035em] text-foreground sm:text-[2.75rem]",
-    headerSubtitle: "text-base text-muted-foreground",
-    socialButtons: "gap-3",
+    card: "w-full gap-6 rounded-none border-0 bg-transparent p-0 shadow-none",
+    header: "items-stretch gap-1.5 text-start",
+    headerTitle: "font-heading text-heading-sm font-semibold tracking-heading text-foreground",
+    headerSubtitle: "text-sm text-muted-foreground",
+    socialButtons: "gap-2",
     socialButtonsBlockButton:
-      "h-13 rounded-full border-[1.5px] border-border bg-card text-[15px] font-semibold text-foreground shadow-none hover:border-foreground hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    socialButtonsBlockButtonText: "text-[15px] font-semibold",
+      "h-9 rounded-md border border-border bg-card text-ui-sm font-medium text-foreground shadow-none hover:border-input hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+    socialButtonsBlockButtonText: "text-ui-sm font-medium",
     dividerRow: "my-0",
     dividerLine: "bg-border",
-    dividerText: "text-[13px] text-muted-foreground",
-    formFieldLabel: "text-[13px] font-semibold text-foreground",
+    dividerText: "text-xs text-faint",
+    formFieldLabel: "text-xs font-medium text-foreground",
     // A style object, not classes: Clerk applies it with its own specificity, so its input
-    // padding and line height can no longer shrink the field below the design's 48px.
+    // padding and line height can no longer shrink the field below 36px. 16px text, or iOS zooms into the field.
     formFieldInput: {
       boxSizing: "border-box",
-      height: "3rem",
-      minHeight: "3rem",
+      height: "2.25rem",
+      minHeight: "2.25rem",
       paddingBlock: 0,
-      paddingInline: "0.875rem",
-      borderRadius: "var(--radius)",
-      border: "1.5px solid var(--contrast-border)",
+      paddingInline: "0.625rem",
+      borderRadius: "var(--radius-md)",
+      border: "1px solid var(--contrast-input)",
       backgroundColor: "var(--card)",
       color: "var(--contrast-foreground)",
       fontSize: "1rem",
@@ -112,21 +111,21 @@ export const signInScreenAppearance = {
       boxShadow: "none",
       "&:focus": { borderColor: "var(--ring)", boxShadow: "none" },
     },
-    otpCodeFieldInput: "border-[1.5px] border-border bg-card text-foreground",
+    otpCodeFieldInput: "border border-input bg-card text-foreground",
     formButtonPrimary:
-      "h-12 rounded-full border-primary bg-primary bg-none text-base font-semibold text-primary-foreground shadow-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+      "h-9 rounded-md border-primary bg-primary bg-none text-sm font-medium text-primary-foreground shadow-none hover:bg-accent-deep focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
     formFieldAction: linkElement,
     formResendCodeLink: linkElement,
     identityPreview: "min-w-0",
     identityPreviewText: "min-w-0 truncate",
     identityPreviewEditButton: linkElement,
     alternativeMethodsBlockButton:
-      "h-12 rounded-full border-[1.5px] border-border bg-card text-foreground shadow-none",
+      "h-9 rounded-md border border-border bg-card text-foreground shadow-none",
     backLink: linkElement,
     footer: "mt-0 bg-transparent bg-none p-0 [&>*]:px-0",
     footerAction: "justify-start px-0 py-0",
-    footerActionText: "text-base text-muted-foreground",
-    footerActionLink: `text-base ${linkElement}`,
+    footerActionText: "text-ui-sm text-muted-foreground",
+    footerActionLink: `text-ui-sm ${linkElement}`,
     lastAuthenticationStrategyBadge: "hidden",
     buttonArrowIcon: "hidden",
     formFieldErrorText: { color: "var(--error-foreground)" },

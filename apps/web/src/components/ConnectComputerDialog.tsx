@@ -187,11 +187,11 @@ function GetSyncScreen({
     >
       <StepEyebrow>{flow.eyebrow}</StepEyebrow>
       <SplitHeading>Connect your computer</SplitHeading>
-      <p className="mt-3 text-base text-muted-foreground">
+      <p className="mt-2 text-sm text-muted-foreground">
         Tinkjam Sync lets your own agent work on the board.
       </p>
       {os === null ? (
-        <div className="mt-7 flex flex-col gap-3 text-base" data-sync-other-device>
+        <div className="mt-6 flex flex-col gap-3 text-sm" data-sync-other-device>
           <p>
             Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC, sign
             in, and connect it from there.
@@ -245,7 +245,7 @@ function GetSyncScreen({
       </p>
       {computers.length > 0 ? (
         <section className="mt-9 flex flex-col gap-2" data-your-computers>
-          <h2 className="text-sm font-semibold text-foreground">Your computers</h2>
+          <h2 className="text-xs font-medium text-muted-foreground">Your computers</h2>
           <ul className="flex flex-col gap-2">
             {computers.map((computer) => (
               <ComputerRow
@@ -318,7 +318,7 @@ function ConnectedScreen({
     >
       <span
         aria-hidden
-        className="inline-flex size-13 items-center justify-center rounded-full bg-success-foreground text-background"
+        className="inline-flex size-9 items-center justify-center rounded-lg bg-success/14 text-success-foreground"
       >
         <svg
           viewBox="0 0 24 24"
@@ -333,7 +333,7 @@ function ConnectedScreen({
         </svg>
       </span>
       <SplitHeading className="mt-5.5">You're connected</SplitHeading>
-      <p className="mt-3 text-base wrap-anywhere text-muted-foreground" data-computer-connected>
+      <p className="mt-2 text-sm wrap-anywhere text-muted-foreground" data-computer-connected>
         {computer.name}
       </p>
       {providers.length === 0 ? (
@@ -347,7 +347,7 @@ function ConnectedScreen({
             return (
               <li
                 key={agent.driver}
-                className="flex items-center gap-3.5 border-t border-border py-3.5 font-semibold text-foreground"
+                className="flex items-center gap-3 border-t border-border py-3 text-sm font-medium text-foreground"
                 data-agent-state={agent.state}
               >
                 {art === null ? (
@@ -411,7 +411,7 @@ function ConnectedScreen({
 /** Which step of a first run a page is, above its heading. */
 export function StepEyebrow({ children }: { readonly children: string | undefined }) {
   return children === undefined ? null : (
-    <p className="mb-3 text-ui-sm font-semibold text-muted-foreground">{children}</p>
+    <p className="mb-2 text-xs font-medium text-muted-foreground">{children}</p>
   );
 }
 
@@ -426,9 +426,9 @@ function ComputerCard({
 }) {
   return (
     <ArtCard className="bottom-30 left-13 w-57.5 p-4">
-      <LaptopGlyph className="h-7 w-8.5" />
-      <div className="mt-3 truncate text-ui-md font-semibold">{name}</div>
-      <div className={connected ? "font-semibold text-brand-forest" : "text-brand-ink/65"}>
+      <LaptopGlyph className="h-5 w-6 text-muted-foreground" />
+      <div className="mt-3 truncate text-sm font-medium">{name}</div>
+      <div className={connected ? "font-medium text-success-foreground" : "text-muted-foreground"}>
         {line}
       </div>
     </ArtCard>
@@ -450,20 +450,20 @@ function AgentCard({
 }) {
   return (
     <ArtCard className={faded ? "right-12 bottom-28 w-70 opacity-75" : "right-12 bottom-28 w-70"}>
-      <div className="flex items-center gap-2 border-b border-brand-panel px-3 py-2.5 font-semibold">
+      <div className="flex items-center gap-2 border-b border-rule px-3 py-2 font-medium">
         {agent === null ? null : <img src={agent.icon} alt="" className="size-4" />}
         {name}
         <span
           className={
             faded
-              ? "ms-auto rounded-full bg-brand-panel px-2 py-0.75 text-2xs font-semibold text-brand-ink/65"
-              : "ms-auto rounded-full bg-brand-forest px-2 py-0.75 text-2xs font-semibold text-white"
+              ? "ms-auto font-mono text-2xs text-faint"
+              : "ms-auto font-mono text-2xs text-success-foreground"
           }
         >
           {chip}
         </span>
       </div>
-      <p className={faded ? "p-3.5 text-brand-ink/65" : "p-3.5"}>{children}</p>
+      <p className={faded ? "p-3 text-muted-foreground" : "p-3"}>{children}</p>
     </ArtCard>
   );
 }

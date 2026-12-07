@@ -126,10 +126,10 @@ function SignedInAccount({
       <header className="flex items-center gap-4">
         <AccountPicture
           src={user.imageUrl}
-          className="size-16 shrink-0 rounded-full border border-board-hairline"
+          className="size-16 shrink-0 rounded-full border border-rule"
         />
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-2xl leading-tight font-semibold wrap-anywhere">
+          <h1 className="text-xl leading-tight font-semibold tracking-tight wrap-anywhere">
             {name ?? "Your account"}
           </h1>
           {email === null ? null : (
@@ -215,9 +215,9 @@ function Section({
   readonly children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-board border border-board-hairline bg-card p-4 text-card-foreground shadow-paint sm:p-5">
+    <section className="flex flex-col gap-3 rounded-lg border border-rule bg-card p-4 text-card-foreground sm:p-5">
       <div className="flex flex-col gap-0.5">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-ui-sm font-medium">{title}</h2>
         {detail === undefined ? null : <p className="text-sm text-muted-foreground">{detail}</p>}
       </div>
       {children}

@@ -133,7 +133,10 @@ export const ChatsSection = memo(function ChatsSection({
                 data-sidebar-chat={key}
               >
                 <MessageSquareIcon aria-hidden />
-                <span className="min-w-0 truncate">{chat.title}</span>
+                {/* The engine names an untitled one "New thread"; here it is a chat. */}
+                <span className="min-w-0 truncate">
+                  {chat.title === "New thread" ? "New chat" : chat.title}
+                </span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           );

@@ -282,7 +282,7 @@ export function WorkspaceInvite({ workspace }: { readonly workspace: CloudWorksp
       <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
         <WorkspaceMark name={workspace.name} color={workspace.color} size="md" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="wrap-anywhere text-ui-md font-semibold text-foreground">
+          <p className="wrap-anywhere text-ui-sm font-medium text-foreground">
             {alone ? `Invite your team to ${workspace.name}` : `No boards in ${workspace.name} yet`}
           </p>
           <p className="text-sm text-muted-foreground">

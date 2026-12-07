@@ -7,7 +7,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import type { BringAgentComputer } from "./bringAgent.logic";
-import { COMPUTER_STATUS_DOT, canRetryComputer, computerStatusLine } from "./yourComputers";
+import { COMPUTER_STATUS_TONE, canRetryComputer, computerStatusLine } from "./yourComputers";
 
 /**
  * One of the person's computers, the same in every list: how it is, Try again when asking again
@@ -73,18 +73,15 @@ export function ComputerRow({
         <LaptopIcon className="size-4.5" />
       </span>
       <span className="min-w-40 flex-1">
-        <span className="block text-sm font-semibold wrap-anywhere">{computer.name}</span>
-        <span className="flex items-baseline gap-1.5 text-xs text-muted-foreground" role="status">
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 shrink-0 -translate-y-px rounded-full",
-              COMPUTER_STATUS_DOT[computer.status],
-            )}
-          />
-          <span className="min-w-0 text-pretty">
-            {working ?? (thisComputer ? `This computer · ${status}` : status)}
-          </span>
+        <span className="block text-ui-sm font-medium wrap-anywhere">{computer.name}</span>
+        <span
+          className={cn(
+            "block text-xs text-pretty",
+            working === null ? COMPUTER_STATUS_TONE[computer.status] : "text-muted-foreground",
+          )}
+          role="status"
+        >
+          {working ?? (thisComputer ? `This computer · ${status}` : status)}
         </span>
       </span>
       {children}

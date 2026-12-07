@@ -30,7 +30,7 @@ function ToggleGroup({
           ? "*:pointer-coarse:after:min-w-auto"
           : "*:pointer-coarse:after:min-h-auto",
         variant === "segmented"
-          ? "gap-0.5 rounded-full bg-panel p-[3px]"
+          ? "gap-0.5 rounded-md bg-panel p-0.5 ring-1 ring-inset ring-border"
           : variant === "default"
             ? "gap-0.5"
             : orientation === "horizontal"

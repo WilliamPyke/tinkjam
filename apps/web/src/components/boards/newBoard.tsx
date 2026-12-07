@@ -663,7 +663,7 @@ function NewBoardTemplatePicker() {
                   type="button"
                   // Blank is the default, so Enter makes the board New board always made.
                   autoFocus={index === 0}
-                  className="flex h-full w-full flex-col overflow-hidden rounded-board border border-board-hairline bg-card text-start shadow-paint outline-none transition-shadow hover:shadow-board focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-rule bg-card text-start outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   data-board-template={template.id}
                   onClick={() => {
                     closeTemplates();
@@ -676,7 +676,7 @@ function NewBoardTemplatePicker() {
                     <BoardThumbnail shapes={boardTemplateShapes(template, cloud)} />
                   </span>
                   <span className="flex flex-col gap-0.5 p-2.5">
-                    <span className="text-sm font-semibold">{template.name}</span>
+                    <span className="text-ui-sm font-medium">{template.name}</span>
                     <span className="text-xs text-muted-foreground">
                       {cloud
                         ? (template.cloudDescription ?? template.description)

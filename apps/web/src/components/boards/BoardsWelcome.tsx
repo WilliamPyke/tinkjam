@@ -63,7 +63,7 @@ export function BoardsWelcome() {
         <StartBoardForm
           className="flex w-full flex-col gap-5 rounded-dialog border border-rule bg-raised p-6 text-card-foreground shadow-modal sm:p-8"
           heading={
-            <h1 className="font-heading text-heading-sm font-semibold tracking-heading text-balance text-foreground">
+            <h1 className="font-heading text-xl font-semibold tracking-tight text-balance text-foreground">
               Your team and your agents, on one board
             </h1>
           }
@@ -196,7 +196,7 @@ export function StartBoardForm({
                       <CheckIcon className="size-3" />
                     </span>
                   ) : null}
-                  <span className="px-2 py-1.5 text-xs leading-4.5 font-semibold text-foreground">
+                  <span className="px-2 py-1.5 text-xs leading-4.5 font-medium text-foreground">
                     {choice.name}
                   </span>
                 </button>
@@ -218,7 +218,7 @@ export function StartBoardForm({
       </fieldset>
       <div className="flex flex-col gap-3.5">
         {typing ? (
-          <label className="flex min-w-0 flex-col gap-1.5 text-ui-sm font-semibold text-foreground">
+          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
             Your name
             <Input
               size="lg"
@@ -235,7 +235,7 @@ export function StartBoardForm({
           </label>
         ) : null}
         {named ? (
-          <div className="flex min-w-0 flex-col gap-1.5 text-ui-sm font-semibold text-foreground">
+          <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
             Your name
             <span
               className="flex h-10 items-center truncate text-sm font-normal sm:h-9"
@@ -245,7 +245,7 @@ export function StartBoardForm({
             </span>
           </div>
         ) : null}
-        <label className="flex min-w-0 flex-col gap-1.5 text-ui-sm font-semibold text-foreground">
+        <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
           Board name
           <Input
             size="lg"

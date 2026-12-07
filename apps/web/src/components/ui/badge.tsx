@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "~/lib/utils";
 
 const badgeVariants = cva(
-  "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-sm border border-transparent font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3 [&_svg]:pointer-events-none [&_svg]:shrink-0 [button&,a&]:cursor-pointer [button&,a&]:pointer-coarse:after:absolute [button&,a&]:pointer-coarse:after:size-full [button&,a&]:pointer-coarse:after:min-h-11 [button&,a&]:pointer-coarse:after:min-w-11",
+  "relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-sm border border-transparent font-medium outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3 [&_svg]:pointer-events-none [&_svg]:shrink-0 [button&,a&]:cursor-pointer [button&,a&]:pointer-coarse:after:absolute [button&,a&]:pointer-coarse:after:size-full [button&,a&]:pointer-coarse:after:min-h-11 [button&,a&]:pointer-coarse:after:min-w-11",
   {
     defaultVariants: {
       size: "default",
@@ -19,9 +19,8 @@ const badgeVariants = cva(
           "h-5.5 min-w-5.5 px-[calc(--spacing(1)-1px)] text-sm sm:h-4.5 sm:min-w-4.5 sm:text-xs",
         lg: "h-6.5 min-w-6.5 px-[calc(--spacing(1.5)-1px)] text-base sm:h-5.5 sm:min-w-5.5 sm:text-sm",
         // Fractional leading rounds font metrics and raises fixed-height labels, especially under zoom.
-        // The design system's status pill: 22px, 11px semibold, fully round.
-        status:
-          "h-5.5 gap-1.5 rounded-full px-2.25 font-semibold text-2xs leading-none sm:h-5.5 sm:text-2xs",
+        // A state in words: 20px, 11px medium. The words carry it, with no dot in front.
+        status: "h-5 gap-1 rounded-sm px-1.5 font-medium text-2xs leading-none sm:h-5 sm:text-2xs",
         sm: "h-5 min-w-5 rounded-[.25rem] px-[calc(--spacing(1)-1px)] text-xs leading-none sm:h-4 sm:min-w-4 sm:text-[.625rem]",
       },
       variant: {
@@ -30,17 +29,17 @@ const badgeVariants = cva(
         error: "bg-destructive/8 text-destructive-foreground dark:bg-destructive/16",
         info: "bg-info/8 text-info-foreground dark:bg-info/16",
         outline:
-          "border-input bg-background text-foreground dark:bg-input/32 [button&,a&]:hover:bg-accent/50 dark:[button&,a&]:hover:bg-input/48",
+          "border-border bg-card text-foreground dark:bg-input/32 [button&,a&]:hover:bg-accent dark:[button&,a&]:hover:bg-input/48",
         secondary: "bg-secondary text-secondary-foreground [button&,a&]:hover:bg-secondary/90",
-        success: "bg-success/8 text-success-foreground dark:bg-success/16",
+        success: "bg-success/10 text-success-foreground dark:bg-success/14",
         warning: "bg-warning/8 text-warning-foreground dark:bg-warning/16",
-        // Status tones from the design system: Idle, Working, Done, Needs you, Failed, Live.
+        // Status tones: Idle, Working, Done, Needs you, Failed, Live. Needs you is the one yellow.
         neutral: "bg-panel text-body",
         accent: "bg-accent-tint text-accent-text",
         done: "bg-panel text-success-foreground",
-        "needs-you": "bg-warning-tint text-warning-foreground",
+        "needs-you": "bg-wait-soft text-wait-foreground",
         failed: "bg-danger-tint text-danger",
-        live: "bg-forest text-white",
+        live: "bg-success/10 text-success-foreground dark:bg-success/14",
         label:
           "bg-[color-mix(in_srgb,var(--label)_8%,transparent)] text-[color-mix(in_srgb,var(--label)_30%,var(--color-foreground))] dark:bg-[color-mix(in_srgb,var(--label)_12%,transparent)] dark:text-[color-mix(in_srgb,var(--label)_45%,var(--color-foreground))]",
       },

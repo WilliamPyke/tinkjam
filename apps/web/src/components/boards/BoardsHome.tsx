@@ -241,7 +241,7 @@ export function BoardsHome() {
                   Workspace · {peopleCount} {peopleCount === 1 ? "person" : "people"}
                 </p>
               )}
-              <h1 className="mt-0.5 line-clamp-2 font-heading text-heading-sm font-semibold tracking-heading text-foreground wrap-anywhere sm:text-heading">
+              <h1 className="mt-0.5 line-clamp-2 font-heading text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
                 {workspace?.name ?? (scope === "personal" ? "My boards" : "All boards")}
               </h1>
             </div>
@@ -287,7 +287,7 @@ export function BoardsHome() {
           {searching ? null : <TemplateRow />}
           <section className="flex flex-col gap-3" aria-labelledby={boardsHeadingId}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h2 id={boardsHeadingId} className="text-ui-md font-semibold text-foreground">
+              <h2 id={boardsHeadingId} className="text-ui-sm font-medium text-foreground">
                 {searching ? "Search results" : "Boards"}
               </h2>
               <div className="ms-auto flex w-full items-center gap-2 sm:w-auto">
@@ -355,7 +355,7 @@ export function BoardsHome() {
                       type="button"
                       disabled={waiting}
                       aria-busy={waiting || undefined}
-                      className="group/new flex h-full min-h-48 w-full flex-col items-center justify-center gap-2.5 rounded-tile border border-dashed border-rule text-sm font-semibold text-foreground outline-none transition-colors hover:border-quiet/60 hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      className="group/new flex h-full min-h-48 w-full flex-col items-center justify-center gap-2.5 rounded-tile border border-dashed border-rule text-ui-sm font-medium text-foreground outline-none transition-colors hover:border-quiet/60 hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       onClick={() => void startNewBoard()}
                     >
                       <span
@@ -378,7 +378,7 @@ export function BoardsHome() {
           </section>
           {recent.length > 0 ? (
             <section className="flex flex-col gap-3" aria-label="Recent" data-boards-recent>
-              <h2 className="text-ui-md font-semibold text-foreground">Recently opened</h2>
+              <h2 className="text-ui-sm font-medium text-foreground">Recently opened</h2>
               <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @lg:gap-4.5 @3xl:grid-cols-3 @5xl:grid-cols-4">
                 {recent.map(tile)}
               </ul>
@@ -479,7 +479,7 @@ function TemplateRow() {
   return (
     <section className="hidden flex-col gap-3 sm:flex" aria-labelledby={TEMPLATES_HEADING}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id={TEMPLATES_HEADING} className="text-ui-md font-semibold text-foreground">
+        <h2 id={TEMPLATES_HEADING} className="text-ui-sm font-medium text-foreground">
           Start from a template
         </h2>
         <InlineButton tone="accent" onClick={openBoardTemplates} data-all-templates>
@@ -514,7 +514,7 @@ function TemplateRow() {
                   <BoardThumbnail shapes={boardTemplateShapes(template, cloud)} ratio="strip" />
                 </span>
               )}
-              <span className="truncate text-ui-sm font-semibold text-foreground">
+              <span className="truncate text-ui-sm font-medium text-foreground">
                 {template.name}
               </span>
             </button>
@@ -619,20 +619,25 @@ function BoardTile({
         </div>
         <div className="flex min-w-0 flex-1 flex-col pe-8 @lg:px-3.5 @lg:pt-3 @lg:pb-3.5">
           <div className="flex min-w-0 items-center gap-2">
-            {unread ? (
-              <span
-                className="size-1.75 shrink-0 rounded-full bg-primary"
-                role="img"
-                aria-label="Something new for you"
-                data-board-unread
-              />
-            ) : null}
             <h3
-              className="min-w-0 flex-1 truncate text-ui-md font-semibold text-foreground"
+              className={cn(
+                "min-w-0 flex-1 truncate text-ui-sm text-foreground",
+                unread ? "font-semibold" : "font-medium",
+              )}
               data-board-name
             >
               {board.title}
             </h3>
+            {unread ? (
+              <span
+                className="shrink-0 font-medium text-2xs text-accent-text"
+                role="img"
+                aria-label="Something new for you"
+                data-board-unread
+              >
+                New
+              </span>
+            ) : null}
             {live ? (
               <Badge variant="live" size="status" data-board-live-mark>
                 Live
@@ -640,9 +645,9 @@ function BoardTile({
             ) : null}
           </div>
           {subtitle === "" ? null : (
-            <p className="mt-0.5 truncate text-ui-sm text-quiet">{subtitle}</p>
+            <p className="mt-0.5 truncate text-xs text-quiet">{subtitle}</p>
           )}
-          <div className="mt-1 flex min-h-6 min-w-0 items-center gap-2 text-xs text-quiet @lg:mt-3">
+          <div className="mt-1 flex min-h-6 min-w-0 items-center gap-2 font-mono text-2xs text-faint @lg:mt-2">
             <span className="min-w-0 truncate">
               {counts === null ? null : <span data-board-counts>{counts}</span>}
               {counts !== null && activity !== null ? " · " : null}

@@ -150,7 +150,7 @@ function SignedInBell({
             {unread === 0 ? null : (
               <span
                 aria-hidden
-                className="ms-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs leading-none font-semibold text-primary-foreground tabular-nums"
+                className="ms-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-sm bg-primary px-1 font-mono text-2xs leading-none font-medium text-primary-foreground tabular-nums"
               >
                 {unread > 99 ? "99+" : unread}
               </span>
@@ -162,7 +162,7 @@ function SignedInBell({
             {unread === 0 ? null : (
               <span
                 aria-hidden
-                className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-1 text-3xs leading-none font-semibold text-primary-foreground tabular-nums"
+                className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-primary px-1 font-mono text-3xs leading-none font-medium text-primary-foreground tabular-nums"
               >
                 {unread > 99 ? "99+" : unread}
               </span>
@@ -206,34 +206,30 @@ function SignedInBell({
               <li key={item.id} className="relative border-b border-rule last:border-b-0">
                 <button
                   type="button"
-                  className="flex w-full flex-col gap-0.5 rounded-lg px-2 py-2.5 text-start hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                  className="flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-start hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
                   onClick={() => void openItem(item)}
                 >
                   <span className="flex items-center gap-1.5 text-sm">
                     <span
-                      aria-hidden
                       className={cn(
-                        "size-1.75 shrink-0 rounded-full",
-                        item.read === true ? "bg-transparent" : "bg-primary",
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "min-w-0 truncate text-foreground",
-                        item.read !== true && "font-semibold",
+                        "min-w-0 truncate",
+                        item.read === true ? "text-body" : "font-semibold text-foreground",
                       )}
                     >
                       {inboxItemHeadline(item)}
                     </span>
-                    <time dateTime={item.at} className="ms-auto shrink-0 text-2xs text-quiet">
+                    <time
+                      dateTime={item.at}
+                      className="ms-auto shrink-0 font-mono text-2xs text-faint"
+                    >
                       {formatRecentTimestamp(item.at, "locale", nowMs)}
                     </time>
                   </span>
-                  <span className="truncate ps-3.25 text-xs text-quiet">
+                  <span className="truncate text-xs text-quiet">
                     {item.shareId === undefined ? "in" : "on"} {item.title}
                   </span>
                   {item.excerpt === undefined ? null : (
-                    <span className="line-clamp-2 ps-3.25 text-xs text-body">{item.excerpt}</span>
+                    <span className="line-clamp-2 text-xs text-body">{item.excerpt}</span>
                   )}
                 </button>
                 {item.kind !== "access-request" ? null : requestStatus(item) === null ? (
