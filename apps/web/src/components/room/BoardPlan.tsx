@@ -761,7 +761,7 @@ export function BoardPlan({
     return (
       <PlanFrame toolbar={toolbar}>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 scrollbar-gutter-both @3xl/board:px-7 @3xl/board:pb-6">
-          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-board-hairline bg-card shadow-xs">
+          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-board-hairline bg-card shadow-xs">
             <div className="flex items-center gap-2 border-b border-board-hairline bg-muted/60 px-4 py-2 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
               <span className="min-w-0 flex-1">Task</span>
               <span className="hidden w-28 sm:block">For</span>
@@ -832,7 +832,7 @@ export function BoardPlan({
               data-plan-column={status}
               className={cn(
                 // Side by side across a wide board; a narrow one scrolls them, one at a time.
-                "flex max-h-full w-[min(20rem,calc(100vw-3rem))] shrink-0 snap-center flex-col rounded-2xl border border-transparent bg-muted/70 @3xl/board:w-auto @3xl/board:min-w-64 @3xl/board:flex-1 @3xl/board:shrink",
+                "flex max-h-full w-[min(20rem,calc(100vw-3rem))] shrink-0 snap-center flex-col rounded-xl border border-transparent bg-board-hover @3xl/board:w-auto @3xl/board:min-w-64 @3xl/board:flex-1 @3xl/board:shrink",
                 dropHere !== null && "border-primary/50",
               )}
             >
@@ -1214,7 +1214,7 @@ const DropLine = () => <div aria-hidden className="mx-1 h-0.5 shrink-0 rounded-f
 const STATUS_TONE: Readonly<Record<RoomTaskStatus, string>> = {
   todo: "border-muted-foreground/60",
   doing: "border-primary border-e-transparent",
-  done: "border-success bg-success",
+  done: "border-board-ok bg-board-ok",
 };
 
 function PlanStatusMark({ status }: { readonly status: RoomTaskStatus }) {

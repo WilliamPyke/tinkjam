@@ -222,6 +222,19 @@ export function BoardChip({
   );
 }
 
+/** How many agents wait for this person: the board's one yellow, as a small count. */
+export function BoardWaitCount({ className, ...props }: ComponentProps<"span">) {
+  return (
+    <span
+      className={cn(
+        "inline-grid h-4 min-w-4 shrink-0 place-items-center rounded-sm bg-board-wait px-1 font-mono text-2xs leading-none font-semibold text-paint-ink",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** A round mark in someone's person colour: their dot on an agent's title bar, or an avatar. */
 export function PersonDot({
   color,

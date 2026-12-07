@@ -394,7 +394,7 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
       <path
         d={path}
         fill="none"
-        stroke="var(--color-background)"
+        stroke="var(--color-board-canvas)"
         style={{ strokeWidth: boardStroke(width + 3) }}
         strokeLinecap="round"
       />
@@ -458,9 +458,9 @@ function BoardLineEndHandles({
           aria-hidden
           cx={at.x}
           cy={at.y}
-          fill="var(--color-background)"
+          fill="var(--color-board-canvas)"
           stroke="var(--color-primary)"
-          style={{ r: "calc(5px * var(--board-grip-scale, 1))", strokeWidth: boardStroke(2) }}
+          style={{ r: "calc(4px * var(--board-grip-scale, 1))", strokeWidth: boardStroke(1.5) }}
         />
         <circle
           data-board-line-end={which}

@@ -245,9 +245,9 @@ export function AgentWaitingBar() {
       )}
       data-agent-waiting
     >
-      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-warning/40">
+      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-board ring-1 ring-board-wait">
         <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-sm">
-          <Icon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
+          <Icon aria-hidden className="size-4 shrink-0 text-board-wait-text" />
           <p role="status" className="min-w-0 flex-1 truncate">
             <span className="font-medium">{nameOf(first, places)}</span>{" "}
             {agentWantText(first.wants)}

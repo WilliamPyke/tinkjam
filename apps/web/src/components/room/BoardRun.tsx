@@ -157,7 +157,7 @@ export function BoardRunPopover({
           </div>
           {refusal === null ? null : <p className="text-2xs text-muted-foreground">{refusal}</p>}
           {failed === null ? null : (
-            <p role="alert" className="text-2xs text-error-foreground">
+            <p role="alert" className="text-2xs text-board-danger">
               {failed}
             </p>
           )}

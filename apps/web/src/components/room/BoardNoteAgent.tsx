@@ -1,6 +1,8 @@
 import { PinIcon, RotateCcwIcon } from "lucide-react";
 import { type PointerEvent, useState } from "react";
 
+import { cn } from "~/lib/utils";
+
 import { boardTimeLabel } from "../boards/boardsHome.logic";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -58,16 +60,12 @@ export function NoteAgentChip({
     >
       <Tooltip>
         <TooltipTrigger render={<span className="flex min-w-0" />}>
-          {/* A small pill on the card's paper, its words in the state's tone. */}
+          {/* A small tag in the card's own ink, so it reads on paper and on graphite alike. */}
           <BoardChip
-            tone={
-              pinned || state === "going" || state === "working"
-                ? "primary"
-                : state === "done"
-                  ? "success"
-                  : "neutral"
-            }
-            className="bg-card dark:bg-card"
+            className={cn(
+              "bg-current/10 text-inherit",
+              (state === "sent" || state === "done") && !pinned && "opacity-70",
+            )}
           >
             {pinned ? <PinIcon aria-hidden className="size-3" /> : null}
             {label}

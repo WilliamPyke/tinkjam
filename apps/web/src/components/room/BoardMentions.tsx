@@ -213,7 +213,7 @@ export function useMentionPicker(onPick: (picked: MentionPick) => void) {
           <ul
             role="listbox"
             aria-label="Mention someone"
-            className="fixed z-[200] max-h-52 w-56 overflow-y-auto rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            className="fixed z-[200] max-h-52 w-56 overflow-y-auto rounded-lg border border-board-hairline bg-popover p-1 text-sm text-popover-foreground shadow-board"
             style={
               corner === null
                 ? {

@@ -20,12 +20,13 @@ import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip, type BoardChipTone, PersonDot } from "./BoardChrome";
+import { AgentMark } from "./AgentCursors";
+import { boardAgentIcon } from "./agentActivity.logic";
+import { BoardChip, type BoardChipTone, BoardWaitCount } from "./BoardChrome";
 import { BOARD_ACCESS_LABELS } from "./boardAccess.logic";
 import { BoxStopButton } from "./RoomBoardThreadBox";
 import {
@@ -152,11 +153,7 @@ export function BoardAgentsMoreButton({
       }
     >
       {children}
-      {needs === 0 ? null : (
-        <Badge size="sm" variant="warning">
-          {needs}
-        </Badge>
-      )}
+      {needs === 0 ? null : <BoardWaitCount>{needs}</BoardWaitCount>}
     </Button>
   );
 }
@@ -171,13 +168,11 @@ export function BoardAgentsNeedsBadge({
 }) {
   const needs = useAgentsNeedingViewer(entries, viewer);
   return needs === 0 ? null : (
-    <Badge
-      size="sm"
-      variant="warning"
+    <BoardWaitCount
       aria-label={`${needs} agent${needs === 1 ? "" : "s"} ${needs === 1 ? "needs" : "need"} you`}
     >
       {needs}
-    </Badge>
+    </BoardWaitCount>
   );
 }
 
@@ -240,10 +235,7 @@ function StatusChip({
   readonly sender: string;
 }) {
   const chip = (
-    <BoardChip
-      tone={STATUS_TONES[status.kind]}
-      dashed={status.kind === "idle" || status.kind === "offline"}
-    >
+    <BoardChip tone={STATUS_TONES[status.kind]} dashed={status.kind === "offline"}>
       {status.kind === "working" && run !== undefined && run.startedAt !== "" ? (
         <WorkingFor run={run} />
       ) : (
@@ -331,7 +323,7 @@ function RecentChanges({
   return (
     <section
       aria-label="Recent changes by agents"
-      className="flex flex-col gap-0.5 border-t pt-1.5"
+      className="flex flex-col gap-0.5 border-t border-board-hairline pt-1.5"
     >
       <h3 className="px-1.5 text-xs font-medium text-muted-foreground">Recent changes</h3>
       <ol className="flex flex-col">
@@ -347,7 +339,6 @@ function RecentChanges({
                 item.undone ? "text-muted-foreground/70" : "text-muted-foreground",
               )}
             >
-              <PersonDot color={item.color} className={cn("size-2", item.undone && "opacity-50")} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">
                   <span className={item.undone ? undefined : "font-medium text-foreground"}>
@@ -569,14 +560,10 @@ export function BoardAgents({
               />
             }
           >
-            <BotIcon />
+            {/* The robot turns cobalt while an agent works; a count says how many wait for you. */}
+            <BotIcon className={working ? "text-primary" : undefined} />
             <span className="sr-only @3xl/board:not-sr-only">Agents</span>
-            {working ? <span aria-hidden className="size-1.5 rounded-full bg-primary" /> : null}
-            {needs === 0 ? null : (
-              <Badge size="sm" variant="warning">
-                {needs}
-              </Badge>
-            )}
+            {needs === 0 ? null : <BoardWaitCount>{needs}</BoardWaitCount>}
           </TooltipTrigger>
           <TooltipPopup side="bottom">Agents · {boardAgentsShortcut()}</TooltipPopup>
         </Tooltip>
@@ -594,7 +581,9 @@ export function BoardAgents({
         <div className="flex max-h-[min(32rem,70dvh)] flex-col gap-1.5">
           <div className="flex items-center justify-between px-1.5">
             <PopoverTitle>Agents</PopoverTitle>
-            <span className="text-xs text-muted-foreground">{boardAgentsShortcut()}</span>
+            <kbd className="font-mono text-2xs text-muted-foreground pointer-coarse:hidden">
+              {boardAgentsShortcut()}
+            </kbd>
           </div>
           <ol className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
             {rows.map(({ entry, run, status }) => (
@@ -602,14 +591,20 @@ export function BoardAgents({
                 <div className="flex min-w-0 items-start gap-0.5">
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-start outline-none hover:bg-board-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     onClick={() => {
                       onOpenChange(false);
                       onShow(entry.id);
                     }}
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <PersonDot color={entry.color} className="size-2" />
+                      {/* What kind of agent it is, ringed in its person's colour. */}
+                      <span
+                        className="flex shrink-0 rounded-full"
+                        style={{ outline: `1.5px solid ${entry.color}`, outlineOffset: 1 }}
+                      >
+                        <AgentMark icon={boardAgentIcon([run?.model ?? entry.model])} />
+                      </span>
                       <span className="min-w-0 flex-1 truncate text-ui-sm font-medium">
                         {entry.name}
                       </span>
@@ -620,7 +615,7 @@ export function BoardAgents({
                         sender={entry.sender}
                       />
                     </span>
-                    <span className="truncate ps-4 text-xs text-muted-foreground">
+                    <span className="truncate ps-6 text-xs text-muted-foreground">
                       {[
                         entry.whose,
                         run?.model ?? entry.model,
@@ -632,7 +627,7 @@ export function BoardAgents({
                         .join(" · ")}
                     </span>
                     {entry.work === undefined ? null : (
-                      <span className="truncate ps-4 text-xs text-muted-foreground">
+                      <span className="truncate ps-6 text-xs text-muted-foreground">
                         {entry.work}
                       </span>
                     )}
@@ -644,7 +639,7 @@ export function BoardAgents({
                   ) : null}
                 </div>
                 {run !== undefined && entry.tasks[0] !== undefined ? (
-                  <p className="flex min-w-0 items-baseline gap-1 ps-5.5 pe-1.5 text-xs text-muted-foreground">
+                  <p className="flex min-w-0 items-baseline gap-1 ps-7.5 pe-1.5 text-xs text-muted-foreground">
                     <span className="shrink-0">Working on:</span>
                     <button
                       type="button"
@@ -664,7 +659,7 @@ export function BoardAgents({
                   </p>
                 ) : null}
                 {status.kind === "needs-you" ? (
-                  <div className="ps-5.5 pe-1.5 pb-1">{renderNeeds(entry, status.need)}</div>
+                  <div className="ps-7.5 pe-1.5 pb-1">{renderNeeds(entry, status.need)}</div>
                 ) : null}
               </li>
             ))}
@@ -748,7 +743,7 @@ const minimapBoxId = (itemId: string): string | null =>
       : null;
 
 /**
- * An outline on each box in the minimap whose agent is working, amber while it waits for an
+ * An outline on each box in the minimap whose agent is working, yellow while it waits for an
  * approval. Reads the live store itself and only a run starting, ending or waiting renders it.
  */
 export const MinimapAgentMarks = memo(
@@ -782,7 +777,7 @@ export const MinimapAgentMarks = memo(
           height={item.height}
           rx={8}
           fill="none"
-          stroke={tones.get(item.id) === "a" ? "var(--color-warning)" : "var(--color-primary)"}
+          stroke={tones.get(item.id) === "a" ? "var(--color-board-wait)" : "var(--color-primary)"}
           strokeWidth={1.5}
           vectorEffect="non-scaling-stroke"
         />

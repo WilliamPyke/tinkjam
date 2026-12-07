@@ -259,7 +259,7 @@ export function BoardGuide({
                   >
                     {step.done ? (
                       <span className="flex items-center gap-2 px-1.5 py-1 text-sm text-muted-foreground pointer-coarse:min-h-9">
-                        <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />
+                        <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-board-ok" />
                         {label}
                         <span className="sr-only">(done)</span>
                       </span>
