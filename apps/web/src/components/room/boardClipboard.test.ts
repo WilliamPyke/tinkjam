@@ -1,4 +1,4 @@
-import { GuestId, type RoomBoardNote } from "@t3tools/contracts";
+import { GuestId, ROOM_BOARD_NOTE_MAX_LENGTH, type RoomBoardNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -221,7 +221,7 @@ describe("the clipboard", () => {
         { text: "Kept", rect, id: "planted", guestId: "maya", editedBy: "maya", role: "owner" },
         { text: "Box", kind: "thread", rect },
         { text: "Why?", kind: "comment", rect },
-        { text: "x".repeat(281), rect },
+        { text: "x".repeat(ROOM_BOARD_NOTE_MAX_LENGTH + 1), rect },
         { text: "No address", kind: "link", rect },
         { text: "Bad address", kind: "link", url: "javascript:alert(1)", rect },
         { text: "Too long a page", kind: "artifact", page: "x".repeat(16_001), rect },
