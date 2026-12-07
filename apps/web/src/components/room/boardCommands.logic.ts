@@ -39,19 +39,32 @@ const KIND_NAMES: Readonly<Record<NonNullable<RoomBoardNote["kind"]>, string>> =
 };
 
 /** What kind of card a note is, as the command menu says it. */
-export const boardCardKindName = (note: Pick<RoomBoardNote, "kind" | "section">): string =>
-  note.section === true ? "Section" : note.kind === undefined ? "Note" : KIND_NAMES[note.kind];
+export const boardCardKindName = (
+  note: Pick<RoomBoardNote, "kind" | "section" | "image">,
+): string =>
+  note.section === true
+    ? "Section"
+    : note.kind === undefined
+      ? "Note"
+      : note.image !== undefined
+        ? "Image"
+        : KIND_NAMES[note.kind];
 
 const CARD_LABEL_LENGTH = 80;
 
 /** A card as a list names it: its first line of text, else its address, else its kind. */
-export function boardCardLabel(note: Pick<RoomBoardNote, "kind" | "section" | "text" | "url">) {
+export function boardCardLabel(
+  note: Pick<RoomBoardNote, "kind" | "section" | "text" | "url" | "image">,
+) {
   const line =
     note.text
       .split("\n")
       .map((part) => part.trim())
       .find((part) => part !== "") ?? "";
-  const label = line || note.url || `Untitled ${boardCardKindName(note).toLowerCase()}`;
+  const label =
+    line ||
+    (note.image === undefined ? note.url : "Image") ||
+    `Untitled ${boardCardKindName(note).toLowerCase()}`;
   return label.length > CARD_LABEL_LENGTH ? `${label.slice(0, CARD_LABEL_LENGTH - 1)}…` : label;
 }
 

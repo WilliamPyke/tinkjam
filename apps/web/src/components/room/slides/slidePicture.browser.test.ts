@@ -41,6 +41,16 @@ describe("prepareSlidePicture", () => {
     expect("image" in ready && ready.image.size).toBeLessThan(photo.size);
   });
 
+  it("keeps an image that can move as it is, at its own size, when asked to keep motion", async () => {
+    const large = await canvasImage(3000, 1500, "image/webp");
+    expect(await prepareSlidePicture(large, true)).toEqual({
+      image: large,
+      width: 3000,
+      height: 1500,
+    });
+    expect(await prepareSlidePicture(large)).toMatchObject({ width: SLIDE_PICTURE_MAX_SIDE });
+  });
+
   it("draws an SVG into a plain image, so its markup never reaches the board", async () => {
     const svg = new Blob(
       [

@@ -925,6 +925,28 @@ export const boardChangeOutgrowsOlderPageCap = (
   !board.notes.some((note) => note.id === change.noteId) &&
   board.notes.filter((note) => note.kind === "artifact").length >= ROOM_BOARD_LEGACY_MAX_ARTIFACTS;
 
+/** The longest side a new image card is drawn at, in board pixels; a smaller image keeps its own. */
+const BOARD_IMAGE_CARD_SIDE = 480;
+
+/**
+ * An image card's size for an image `image` pixels across, keeping its shape: `wanted` the size
+ * dragged to, whose width rules when `byWidth`, else a new card's, which a small image grows to
+ * so its shorter side is a card's least.
+ */
+export function boardImageCardSize(
+  image: { readonly w: number; readonly h: number },
+  wanted?: { readonly size: RoomBoardSize; readonly byWidth: boolean },
+): RoomBoardSize {
+  const ratio = image.w / image.h;
+  if (wanted === undefined) {
+    const fit = Math.min(1, BOARD_IMAGE_CARD_SIDE / Math.max(image.w, image.h));
+    const scale = Math.max(fit, ROOM_BOARD_MIN_CARD_SIZE / Math.min(image.w, image.h));
+    return clampBoardSize({ w: image.w * scale, h: image.h * scale });
+  }
+  const { w, h } = wanted.size;
+  return clampBoardSize(wanted.byWidth ? { w, h: w / ratio } : { w: h * ratio, h });
+}
+
 /** Which edge a resize moves on each axis: one axis for a side, both for a corner. */
 export interface BoardResizeEdges {
   readonly x?: "start" | "end";
@@ -1955,6 +1977,7 @@ export function boardChangeOf(
     y: value.y,
     ...(value.kind === undefined ? {} : { kind: value.kind }),
     ...(value.url === undefined ? {} : { url: value.url }),
+    ...(value.image === undefined ? {} : { image: value.image }),
     ...(value.pinnedTo === undefined ? {} : { pinnedTo: value.pinnedTo }),
     ...(value.quote === undefined ? {} : { quote: value.quote }),
     ...(value.mark === undefined ? {} : { mark: value.mark }),
@@ -2843,7 +2866,7 @@ export function boardPromptCard(
       case "task":
         return `Task from ${by}`;
       case "link":
-        return roomLinkLabel(note.url, by);
+        return roomLinkLabel(note.url, by, note.image !== undefined);
       case "comment":
         return `Comments from ${by}`;
       default:
@@ -3900,6 +3923,7 @@ export function boardDuplicates(
           ...(viewer === null ? {} : { guestId: viewer }),
           ...(note.kind === undefined ? {} : { kind: note.kind }),
           ...(note.url === undefined ? {} : { url: note.url }),
+          ...(note.image === undefined ? {} : { image: note.image }),
           ...(note.size === undefined ? {} : { size: note.size }),
           ...(note.color === undefined ? {} : { color: note.color }),
           ...(note.framed === true ? { framed: true as const } : {}),

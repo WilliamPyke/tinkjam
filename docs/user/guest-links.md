@@ -86,7 +86,11 @@ following**, ends it.
 Besides notes, add a **Task**, which anyone can tick off and assign to someone in the room, or a
 **Link**: type or paste an address, or paste one on the board or into an empty note. A link to a
 GitHub pull request, issue or file shows as its repository and number or path, and **Open**
-opens it in a new tab; Tinkjam does not load the page. To draw an arrow, drag the dot on a card's
+opens it in a new tab; Tinkjam does not load the page. Paste an image or GIF, or drop an image
+file, and it becomes an image card at its own shape; resizing keeps the shape. Only boards in the
+cloud keep images: a board that runs on someone's computer says so. An agent reading the board sees
+only that a card is an image and its size; the image's address reaches an agent only in a message
+someone sends with the card. To draw an arrow, drag the dot on a card's
 edge onto another card; click an arrow to delete it. Drag a card's bottom corners to resize it;
 everyone sees the new size. Press Escape while dragging, resizing or drawing an arrow to put
 everything back as it was; nothing is sent. As you drag or resize a card it snaps into line with

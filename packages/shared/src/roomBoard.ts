@@ -24,6 +24,7 @@ import {
   ROOM_BOX_REPLY_MAX_LENGTH,
   ROOM_COMMENT_AGENT_REPLY_MAX_LENGTH,
   ROOM_COMMENT_MAX_REACTIONS,
+  isRoomBoardPictureUrl,
   isRoomBoardUrl,
   isRoomSlidePage,
   roomArtifactMaxLength,
@@ -256,6 +257,14 @@ function putNote(
   ) {
     return Result.fail("A link card needs an http or https address, and only a link card has one.");
   }
+  if (
+    existing === undefined &&
+    change.image !== undefined &&
+    (kind !== "link" || change.url === undefined || !isRoomBoardPictureUrl(change.url))
+  ) {
+    return Result.fail("An image card needs the address of an image the board keeps.");
+  }
+  const image = existing === undefined ? change.image : existing.image;
   const assigns = change.assignee !== undefined && change.assignee !== null;
   const plans =
     change.status !== undefined ||
@@ -289,7 +298,10 @@ function putNote(
   const framedUrl = existing === undefined ? change.url : existing.url;
   if (
     change.framed === true &&
-    (kind !== "link" || framedUrl === undefined || !isRoomEmbedPersonFrameUrl(framedUrl))
+    (kind !== "link" ||
+      image !== undefined ||
+      framedUrl === undefined ||
+      !isRoomEmbedPersonFrameUrl(framedUrl))
   ) {
     return Result.fail("Only a link card with a public https address can show its page.");
   }
@@ -317,6 +329,7 @@ function putNote(
       ...(author === null ? {} : { guestId: author }),
       ...(kind === undefined ? {} : { kind }),
       ...(change.url === undefined ? {} : { url: change.url }),
+      ...(image === undefined ? {} : { image }),
       ...(change.pinnedTo === undefined ? {} : { pinnedTo: change.pinnedTo }),
       ...(change.pinnedTo === undefined || change.quote === undefined
         ? {}
@@ -2651,8 +2664,9 @@ export function roomPullRequestLabel(note: Pick<RoomBoardNote, "url" | "pullRequ
     : `Pull request #${ref.number} "${title}"`;
 }
 
-/** A link card as a card's label names it: "Figma link from Sam", or "Link from Sam". */
-export function roomLinkLabel(url: string | undefined, by: string): string {
+/** A link card as a card's label names it: "Figma link from Sam", "Link from Sam", "Image from Sam". */
+export function roomLinkLabel(url: string | undefined, by: string, image = false): string {
+  if (image) return `Image from ${by}`;
   const embed = url === undefined ? null : roomEmbedOf(url);
   return embed === null || embed.source === "web"
     ? `Link from ${by}`
@@ -2663,8 +2677,14 @@ export function roomLinkLabel(url: string | undefined, by: string): string {
  * What a prompt carries of a link card: its title (the one someone gave it, else the one read
  * from the address) and the address, which the agent opens with its own tools. Never the page.
  */
-export function roomLinkPromptText(note: Pick<RoomBoardNote, "text" | "url">): string {
-  const title = note.text.trim() || (note.url === undefined ? "" : roomEmbedOf(note.url)?.title);
+export function roomLinkPromptText(note: Pick<RoomBoardNote, "text" | "url" | "image">): string {
+  const title =
+    note.text.trim() ||
+    (note.image !== undefined
+      ? `An image, ${note.image.w} by ${note.image.h} pixels`
+      : note.url === undefined
+        ? ""
+        : roomEmbedOf(note.url)?.title);
   return [title, note.url].filter(Boolean).join("\n");
 }
 
@@ -2773,7 +2793,7 @@ export function roomBoardCardIdentity(
             : note.kind === "task"
               ? `Task from ${by}`
               : note.kind === "link"
-                ? roomLinkLabel(note.url, by)
+                ? roomLinkLabel(note.url, by, note.image !== undefined)
                 : note.kind === "comment"
                   ? `Comment thread from ${by}`
                   : note.pinnedTo === undefined

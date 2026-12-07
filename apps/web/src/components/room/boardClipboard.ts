@@ -26,6 +26,7 @@ import {
 } from "~/hooks/useLocalStorage";
 
 import { type BoardRect, isBoardCopyable } from "./roomBoard.logic";
+import { pictureFileOf } from "./slides/slidePicture";
 
 /**
  * One card of a copy: what makes it, where it was drawn, and an artifact's page as it is now.
@@ -38,6 +39,7 @@ interface BoardCopyCard {
   readonly slide?: true;
   readonly url?: string;
   readonly framed?: true;
+  readonly image?: RoomBoardNote["image"];
   readonly size?: RoomBoardNote["size"];
   readonly color?: RoomBoardNote["color"];
   readonly rect: BoardRect;
@@ -68,6 +70,7 @@ const cardOf = (note: RoomBoardNote, rect: BoardRect, page: string | undefined):
       kind: "link",
       ...(note.url === undefined ? {} : { url: note.url }),
       ...(note.framed === true ? { framed: true as const } : {}),
+      ...(note.image === undefined ? {} : { image: note.image }),
     };
   }
   if (note.kind === "artifact") {
@@ -227,6 +230,7 @@ export function boardPastePlan(
         ...(slide ? { slide: true as const } : {}),
         ...(card.url === undefined ? {} : { url: card.url }),
         ...(card.framed === true ? { framed: true as const } : {}),
+        ...(card.image === undefined ? {} : { image: card.image }),
         ...(card.size === undefined ? {} : { size: card.size }),
         ...(card.color === undefined ? {} : { color: card.color }),
       },
@@ -296,6 +300,7 @@ const ClipCard = Schema.Struct({
   slide: RoomBoardNote.fields.slide,
   url: RoomBoardNote.fields.url,
   framed: RoomBoardNote.fields.framed,
+  image: RoomBoardNote.fields.image,
   size: RoomBoardNote.fields.size,
   color: RoomBoardNote.fields.color,
   rect: Schema.Struct({ x: ClipPlace, y: ClipPlace, width: ClipLength, height: ClipLength }),
@@ -325,6 +330,7 @@ const cardRead = (card: typeof ClipCard.Type): BoardCopyCard => {
       kind: "link",
       ...(card.url === undefined ? {} : { url: card.url }),
       ...(card.framed === true ? { framed: true as const } : {}),
+      ...(card.image === undefined ? {} : { image: card.image }),
     };
   }
   if (card.kind === "artifact") {
@@ -459,6 +465,8 @@ export interface BoardPasteData {
   readonly custom: string;
   readonly html: string;
   readonly text: string;
+  /** An image file on the clipboard, such as a screenshot or a copied GIF. */
+  readonly image?: Blob | null;
 }
 
 /**
@@ -498,7 +506,18 @@ export const boardPasteDataOf = (data: DataTransfer): BoardPasteData => ({
   custom: data.getData(BOARD_CLIP_MIME),
   html: data.getData("text/html"),
   text: data.getData("text/plain"),
+  image: pictureFileOf(data),
 });
+
+/**
+ * The image a paste puts on the board, or null when it is text: a spreadsheet's copied cells come
+ * with a picture of them, and those are meant as their words. A lone address is the image's own.
+ */
+export function boardPastedImage(data: BoardPasteData): Blob | null {
+  if (data.image == null) return null;
+  const text = data.text.trim();
+  return text === "" || /^https?:\/\/\S+$/.test(text) ? data.image : null;
+}
 
 /** What the system clipboard holds, when the browser lets us read it; null when it does not. */
 export async function readBoardClipboard(): Promise<BoardPasteData | null> {
@@ -506,6 +525,7 @@ export async function readBoardClipboard(): Promise<BoardPasteData | null> {
     const items = await navigator.clipboard.read();
     let html = "";
     let text = "";
+    let image: Blob | null = null;
     for (const item of items) {
       if (item.types.includes("text/html") && html === "") {
         html = await (await item.getType("text/html")).text();
@@ -513,8 +533,10 @@ export async function readBoardClipboard(): Promise<BoardPasteData | null> {
       if (item.types.includes("text/plain") && text === "") {
         text = await (await item.getType("text/plain")).text();
       }
+      const type = item.types.find((one) => one.startsWith("image/"));
+      if (type !== undefined && image === null) image = await item.getType(type);
     }
-    return { custom: "", html, text };
+    return { custom: "", html, text, image };
   } catch {
     try {
       return { custom: "", html: "", text: await navigator.clipboard.readText() };

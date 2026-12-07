@@ -11,6 +11,7 @@ import {
   boardCopyOfSelection,
   boardPastePlan,
   boardPasteSaid,
+  boardPastedImage,
   rememberBoardCopy,
 } from "./boardClipboard";
 import { boardBounds, boardPointedSpot } from "./roomBoard.logic";
@@ -64,6 +65,8 @@ const copyOf = (selected: ReadonlyArray<string>) =>
     rectOf,
     pageOf: (note) => (note.id === "p" ? slide("Intro") : undefined),
   });
+const PICTURE =
+  "https://boards.tinkjam.com/api/boards/pictures/share-one-0000/AAAAAAAAAAAAAAAAAAAAAA";
 let next = 0;
 const newId = () => `new-${(next += 1)}`;
 
@@ -229,6 +232,8 @@ describe("the clipboard", () => {
         { text: "Far", rect: { ...rect, x: 1e9 } },
         { text: "Section", section: true, kind: "task", rect },
         { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
+        { text: "", kind: "link", url: PICTURE, image: { w: 640, h: 480 }, rect },
+        { text: "Bad image", kind: "link", url: PICTURE, image: { w: 0, h: 480 }, rect },
       ],
       lines: [
         { from: 0, to: 7, shape: "elbow", id: "planted-line", guestId: "maya" },
@@ -245,6 +250,7 @@ describe("the clipboard", () => {
         // sandboxed frame. Not a slide, it is no slide.
         { text: "Page", kind: "artifact", page, rect },
         { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
+        { text: "", kind: "link", url: PICTURE, image: { w: 640, h: 480 }, rect },
       ],
       lines: [{ from: 0, to: 1, shape: "elbow" }],
     });
@@ -261,6 +267,15 @@ describe("the clipboard", () => {
     { name: "no card", raw: JSON.stringify({ tinkjam: 1, kind: "board", cards: [{ text: 1 }] }) },
   ])("reads nothing from a marker that is $name", ({ raw }) => {
     expect(boardClipRead(raw)).toBeNull();
+  });
+
+  it("pastes an image as one, unless it came with words, as a spreadsheet's cells do", () => {
+    const image = new Blob(["GIF89a"], { type: "image/gif" });
+    const data = { custom: "", html: "<img src=x>", text: "", image };
+    expect(boardPastedImage(data)).toBe(image);
+    expect(boardPastedImage({ ...data, text: " https://x.dev/cat.gif\n" })).toBe(image);
+    expect(boardPastedImage({ ...data, text: "Q1\t120\nQ2\t140" })).toBeNull();
+    expect(boardPastedImage({ ...data, image: null })).toBeNull();
   });
 
   it("pastes this browser's copy when the clipboard holds its text, whatever the line endings", () => {
