@@ -16,9 +16,9 @@
 @font-face {
   font-family: "Geist fallback";
   src: local("Arial"), local("ArialMT");
-  size-adjust: 104%;
-  ascent-override: 96.6%;
-  descent-override: 21.2%;
+  size-adjust: 101.6%;
+  ascent-override: 99%;
+  descent-override: 29%;
   line-gap-override: 0%;
 }
 
@@ -2098,7 +2098,7 @@ a {
     gap: 12px;
   }
   .panel {
-    min-height: 360px;
+    min-height: 320px;
     padding: 32px;
   }
   .panel p {
