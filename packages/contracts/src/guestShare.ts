@@ -261,7 +261,7 @@ const RoomBoardNoteText = Schema.String.check(
     expected: "text without control characters or half an emoji",
   }),
 );
-export const ROOM_BOARD_MAX_NOTES = 50;
+export const ROOM_BOARD_MAX_NOTES = 100;
 /** How far from the board's origin a card or note can sit, in board pixels. */
 export const ROOM_BOARD_MAX_COORDINATE = 100_000;
 

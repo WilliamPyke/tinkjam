@@ -1121,8 +1121,8 @@ export function cursorsEventFor(live: RoomLive, reader: GuestId, now: number): R
 export const ROOM_CHUNK_CHARS = 32_000;
 /** As many keys as one storage call takes. */
 export const ROOM_STORAGE_BATCH = 128;
-/** Pieces a room may take: three calls' worth, the count among them, written as one. */
-export const ROOM_MAX_CHUNKS = 3 * ROOM_STORAGE_BATCH - 1;
+/** Pieces a room may take: five calls' worth, the count among them, written as one. */
+export const ROOM_MAX_CHUNKS = 5 * ROOM_STORAGE_BATCH - 1;
 
 /** `items` in runs one storage call takes. */
 export const storageBatches = <T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> =>

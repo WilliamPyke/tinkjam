@@ -141,7 +141,7 @@ whole paste, duplicate or cut.
 - Agent boxes, code and pull request windows (live views of someone's computer), and comment
   threads and comments on replies (conversations) are not copied, and the board says what it left
   out. A cut leaves cards that are someone else's, and pages Undo could not bring back.
-- A board takes 50 cards, 24 pages and 200 slides. When a paste does not all fit, the board says
+- A board takes 100 cards, 24 pages and 200 slides. When a paste does not all fit, the board says
   how many came in and why the rest did not. A very large copy, such as most of a board's pages,
   pastes only in the browser it was copied in.
 - Pasting text copied anywhere else makes a note of it, and pasting a link makes a link card.
@@ -914,7 +914,7 @@ The board belongs to the room. Guests open the same one with **Board** in the th
 everyone sees a card land where it was dropped and a note once its author clicks away from it.
 Anyone in the room can move, resize, connect and edit any card, and tick or assign any task; each
 card names who added it. Only that person and the owner can delete a card, a comment included, or
-rename an agent box. A board holds up to 50 notes, tasks, links, comments, comment threads,
+rename an agent box. A board holds up to 100 notes, tasks, links, comments, comment threads,
 artifacts and agent boxes of 800 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
 prompts, and then only that person's own agent, or the owner's once the owner sends a guest's
 message.

@@ -839,7 +839,7 @@ describe("a cloud board's storage", () => {
       }
       expect(roomOfChunks(chunks)).toEqual(room);
       // Agent turns at their most, deleted slides kept included, still fit what one room stores,
-      // with room to spare (346 of 383 pieces with the most characters, 140 with the most bytes).
+      // with room to spare (529 of 639 pieces with the most characters, 284 with the most bytes).
       const withTurns: CloudRoom = { ...room, board: { ...room.board!, agentTurns } };
       const turnChunks = roomChunks(withTurns);
       expect(turnChunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.92);
@@ -863,7 +863,7 @@ describe("a cloud board's storage", () => {
   it("reads and writes the pieces in runs one storage call takes", () => {
     const keys = Array.from({ length: ROOM_MAX_CHUNKS + 1 }, (_, index) => index);
     const batches = storageBatches(keys);
-    expect(batches.map((batch) => batch.length)).toEqual([128, 128, 128]);
+    expect(batches.map((batch) => batch.length)).toEqual([128, 128, 128, 128, 128]);
     expect(batches.flat()).toEqual(keys);
   });
 });

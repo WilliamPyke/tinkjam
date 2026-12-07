@@ -128,7 +128,7 @@ describe("pasting a copy", () => {
       landed: ["Plan", "", "First"],
       said: {
         title: "Pasted 3 of 4",
-        description: "1 did not fit. The board holds 50 cards at most.",
+        description: "1 did not fit. The board holds 100 cards at most.",
       },
     },
     {
