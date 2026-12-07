@@ -864,6 +864,40 @@ describe("an agent deleting slides and undoing its own work", () => {
     }),
   );
 
+  it.effect("takes a task it ticks off its own box's lines, and undo puts them back", () =>
+    Effect.gen(function* () {
+      const tasks: ReadonlyArray<RoomBoardNote> = [
+        ...NOTES,
+        { id: "t1", text: "Ship", x: 100, y: 5_000, kind: "task" },
+        { id: "t2", text: "Wait", x: 400, y: 5_000, kind: "task" },
+      ];
+      const lines: ReadonlyArray<RoomBoardEdge> = [
+        ...EDGES,
+        { id: "t1>me", from: "note:t1", to: "note:box:me", sentAt: AT },
+        { id: "t1>sam", from: "note:t1", to: "note:box:sam", guestId: sam },
+        { id: "t2>me", from: "note:t2", to: "note:box:me" },
+      ];
+      const { target, ops } = agentOn(tasks, lines);
+      const ids = () => target.board.edges?.map((edge) => edge.id);
+      const ticked = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [
+          { id: "t1", done: true },
+          { id: "t2", status: "doing" },
+        ],
+      });
+      expect(ticked).toEqual({ done: ["t1", "t2"], refused: [] });
+      // Sam's line is Sam's to take away; a task still open keeps its own.
+      expect(ids()).toEqual(["e1", "e2", "t1>sam", "t2>me"]);
+      yield* roomBoardAgentUndo(target, ops, {});
+      expect(noteOf(target, "t1")?.done).toBeUndefined();
+      expect(target.board.edges?.find((edge) => edge.id === "t1>me")).toEqual({
+        id: "t1>me",
+        from: "note:t1",
+        to: "note:box:me",
+      });
+    }),
+  );
+
   it.effect("never puts back a line that would now give a card to another person's agent", () =>
     Effect.gen(function* () {
       const { target, ops, person } = agentOn(DELETABLE, LINED);

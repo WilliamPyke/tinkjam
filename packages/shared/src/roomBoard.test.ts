@@ -59,6 +59,7 @@ import {
   roomBoxRequestOf,
   roomCommentAnswer,
   roomCommentRequestOf,
+  roomLinesOfDoneTasks,
   roomMarkPromptText,
   roomMarkWhere,
   roomSectionCarried,
@@ -1779,6 +1780,57 @@ describe("roomBoardWithCardsSent", () => {
       sentIds(roomBoardWithCardsSent(board, ROOM_BOARD_ROOM_BOX, undefined, ["note:a"], at)),
     ).toEqual(["a>thread"]);
     expect(roomBoardWithCardsSent(board, "box", undefined, ["note:nope"], at)).toBe(board);
+  });
+
+  it("names the lines into a thread box that go once a task is done", () => {
+    const plan: RoomBoard = {
+      positions: {},
+      notes: [
+        note("tray", { section: true, size: { w: 640, h: 420 } }),
+        note("t1", { x: 20, y: 60, kind: "task" }),
+        note("t2", { x: 240, y: 60, kind: "task", done: true }),
+        note("mixed", { x: 0, y: 1000, section: true, size: { w: 640, h: 420 } }),
+        note("t3", { x: 20, y: 1060, kind: "task" }),
+        note("words", { x: 240, y: 1060 }),
+        note("loose", { x: 2000, kind: "task" }),
+        note("box", { kind: "thread", x: 900 }),
+      ],
+      edges: [
+        { id: "tray>box", from: "note:tray", to: "note:box" },
+        { id: "mixed>box", from: "note:mixed", to: "note:box" },
+        { id: "t1>box", from: "note:t1", to: "note:box", pinned: true },
+        { id: "t1>thread", from: "note:t1", to: "card:thread" },
+        { id: "t1>words", from: "note:t1", to: "note:words" },
+        { id: "box>t1", from: "note:box", to: "note:t1" },
+        { id: "loose>box", from: "note:loose", to: "note:box" },
+      ],
+    };
+    const ids = (taskIds: ReadonlyArray<string>) =>
+      roomLinesOfDoneTasks(plan, taskIds).map((edge) => edge.id);
+    // Its own lines into a box, and its section's once that holds only done tasks.
+    expect(ids(["t1"])).toEqual(["tray>box", "t1>box", "t1>thread"]);
+    // A section with another card in it, or an open task, keeps its line.
+    expect(ids(["t3"])).toEqual([]);
+    const open = {
+      ...plan,
+      notes: plan.notes.map((card) => {
+        if (card.id !== "t2") return card;
+        const { done: _done, ...rest } = card;
+        return rest;
+      }),
+    };
+    expect(roomLinesOfDoneTasks(open, ["t1"]).map((edge) => edge.id)).toEqual([
+      "t1>box",
+      "t1>thread",
+    ]);
+    // Tasks done together count together; a card that is no task has no lines to lose.
+    expect(roomLinesOfDoneTasks(open, ["t1", "t2", "loose"]).map((edge) => edge.id)).toEqual([
+      "tray>box",
+      "t1>box",
+      "t1>thread",
+      "loose>box",
+    ]);
+    expect(ids(["words", "nope"])).toEqual([]);
   });
 
   it("marks each card a section's line carried, for this box, keeping only cards still in it", () => {

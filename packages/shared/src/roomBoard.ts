@@ -2645,6 +2645,29 @@ export function roomBoxesReachedFrom(board: RoomBoard, ref: string): ReadonlySet
 }
 
 /**
+ * The lines that go once these tasks are done: each one's own line into a thread box, and a
+ * section's when every card in the section is then a done task. A section holding an open task or
+ * any other card keeps its line. Taking a line away only ever gives an agent less.
+ */
+export function roomLinesOfDoneTasks(
+  board: RoomBoard,
+  taskIds: ReadonlyArray<string>,
+): ReadonlyArray<RoomBoardEdge> {
+  const ticked = board.notes.filter((note) => note.kind === "task" && taskIds.includes(note.id));
+  if (ticked.length === 0) return [];
+  const done = (note: RoomBoardNote) =>
+    note.kind === "task" && (note.done === true || ticked.includes(note));
+  const finished = board.notes.filter((section) => {
+    const cards = roomSectionCards(board, section);
+    return cards.some((card) => ticked.includes(card)) && cards.every(done);
+  });
+  const from = new Set([...ticked, ...finished].map((note) => roomBoardNoteRef(note.id)));
+  return (board.edges ?? []).filter(
+    (edge) => from.has(edge.from) && roomBoxIdOfRef(board, edge.to) !== undefined,
+  );
+}
+
+/**
  * Whether a line carries its card to an agent not `person`'s (null for the owner). Only a box's
  * own person pins a line into it or has it carry a card again.
  */
