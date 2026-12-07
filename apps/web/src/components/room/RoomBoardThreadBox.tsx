@@ -14,7 +14,15 @@ import {
 } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { roomBoxExcerpt } from "@t3tools/shared/roomBoard";
-import { AppWindowIcon, MessagesSquareIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  MessagesSquareIcon,
+  PlayIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
 import {
   createContext,
   type PointerEvent,
@@ -36,7 +44,7 @@ import { toastManager } from "../ui/toast";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
 import { BoardProgressLine, SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
-import { BOARD_CARD_TOUCH_CLASS, BoardChip } from "./BoardChrome";
+import { BOARD_CARD_TOUCH_CLASS } from "./BoardChrome";
 import type { BoardAgentOutcome } from "./boardAgents.logic";
 import {
   type BoardPeople,
@@ -117,7 +125,7 @@ function BoxReply({
       {source ? (
         <pre
           data-board-scroll
-          className="max-h-40 overflow-auto rounded-md bg-foreground/4 px-2 py-1 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="max-h-40 overflow-auto rounded-md bg-board-sunken px-2 py-1 font-mono text-2xs whitespace-pre-wrap ring-1 ring-board-hairline ring-inset [overflow-wrap:anywhere]"
         >
           {reply}
         </pre>
@@ -161,7 +169,7 @@ export function BoxTurns({
             {boardPersonName(people, turn.askedBy ?? turn.guestId)}
             {turn.model === undefined ? "" : ` · ${turn.model}`}
           </span>
-          <p className="line-clamp-2 border-s-2 border-primary/40 ps-2 [overflow-wrap:anywhere]">
+          <p className="line-clamp-2 border-s border-board-ring-strong ps-2 [overflow-wrap:anywhere]">
             {turn.prompt}
           </p>
           {turn.cards === undefined || turn.cards.length === 0 ? null : (
@@ -176,7 +184,7 @@ export function BoxTurns({
             />
           )}
           {setAside?.has(`${turn.guestId ?? ""}\n${turn.id}`) === true ? (
-            <p className="text-2xs text-warning-foreground">{SLIDE_REPLY_SET_ASIDE}</p>
+            <p className="text-2xs text-muted-foreground">{SLIDE_REPLY_SET_ASIDE}</p>
           ) : null}
         </li>
       ))}
@@ -188,10 +196,10 @@ export function BoxTurns({
           </span>
           <p
             className={cn(
-              "line-clamp-2 border-s-2 ps-2 [overflow-wrap:anywhere]",
+              "line-clamp-2 border-s ps-2 [overflow-wrap:anywhere]",
               run.phase === "queued"
-                ? "border-foreground/20 text-muted-foreground"
-                : "border-primary/40",
+                ? "border-board-hairline text-muted-foreground"
+                : "border-primary/60",
             )}
           >
             {run.prompt}
@@ -255,9 +263,9 @@ export function BoxBoardWork({
 }
 
 /**
- * A box's edge while its agent runs: the accent while it works, the warning tone while it waits on
- * someone's approval. Only what the run reports; a box at rest keeps its plain edge. Reads one word
- * from the live store, so a run's tick renders nothing here until its state changes.
+ * A box's edge while its agent runs: a cobalt line along the top while it works, a yellow ring
+ * while it waits on someone's approval. Only what the run reports; a box at rest keeps its plain
+ * edge. Reads one word from the live store, so a run's tick renders nothing until its state changes.
  */
 export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
   const store = use(RoomLiveContext);
@@ -271,10 +279,10 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
       aria-hidden
       data-box-state={state}
       className={cn(
-        "pointer-events-none absolute -inset-px z-0 rounded-[inherit] border",
+        "pointer-events-none absolute -inset-px z-0 rounded-[inherit]",
         state === "working"
-          ? "border-primary ring-3 ring-primary/15"
-          : "border-warning ring-3 ring-warning/20",
+          ? "bg-linear-to-r from-primary via-primary/70 to-primary/10 [mask:linear-gradient(#000,#000)_top/100%_2px_no-repeat]"
+          : "border border-board-wait ring-3 ring-board-wait-soft",
       )}
     />
   );
@@ -309,11 +317,24 @@ export function BoxProgress({
     if (fallback != null) return fallback;
     if (ended === undefined || ended === "ended") return null;
     return (
-      <div role="status" className="flex items-center">
-        <BoardChip tone={ended === "failed" ? "error" : ended === "done" ? "success" : "neutral"}>
-          {ended === "failed" ? "Failed" : ended === "done" ? "Done" : "Stopped"}
-        </BoardChip>
-      </div>
+      <p
+        role="status"
+        className={cn(
+          "flex items-center gap-1.5 text-xs font-medium",
+          ended === "failed"
+            ? "text-board-danger"
+            : ended === "done"
+              ? "text-foreground"
+              : "text-muted-foreground",
+        )}
+      >
+        {ended === "failed" ? (
+          <CircleAlertIcon aria-hidden className="size-3.5" />
+        ) : ended === "done" ? (
+          <CircleCheckIcon aria-hidden className="size-3.5 text-board-ok" />
+        ) : null}
+        {ended === "failed" ? "Failed" : ended === "done" ? "Done" : "Stopped"}
+      </p>
     );
   }
   const queued = progress.phase === "queued";
@@ -329,11 +350,18 @@ export function BoxProgress({
   return (
     <div role="status" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1">
-        <BoardChip
-          tone={progress.phase === "approval" ? "warning" : paused ? "neutral" : "primary"}
+        <span
+          className={cn(
+            "me-auto flex min-w-0 items-center gap-1 truncate text-xs font-medium",
+            progress.phase === "approval"
+              ? "text-board-wait-text"
+              : paused
+                ? "text-muted-foreground"
+                : "text-foreground",
+          )}
         >
           <BoardProgressLine progress={progress} />
-        </BoardChip>
+        </span>
         {paused && onResume !== undefined ? <BoxResumeButton onResume={onResume} /> : null}
         {onStop === undefined ? null : <BoxStopButton onStop={onStop} queued={queued} />}
       </div>
@@ -344,7 +372,7 @@ export function BoxProgress({
         <p
           aria-hidden={preview === "" ? true : undefined}
           className={cn(
-            "line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-foreground/4 px-2 py-1 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]",
+            "line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-board-sunken px-2 py-1 text-xs text-muted-foreground whitespace-pre-wrap ring-1 ring-board-hairline ring-inset [overflow-wrap:anywhere]",
             paused && "text-muted-foreground",
           )}
         >
@@ -462,7 +490,12 @@ export function BoxRequests({
         return (
           <li
             key={message.id}
-            className="flex flex-col gap-1 rounded-md border border-dashed border-foreground/20 px-2 py-1.5 text-xs"
+            className={cn(
+              "flex flex-col gap-1 rounded-md px-2 py-1.5 text-xs",
+              onResolve === undefined
+                ? "border border-board-hairline"
+                : "border-s-2 border-primary bg-board-sunken ring-1 ring-board-hairline ring-inset",
+            )}
           >
             <span className="text-2xs font-medium text-muted-foreground">
               {who === "You" ? "You asked" : `${who} asked`}
@@ -553,7 +586,7 @@ export function BoxApproval({
       if (requests == null) return open;
       // The agent waits on something only its conversation can answer, such as a link it asks for.
       return (
-        <div className="flex flex-wrap items-center gap-1 text-2xs text-warning-foreground">
+        <div className="flex flex-wrap items-center gap-1 text-2xs text-board-wait-text">
           <span>Open the conversation to answer it.</span>
           {open}
         </div>
@@ -563,10 +596,10 @@ export function BoxApproval({
       <div
         role="group"
         aria-label="Question"
-        className="flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-xs"
+        className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
         onPointerDown={stopPointer}
       >
-        <p className="text-2xs font-medium text-warning-foreground">Your agent asks</p>
+        <p className="text-2xs font-semibold text-board-wait-text">Waiting for your answer</p>
         <p
           className={cn(
             "whitespace-pre-wrap [overflow-wrap:anywhere]",
@@ -594,9 +627,10 @@ export function BoxApproval({
     <div
       role="group"
       aria-label="Approval"
-      className="flex flex-col gap-1.5 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-xs"
+      className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
       onPointerDown={stopPointer}
     >
+      <p className="text-2xs font-semibold text-board-wait-text">Waiting for you to approve</p>
       <p
         className={cn(
           "font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]",
@@ -606,7 +640,7 @@ export function BoxApproval({
         {approval.detail || APPROVAL_FALLBACK[approval.requestKind]}
       </p>
       {approval.responseCapability === "live" ? null : (
-        <p className="text-2xs text-warning-foreground">
+        <p className="text-2xs text-board-wait-text">
           The agent stopped. Open the conversation to go on.
         </p>
       )}
@@ -635,7 +669,7 @@ export function BoxApproval({
         {open}
       </div>
       {error === null ? null : (
-        <p role="alert" className="text-2xs text-error-foreground">
+        <p role="alert" className="text-2xs text-board-danger">
           {error}
         </p>
       )}

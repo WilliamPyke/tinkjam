@@ -62,7 +62,7 @@ export function SlideAgentWaitingMark({ boxIds }: { readonly boxIds: ReadonlyArr
     <span
       role="img"
       aria-label="needs you"
-      className="ms-1 inline-block size-1.5 rounded-full bg-warning align-middle"
+      className="ms-1 inline-block size-1.5 rounded-full bg-board-wait align-middle"
     />
   ) : null;
 }
@@ -243,7 +243,7 @@ export function SlideAgentTab({
           Your agent sees what you picked as it is now. Its reply replaces it for everyone.
         </p>
         {asking.failed ? (
-          <p role="alert" className="text-2xs text-error-foreground">
+          <p role="alert" className="text-2xs text-board-danger">
             Could not send it. Nothing was added to the board. Try again.
           </p>
         ) : null}

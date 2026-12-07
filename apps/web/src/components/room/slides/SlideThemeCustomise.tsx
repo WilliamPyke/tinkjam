@@ -144,7 +144,7 @@ export function SlideThemeCustomise({
       {warnings.length === 0 ? null : (
         <ul role="status" className="flex flex-col gap-1" data-slide-contrast>
           {warnings.map((warning) => (
-            <li key={warning} className="flex gap-1.5 text-xs text-warning-foreground">
+            <li key={warning} className="flex gap-1.5 text-xs font-medium text-foreground">
               <CircleAlertIcon className="mt-px size-3.5 shrink-0" />
               {warning}
             </li>

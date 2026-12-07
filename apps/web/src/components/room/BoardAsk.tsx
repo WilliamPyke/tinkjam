@@ -216,12 +216,12 @@ export function BoardAskPopover({
           </div>
           {note === null ? null : <p className="text-2xs text-muted-foreground">{note}</p>}
           {refusal === null ? null : (
-            <p role="alert" className="text-2xs text-error-foreground">
+            <p role="alert" className="text-2xs text-board-danger">
               {refusal}
             </p>
           )}
           {failed ? (
-            <p role="alert" className="text-2xs text-error-foreground">
+            <p role="alert" className="text-2xs text-board-danger">
               Could not send it. Nothing was added to the board. Try again.
             </p>
           ) : null}

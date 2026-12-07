@@ -25,9 +25,9 @@ const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
 /** A pull request's state on the board: its branch icon and word, in the theme's state tones. */
 const BOARD_PULL_REQUEST_STATE = {
-  open: { label: "Open", text: "text-success-foreground", Icon: PullRequestGlyph.pullRequest },
+  open: { label: "Open", text: "text-board-ok", Icon: PullRequestGlyph.pullRequest },
   draft: { label: "Draft", text: "text-muted-foreground", Icon: PullRequestGlyph.draft },
-  closed: { label: "Closed", text: "text-error-foreground", Icon: PullRequestGlyph.closed },
+  closed: { label: "Closed", text: "text-board-danger", Icon: PullRequestGlyph.closed },
   merged: { label: "Merged", text: "text-paint-purple-deep", Icon: PullRequestGlyph.merged },
 } as const satisfies Record<RoomPullRequest["state"], unknown>;
 
@@ -119,8 +119,8 @@ export function RoomPullRequestWindow({
               <span className="shrink-0">
                 {shown.changedFiles} {shown.changedFiles === 1 ? "file" : "files"}
               </span>
-              <span className="shrink-0 text-success-foreground">+{shown.additions}</span>
-              <span className="shrink-0 text-error-foreground">−{shown.deletions}</span>
+              <span className="shrink-0 text-board-ok">+{shown.additions}</span>
+              <span className="shrink-0 text-board-danger">−{shown.deletions}</span>
             </p>
             {read?.problem === undefined ? null : (
               <p className="text-muted-foreground">{PROBLEMS[read.problem]}</p>

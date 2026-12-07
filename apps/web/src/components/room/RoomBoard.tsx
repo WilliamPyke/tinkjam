@@ -385,7 +385,7 @@ import {
   useAgentsAtWork,
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
-import { AgentFace } from "./BoardFaces";
+import { AgentFace, PersonFace } from "./BoardFaces";
 import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
@@ -738,10 +738,11 @@ const BOARD_CODE_WINDOW_HINT =
  */
 type EdgeRole = "plain" | "context" | "sent" | "pinned" | "artifact";
 type EdgeStroke = EdgeRole | "selected";
-// The accent carries context; dashed and muted, it was sent already. A line that rewrites an
-// artifact takes its agent's person colour, drawn per line (see `lineColor`).
+// Thin graphite lines with an open arrowhead. The accent carries context; dashed and muted, it
+// was sent already. A line that rewrites an artifact takes its agent's person colour, drawn per
+// line (see `lineColor`).
 const EDGE_STROKE_COLORS: Readonly<Record<EdgeStroke, string>> = {
-  plain: "color-mix(in srgb, var(--color-muted-foreground) 70%, transparent)",
+  plain: "color-mix(in srgb, var(--color-muted-foreground) 62%, transparent)",
   context: "var(--color-primary)",
   sent: "var(--color-muted-foreground)",
   pinned: "var(--color-primary)",
@@ -749,12 +750,12 @@ const EDGE_STROKE_COLORS: Readonly<Record<EdgeStroke, string>> = {
   selected: "var(--color-primary)",
 };
 const EDGE_STROKE_WIDTHS: Readonly<Record<EdgeStroke, number>> = {
-  plain: 2.5,
-  context: 2.5,
-  sent: 2.5,
-  pinned: 3.5,
-  artifact: 2.5,
-  selected: 3.5,
+  plain: 1.5,
+  context: 1.5,
+  sent: 1.5,
+  pinned: 2.5,
+  artifact: 1.5,
+  selected: 2,
 };
 const EDGE_STROKES = Object.entries(EDGE_STROKE_COLORS);
 
@@ -858,15 +859,31 @@ const BOARD_TOUCH_COLUMN_OR_ROW = cn(
   `@max-xl/board:${BOARD_TOUCH_ROW}`,
 );
 
+/** The key that picks a tool, in its corner. A touch screen has no keys, so it shows none. */
+const ToolKey = ({ children }: { readonly children: string }) => (
+  <kbd
+    aria-hidden
+    className="pointer-events-none absolute end-0.5 bottom-0 font-mono text-3xs leading-3 font-normal opacity-55 pointer-coarse:hidden"
+  >
+    {children}
+  </kbd>
+);
+
 /** A tool on the board's rail: an icon, named on hover and to screen readers. */
 function BoardTool({
   label,
   hint,
+  shortcut,
   children,
   className,
   variant = "ghost-strong",
   ...props
-}: ComponentProps<typeof Button> & { readonly label: string; readonly hint?: string }) {
+}: ComponentProps<typeof Button> & {
+  readonly label: string;
+  readonly hint?: string;
+  /** The single key that picks it, shown in its corner. */
+  readonly shortcut?: string;
+}) {
   const buttonVariant = variant === "ghost" ? "ghost-strong" : variant;
   return (
     <Tooltip>
@@ -884,6 +901,7 @@ function BoardTool({
         }
       >
         {children}
+        {shortcut === undefined ? null : <ToolKey>{shortcut}</ToolKey>}
       </TooltipTrigger>
       <TooltipPopup side={useToolsAlongBottom() ? "top" : "right"}>{hint ?? label}</TooltipPopup>
     </Tooltip>
@@ -911,7 +929,7 @@ function BoardToolHint({
         !alongBottom && "@xl/board:bottom-5",
       )}
     >
-      <span className="flex items-center gap-1 rounded-full border border-board-hairline bg-card py-1 ps-3.5 pe-1 text-center text-xs text-muted-foreground shadow-board">
+      <span className="flex items-center gap-1 rounded-lg border border-board-hairline bg-card py-1 ps-3 pe-1 text-center text-xs text-muted-foreground shadow-board">
         <span className="py-0.5 pe-2">
           {children}
           {touch ? null : " Esc to stop."}
@@ -7225,7 +7243,7 @@ export function RoomBoard({
           </>,
           hasProgress ? undefined : needsApproval ? (
             <div className="flex flex-wrap items-center gap-2">
-              <p role="status" className="min-w-0 flex-1 text-xs font-medium text-warning">
+              <p role="status" className="min-w-0 flex-1 text-xs font-medium text-board-wait-text">
                 {viewer === null ? "Waiting for your approval" : "Waiting for the owner's approval"}
               </p>
               <Button size="xs" onPointerDown={stopPointer} onClick={onOpenThread}>
@@ -7628,7 +7646,7 @@ export function RoomBoard({
             data-board-chrome="top"
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
-              "relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-4 @3xl/board:pr-4 @3xl/board:pl-5",
+              "relative z-30 flex h-12 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-3 @3xl/board:pr-3.5 @3xl/board:pl-4",
               "@max-xl/board:h-auto @max-xl/board:flex-wrap @max-xl/board:gap-x-2 @max-xl/board:gap-y-2 @max-xl/board:py-2 @max-xl/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
@@ -7639,7 +7657,7 @@ export function RoomBoard({
                 <ToolLabel>{backLabel}</ToolLabel>
               </Button>
               <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
-              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-md font-semibold text-foreground">
+              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-sm font-semibold text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -7787,7 +7805,7 @@ export function RoomBoard({
             className={cn(
               // A rail down the board's left, centred between the header and the zoom corner. A
               // narrow board lays it along the bottom instead, as a phone's thumb expects.
-              "pointer-events-none absolute top-[4.375rem] bottom-[8.75rem] left-3.5 z-30 flex items-center",
+              "pointer-events-none absolute top-[3.875rem] bottom-[8.75rem] left-3.5 z-30 flex items-center",
               "@max-xl/board:inset-x-3 @max-xl/board:top-auto @max-xl/board:bottom-3 @max-xl/board:justify-center",
               toolsAlongBottom && "inset-x-3 top-auto bottom-3 justify-center",
               planShown && "invisible",
@@ -7796,7 +7814,7 @@ export function RoomBoard({
             {/* Tighter on the narrowest phones, so the last tool stays inside it. */}
             <BoardFloat
               className={cn(
-                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto rounded-2xl p-1.5 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
+                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto rounded-xl p-1 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
                 toolsAlongBottom || linkDraft !== null
                   ? BOARD_TOUCH_ROW
                   : BOARD_TOUCH_COLUMN_OR_ROW,
@@ -7809,6 +7827,7 @@ export function RoomBoard({
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Note"
+                      shortcut="N"
                       hint="Sticky note: click the board to place it"
                       variant={armedTool === "note" ? "default" : "ghost"}
                       aria-pressed={armedTool === "note"}
@@ -7818,7 +7837,7 @@ export function RoomBoard({
                       <span
                         aria-hidden
                         className={cn(
-                          "size-4 rounded-sm ring-1 ring-foreground/15",
+                          "size-4 rounded-xs ring-1 ring-board-ring-strong",
                           paintSwatchClassName(noteColor ?? undefined),
                         )}
                       />
@@ -7827,6 +7846,7 @@ export function RoomBoard({
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Task"
+                      shortcut="T"
                       hint="Task: a to-do anyone can tick off or assign"
                       variant={armedTool === "task" ? "default" : "ghost"}
                       aria-pressed={armedTool === "task"}
@@ -7841,6 +7861,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAdd}>
                         <BoardTool
                           label="Section"
+                          shortcut="S"
                           hint="Section: a titled area that groups cards"
                           variant={armedTool === "section" ? "default" : "ghost"}
                           aria-pressed={armedTool === "section"}
@@ -8008,6 +8029,7 @@ export function RoomBoard({
                   <WhyNot reason={cannotAddLine}>
                     <BoardTool
                       label="Line"
+                      shortcut="L"
                       hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
                       variant={lineTool ? "default" : "ghost"}
                       aria-pressed={lineTool}
@@ -8209,7 +8231,7 @@ export function RoomBoard({
             <BoardFloat
               data-board-chrome="bottom"
               className={cn(
-                "h-9 gap-0.5 rounded-full px-1 pointer-coarse:[&_button]:w-10",
+                "h-8 gap-0.5 rounded-lg px-1 pointer-coarse:[&_button]:w-10",
                 BOARD_TOUCH_ROW,
               )}
             >
@@ -8222,7 +8244,7 @@ export function RoomBoard({
               >
                 <MinusIcon />
               </Button>
-              <span className="w-10 text-center text-xs font-semibold text-foreground tabular-nums">
+              <span className="w-10 text-center font-mono text-2xs font-medium text-foreground tabular-nums">
                 <span className="sr-only">Zoom </span>
                 <span>{Math.round(view.zoom * 100)}%</span>
               </span>
@@ -8780,11 +8802,18 @@ export function RoomBoard({
                         viewBox="0 0 10 10"
                         refX="9"
                         refY="5"
-                        markerWidth="4.5"
-                        markerHeight="4.5"
+                        markerWidth="6"
+                        markerHeight="6"
                         orient="auto"
                       >
-                        <path d="M0 0 L10 5 L0 10 z" fill={color} />
+                        <path
+                          d="M2 1.5 L9 5 L2 8.5"
+                          fill="none"
+                          stroke={color}
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
                       </marker>
                     ))}
                     {BOARD_PERSON_COLORS.map((color, index) => (
@@ -8794,11 +8823,18 @@ export function RoomBoard({
                         viewBox="0 0 10 10"
                         refX="9"
                         refY="5"
-                        markerWidth="4.5"
-                        markerHeight="4.5"
+                        markerWidth="6"
+                        markerHeight="6"
                         orient="auto"
                       >
-                        <path d="M0 0 L10 5 L0 10 z" fill={color} />
+                        <path
+                          d="M2 1.5 L9 5 L2 8.5"
+                          fill="none"
+                          stroke={color}
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
                       </marker>
                     ))}
                   </defs>
@@ -8814,7 +8850,7 @@ export function RoomBoard({
                           fill="none"
                           stroke="var(--color-muted-foreground)"
                           strokeOpacity={0.6}
-                          style={{ strokeWidth: boardStroke(2) }}
+                          style={{ strokeWidth: boardStroke(1.5) }}
                           strokeDasharray="4 5"
                         />
                       );
@@ -9263,7 +9299,7 @@ export function RoomBoard({
                     <div
                       key={edge.id}
                       // Kept at least its own size as the board zooms out, so it stays readable and pressable.
-                      className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 shadow-sm outline-none [scale:var(--board-line-scale,1)]"
+                      className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-lg border border-board-hairline bg-popover p-1 shadow-board outline-none [scale:var(--board-line-scale,1)]"
                       style={{ left: spot.x, top: spot.y, ...scales }}
                       role="toolbar"
                       aria-label="Line"
@@ -9350,8 +9386,8 @@ export function RoomBoard({
                         d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
                         fill="none"
                         stroke="var(--color-primary)"
-                        style={{ strokeWidth: boardStroke(2.5) }}
-                        strokeDasharray="6 5"
+                        style={{ strokeWidth: boardStroke(1.5) }}
+                        strokeDasharray="5 4"
                         markerEnd={`url(#${markerId}-selected)`}
                       />
                     </g>
@@ -10041,7 +10077,7 @@ interface CardResize {
  * covers a card.
  */
 function LineLegend() {
-  const swatch = "h-0 w-5 shrink-0 border-t-2";
+  const swatch = "h-0 w-5 shrink-0 border-t";
   return (
     <Popover>
       <Tooltip>
@@ -10071,7 +10107,7 @@ function LineLegend() {
             with the next message. From a section, every card in it goes.
           </span>
           <span className="flex items-center gap-2">
-            <span aria-hidden className={cn(swatch, "border-t-3 border-primary")} />
+            <span aria-hidden className={cn(swatch, "border-t-2 border-primary")} />
             Always sent: the card goes to the agent with every message
           </span>
           <span className="flex items-center gap-2">
@@ -10645,17 +10681,17 @@ function BoardNote({
         size === undefined && live?.w === undefined && "w-48",
         selected &&
           cn(
-            "ring-2 ring-primary ring-offset-2 ring-offset-board-canvas",
+            "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
         paper
-          ? cn(
-              "rounded-md text-paint-ink shadow-paint",
-              noteColorClassName(note.kind === "task" ? (note.color ?? "green") : note.color),
-            )
+          ? note.kind === "task" && note.color === undefined
+            ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
+              "rounded-lg border border-board-hairline bg-card text-paint-ink shadow-paint [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)] hover:border-board-ring-strong"
+            : cn("rounded-lg text-paint-ink shadow-paint", noteColorClassName(note.color))
           : titled
-            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-xl")
-            : "rounded-xl border border-board-hairline bg-card text-card-foreground shadow-paint",
+            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-lg")
+            : "rounded-lg border border-board-hairline bg-card text-card-foreground shadow-paint hover:border-board-ring-strong",
       )}
       style={{
         left: note.x,
@@ -10785,7 +10821,16 @@ function BoardNote({
           ) : artifact ? (
             <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           ) : thread ? (
-            <PersonDot color={boardCursorColor(people.guests, note.guestId)} className="size-2" />
+            // Whose agent it is: their face, with the mark of what kind of agent last answered.
+            <span className="me-1 flex shrink-0">
+              <AgentFace
+                name={boardPersonOwnName(people, note.guestId)}
+                color={authorColor}
+                imageUrl={authorPicture}
+                icon={boardAgentIcon([note.thread?.turns.at(-1)?.model])}
+                className="size-6 text-2xs"
+              />
+            </span>
           ) : code ? (
             <CodeXmlIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           ) : pullRequest ? (
@@ -11066,8 +11111,14 @@ function BoardNote({
         {paper && note.pinnedTo === undefined ? (
           <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-1.5 pb-3">
             {agentFace ?? (
-              <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
-                {author}
+              <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-paint-ink-muted">
+                <PersonFace
+                  name={boardPersonOwnName(people, note.guestId)}
+                  color={authorColor}
+                  imageUrl={authorPicture}
+                  className="size-4 text-3xs"
+                />
+                <span className="truncate">{author}</span>
               </p>
             )}
             {agentStatus}
@@ -11361,12 +11412,12 @@ function TaskProgress({
   );
 }
 
-/** A card's state chip: working in the accent, waiting on someone in the warning tone. */
+/** A card's state chip: working in the accent, waiting on someone in the one yellow. */
 const boardCardKindTone = (kind: string): BoardChipTone =>
   kind === "working" || kind === "agent working"
     ? "primary"
     : kind === "needs approval"
-      ? "warning"
+      ? "wait"
       : "neutral";
 
 /**
@@ -11475,7 +11526,8 @@ function BoardCard({
         </span>
       )}
       <header className={cn("cursor-grab active:cursor-grabbing", BOARD_TITLE_BAR_CLASS)}>
-        {color === undefined ? null : <PersonDot color={color} className="size-2" />}
+        {/* Whose card it is, as a bar of their colour along the title. */}
+        {color === undefined ? null : <PersonDot color={color} className="h-3.5 w-0.5" />}
         <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
         {action}
         <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
@@ -11760,7 +11812,7 @@ export function RoomCursors({
                 type="button"
                 aria-pressed={following === person}
                 aria-label={following === person ? `Stop following ${name}` : `Follow ${name}`}
-                className="pointer-events-auto -ms-0.5 mt-3.5 max-w-36 cursor-pointer truncate rounded-full px-2.5 py-0.5 text-2xs leading-4 font-semibold text-white shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                className="pointer-events-auto -ms-0.5 mt-3.5 max-w-36 cursor-pointer truncate rounded-md px-2 py-0.5 text-2xs leading-4 font-semibold text-white shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                 style={{ backgroundColor: color }}
                 onPointerDown={stopPointer}
                 onClick={() => onFollow(person)}

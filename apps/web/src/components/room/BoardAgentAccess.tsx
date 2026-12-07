@@ -99,7 +99,7 @@ export function BoardAgentAccess({
                 render={
                   <Button
                     size="xs"
-                    variant={menu.shown === "full-access" ? "warning-outline" : "ghost-muted"}
+                    variant="ghost-muted"
                     className="min-w-0 shrink"
                     aria-label={`Your agent: ${current.label}`}
                     disabled={busy || !canChange}
@@ -109,14 +109,15 @@ export function BoardAgentAccess({
               />
             }
           >
-            <Icon />
+            {/* Full access is marked in red: the agent runs without asking. */}
+            <Icon className={menu.shown === "full-access" ? "text-board-danger" : undefined} />
             <span className="truncate">{current.label}</span>
           </TooltipTrigger>
           <TooltipPopup side="top">{current.description}</TooltipPopup>
         </Tooltip>
         <MenuPopup align="start" side="top" onPointerDown={stopPointer}>
           {menu.blocked ? (
-            <p className="max-w-64 px-2 py-1.5 text-xs text-warning-foreground">
+            <p className="max-w-64 px-2 py-1.5 text-xs font-medium text-foreground">
               {managedRuntimeModeDenial(policy, shell.runtimeMode)} Pick one below so your agent can
               work.
             </p>

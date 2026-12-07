@@ -14,6 +14,7 @@ import {
   ArrowDownWideNarrowIcon,
   ArrowUpIcon,
   BotIcon,
+  CircleCheckIcon,
   EllipsisIcon,
   LinkIcon,
   ListIcon,
@@ -69,7 +70,7 @@ import { Textarea } from "../ui/textarea";
 import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip, PersonDot } from "./BoardChrome";
+import { BoardChip } from "./BoardChrome";
 import { PersonFace } from "./BoardFaces";
 import { useMentionPicker } from "./BoardMentions";
 import {
@@ -761,8 +762,8 @@ export function BoardPlan({
     return (
       <PlanFrame toolbar={toolbar}>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 scrollbar-gutter-both @3xl/board:px-7 @3xl/board:pb-6">
-          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-board-hairline bg-card shadow-xs">
-            <div className="flex items-center gap-2 border-b border-board-hairline bg-muted/60 px-4 py-2 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-board-hairline bg-card shadow-xs">
+            <div className="flex items-center gap-2 border-b border-board-hairline px-4 py-2 font-mono text-2xs text-muted-foreground">
               <span className="min-w-0 flex-1">Task</span>
               <span className="hidden w-28 sm:block">For</span>
               <span className="w-20">Priority</span>
@@ -832,14 +833,14 @@ export function BoardPlan({
               data-plan-column={status}
               className={cn(
                 // Side by side across a wide board; a narrow one scrolls them, one at a time.
-                "flex max-h-full w-[min(20rem,calc(100vw-3rem))] shrink-0 snap-center flex-col rounded-2xl border border-transparent bg-muted/70 @3xl/board:w-auto @3xl/board:min-w-64 @3xl/board:flex-1 @3xl/board:shrink",
+                "flex max-h-full w-[min(20rem,calc(100vw-3rem))] shrink-0 snap-center flex-col rounded-xl border border-transparent bg-board-hover @3xl/board:w-auto @3xl/board:min-w-64 @3xl/board:flex-1 @3xl/board:shrink",
                 dropHere !== null && "border-primary/50",
               )}
             >
-              <header className="flex items-center gap-2 px-4 pt-3.5 pb-2">
+              <header className="flex items-center gap-2 px-3.5 pt-3 pb-2">
                 <PlanStatusMark status={status} />
-                <h2 className="text-ui-md font-semibold text-foreground">{title}</h2>
-                <span className="text-xs text-muted-foreground tabular-nums">
+                <h2 className="text-ui-sm font-semibold text-foreground">{title}</h2>
+                <span className="font-mono text-2xs text-muted-foreground tabular-nums">
                   {tasks.length === column.length
                     ? column.length
                     : `${tasks.length} of ${column.length}`}
@@ -854,7 +855,7 @@ export function BoardPlan({
               </header>
               <ol
                 data-plan-list
-                className="flex min-h-0 flex-col gap-2.5 overflow-y-auto px-3 pb-1"
+                className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-2 pb-1"
               >
                 {tasks.map((task) => {
                   const placeholder = lifted?.id === task.id;
@@ -1214,15 +1215,20 @@ const DropLine = () => <div aria-hidden className="mx-1 h-0.5 shrink-0 rounded-f
 const STATUS_TONE: Readonly<Record<RoomTaskStatus, string>> = {
   todo: "border-muted-foreground/60",
   doing: "border-primary border-e-transparent",
-  done: "border-success bg-success",
+  done: "",
 };
 
 function PlanStatusMark({ status }: { readonly status: RoomTaskStatus }) {
   return (
-    <span
-      aria-hidden
-      className={cn("size-3 shrink-0 rounded-full border-2", STATUS_TONE[status])}
-    />
+    // Done is a tick, so it reads as done without its colour.
+    status === "done" ? (
+      <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-board-ok" />
+    ) : (
+      <span
+        aria-hidden
+        className={cn("size-3 shrink-0 rounded-full border-2", STATUS_TONE[status])}
+      />
+    )
   );
 }
 
@@ -1469,7 +1475,7 @@ function PlanCard({
         type="button"
         aria-label={`Task: ${label}`}
         aria-pressed={picked}
-        className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={onOpen}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || isPicking(event)) return;
@@ -1675,7 +1681,7 @@ function PlanCardBody({
   return (
     <div
       className={cn(
-        "relative flex flex-col gap-2 rounded-xl border border-board-hairline bg-card p-3.5 text-card-foreground shadow-xs",
+        "relative flex flex-col gap-1.5 rounded-lg border border-board-hairline bg-card p-3 text-card-foreground shadow-xs",
         lifted && "shadow-board ring-2 ring-primary/40",
         picked && "ring-2 ring-primary",
       )}
@@ -1689,7 +1695,7 @@ function PlanCardBody({
       )}
       <p
         className={cn(
-          "line-clamp-3 pe-6 text-ui-md leading-snug font-medium [overflow-wrap:anywhere]",
+          "line-clamp-3 pe-6 text-ui-sm leading-snug font-medium [overflow-wrap:anywhere]",
           task.priority !== undefined && "pe-0",
           done && "text-muted-foreground line-through",
           task.text.trim() === "" && "text-muted-foreground italic",
@@ -1744,11 +1750,11 @@ function PlanBoxLine({ box, running }: { readonly box: BoardPlanBox; readonly ru
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
       <span className="flex min-w-0 items-center gap-1">
-        <PersonDot color={box.color} className="size-1.5" />
+        <BotIcon aria-hidden className="size-3 shrink-0" />
         <span className="max-w-32 truncate">{box.name}</span>
       </span>
       {progress === undefined ? null : (
-        <BoardChip tone={progress.phase === "approval" ? "warning" : "primary"}>
+        <BoardChip tone={progress.phase === "approval" ? "wait" : "primary"}>
           <BoardProgressLine progress={progress} />
         </BoardChip>
       )}

@@ -214,8 +214,8 @@ export function RoomCodeWindow({
                     <span className="flex min-w-0 flex-1">
                       <MiddleTruncate value={file.path} />
                     </span>
-                    <span className="shrink-0 text-success-foreground">+{counts.additions}</span>
-                    <span className="shrink-0 text-error-foreground">−{counts.deletions}</span>
+                    <span className="shrink-0 text-board-ok">+{counts.additions}</span>
+                    <span className="shrink-0 text-board-danger">−{counts.deletions}</span>
                   </button>
                 );
               })

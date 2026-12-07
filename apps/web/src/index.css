@@ -339,6 +339,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-board-canvas: var(--board-canvas);
   --color-board-dot: var(--board-dot);
   --color-board-hairline: var(--board-hairline);
+  --color-board-ring-strong: var(--board-ring-strong);
+  --color-board-hover: var(--board-hover);
+  --color-board-sunken: var(--board-sunken);
+  --color-board-wait: var(--board-wait);
+  --color-board-wait-text: var(--board-wait-text);
+  --color-board-wait-soft: var(--board-wait-soft);
+  --color-board-ok: var(--board-ok);
+  --color-board-danger: var(--board-danger);
   --shadow-board: var(--board-shadow);
   --shadow-paint: var(--paint-shadow);
   --color-paint-yellow: var(--paint-yellow);
@@ -1451,30 +1459,41 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* The board. Chrome stays quiet and follows the theme; colour comes from paints (sticky notes and
-   sections, ~10% toward the theme's card so every theme tints them) and person colours (cursors,
-   avatars, pins, their agents). Person colours keep 4.5:1 under white text in both modes. */
+/* The board, in Graphite. Chrome is quiet graphite under 1px see-through rings; cobalt (the theme's
+   primary) is the only accent. Yellow (`--board-wait*`) means one thing: an agent waits for the
+   person. Colour otherwise comes from notes and from person colours (cursors, faces, pins).
+   Person colours keep 4.5:1 under white text in both modes. */
 :root {
-  --board-canvas: color-mix(in srgb, var(--background) 96%, var(--foreground));
+  --board-canvas: color-mix(in srgb, var(--background) 97%, var(--foreground));
   --board-dot: color-mix(in srgb, var(--foreground) 14%, transparent);
-  --board-hairline: color-mix(in srgb, var(--foreground) 8%, transparent);
-  --board-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px -10px rgb(0 0 0 / 16%);
-  --paint-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 10px -4px rgb(0 0 0 / 14%);
-  --paint-yellow: color-mix(in srgb, #ffe58a 90%, var(--card));
-  --paint-green: color-mix(in srgb, #bfebc9 90%, var(--card));
-  --paint-blue: color-mix(in srgb, #bfdfff 90%, var(--card));
-  --paint-pink: color-mix(in srgb, #ffc9e0 90%, var(--card));
-  --paint-purple: color-mix(in srgb, #dcceff 90%, var(--card));
-  --paint-grey: color-mix(in srgb, #e6e5e1 90%, var(--card));
-  /* Section frames and labels: a paint's hue deep enough to read on the canvas. */
+  --board-hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --board-ring-strong: color-mix(in srgb, var(--foreground) 17%, transparent);
+  --board-hover: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  --board-sunken: color-mix(in srgb, var(--background) 97%, var(--foreground));
+  --board-shadow: 0 1px 2px rgb(20 22 30 / 5%), 0 8px 24px -12px rgb(20 22 30 / 12%);
+  --paint-shadow: 0 1px 2px rgb(20 22 30 / 6%), 0 3px 8px -4px rgb(20 22 30 / 10%);
+  /* The app's `--wait*` once the theme defines them; these are the same Graphite values. */
+  --board-wait: var(--wait, #e0a100);
+  --board-wait-text: var(--wait-foreground, #8a5e00);
+  --board-wait-soft: var(--wait-soft, rgb(255 200 61 / 20%));
+  --board-ok: #1c9a5e;
+  --board-danger: #d43f45;
+  --paint-yellow: #ffe58a;
+  --paint-green: #c0ebca;
+  --paint-blue: #c6daff;
+  --paint-pink: #ffc4d0;
+  --paint-purple: #dccfff;
+  --paint-grey: #e4e4e1;
+  /* A paint's hue deep enough to read on the canvas: the minimap and a board's thumbnail. */
   --paint-yellow-deep: #925808;
   --paint-green-deep: #14733a;
   --paint-blue-deep: #1d4ed8;
   --paint-pink-deep: #be185d;
   --paint-purple-deep: #6d28d9;
-  --paint-grey-deep: #57534e;
-  --paint-ink: #1f1d1a;
-  --paint-ink-muted: color-mix(in srgb, var(--paint-ink) 72%, transparent);
+  --paint-grey-deep: #57595f;
+  /* Notes are paper in both modes, so their ink never follows the theme. */
+  --paint-ink: #1a1b1e;
+  --paint-ink-muted: color-mix(in srgb, var(--paint-ink) 68%, transparent);
   /* The design's raspberry teammate colour, never the error red a badge would be mistaken for. */
   --person-1: #db2d55;
   --person-2: #1f6fe5;
@@ -1486,26 +1505,31 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --person-8: #5f6b12;
 
   @variant dark {
-    --board-canvas: color-mix(in srgb, var(--background) 95%, var(--foreground));
-    --board-dot: color-mix(in srgb, var(--foreground) 16%, transparent);
-    --board-hairline: color-mix(in srgb, var(--foreground) 10%, transparent);
-    --board-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -10px rgb(0 0 0 / 70%);
-    --paint-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 14px -6px rgb(0 0 0 / 60%);
-    /* The design's muted dark paints (Doop "Board — dark"); light ink keeps well over 7:1. */
-    --paint-yellow: color-mix(in srgb, #3a3018 90%, var(--card));
-    --paint-green: color-mix(in srgb, #16342a 90%, var(--card));
-    --paint-blue: color-mix(in srgb, #1c2550 90%, var(--card));
-    --paint-pink: color-mix(in srgb, #3d1c27 90%, var(--card));
-    --paint-purple: color-mix(in srgb, #2c2142 90%, var(--card));
-    --paint-grey: color-mix(in srgb, #2a2730 90%, var(--card));
+    --board-canvas: color-mix(in srgb, var(--background) 65%, black);
+    --board-dot: color-mix(in srgb, var(--foreground) 12%, transparent);
+    --board-hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
+    --board-ring-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
+    --board-hover: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+    --board-sunken: color-mix(in srgb, var(--background) 76%, black);
+    --board-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -12px rgb(0 0 0 / 55%);
+    --paint-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 10px -6px rgb(0 0 0 / 55%);
+    --board-wait: var(--wait, #ffc83d);
+    --board-wait-text: var(--wait-foreground, #ffd466);
+    --board-wait-soft: var(--wait-soft, rgb(255 200 61 / 11%));
+    --board-ok: #4cc38a;
+    --board-danger: #f16a6e;
+    --paint-yellow: #efd476;
+    --paint-green: #a6dbb3;
+    --paint-blue: #a9c5f5;
+    --paint-pink: #efa9ba;
+    --paint-purple: #c9b8f2;
+    --paint-grey: #c9cacd;
     --paint-yellow-deep: #e5c453;
     --paint-green-deep: #6fcf8e;
     --paint-blue-deep: #7cb4f5;
     --paint-pink-deep: #f08bb8;
     --paint-purple-deep: #b9a2f7;
-    --paint-grey-deep: #a8a29e;
-    --paint-ink: #f7f6f3;
-    --paint-ink-muted: color-mix(in srgb, var(--paint-ink) 78%, transparent);
+    --paint-grey-deep: #a3a6ad;
   }
 }
 

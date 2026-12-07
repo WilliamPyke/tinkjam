@@ -111,7 +111,7 @@ export function RoomReplyComments({
       {pinned.map((note) => (
         <div
           key={note.id}
-          className="flex max-w-[80%] items-start gap-1.5 rounded-md border border-warning/40 bg-warning-surface py-1 ps-2 pe-1 text-xs text-foreground"
+          className="flex max-w-[80%] items-start gap-1.5 rounded-md border border-board-hairline bg-board-hover py-1 ps-2 pe-1 text-xs text-foreground"
         >
           <MessageSquareTextIcon aria-hidden className="mt-0.5 size-3 shrink-0 opacity-60" />
           <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">

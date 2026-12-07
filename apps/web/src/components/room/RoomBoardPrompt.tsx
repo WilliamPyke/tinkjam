@@ -158,7 +158,7 @@ export function BoardPromptBox({
                 pinned ? `Stop always sending ${card.label}` : `Always send ${card.label}`
               }
               aria-pressed={pinned}
-              className="grid size-5 shrink-0 place-items-center rounded-full opacity-60 hover:opacity-100"
+              className="grid size-5 shrink-0 place-items-center rounded-sm opacity-60 hover:opacity-100"
               onClick={() => onPin(card, !pinned)}
             />
           }
@@ -193,7 +193,7 @@ export function BoardPromptBox({
       <li
         key={section.ref}
         data-card-status={pinned ? "pinned" : "new"}
-        className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-primary/10 ps-2 text-2xs font-medium dark:bg-primary/18"
+        className="flex max-w-full min-w-0 items-center gap-0.5 rounded-sm bg-board-hover ps-1.5 text-2xs font-medium ring-1 ring-board-hairline ring-inset"
       >
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1" />}>
@@ -207,9 +207,7 @@ export function BoardPromptBox({
               <span className="font-normal text-muted-foreground"> ({group.length} cards)</span>
             </span>
             {changed === undefined ? null : (
-              <span className="shrink-0 text-warning-foreground">
-                · changed by {changed.changedBy}
-              </span>
+              <span className="shrink-0 text-foreground">· changed by {changed.changedBy}</span>
             )}
           </TooltipTrigger>
           <TooltipPopup side="top">
@@ -230,7 +228,7 @@ export function BoardPromptBox({
         <button
           type="button"
           aria-label={`Leave out ${label}`}
-          className="grid size-5 shrink-0 place-items-center rounded-full opacity-60 hover:opacity-100"
+          className="grid size-5 shrink-0 place-items-center rounded-sm opacity-60 hover:opacity-100"
           onClick={() => {
             for (const card of group) leave(card);
           }}
@@ -270,7 +268,7 @@ export function BoardPromptBox({
                 <li
                   key={card.ref}
                   data-card-status={card.status ?? "new"}
-                  className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-primary/10 ps-2 text-2xs font-medium dark:bg-primary/18"
+                  className="flex max-w-full min-w-0 items-center gap-0.5 rounded-sm bg-board-hover ps-1.5 text-2xs font-medium ring-1 ring-board-hairline ring-inset"
                 >
                   <Tooltip>
                     <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1" />}>
@@ -289,7 +287,7 @@ export function BoardPromptBox({
                         )}
                       </span>
                       {card.changedBy !== undefined ? (
-                        <span className="shrink-0 text-warning-foreground">
+                        <span className="shrink-0 text-foreground">
                           · changed by {card.changedBy}
                         </span>
                       ) : card.editedBy !== undefined ? (
@@ -322,7 +320,7 @@ export function BoardPromptBox({
                   <button
                     type="button"
                     aria-label={`Leave out ${card.label}`}
-                    className="grid size-5 shrink-0 place-items-center rounded-full opacity-60 hover:opacity-100"
+                    className="grid size-5 shrink-0 place-items-center rounded-sm opacity-60 hover:opacity-100"
                     onClick={() => leave(card)}
                   >
                     <XIcon className="size-3" />
@@ -342,7 +340,7 @@ export function BoardPromptBox({
                 <button
                   type="button"
                   aria-expanded={showSent}
-                  className="rounded-md border border-dashed border-foreground/20 px-1.5 py-0.5 text-2xs text-muted-foreground hover:border-foreground/35 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                  className="rounded-sm border border-dashed border-board-ring-strong px-1.5 py-0.5 text-2xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                   onClick={() => setShowSent((current) => !current)}
                 >
                   {waiting.length} already sent
@@ -351,7 +349,7 @@ export function BoardPromptBox({
             )}
           </ul>
           {!showSent || waiting.length === 0 ? null : (
-            <div className="flex flex-col gap-0.5 rounded-md border border-dashed border-foreground/15 p-1.5">
+            <div className="flex flex-col gap-0.5 rounded-md border border-board-hairline p-1.5">
               <p className="text-2xs text-muted-foreground">
                 Sent with an earlier prompt. They go again once they change.
               </p>

@@ -753,7 +753,7 @@ export function AgentCursorsLayer({
             <MousePointer2Icon
               aria-hidden
               strokeWidth={1.5}
-              className="size-4.5 shrink-0 fill-current stroke-white drop-shadow-sm"
+              className="size-4.5 shrink-0 fill-foreground stroke-background drop-shadow-sm"
             />
             <Tooltip>
               <TooltipTrigger
@@ -762,8 +762,7 @@ export function AgentCursorsLayer({
                     type="button"
                     aria-pressed={followed}
                     aria-label={followed ? `Stop following ${agent.name}` : `Follow ${agent.name}`}
-                    className="pointer-events-auto -ms-0.5 mt-3.5 flex max-w-52 cursor-pointer items-center gap-1 rounded-full py-0.5 ps-0.5 pe-2.5 text-2xs leading-4 font-semibold text-white shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
-                    style={{ backgroundColor: agent.color }}
+                    className="pointer-events-auto -ms-0.5 mt-3.5 flex max-w-52 cursor-pointer items-center gap-1 rounded-md border border-board-ring-strong bg-popover py-0.5 ps-1 pe-2 text-2xs leading-4 font-medium text-popover-foreground shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => onFollow(agent.key)}
                   />
@@ -772,7 +771,7 @@ export function AgentCursorsLayer({
                 <AgentMark icon={agent.icon} />
                 <span className="truncate">{agent.name}</span>
                 {cursor.resting ? (
-                  <span className="shrink-0 font-normal opacity-85">· working</span>
+                  <span className="shrink-0 font-normal text-muted-foreground">working</span>
                 ) : null}
               </TooltipTrigger>
               <TooltipPopup side="bottom">{followed ? "Stop following" : "Follow"}</TooltipPopup>
