@@ -1127,6 +1127,40 @@ describe("RoomBoard undo", () => {
   });
 });
 
+describe("RoomBoard done tasks", () => {
+  it("takes a ticked task's line to the agent off with the tick, and one Undo puts both back", async () => {
+    const board = renderBoard(
+      [{ id: "t", text: "Ship", x: 500, y: 300, kind: "task" }],
+      undefined,
+      { edges: [{ id: "line", from: "note:t", to: "card:thread" }] },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("checkbox", { name: "Done: Ship" }));
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "edge.remove", edgeId: "line" }),
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "note.put", noteId: "t", done: true }),
+    );
+    await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
+      position: { x: 900, y: 600 },
+    });
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({
+        type: "edge.put",
+        edgeId: "line",
+        from: "note:t",
+        to: "card:thread",
+      }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "note.put", noteId: "t", done: false }),
+    );
+  });
+});
+
 describe("RoomBoard drags", () => {
   const itemIn = (container: HTMLElement, ref: string) => {
     const element = container.querySelector<HTMLElement>(`[data-board-item="${ref}"]`);
