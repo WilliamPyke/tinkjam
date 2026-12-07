@@ -535,48 +535,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+/* Dialogs and menus are solid raised surfaces with a 1px ring; the names are kept from when they
+   were glass. */
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
+  background: var(--popover);
+  border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
+  box-shadow: 0 24px 64px -20px var(--shadow-color);
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-
-  @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
-  }
+  background: var(--scrim);
 }
 
 @utility dropdown-glass {
-  background: color-mix(
-    in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
+  background: var(--popover);
+  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
 }
 
 @utility topbar-scroll-fade {
@@ -1985,17 +1958,21 @@ body {
 }
 
 [data-sign-in-form] .cl-formFieldInput {
-  height: 3rem;
-  border-radius: 0.5rem;
+  height: 2.25rem;
+  border-radius: 0.375rem;
   font-size: 1rem;
+
+  @variant sm {
+    font-size: 0.875rem;
+  }
 }
 
 [data-sign-in-form] .cl-formButtonPrimary {
-  height: 3rem;
-  border-radius: 9999px;
+  height: 2.25rem;
+  border-radius: 0.375rem;
   background-image: none;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 
 [data-sign-in-form] .cl-formButtonPrimary::after {
@@ -2898,17 +2875,23 @@ code {
   outline-offset: -2px;
 }
 
-/* Tinkjam's cobalt art half (components/brand/BrandArtPanel.tsx). It is artwork: its sizes follow
-   the headline in em, and its colours stay the same in every theme. */
+/* The picture half of sign-in and connecting a computer (components/brand/BrandArtPanel.tsx). Its
+   sizes follow the headline in em; its colours are the theme's. */
 @layer components {
+  /* The board's dotted canvas. */
+  .brand-art-canvas {
+    background-image: radial-gradient(var(--board-dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
   .brand-art-headline {
-    font-size: clamp(2rem, 8.5vw, 2.75rem);
-    line-height: 1.14;
-    letter-spacing: -0.04em;
+    font-size: clamp(1.5rem, 6vw, 2rem);
+    line-height: 1.2;
+    letter-spacing: -0.03em;
 
     /* Sized to the half it sits in, so its longest line fits from 900px up. */
     @media (width >= 900px) {
-      font-size: clamp(2rem, calc((50vw - 6.5rem) / 9.5), 4.125rem);
+      font-size: clamp(1.5rem, calc((50vw - 6.5rem) / 14), 2.5rem);
     }
   }
 
@@ -2929,9 +2912,11 @@ code {
     align-items: center;
     gap: 0.18em;
     padding: 0 0.3em 0.08em;
-    border-radius: 0.27em;
-    background: white;
-    color: var(--color-brand-ink);
+    /* White in both themes: the agent marks are drawn for a light ground. */
+    border: 1px solid var(--contrast-border);
+    border-radius: 0.2em;
+    background: #ffffff;
+    color: #15161a;
   }
 
   .brand-art-pill img {
@@ -2954,7 +2939,7 @@ code {
     margin-inline-start: -0.75em;
     align-items: center;
     justify-content: center;
-    border: 0.1667em solid white;
+    border: 0.1667em solid var(--background);
     border-radius: 9999px;
     font-size: 0.36em;
     letter-spacing: normal;
@@ -2962,12 +2947,13 @@ code {
 
   .brand-art-card {
     position: absolute;
-    border-radius: var(--radius-xl);
-    background: white;
-    color: var(--color-brand-ink);
+    border: 1px solid var(--contrast-border);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+    color: var(--contrast-foreground);
     font-size: var(--text-ui-sm);
     line-height: 1.4;
-    box-shadow: 0 20px 44px -16px rgb(10 20 60 / 55%);
+    box-shadow: 0 8px 24px -8px var(--shadow-color);
   }
 
   /* The line from a computer to its agent: dashed while waiting, solid once connected. */
@@ -2976,15 +2962,15 @@ code {
     bottom: 11rem;
     left: 17.625rem;
     width: 4.875rem;
-    border-top: 2.5px dashed rgb(255 255 255 / 80%);
+    border-top: 1.5px dashed var(--contrast-muted-foreground);
   }
 
   .brand-art-connector[data-tone="sun"] {
-    border-top-color: var(--color-brand-sun);
+    border-top-color: var(--contrast-foreground);
   }
 
   .brand-art-connector[data-tone="connected"] {
     border-top-style: solid;
-    border-top-color: white;
+    border-top-color: var(--success);
   }
 }

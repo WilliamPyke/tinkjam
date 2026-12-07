@@ -126,7 +126,7 @@ const inlineButtonVariants = cva(
         muted: "text-muted-foreground hover:text-foreground",
         destructive: "text-destructive/80 hover:text-destructive",
         // A quiet link to more, as the design system sets "All 8 templates".
-        accent: "text-ui-sm font-semibold text-accent-text",
+        accent: "text-ui-sm font-medium text-accent-text",
         picker:
           "gap-1 text-foreground decoration-from-font underline-offset-4 data-popup-open:underline",
       },

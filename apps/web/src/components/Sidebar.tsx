@@ -3042,7 +3042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <BoardsSection canStart={!guestOnly || cloudBoardsOrigin() !== null} />
             {boardsOnly ? null : (
               <>
-                <p className="ps-2.5 pt-3 pb-1.5 text-2xs font-semibold tracking-caps text-sidebar-muted-foreground uppercase">
+                <p className="ps-2.5 pt-3 pb-1.5 text-xs font-medium text-sidebar-muted-foreground">
                   Threads
                 </p>
                 <SidebarThreadHeader

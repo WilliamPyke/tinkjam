@@ -426,9 +426,9 @@ function ComputerCard({
 }) {
   return (
     <ArtCard className="bottom-30 left-13 w-57.5 p-4">
-      <LaptopGlyph className="h-7 w-8.5" />
-      <div className="mt-3 truncate text-ui-md font-semibold">{name}</div>
-      <div className={connected ? "font-semibold text-brand-forest" : "text-brand-ink/65"}>
+      <LaptopGlyph className="h-5 w-6 text-muted-foreground" />
+      <div className="mt-3 truncate text-sm font-medium">{name}</div>
+      <div className={connected ? "font-medium text-success-foreground" : "text-muted-foreground"}>
         {line}
       </div>
     </ArtCard>
@@ -450,20 +450,20 @@ function AgentCard({
 }) {
   return (
     <ArtCard className={faded ? "right-12 bottom-28 w-70 opacity-75" : "right-12 bottom-28 w-70"}>
-      <div className="flex items-center gap-2 border-b border-brand-panel px-3 py-2.5 font-semibold">
+      <div className="flex items-center gap-2 border-b border-rule px-3 py-2 font-medium">
         {agent === null ? null : <img src={agent.icon} alt="" className="size-4" />}
         {name}
         <span
           className={
             faded
-              ? "ms-auto rounded-full bg-brand-panel px-2 py-0.75 text-2xs font-semibold text-brand-ink/65"
-              : "ms-auto rounded-full bg-brand-forest px-2 py-0.75 text-2xs font-semibold text-white"
+              ? "ms-auto font-mono text-2xs text-faint"
+              : "ms-auto font-mono text-2xs text-success-foreground"
           }
         >
           {chip}
         </span>
       </div>
-      <p className={faded ? "p-3.5 text-brand-ink/65" : "p-3.5"}>{children}</p>
+      <p className={faded ? "p-3 text-muted-foreground" : "p-3"}>{children}</p>
     </ArtCard>
   );
 }

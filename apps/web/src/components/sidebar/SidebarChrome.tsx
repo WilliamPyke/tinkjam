@@ -31,7 +31,6 @@ import {
 } from "../../state/environments";
 import { boardAccountsEnabled } from "../../guest/boardAccount";
 import { BoardsAccount } from "../boards/BoardsAccount";
-import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { useBeforeFirstBoard } from "../boards/homeFocus";
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { TinkjamMark, TinkjamWord } from "../TinkjamLogo";
@@ -223,7 +222,7 @@ function SidebarFootRow({
   icon: ReactNode;
   label: string;
   onClick: () => void;
-  /** Shows a dot: there is something here this browser has not seen. */
+  /** Says New: there is something here this browser has not seen. */
   marked?: boolean;
   trailing?: ReactNode;
 } & Record<`data-${string}`, string | boolean | undefined>) {
@@ -240,7 +239,9 @@ function SidebarFootRow({
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {trailing}
         {marked ? (
-          <span aria-hidden className="ms-auto size-2 shrink-0 rounded-full bg-primary" />
+          <span aria-hidden className="ms-auto shrink-0 font-medium text-2xs text-accent-text">
+            New
+          </span>
         ) : null}
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -393,13 +394,13 @@ function SidebarConnectComputer() {
           }}
           trailing={
             <span
-              role="img"
-              aria-label={status}
               className={cn(
-                "ms-auto size-2 shrink-0 rounded-full",
-                connectionPhaseDotClassName(phase),
+                "ms-auto shrink-0 font-mono text-3xs",
+                phase === "connected" ? "text-success-foreground" : "text-faint",
               )}
-            />
+            >
+              {status}
+            </span>
           }
           data-sidebar-computer
         />

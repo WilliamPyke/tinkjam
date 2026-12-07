@@ -156,7 +156,7 @@ function DialogFooter({
     <div
       className={cn(
         "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-dialog)-1px)]",
-        variant === "default" && "border-t bg-muted/72 py-4",
+        variant === "default" && "border-t bg-muted/60 py-3",
         variant === "bare" && "py-4",
         className,
       )}
@@ -169,10 +169,7 @@ function DialogFooter({
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
-      className={cn(
-        "wrap-anywhere font-heading font-semibold text-title tracking-title",
-        className,
-      )}
+      className={cn("wrap-anywhere font-heading font-semibold text-base tracking-tight", className)}
       data-slot="dialog-title"
       {...props}
     />
@@ -182,7 +179,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
   return (
     <DialogPrimitive.Description
-      className={cn("text-muted-foreground text-sm", className)}
+      className={cn("text-muted-foreground text-ui-sm", className)}
       data-slot="dialog-description"
       {...props}
     />

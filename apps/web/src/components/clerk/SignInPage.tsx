@@ -58,14 +58,14 @@ export function SignInPage() {
     >
       {clerkMounted ? <SignInForm request={request} /> : <SignInStarting />}
       {cloudBoardsOrigin() === null ? null : signInFromBoard(request.from) ? (
-        <p className="mt-10 border-t border-border pt-5.5 text-ui-md text-muted-foreground">
+        <p className="mt-8 border-t border-border pt-5 text-ui-sm text-muted-foreground">
           Your boards and what you added to them come with you.{" "}
           <button type="button" className={splitLinkClassName} onClick={() => leave(request.from)}>
             Back to the board
           </button>
         </p>
       ) : (
-        <p className="mt-10 border-t border-border pt-5.5 text-ui-md text-muted-foreground">
+        <p className="mt-8 border-t border-border pt-5 text-ui-sm text-muted-foreground">
           Just want to try it?{" "}
           <button type="button" className={splitLinkClassName} onClick={() => leave("/")}>
             Start a board without an account

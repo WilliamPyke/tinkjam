@@ -235,25 +235,25 @@ function ComputerArt({ name, status }: { readonly name: string; readonly status:
   return (
     <>
       <ArtCard className="bottom-30 left-13 w-57.5 p-4">
-        <LaptopGlyph className="h-7 w-8.5" />
-        <div className="mt-3 truncate text-ui-md font-semibold">{name}</div>
-        <div className="text-brand-ink/65">{COMPUTER_LINE[status]}</div>
+        <LaptopGlyph className="h-5 w-6 text-muted-foreground" />
+        <div className="mt-3 truncate text-sm font-medium">{name}</div>
+        <div className="text-muted-foreground">{COMPUTER_LINE[status]}</div>
       </ArtCard>
       <ArtConnector tone={status === "waiting" ? "sun" : "waiting"} />
       <ArtCard className="right-12 bottom-28 w-70 opacity-85">
-        <div className="flex items-center gap-2 border-b border-brand-panel px-3 py-2.5 font-semibold">
+        <div className="flex items-center gap-2 border-b border-rule px-3 py-2 font-medium">
           Your agent
           <span
             className={
               status === "waiting"
-                ? "ms-auto rounded-full bg-brand-sun-tint px-2 py-0.75 text-2xs font-semibold"
-                : "ms-auto rounded-full bg-brand-panel px-2 py-0.75 text-2xs font-semibold text-brand-ink/65"
+                ? "ms-auto font-mono text-2xs text-foreground"
+                : "ms-auto font-mono text-2xs text-faint"
             }
           >
             {status === "waiting" ? "Almost there" : "Not connected"}
           </span>
         </div>
-        <p className="p-3.5 text-brand-ink/65">
+        <p className="p-3 text-muted-foreground">
           Your agent will show up here, as a box on the board.
         </p>
       </ArtCard>

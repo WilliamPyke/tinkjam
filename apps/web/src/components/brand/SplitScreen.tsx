@@ -5,8 +5,8 @@ import { cn } from "~/lib/utils";
 import { TinkjamWordmark } from "../TinkjamLogo";
 
 /**
- * A full page in two halves: the task on the left, in the person's theme, and the cobalt art on
- * the right. Below 900px the halves stack, the task first.
+ * A full page in two halves: the task on the left and a picture of a board on the right, both in
+ * the person's theme. Below 900px the halves stack, the task first.
  */
 export function SplitScreen({
   art,
@@ -21,21 +21,21 @@ export function SplitScreen({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="relative grid min-h-dvh grid-cols-1 bg-background text-foreground min-[900px]:h-dvh min-[900px]:grid-cols-2">
+    <div className="relative grid min-h-dvh grid-cols-1 bg-sidebar text-foreground min-[900px]:h-dvh min-[900px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {corner ? <div className="absolute end-4 top-6 z-20 sm:end-10 sm:top-8">{corner}</div> : null}
       <main className="flex min-w-0 flex-col px-4 pt-6 pb-6 sm:px-10 sm:pt-8 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
         <div className="flex items-center justify-between gap-3">
           <TinkjamWordmark
-            className="inline-flex items-center gap-2.5"
-            markClassName="size-8 shrink-0"
-            wordClassName="text-wordmark"
+            className="inline-flex items-center gap-2"
+            markClassName="size-6 shrink-0"
+            wordClassName="text-wordmark-sm"
           />
         </div>
         <div className="flex flex-1 items-center justify-center py-10 min-[900px]:py-12">
-          <div className="w-full max-w-105">{children}</div>
+          <div className="w-full max-w-92">{children}</div>
         </div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-ui-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 font-mono text-2xs text-faint">
             {footer}
           </div>
         ) : null}
@@ -50,7 +50,7 @@ const YEAR = new Date().getFullYear();
 
 export const Copyright = () => <span>© {YEAR} Tinkjam</span>;
 
-/** The page's heading, in the heading face at the designs' size. */
+/** The page's heading: 28px, the largest text in the app. */
 export function SplitHeading({
   children,
   className,
@@ -61,7 +61,7 @@ export function SplitHeading({
   return (
     <h1
       className={cn(
-        "font-heading text-4xl font-semibold tracking-brand text-balance text-foreground sm:text-display",
+        "font-heading text-heading-sm font-semibold tracking-heading text-balance text-foreground",
         className,
       )}
     >

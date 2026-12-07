@@ -38,13 +38,11 @@ import { BoardOutline, BoardOutlineToggle, useExpandedBoards } from "./BoardOutl
 // Kept short: the section sits above the thread list, which keeps the rest of the height.
 const RECENT_BOARDS = 3;
 
-/** A small caps label over a group of rows, with an optional action at its end. */
+/** A quiet label over a group of rows, with an optional action at its end. */
 export function SidebarLabel({ children, action }: { children: string; action?: ReactNode }) {
   return (
     <div className="flex h-7 items-center justify-between ps-2.5 pe-1 pt-3 pb-1.5">
-      <p className="text-2xs font-semibold tracking-caps text-sidebar-muted-foreground uppercase">
-        {children}
-      </p>
+      <p className="text-xs font-medium text-sidebar-muted-foreground">{children}</p>
       {action}
     </div>
   );
@@ -87,17 +85,17 @@ export function BoardsSection({ canStart }: { readonly canStart: boolean }) {
     <div aria-label="Boards" role="group" className="flex flex-col pb-1" data-sidebar-boards>
       <button
         type="button"
-        className="mb-2.5 flex h-9 w-full items-center gap-2 rounded-board border border-sidebar-border bg-card px-2.5 text-ui-sm text-sidebar-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="mb-2 flex h-7.5 w-full items-center gap-2 rounded-md border border-sidebar-border bg-sidebar-control-surface px-2 text-ui-sm pointer-coarse:h-10 text-sidebar-muted-foreground outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={() => {
           closeMobile();
           openCommandPalette();
         }}
         data-sidebar-search
       >
-        <SearchIcon aria-hidden className="size-4.5 shrink-0" />
+        <SearchIcon aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-start">Search boards</span>
         {searchShortcut === null ? null : (
-          <kbd className="font-sans text-2xs text-sidebar-muted-foreground pointer-coarse:hidden">
+          <kbd className="font-mono text-3xs text-sidebar-muted-foreground pointer-coarse:hidden">
             {searchShortcut}
           </kbd>
         )}

@@ -3,7 +3,6 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { cn } from "~/lib/utils";
 
 import { ART_AGENTS, type ArtAgent } from "./agentArt";
-import bluePaint from "./blue-paint.jpg";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const ROTATE_MS = 2600;
@@ -22,7 +21,7 @@ function useReducedMotion(): boolean {
   );
 }
 
-/** One agent in a white pill. Several take turns; under reduced motion the first stays. */
+/** One agent in a raised pill. Several take turns; under reduced motion the first stays. */
 function AgentPill({ agents }: { readonly agents: ReadonlyArray<ArtAgent> }) {
   const reduced = useReducedMotion();
   const [turn, setTurn] = useState(0);
@@ -44,10 +43,10 @@ function AgentPill({ agents }: { readonly agents: ReadonlyArray<ArtAgent> }) {
 }
 
 const TEAMMATES = [
-  { initial: "P", tone: "bg-brand-forest text-white" },
-  { initial: "S", tone: "bg-brand-raspberry text-white" },
-  { initial: "M", tone: "bg-brand-claude text-brand-ink" },
-  { initial: "+4", tone: "bg-brand-sun text-brand-ink" },
+  { initial: "P", tone: "bg-person-3 text-white" },
+  { initial: "S", tone: "bg-person-1 text-white" },
+  { initial: "M", tone: "bg-person-4 text-white" },
+  { initial: "+4", tone: "bg-panel text-body" },
 ];
 
 function Teammates() {
@@ -86,9 +85,9 @@ function headlineLabel(headline: ArtHeadline): string {
 }
 
 /**
- * The cobalt art half of sign-in and connecting a computer: the paint photo, the headline and,
- * on a wide screen, floating cards. It is artwork, so it stays cobalt in every theme. Everything
- * but the headline's one static name is hidden from assistive tech.
+ * The picture half of sign-in and connecting a computer: a dotted board canvas with the headline
+ * and, on a wide screen, floating cards. It follows the person's theme. Everything but the
+ * headline's one static name is hidden from assistive tech.
  */
 export function BrandArtPanel({
   headline,
@@ -99,22 +98,11 @@ export function BrandArtPanel({
   readonly children?: ReactNode;
 }) {
   return (
-    <aside className="relative isolate m-4 mt-0 overflow-hidden rounded-3xl bg-brand-cobalt-deep min-[900px]:mt-4">
-      <img
-        src={bluePaint}
-        alt=""
-        aria-hidden
-        draggable={false}
-        className="absolute inset-0 -z-10 size-full object-cover"
-      />
-      <div
-        aria-hidden
-        className="absolute inset-0 -z-10 bg-linear-165 from-brand-cobalt-deep to-brand-cobalt opacity-50"
-      />
+    <aside className="relative isolate overflow-hidden border-t border-rule brand-art-canvas bg-background min-[900px]:border-s min-[900px]:border-t-0">
       <p className="sr-only">{headlineLabel(headline)}</p>
       <div
         aria-hidden
-        className="brand-art-headline flex flex-col font-brand font-semibold text-white select-none max-[899px]:p-6 max-[899px]:sm:p-10 min-[900px]:absolute min-[900px]:top-24 min-[900px]:left-13"
+        className="brand-art-headline flex flex-col font-heading font-semibold text-foreground select-none max-[899px]:p-6 max-[899px]:sm:p-10 min-[900px]:absolute min-[900px]:top-24 min-[900px]:left-13"
       >
         {headline.kind === "build" ? (
           <>
@@ -153,7 +141,7 @@ export function BrandArtPanel({
   );
 }
 
-/** A white card floating on the art, as the board's own cards look. */
+/** A card floating on the canvas, as the board's own cards look. */
 export function ArtCard({
   className,
   children,

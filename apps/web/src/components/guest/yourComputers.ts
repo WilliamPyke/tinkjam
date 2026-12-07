@@ -41,14 +41,15 @@ const COMPUTER_STATUS_TEXT: Record<BringAgentComputer["status"], string> = {
   gone: "No longer connected. Remove it, or open Tinkjam Sync on it and choose Connect.",
 };
 
-export const COMPUTER_STATUS_DOT: Record<BringAgentComputer["status"], string> = {
-  ready: "bg-success",
-  online: "bg-success",
-  connecting: "bg-warning",
-  offline: "bg-muted-foreground/35",
-  unchecked: "bg-muted-foreground/35",
-  unsupported: "bg-destructive",
-  gone: "bg-muted-foreground/35",
+/** The colour of a computer's status line: the words carry the state, with no dot in front. */
+export const COMPUTER_STATUS_TONE: Record<BringAgentComputer["status"], string> = {
+  ready: "text-success-foreground",
+  online: "text-success-foreground",
+  connecting: "text-muted-foreground",
+  offline: "text-muted-foreground",
+  unchecked: "text-muted-foreground",
+  unsupported: "text-danger",
+  gone: "text-muted-foreground",
 };
 
 /** Whether asking again could change how a computer shows: it was down, or nobody could say. */

@@ -43,7 +43,7 @@ import { openConnectComputer } from "../ConnectComputerDialog";
 import type { BringAgentComputer } from "../guest/bringAgent.logic";
 import { ComputersLoading, ComputersNotLoaded } from "../guest/ComputerRow";
 import {
-  COMPUTER_STATUS_DOT,
+  COMPUTER_STATUS_TONE,
   canRetryComputer,
   computerStatusLine,
   useRemoveComputer,
@@ -89,8 +89,8 @@ export function SimpleSettingsPage() {
   const shown = (id: SectionId) => (current === id ? undefined : "md:hidden");
   return (
     <div className="flex min-h-0 flex-1" data-simple-settings>
-      <aside className="hidden w-60 shrink-0 flex-col gap-6 border-e bg-panel px-3 pt-7 pb-4 md:flex">
-        <h1 className="px-2 font-heading text-wordmark font-semibold tracking-brand">Settings</h1>
+      <aside className="hidden w-56 shrink-0 flex-col gap-4 border-e bg-sidebar px-2 pt-5 pb-4 md:flex">
+        <h1 className="px-2 font-heading text-base font-semibold tracking-tight">Settings</h1>
         <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
           {nav.map((item) => (
             <button
@@ -99,15 +99,15 @@ export function SimpleSettingsPage() {
               aria-current={current === item.id ? "true" : undefined}
               onClick={() => setCurrent(item.id)}
               className={cn(
-                "flex h-9 items-center gap-2.5 rounded-lg border border-transparent px-2.5 text-start text-sm font-medium text-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                current === item.id && "border-border bg-card",
+                "flex h-7 items-center gap-2 rounded-md border border-transparent px-2 text-start text-ui-sm text-foreground outline-none hover:bg-sidebar-row-hover pointer-coarse:h-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                current === item.id && "border-sidebar-border bg-sidebar-row-selected font-medium",
               )}
             >
               <item.icon
                 aria-hidden
                 className={cn(
-                  "size-4.5 shrink-0",
-                  current === item.id ? "text-accent-text" : "text-muted-foreground",
+                  "size-4 shrink-0",
+                  current === item.id ? "text-foreground" : "text-muted-foreground",
                 )}
               />
               {item.label}
@@ -117,7 +117,7 @@ export function SimpleSettingsPage() {
       </aside>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-3 ps-5 pe-2 max-md:border-b md:absolute md:end-2 md:top-2 md:z-10 md:h-auto md:p-0">
-          <h1 className="font-heading text-lg font-semibold md:hidden">Settings</h1>
+          <h1 className="font-heading text-base font-semibold md:hidden">Settings</h1>
           <div className="ms-auto flex shrink-0 items-center">
             <AppRouteModalClose />
           </div>
@@ -163,12 +163,12 @@ function Card({
     <section
       id={sectionDomId(id)}
       aria-labelledby={`${sectionDomId(id)}-title`}
-      className="flex scroll-mt-6 flex-col gap-5 rounded-dialog border bg-raised p-5 text-card-foreground sm:p-6"
+      className="flex scroll-mt-6 flex-col gap-4 rounded-xl border bg-raised p-4 text-card-foreground sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id={`${sectionDomId(id)}-title`}
-          className="font-heading text-xl leading-tight font-semibold tracking-brand"
+          className="font-heading text-base leading-tight font-semibold tracking-tight"
         >
           {title}
         </h2>
@@ -180,7 +180,7 @@ function Card({
 }
 
 function FieldLabel({ children }: { readonly children: ReactNode }) {
-  return <h3 className="text-sm font-semibold">{children}</h3>;
+  return <h3 className="text-ui-sm font-medium">{children}</h3>;
 }
 
 const APPEARANCE: ReadonlyArray<{
@@ -263,11 +263,11 @@ function AppearanceSection() {
                 onClick={() => {
                   if (!setAppearanceMode(option.mode)) notifyThemeSaveFailure();
                 }}
-                className="group flex cursor-pointer flex-col gap-2 rounded-xl text-start outline-none"
+                className="group flex cursor-pointer flex-col gap-2 rounded-lg text-start outline-none"
               >
                 <span
                   className={cn(
-                    "block rounded-xl p-0.5 transition-colors group-focus-visible:outline-2 group-focus-visible:outline-ring group-focus-visible:-outline-offset-2",
+                    "block rounded-lg p-0.5 transition-colors group-focus-visible:outline-2 group-focus-visible:outline-ring group-focus-visible:-outline-offset-2",
                     active ? "bg-primary" : "bg-transparent group-hover:bg-border",
                   )}
                 >
@@ -283,7 +283,7 @@ function AppearanceSection() {
                     }
                   />
                 </span>
-                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                <span className="flex items-center gap-1.5 text-ui-sm font-medium">
                   <option.icon aria-hidden className="size-4 text-muted-foreground" />
                   {option.label}
                 </span>
@@ -313,13 +313,13 @@ function AppearanceSection() {
                 aria-checked={active}
                 onClick={() => pick(id)}
                 className={cn(
-                  "flex h-13 min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border bg-raised px-3 py-2 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  "flex h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border bg-raised px-2.5 py-2 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   active && "border-primary ring-1 ring-primary ring-inset",
                 )}
               >
                 <ThemeSwatch colors={colors} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-semibold">{card.label}</span>
+                  <span className="truncate text-ui-sm font-medium">{card.label}</span>
                   {only === null ? null : (
                     <span className="text-xs text-muted-foreground">
                       {only === "light" ? "Light only" : "Dark only"}
@@ -342,7 +342,7 @@ function AppearanceSection() {
                 initialAppearance: resolvedTheme,
               })
             }
-            className="flex h-13 min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border bg-raised px-3 py-2 text-start text-sm font-semibold outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border bg-raised px-2.5 py-2 text-start text-ui-sm font-medium outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             data-simple-theme-create
           >
             <span
@@ -521,18 +521,16 @@ function ComputersSection() {
                   <LaptopIcon className="size-4.5" />
                 </span>
                 <span className="min-w-40 flex-1">
-                  <span className="block text-sm font-semibold wrap-anywhere">{computer.name}</span>
-                  <span className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-1.5 shrink-0 -translate-y-px rounded-full",
-                        COMPUTER_STATUS_DOT[computer.status],
-                      )}
-                    />
-                    <span className="min-w-0 text-pretty">
-                      {thisComputer ? `This computer · ${status}` : status}
-                    </span>
+                  <span className="block text-ui-sm font-medium wrap-anywhere">
+                    {computer.name}
+                  </span>
+                  <span
+                    className={cn(
+                      "block text-xs text-pretty",
+                      COMPUTER_STATUS_TONE[computer.status],
+                    )}
+                  >
+                    {thisComputer ? `This computer · ${status}` : status}
                   </span>
                 </span>
                 <span className="ms-auto flex shrink-0 items-center gap-1.5">
@@ -603,7 +601,7 @@ function AccountSection() {
           )}
         </span>
         <span className="min-w-40 flex-1">
-          <span className="block text-ui-md font-semibold wrap-anywhere">{name}</span>
+          <span className="block text-ui-sm font-medium wrap-anywhere">{name}</span>
           <span className="block text-xs text-muted-foreground">
             {signedIn
               ? "Your name, picture and sign-in"
@@ -632,7 +630,7 @@ function AdvancedSection() {
     <Card id="advanced" title="Advanced">
       <label className="-mt-1 flex items-center gap-4">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-sm font-semibold">Advanced mode</span>
+          <span className="text-ui-sm font-medium">Advanced mode</span>
           <span className="text-xs text-pretty text-muted-foreground">
             For developers. Adds projects and code changes beside your boards and chats. You can
             switch back from Settings or the menu with your name.
@@ -650,7 +648,7 @@ function AdvancedSection() {
       </label>
       <Link
         to="/settings/general"
-        className="-mx-2 -mb-2 flex min-h-12 items-center gap-2 rounded-lg border-t px-2 pt-3 pb-2 text-sm font-semibold outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="-mx-2 -mb-2 flex min-h-12 items-center gap-2 rounded-lg border-t px-2 pt-3 pb-2 text-ui-sm font-medium outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         data-advanced-settings
       >
         <span className="flex flex-1 flex-col">

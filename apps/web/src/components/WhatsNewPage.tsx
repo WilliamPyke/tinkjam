@@ -56,15 +56,15 @@ export function WhatsNewPage() {
           <ol className="flex flex-col gap-6">
             {byDay(WHATS_NEW).map((day) => (
               <li key={day.date} className="flex flex-col gap-1">
-                <h2 className="text-2xs font-semibold tracking-widest text-muted-foreground uppercase">
+                <h2 className="font-mono text-2xs text-faint">
                   <time dateTime={day.date}>{formatDay(day.date)}</time>
                 </h2>
                 <ul className="flex flex-col">
                   {day.entries.map((entry) => (
                     <li key={entry.title} className="border-b">
                       <details className="group">
-                        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-                          <h3 className="min-w-0 flex-1 text-ui-md font-medium text-pretty">
+                        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-3 rounded-md py-2 pointer-coarse:min-h-11 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+                          <h3 className="min-w-0 flex-1 text-ui-sm font-medium text-pretty">
                             {entry.title}
                           </h3>
                           {entry.date === LATEST_DAY ? (
