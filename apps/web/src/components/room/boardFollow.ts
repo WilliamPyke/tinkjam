@@ -1,0 +1,17 @@
+import type { RoomBoardViewport } from "@t3tools/contracts";
+import { createContext } from "react";
+
+/** Following someone's view of the board, for the pointers' layer and the list of who is on it. */
+export interface BoardFollow {
+  /** Whose view this board follows, as `boardPersonKey` or `boardAgentKey` names them, or null. */
+  readonly following: string | null;
+  /** Follows them, or stops following them if this board already does. */
+  readonly onFollow: (person: string) => void;
+  /** The followed person's view, each time it changes. */
+  readonly onView: (viewport: RoomBoardViewport) => void;
+  /** The followed person has no view on the board: they closed it, or never opened it. */
+  readonly onGone: () => void;
+}
+
+/** The board's follow mode; null outside a board, where nobody can be followed. */
+export const BoardFollowContext = createContext<BoardFollow | null>(null);

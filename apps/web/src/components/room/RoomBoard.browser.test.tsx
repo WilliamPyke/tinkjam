@@ -4086,6 +4086,20 @@ describe("RoomBoard agents at work", () => {
     expect(document.getAnimations()).toHaveLength(0);
   });
 
+  it("follows an agent from its cursor, and Escape stops following", async () => {
+    setup();
+    await using screen = await render(agentBoard([]), { container: sizedContainer() });
+    await screen.rerender(agentBoard(cardsAdded(1)));
+    await userEvent.click(screen.getByRole("button", { name: "Follow Maya's Claude" }));
+    const stop = screen.getByRole("button", { name: "Stop following", exact: true });
+    await expect.element(stop).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(stop).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Follow Maya's Claude" }))
+      .toHaveAttribute("aria-pressed", "false");
+  });
+
   it("only outlines what an agent added when motion is reduced", async () => {
     setup();
     using _still = stillMotion();

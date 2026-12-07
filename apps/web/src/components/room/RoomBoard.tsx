@@ -88,7 +88,6 @@ import {
   type PointerEvent,
   type ReactNode,
   type Ref,
-  createContext,
   startTransition,
   use,
   useEffect,
@@ -380,6 +379,7 @@ import {
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace } from "./BoardFaces";
+import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
   AgentWorkMark,
@@ -1210,16 +1210,9 @@ const dataAt = (x: number, y: number, key: "boardDrop" | "boardItem") =>
 /** What the board shows of a room: who joined, what they wait on, and what is arranged. */
 type BoardRoom = Pick<ThreadGuestShare, "guests" | "messages" | "turns" | "board">;
 
-/** Following someone's view of the board, as the pointers' layer reports it. */
-interface BoardFollow {
-  /** Whose view this board follows, as `boardPersonKey` names them, or null. */
-  readonly following: string | null;
-  readonly onFollow: (person: string) => void;
-  /** The followed person's view, each time it changes. */
-  readonly onView: (viewport: RoomBoardViewport) => void;
-  /** The followed person has no view on the board: they closed it, or never opened it. */
-  readonly onGone: () => void;
-}
+/** Where Escape closes or leaves something of its own, rather than stopping following. */
+const ESCAPE_KEEPERS =
+  'input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 const NOT_FOLLOWING: BoardFollow = {
   following: null,
@@ -1227,8 +1220,6 @@ const NOT_FOLLOWING: BoardFollow = {
   onView: () => {},
   onGone: () => {},
 };
-/** The board's follow mode, for the pointers' layer its parent hands it. */
-const BoardFollowContext = createContext<BoardFollow>(NOT_FOLLOWING);
 
 /** A card a board shows in place of the thread's and the room's people's, as a team's has. */
 export interface BoardCardSpec {
@@ -6816,11 +6807,37 @@ export function RoomBoard({
     following: following?.person ?? null,
     onFollow: (person) => {
       setNotice(null);
-      setFollowing((current) => (current?.person === person ? null : { person, seen: false }));
+      if (following?.person === person) {
+        setFollowing(null);
+        return;
+      }
+      const boxId = boardAgentKeyBox(person);
+      // A person's view arrives with their next view; an agent's only when it next changes
+      // something, so the board goes to where it points now, or to its box.
+      if (boxId !== null) {
+        const cursor = agentActivity.store.cursors().find((one) => one.boxId === boxId);
+        const box = drawnItem(boardBoxRef(boxId));
+        if (cursor !== undefined) followView({ x: cursor.x, y: cursor.y, zoom: view.zoom });
+        else if (box !== null) reveal(drawnRect(box));
+      }
+      setFollowing({ person, seen: false });
     },
     onView: followView,
     onGone: followGone,
   };
+  const isFollowing = following !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape stops following wherever focus is, as in FigJam: the header that starts it sits outside the board
+  useEffect(() => {
+    if (!isFollowing) return;
+    const stop = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Escape in a field, menu or popover is theirs.
+      if (event.target instanceof Element && event.target.closest(ESCAPE_KEEPERS) !== null) return;
+      setFollowing(null);
+    };
+    window.addEventListener("keydown", stop);
+    return () => window.removeEventListener("keydown", stop);
+  }, [isFollowing, setFollowing]);
   const followButton = (person: string, name: string) => (
     <Button
       size="micro"
@@ -7552,7 +7569,7 @@ export function RoomBoard({
                 />
               )}
               {sharing === undefined ? null : (
-                <>
+                <BoardFollowContext value={follow}>
                   <div
                     className={cn(
                       "flex min-w-0 items-center justify-end gap-2 overflow-hidden @max-xl/board:gap-1",
@@ -7582,13 +7599,13 @@ export function RoomBoard({
                         <EllipsisIcon />
                       </PopoverTrigger>
                       <PopoverPopup side="bottom" align="end" sideOffset={8}>
-                        <div className="flex flex-wrap items-center gap-1.5 [&_:is([data-board-share],[data-cloud-board-people])]:hidden">
+                        <div className="flex flex-wrap items-center gap-1.5 [&_:is([data-board-share],[data-cloud-board-people],[data-cloud-board-faces])]:hidden">
                           {sharing}
                         </div>
                       </PopoverPopup>
                     </Popover>
                   </div>
-                </>
+                </BoardFollowContext>
               )}
             </div>
           </header>
@@ -11487,7 +11504,7 @@ export function RoomCursors({
   /** What the owner's pointer is labelled; "Owner" when they set no name. */
   readonly ownerName: string | undefined;
 }) {
-  const { following, onView, onGone, onFollow } = use(BoardFollowContext);
+  const { following, onView, onGone, onFollow } = use(BoardFollowContext) ?? NOT_FOLLOWING;
   const followed =
     following === null
       ? undefined
