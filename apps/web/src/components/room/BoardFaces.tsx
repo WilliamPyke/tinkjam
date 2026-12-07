@@ -3,13 +3,14 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { AccountPicture } from "../AccountPicture";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AgentMark } from "./AgentCursors";
 
 /**
  * A person on the board: their account's picture, or their initial in their colour when they have
- * none or it does not load. The initial shows until the picture has loaded. Size it with
- * `className`, as `PersonDot`.
+ * none or it does not load. The initial shows until the picture has loaded, and never through it.
+ * Size it with `className`, as `PersonDot`.
  */
 export function PersonFace({
   name,
@@ -23,6 +24,7 @@ export function PersonFace({
   readonly className?: string | undefined;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
   // A board on someone's computer passes its members' pictures on: only account pictures, or
   // inline ones that fetch nothing, show.
   const picture =
@@ -38,18 +40,18 @@ export function PersonFace({
         "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full leading-none font-semibold text-white",
         className,
       )}
-      style={{ backgroundColor: color }}
+      // A loaded picture stands alone: their colour would fringe its edge.
+      style={picture !== undefined && shown === picture ? undefined : { backgroundColor: color }}
       data-person-face
     >
-      {Array.from(name.trim())[0]?.toUpperCase() ?? "?"}
+      {picture !== undefined && shown === picture
+        ? null
+        : (Array.from(name.trim())[0]?.toUpperCase() ?? "?")}
       {picture === undefined ? null : (
-        <img
+        <AccountPicture
           src={picture}
-          alt=""
-          draggable={false}
-          // The picture's host never learns which board shows it.
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 size-full object-cover"
+          className="absolute inset-0 size-full"
+          onLoad={() => setShown(picture)}
           onError={() => setFailed(picture)}
         />
       )}

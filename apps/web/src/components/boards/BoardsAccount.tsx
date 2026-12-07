@@ -5,6 +5,7 @@ import { LogInIcon, LogOutIcon, SettingsIcon, UserRoundIcon, WrenchIcon } from "
 import { boardAccountsEnabled, useBoardAccount } from "~/guest/boardAccount";
 import { setShellMode, useShellMode } from "~/shellMode";
 
+import { AccountPicture } from "../AccountPicture";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -110,12 +111,7 @@ function AccountMenu({
         {sidebar ? (
           <>
             {user?.hasImage === true ? (
-              <img
-                src={user.imageUrl}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="size-6 shrink-0 rounded-full object-cover"
-              />
+              <AccountPicture src={user.imageUrl} className="size-6 shrink-0 rounded-full" />
             ) : (
               <Avatar name={name ?? email ?? "?"} size="sm" tone="claude" aria-hidden />
             )}
@@ -124,12 +120,7 @@ function AccountMenu({
         ) : null}
         {sidebar || name === null ? null : <span className="max-w-40 truncate">{name}</span>}
         {sidebar ? null : user?.hasImage === true ? (
-          <img
-            src={user.imageUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="size-6 shrink-0 rounded-full object-cover"
-          />
+          <AccountPicture src={user.imageUrl} className="size-6 shrink-0 rounded-full" />
         ) : (
           <span
             aria-hidden

@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { AccountPicture } from "../AccountPicture";
+
 /** A person's account picture, or the first letter of their name when it has none or fails. */
 export function MemberAvatar({
   name,
@@ -11,12 +13,9 @@ export function MemberAvatar({
   const [failed, setFailed] = useState(false);
   if (avatarUrl && !failed) {
     return (
-      <img
+      <AccountPicture
         src={avatarUrl}
-        alt=""
-        aria-hidden
-        referrerPolicy="no-referrer"
-        className="size-5 shrink-0 rounded-full object-cover"
+        className="size-5 shrink-0 rounded-full"
         onError={() => setFailed(true)}
       />
     );

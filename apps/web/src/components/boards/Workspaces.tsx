@@ -33,6 +33,7 @@ import {
 import { cn } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
 
+import { AccountPicture } from "../AccountPicture";
 import { BOARD_PERSON_COLORS } from "../room/roomBoard.logic";
 import { paintSwatchClassName } from "../room/RoomNoteColor";
 import { AvatarStack } from "../ui/avatar";
@@ -573,12 +574,7 @@ function MemberRow({
           {initialOf(member.name)}
         </span>
       ) : (
-        <img
-          src={member.imageUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="size-7 shrink-0 rounded-full object-cover"
-        />
+        <AccountPicture src={member.imageUrl} className="size-7 shrink-0 rounded-full" />
       )}
       <span className="min-w-0 flex-1 truncate text-sm">
         {member.name}

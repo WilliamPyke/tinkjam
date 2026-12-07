@@ -13,6 +13,7 @@ import {
 } from "~/guest/boardAccount";
 import { accountBoardsAtom } from "~/guest/guestShares";
 
+import { AccountPicture } from "../AccountPicture";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -123,10 +124,9 @@ function SignedInAccount({
         </Button>
       </div>
       <header className="flex items-center gap-4">
-        <img
+        <AccountPicture
           src={user.imageUrl}
-          alt=""
-          className="size-16 shrink-0 rounded-full border border-board-hairline bg-muted object-cover"
+          className="size-16 shrink-0 rounded-full border border-board-hairline"
         />
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-2xl leading-tight font-semibold wrap-anywhere">
