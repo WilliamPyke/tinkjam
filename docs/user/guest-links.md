@@ -831,6 +831,41 @@ and the board says how many were left out. A line longer than a note holds is cu
 "…". On a board kept on someone's computer, lines are cut at 280 characters and the section is
 kept small enough for an older Tinkjam there, so a very long meeting may not fit whole.
 
+#### Pick a meeting instead of dropping a file
+
+With Tinkjam Sync running on the computer where Scribe runs, the board lists your recent meetings
+itself. Open the command menu and choose **Meetings**, or right-click the board and choose **Add
+from a meeting**. The list shows your 50 newest meetings, with their day and who was in them.
+**Add to board** puts a meeting down in the middle of your view, as dropping its note does. A
+meeting Scribe has not enhanced yet says "Enhance it in Scribe first" and cannot be added.
+
+The list comes from your own computer. Other people on the board do not see it, and they see only
+what you add. Tinkjam reads the folder Scribe keeps its notes in and changes nothing there. It
+needs the newest Tinkjam Sync on that computer.
+
+#### When a call ends
+
+While a board is open and a call you are recording in Scribe ends, the board waits for Scribe to
+enhance it, for up to ten minutes. Then one note under the top bar asks whether to put the call's
+decisions and tasks on this board. **Add** does it; **Not now** closes the note. Each call is
+offered once in a browser, and nothing is added unless you press Add.
+
+#### Ask your agent about a meeting
+
+Choose **Ask your agent** beside a meeting in the list, or **Ask your agent about this meeting**
+in the menu of a section that came from one. The meeting then shows as a chip above the prompt of
+one of your own agent boxes, under "Goes with the next prompt". Remove it with its x if you
+change your mind. Nothing is sent until you press Send.
+
+When you send, your agent gets the meeting's enhanced note and is told where the transcript is on
+your computer, so it can read the parts it needs. The transcript is never put on the board or sent
+to Tinkjam, and a meeting never goes to anyone else's agent: not the board owner's, and not in a
+request you send them. The agent has to run on the computer where Scribe runs. If it runs on
+another one, Tinkjam says so and sends nothing.
+
+A section remembers its meeting in the browser that added it. In another browser, pick the
+meeting from the list instead.
+
 ### Bring documents in with your agent
 
 Many sources (Linear, GitHub, Notion, Jira, Superhuman, private Google Docs) do not show inside a

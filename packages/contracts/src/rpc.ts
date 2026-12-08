@@ -219,6 +219,13 @@ import {
 } from "./roomBox.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
+  ScribeMeetingReadInput,
+  ScribeMeetingReadResult,
+  ScribeMeetingsListResult,
+  ScribeSession,
+  ScribeSessionSubscribeInput,
+} from "./scribe.ts";
+import {
   PullRequestActionInput,
   PullRequestActivity,
   PullRequestChangeBreakdown,
@@ -473,6 +480,9 @@ export const WS_METHODS = {
 
   filesystemBrowse: "filesystem.browse",
   filesystemGetMetadata: "filesystem.getMetadata",
+  scribeListMeetings: "scribe.listMeetings",
+  scribeReadMeeting: "scribe.readMeeting",
+  subscribeScribeSession: "subscribeScribeSession",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
@@ -1478,6 +1488,25 @@ const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   error: Schema.Union([FilesystemBrowseError, EnvironmentAuthorizationError]),
 });
 
+const WsScribeListMeetingsRpc = Rpc.make(WS_METHODS.scribeListMeetings, {
+  payload: Schema.Struct({}),
+  success: ScribeMeetingsListResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsScribeReadMeetingRpc = Rpc.make(WS_METHODS.scribeReadMeeting, {
+  payload: ScribeMeetingReadInput,
+  success: ScribeMeetingReadResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSubscribeScribeSessionRpc = Rpc.make(WS_METHODS.subscribeScribeSession, {
+  payload: ScribeSessionSubscribeInput,
+  success: ScribeSession,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
   payload: AgentSessionScanInput,
   success: AgentSessionScanResult,
@@ -2420,6 +2449,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
+  WsScribeListMeetingsRpc,
+  WsScribeReadMeetingRpc,
+  WsSubscribeScribeSessionRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

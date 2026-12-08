@@ -10,6 +10,7 @@ import * as RoomCodeDiffs from "../guest/RoomCodeDiffs.ts";
 import * as RoomPullRequests from "../guest/RoomPullRequests.ts";
 import * as SharedRoomLink from "../guest/SharedRoomLink.ts";
 import * as OwnSuggestions from "../suggestions/OwnSuggestions.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as SharedThreadJoin from "../guest/SharedThreadJoin.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -380,7 +381,9 @@ export const layer = Layer.mergeAll(
 );
 
 const layerRoomBoxesProvided = RoomBoxes.layer.pipe(
-  Layer.provide(Layer.merge(layerOrchestratorProvided, layerThreadLaunchProvided)),
+  Layer.provide(
+    Layer.mergeAll(layerOrchestratorProvided, layerThreadLaunchProvided, ScribeMeetings.layer),
+  ),
 );
 const layerRoomCodeDiffsProvided = RoomCodeDiffs.layer.pipe(
   Layer.provide(
@@ -402,6 +405,7 @@ const layerSharedRoomLinkProvided = SharedRoomLink.layer.pipe(
       layerThreadLaunchProvided,
       layerRoomBoxesProvided,
       layerRoomCodeDiffsProvided,
+      ScribeMeetings.layer,
     ),
   ),
 );

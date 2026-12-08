@@ -1,0 +1,328 @@
+import {
+  SCRIBE_MEETINGS_MAX,
+  SCRIBE_NOTE_MAX_CHARS,
+  ScribeMeetingId,
+  type ScribeMeeting,
+  type ScribeMeetingReadResult,
+  type ScribeMeetingsListResult,
+  type ScribeSession,
+} from "@t3tools/contracts";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { type ScribeFileHead, readScribeFileHead } from "@t3tools/shared/scribeNote";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+/** Points this server at another Scribe folder, for development and tests. */
+export const SCRIBE_DIR_ENV = "T3CODE_SCRIBE_DIR";
+/** Points this server at another Scribe session file, for development and tests. */
+const SCRIBE_SESSION_FILE_ENV = "T3CODE_SCRIBE_SESSION_FILE";
+
+/** How often Scribe's session file is read while someone listens. Scribe checks at this pace too. */
+export const SCRIBE_SESSION_POLL = Duration.seconds(15);
+
+// Frontmatter sits at the top of a file: a transcript is never read past this.
+const HEAD_BYTES = 16_384;
+const NOTE_MAX_BYTES = 1_000_000;
+const SESSION_MAX_BYTES = 65_536;
+const CONFIG_MAX_BYTES = 262_144;
+// How many folders one listing or lookup opens, newest first.
+const SCAN_FOLDERS_MAX = 400;
+// The names Scribe keeps for itself at the top of its folder.
+const RESERVED = new Set(["assets", "trash"]);
+const DATED = /^\d{4}-\d{2}-\d{2}(?!\d)/;
+
+const isMeetingId = Schema.is(ScribeMeetingId);
+
+/** The fields of `session.json` read here. Absent and null mean the same; others are ignored. */
+const SessionFile = Schema.Struct({
+  active: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  kind: Schema.optional(Schema.NullOr(Schema.String)),
+  mode: Schema.optional(Schema.NullOr(Schema.String)),
+  file: Schema.optional(Schema.NullOr(Schema.String)),
+  last_file: Schema.optional(Schema.NullOr(Schema.String)),
+  last_ended: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(SessionFile));
+
+const tomlString = (value: string): string | null => {
+  const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(value);
+  if (basic?.[1] !== undefined) {
+    // Only the escapes a path uses; any other is not guessed at.
+    return /\\[^"\\]/.test(basic[1]) ? null : basic[1].replace(/\\(["\\])/g, "$1");
+  }
+  return /^'([^']*)'\s*(?:#.*)?$/.exec(value)?.[1] ?? null;
+};
+
+/** `[output] file_dir` of Scribe's config.toml, or null when it sets none this reads. */
+const fileDirIn = (toml: string): string | null => {
+  let table = "";
+  for (const raw of toml.split(/\r?\n/, 5_000)) {
+    const line = raw.trim();
+    const header = /^\[\s*([^[\]]+?)\s*\]\s*(?:#.*)?$/.exec(line);
+    if (header?.[1] !== undefined) {
+      table = header[1];
+      continue;
+    }
+    const entry =
+      table === "output"
+        ? /^file_dir\s*=\s*(.*)$/.exec(line)
+        : table === ""
+          ? /^output\s*\.\s*file_dir\s*=\s*(.*)$/.exec(line)
+          : null;
+    if (entry?.[1] !== undefined) return tomlString(entry[1]);
+  }
+  return null;
+};
+
+const startedAt = (meeting: ScribeMeeting): number => {
+  const at = Date.parse(meeting.started === "" ? meeting.date : meeting.started);
+  return Number.isNaN(at) ? 0 : at;
+};
+
+const titleOf = (folder: string): string =>
+  folder.replace(DATED, "").replace(/[-_]+/g, " ").trim().slice(0, 300) || "Meeting";
+
+/** A meeting with what an agent on this computer is given of it. */
+export interface ScribeMeetingContext {
+  readonly meeting: ScribeMeeting;
+  /** The enhanced note's markdown. */
+  readonly note: string;
+  /** The transcript file, for the agent to read itself. */
+  readonly transcriptPath: string;
+}
+
+/**
+ * The person's meetings in Scribe on this computer, read from the folder Scribe writes and from
+ * its session file. Read-only, and confined to that folder: nothing outside it is opened, through
+ * a link or a `..`. No Scribe here is an answer, never a failure.
+ */
+export class ScribeMeetings extends Context.Service<
+  ScribeMeetings,
+  {
+    /** The newest calls, from their frontmatter alone. */
+    readonly list: Effect.Effect<ScribeMeetingsListResult>;
+    /** One call and its enhanced note. */
+    readonly read: (meetingId: string) => Effect.Effect<ScribeMeetingReadResult>;
+    /** One call as an agent here is given it; null when it is gone or not enhanced yet. */
+    readonly context: (meetingId: string) => Effect.Effect<ScribeMeetingContext | null>;
+    /** What Scribe is doing now, or did last. */
+    readonly session: Effect.Effect<ScribeSession>;
+    /**
+     * `session` now and then each time it changes: a call starting, ending, or getting its
+     * enhanced note. Reads the session file only while something listens.
+     */
+    readonly sessionChanges: Stream.Stream<ScribeSession>;
+  }
+>()("t3/scribe/ScribeMeetings") {}
+
+const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const env = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
+
+  const configFile =
+    platform === "win32"
+      ? path.join(env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "scribe", "config.toml")
+      : platform === "darwin"
+        ? path.join(home, "Library", "Application Support", "scribe", "config.toml")
+        : path.join(home, ".config", "scribe", "config.toml");
+  const sessionFile =
+    env[SCRIBE_SESSION_FILE_ENV] ?? path.join(home, ".local", "state", "scribe", "session.json");
+
+  const fileOfSize = (file: string, max: number) =>
+    fs.stat(file).pipe(
+      Effect.map((info) => info.type === "File" && Number(info.size) <= max),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const configuredDir = Effect.gen(function* () {
+    if (!(yield* fileOfSize(configFile, CONFIG_MAX_BYTES))) return null;
+    const toml = yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => ""));
+    const dir = fileDirIn(toml);
+    const expanded = dir === null ? null : expandHomePath(dir.trim(), home);
+    return expanded !== null && path.isAbsolute(expanded) ? expanded : null;
+  });
+
+  /** The Scribe folder as the disk names it, or null when this computer has none. */
+  const vault = Effect.gen(function* () {
+    const dir =
+      env[SCRIBE_DIR_ENV] ?? (yield* configuredDir) ?? path.join(home, "Documents", "Scribe");
+    const real = yield* fs.realPath(dir).pipe(Effect.option);
+    if (Option.isNone(real)) return null;
+    const info = yield* fs.stat(real.value).pipe(Effect.option);
+    return Option.isSome(info) && info.value.type === "Directory" ? real.value : null;
+  });
+
+  /** `target` as the disk names it when it is inside `root`, following every link; else null. */
+  const inside = (root: string, target: string) =>
+    fs.realPath(target).pipe(
+      Effect.map((real) => {
+        const from = path.relative(root, real);
+        return from === "" || from.startsWith("..") || path.isAbsolute(from) ? null : real;
+      }),
+      Effect.orElseSucceed(() => null),
+    );
+
+  /** A regular file inside the folder, however it is linked, or null. */
+  const fileInside = Effect.fnUntraced(function* (root: string, target: string) {
+    const real = yield* inside(root, target);
+    if (real === null) return null;
+    const info = yield* fs.stat(real).pipe(Effect.option);
+    return Option.isSome(info) && info.value.type === "File"
+      ? { path: real, size: Number(info.value.size) }
+      : null;
+  });
+
+  // Untraced: one listing reads the top of up to three files per call.
+  const head = Effect.fnUntraced(function* (file: string) {
+    const bytes = yield* Effect.scoped(
+      Effect.flatMap(fs.open(file, { flag: "r" }), (opened) => opened.readAlloc(HEAD_BYTES)),
+    ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    return Option.isNone(bytes) ? null : readScribeFileHead(new TextDecoder().decode(bytes.value));
+  });
+
+  /** The call a folder of the Scribe folder holds: one with a transcript, by Scribe's own rule. */
+  const callIn = Effect.fnUntraced(function* (root: string, folder: string) {
+    const dir = yield* inside(root, path.join(root, folder));
+    // A call sits at the top of the folder: a link to one deeper, or elsewhere, is not one.
+    if (dir === null || path.dirname(dir) !== root) return null;
+    const transcriptFile = yield* fileInside(root, path.join(dir, "transcript.md"));
+    if (transcriptFile === null) return null;
+    const enhancedFile = yield* fileInside(root, path.join(dir, "enhanced.md"));
+    const notesFile = yield* fileInside(root, path.join(dir, "notes.md"));
+    const none: ScribeFileHead | null = null;
+    const transcript = yield* head(transcriptFile.path);
+    const enhanced = enhancedFile === null ? none : yield* head(enhancedFile.path);
+    const notes = notesFile === null ? none : yield* head(notesFile.path);
+    const heads = [enhanced, notes, transcript].flatMap((one) => (one === null ? [] : [one]));
+    const first = (pick: (one: ScribeFileHead) => string) =>
+      heads.map(pick).find((value) => value !== "") ?? "";
+    const meetingId = first((one) => one.meetingId);
+    if (!isMeetingId(meetingId)) return null;
+    const meeting: ScribeMeeting = {
+      meetingId,
+      title: first((one) => one.title) || titleOf(folder),
+      date: first((one) => one.date) || (DATED.exec(folder)?.[0] ?? ""),
+      started: first((one) => one.started),
+      participants: heads.map((one) => one.participants).find((names) => names.length > 0) ?? [],
+      enhanced: enhancedFile !== null,
+      // Only the transcript says so: an enhanced note copies the number and keeps it on a resume.
+      finished: transcript?.finished === true,
+    };
+    return { meeting, dir, enhancedFile, transcriptFile };
+  });
+
+  /** The folders that may hold a call, the newest names first. */
+  const folders = (root: string) =>
+    fs.readDirectory(root).pipe(
+      Effect.orElseSucceed((): Array<string> => []),
+      Effect.map((names) => {
+        const kept = names.filter(
+          (name) => !name.startsWith(".") && !RESERVED.has(name.toLowerCase()),
+        );
+        const dated = kept.filter((name) => DATED.test(name)).toSorted((a, b) => (a < b ? 1 : -1));
+        const others = kept.filter((name) => !DATED.test(name)).toSorted();
+        return [...dated, ...others].slice(0, SCAN_FOLDERS_MAX);
+      }),
+    );
+
+  const list = Effect.gen(function* () {
+    const root = yield* vault;
+    if (root === null) return { found: false, meetings: [] };
+    const meetings = new Map<string, ScribeMeeting>();
+    for (const folder of yield* folders(root)) {
+      if (meetings.size >= SCRIBE_MEETINGS_MAX) break;
+      const call = yield* callIn(root, folder);
+      if (call !== null && !meetings.has(call.meeting.meetingId)) {
+        meetings.set(call.meeting.meetingId, call.meeting);
+      }
+    }
+    return {
+      found: true,
+      meetings: [...meetings.values()].toSorted((a, b) => startedAt(b) - startedAt(a)),
+    };
+  }).pipe(Effect.withSpan("ScribeMeetings.list"));
+
+  const find = Effect.fnUntraced(function* (meetingId: string) {
+    const root = isMeetingId(meetingId) ? yield* vault : null;
+    if (root === null) return null;
+    for (const folder of yield* folders(root)) {
+      const call = yield* callIn(root, folder);
+      if (call?.meeting.meetingId === meetingId) return call;
+    }
+    return null;
+  });
+
+  const noteOf = Effect.fnUntraced(function* (file: { path: string; size: number } | null) {
+    if (file === null || file.size > NOTE_MAX_BYTES) return null;
+    const note = yield* fs.readFileString(file.path).pipe(Effect.orElseSucceed(() => null));
+    return note === null || note.length > SCRIBE_NOTE_MAX_CHARS ? null : note;
+  });
+
+  const read = Effect.fn("ScribeMeetings.read")(function* (meetingId: string) {
+    const call = yield* find(meetingId);
+    if (call === null) return { meeting: null, note: null };
+    return { meeting: call.meeting, note: yield* noteOf(call.enhancedFile) };
+  });
+
+  const context = Effect.fn("ScribeMeetings.context")(function* (meetingId: string) {
+    const call = yield* find(meetingId);
+    const note = call === null ? null : yield* noteOf(call.enhancedFile);
+    return call === null || note === null
+      ? null
+      : { meeting: call.meeting, note, transcriptPath: call.transcriptFile.path };
+  });
+
+  /** The call a path in the session file is of: the folder that holds it, when it is a call. */
+  const callOf = Effect.fnUntraced(function* (file: string | null | undefined) {
+    if (file == null || !path.isAbsolute(file)) return null;
+    const root = yield* vault;
+    const dir = root === null ? null : yield* inside(root, path.dirname(file));
+    return root === null || dir === null ? null : yield* callIn(root, path.relative(root, dir));
+  });
+
+  const session = Effect.gen(function* () {
+    const none: ScribeSession = { found: false, recording: false, meeting: null };
+    const info = yield* fs.stat(sessionFile).pipe(Effect.option);
+    if (Option.isNone(info) || info.value.type !== "File") return none;
+    const idle: ScribeSession = { ...none, found: true };
+    if (Number(info.value.size) > SESSION_MAX_BYTES) return idle;
+    const text = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => ""));
+    const state = decodeSession(text);
+    if (Option.isNone(state)) return idle;
+    const { active, kind, mode, file, last_file, last_ended } = state.value;
+    if (active !== true) {
+      const last = yield* callOf(last_file);
+      return {
+        ...idle,
+        meeting: last?.meeting ?? null,
+        ...(last_ended == null ? {} : { endedAt: last_ended.slice(0, 64) }),
+      };
+    }
+    // Earlier Scribe wrote `mode`: conference and irl are meetings, the rest dictations.
+    const meeting = kind == null ? mode === "conference" || mode === "irl" : kind === "meeting";
+    if (!meeting) return idle;
+    const call = yield* callOf(file);
+    // The file may still name its call under the name it had before a rename.
+    return { ...idle, recording: true, meeting: call?.meeting ?? null };
+  }).pipe(Effect.withSpan("ScribeMeetings.session"));
+
+  const sessionChanges = Stream.tick(SCRIBE_SESSION_POLL).pipe(
+    Stream.mapEffect(() => session),
+    Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+  );
+
+  return ScribeMeetings.of({ list, read, context, session, sessionChanges });
+});
+
+export const layer = Layer.effect(ScribeMeetings, make);

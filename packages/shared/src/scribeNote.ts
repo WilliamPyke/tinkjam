@@ -10,6 +10,8 @@ export interface ScribeActionItem {
 
 /** What a Scribe meeting note says, read from its markdown. */
 export interface ScribeMeetingNote {
+  /** The call's `meeting_id`, which outlasts a rename; empty when the note carries none. */
+  readonly meetingId: string;
   readonly title: string;
   /** The meeting's day, `YYYY-MM-DD`; empty when the note carries none. */
   readonly date: string;
@@ -186,6 +188,54 @@ const actionItemOf = (raw: string): ScribeActionItem | null => {
 const participantName = (entry: string): string =>
   wordsOf(entry.replace(/<[^>]{0,300}>\s*$/, "")).slice(0, 200);
 
+/** What the frontmatter of one of a call's files says of the call. */
+export interface ScribeFileHead {
+  /** `transcript`, `meeting`, `meeting-note`…; empty when the file names none. */
+  readonly type: string;
+  readonly meetingId: string;
+  readonly title: string;
+  /** The call's day, `YYYY-MM-DD`; empty when the file carries none. */
+  readonly date: string;
+  /** When the call started, as written; empty when the file carries none. */
+  readonly started: string;
+  readonly participants: ReadonlyArray<string>;
+  /** Scribe finished writing the file: its `duration_s` is a whole number of seconds. */
+  readonly finished: boolean;
+}
+
+const HEAD_PARTICIPANTS = 50;
+
+/**
+ * The call a Scribe file is of, read from the start of the file: only its frontmatter is looked
+ * at, so the first few thousand characters are enough. Null when it opens with no frontmatter.
+ */
+export function readScribeFileHead(start: string): ScribeFileHead | null {
+  if (typeof start !== "string") return null;
+  const lines = start
+    .slice(0, MAX_INPUT)
+    .replace(/^\uFEFF/, "")
+    .split(/\r\n?|\n/, MAX_FRONTMATTER_LINES + 2)
+    .map((line) => (line.length > MAX_LINE ? line.slice(0, MAX_LINE) : line));
+  const frontmatter = frontmatterOf(lines);
+  if (frontmatter === null) return null;
+  const { scalars, lists } = frontmatter;
+  const text = (key: string) => wordsOf(scalars.get(key) ?? "");
+  const started = [text("meeting_start"), text("created")].find((stamp) => dayOf(stamp) !== "");
+  const named = lists.get("participants") ?? lists.get("calendar_attendees") ?? [];
+  return {
+    type: text("type").toLowerCase(),
+    meetingId: text("meeting_id").slice(0, 128),
+    title: (text("title") || text("calendar_title") || text("slug")).slice(0, 300),
+    date: [text("date"), started ?? ""].map(dayOf).find((day) => day !== "") ?? "",
+    started: (started ?? "").slice(0, 64),
+    participants: named
+      .slice(0, HEAD_PARTICIPANTS)
+      .map(participantName)
+      .filter((name) => name !== ""),
+    finished: /^\d+$/.test(text("duration_s")),
+  };
+}
+
 /**
  * A Scribe meeting note read from its markdown, or null when the text is not one. A note is told
  * by its frontmatter `type` (`meeting-note` or `enhanced-note`), or, with no frontmatter type, by
@@ -284,6 +334,7 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
       .find((day) => day !== "") ?? "";
   const listed = frontmatter?.lists.get("participants") ?? [];
   return {
+    meetingId: wordsOf(scalars?.get("meeting_id") ?? "").slice(0, 128),
     title,
     date,
     participants: listed

@@ -1,4 +1,4 @@
-import { ArrowUpIcon, FrameIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FrameIcon, MicIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react";
 import { type PointerEvent, type ReactNode, useState } from "react";
 
 import { ROOM_UNTITLED_ARTIFACT } from "@t3tools/shared/roomSlides";
@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import {
   BOARD_PROMPT_MAX_CARDS,
   type BoardPrompt,
@@ -28,6 +29,7 @@ interface BoardPromptArtifact {
   readonly updatedAt: string | undefined;
 }
 const NO_ARTIFACTS: ReadonlyArray<BoardPromptArtifact> = [];
+const NO_MEETINGS: ReadonlyArray<BoardPromptMeeting> = [];
 const artifactName = (artifact: Pick<BoardPromptArtifact, "title">) =>
   artifact.title.trim() === "" ? ROOM_UNTITLED_ARTIFACT : artifact.title.trim();
 
@@ -91,7 +93,12 @@ export function BoardPromptBox({
   draft,
   artifacts = NO_ARTIFACTS,
   onPickArtifact,
+  meetings: attachedMeetings = NO_MEETINGS,
+  onRemoveMeeting,
 }: {
+  /** Meetings from the sender's own Scribe that go with the next prompt, until removed. */
+  readonly meetings?: ReadonlyArray<BoardPromptMeeting> | undefined;
+  readonly onRemoveMeeting?: ((meetingId: string) => void) | undefined;
   /** The box's connected notes in a few words: "3 notes: 2 done, 1 to send". */
   readonly summary?: string | null | undefined;
   /** Every artifact the box has a line to, to pick which one the reply rewrites among several. */
@@ -126,6 +133,8 @@ export function BoardPromptBox({
     setPutBack(NONE);
   }
   const cards = draft?.cards ?? connected;
+  // A prepared prompt goes as it was prepared.
+  const meetings = draft === undefined ? attachedMeetings : NO_MEETINGS;
   const goes = (card: BoardPromptCard) =>
     boardPromptCardGoes(card) ? !leftOut.has(card.ref) : putBack.has(card.ref);
   const attached = cards.filter(goes).slice(0, BOARD_PROMPT_MAX_CARDS);
@@ -139,6 +148,7 @@ export function BoardPromptBox({
       text: message,
       cards: attached,
       artifactId: draft === undefined ? (artifact?.id ?? null) : null,
+      ...(meetings.length === 0 ? {} : { meetings }),
     }).catch(() => false);
     setSending(false);
     if (sent) {
@@ -177,7 +187,7 @@ export function BoardPromptBox({
     boardPromptCardGoes(card)
       ? setLeftOut((current) => new Set(current).add(card.ref))
       : setPutBack((current) => without(current, card.ref));
-  const shown = attached.length + hidden + waiting.length;
+  const shown = attached.length + hidden + waiting.length + meetings.length;
   const chips = boardPromptChips(attached);
   const sectionChip = ({ section, first, cards: group }: BoardPromptSectionChip) => {
     const title = section.title === "" ? "Untitled section" : section.title;
@@ -256,7 +266,7 @@ export function BoardPromptBox({
         <div className="flex flex-col gap-1">
           <p className="flex flex-wrap justify-between gap-x-2 text-2xs text-muted-foreground">
             <span>
-              {attached.length === 0
+              {attached.length + meetings.length === 0
                 ? "No connected cards go with the next prompt."
                 : "Goes with the next prompt"}
             </span>
@@ -265,6 +275,35 @@ export function BoardPromptBox({
             )}
           </p>
           <ul className="flex flex-wrap gap-1">
+            {meetings.map((meeting) => (
+              <li
+                key={meeting.meetingId}
+                data-prompt-meeting={meeting.meetingId}
+                className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-primary/10 ps-2 text-2xs font-medium dark:bg-primary/18"
+              >
+                <Tooltip>
+                  <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1" />}>
+                    <MicIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 truncate">Meeting: {meeting.title}</span>
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    <p className="max-w-64">
+                      Your agent gets this meeting's note from Scribe on your computer, and can read
+                      its transcript there. Nobody else's agent gets it, and it is not put on the
+                      board.
+                    </p>
+                  </TooltipPopup>
+                </Tooltip>
+                <button
+                  type="button"
+                  aria-label={`Leave out the meeting ${meeting.title}`}
+                  className="grid size-5 shrink-0 place-items-center rounded-full opacity-60 hover:opacity-100"
+                  onClick={() => onRemoveMeeting?.(meeting.meetingId)}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </li>
+            ))}
             {chips.map((chip) => {
               if ("section" in chip) return sectionChip(chip);
               const { card } = chip;

@@ -1,0 +1,29 @@
+import { WS_METHODS } from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
+
+/** The person's meetings in Scribe on one of their computers. Each read asks that computer. */
+export function createScribeEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return {
+    listMeetings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:list-meetings",
+      tag: WS_METHODS.scribeListMeetings,
+    }),
+    readMeeting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:read-meeting",
+      tag: WS_METHODS.scribeReadMeeting,
+    }),
+    // The computer reads Scribe's session file only while this is mounted.
+    session: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:scribe:session",
+      tag: WS_METHODS.subscribeScribeSession,
+    }),
+  };
+}

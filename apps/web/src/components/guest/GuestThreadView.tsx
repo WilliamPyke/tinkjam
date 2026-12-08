@@ -163,6 +163,7 @@ import {
   nextAwaitingRowIds,
 } from "./guestStream.logic";
 import { BoardSyncNote, holdBoardChange } from "./BoardSyncNote";
+import { useMeetingsOnComputer } from "../room/BoardMeetings";
 import { ownAgentFailureMessage } from "./bringAgent.logic";
 import { decodeHandoff, openOnMyMachine, postGuestAction, postGuestMessage } from "./guestRequests";
 import { useJoinBoardOnComputer } from "./joinBoardOnComputer";
@@ -594,6 +595,7 @@ function GuestThreadSession({
     machine == null ? null : scopeThreadRef(machine.environmentId, machine.threadId),
   );
   const joinBoardOnComputer = useJoinBoardOnComputer();
+  const meetingsOn = useMeetingsOnComputer();
   // Their agent joined from this page; this page learns which machine it is a moment later.
   const agentJoined = useRef(false);
   // The person's agent joins from one of their computers, without leaving this page.
@@ -915,6 +917,17 @@ function GuestThreadSession({
    * room, with the model picked for the box. Resolves to whether it ran.
    */
   const promptBoxHere = async (own: OwnRoomMachine, boxId: string, prompt: BoardPrompt) => {
+    // A meeting goes only to the agent on the computer whose Scribe has it.
+    const meetings = prompt.meetings ?? [];
+    const missing = meetings.length === 0 ? null : await meetingsOn(own.environmentId, meetings);
+    if (missing !== null) {
+      toastManager.add({
+        type: "error",
+        title: "Could not send the meeting",
+        description: missing,
+      });
+      return false;
+    }
     const selection = ownBoxSelection(own, prompt.modelOf ?? boxId);
     const turn =
       selection === undefined
@@ -936,6 +949,9 @@ function GuestThreadSession({
         ...(prompt.artifactId === null ? {} : { artifactId: prompt.artifactId }),
         ...(prompt.commentId === undefined ? {} : { commentId: prompt.commentId }),
         ...(prompt.focus === undefined ? {} : { focus: prompt.focus }),
+        ...(meetings.length === 0
+          ? {}
+          : { meetings: meetings.map((meeting) => meeting.meetingId) }),
         ...(turn.modelSelection === undefined ? {} : { modelSelection: turn.modelSelection }),
       },
     });
@@ -1049,6 +1065,16 @@ function GuestThreadSession({
         return false;
       }
       return promptBoxHere(on.machine, boxId, prompt);
+    }
+    // A meeting is the person's own: it never goes into a request someone else's agent runs.
+    if ((prompt.meetings?.length ?? 0) > 0) {
+      toastManager.add({
+        type: "error",
+        title: "Could not send the meeting",
+        description:
+          "A meeting from Scribe goes only to your own agent. Bring your agent to this board, or remove the meeting.",
+      });
+      return false;
     }
     // A cloud board has no owner to send a request to: only their own agent can run it.
     if (cloud) {
@@ -1347,6 +1373,18 @@ function GuestThreadSession({
               livePresent={cloud ? livePresent : undefined}
               liveEdit={cloud && !viewOnly ? liveEdit : undefined}
               onPromptBox={agents ? promptBox : undefined}
+              meetings={
+                viewOnly
+                  ? undefined
+                  : {
+                      // The computer their agent is on here, else any of theirs that is connected.
+                      computerId:
+                        machine?.environmentId ??
+                        computers.find((computer) => computer.connected)?.environmentId ??
+                        null,
+                      canAsk: agents && machine != null,
+                    }
+              }
               stopBox={agents ? stopBox : undefined}
               boxChatDeleter={boxChatDeleter}
               askInComments={agents && machine != null}

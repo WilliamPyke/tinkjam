@@ -41,6 +41,7 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as RoomBoxes from "./RoomBoxes.ts";
@@ -48,6 +49,20 @@ import * as RoomCodeDiffs from "./RoomCodeDiffs.ts";
 import * as SharedRoomLink from "./SharedRoomLink.ts";
 
 const threadId = ThreadId.make("thread:joined");
+/** The one meeting Scribe has on this computer. */
+const scribeMeeting: ScribeMeetings.ScribeMeetingContext = {
+  meeting: {
+    meetingId: "0192f3a1-0000-7000-8000-000000000000",
+    title: "Pricing sync",
+    date: "2026-08-12",
+    started: "2026-08-12T14:30:00-04:00",
+    participants: ["Rosa"],
+    enhanced: true,
+    finished: true,
+  },
+  note: "**Decisions**\n\n- Keep the free plan",
+  transcriptPath: "/home/me/Documents/Scribe/2026-08-12-pricing-sync/transcript.md",
+};
 const room = { token: "room-token", expiresAt: "1970-01-02T00:00:00.000Z" };
 const item = (ordinal: number, fields: object) =>
   ({ ordinal, streaming: false, ...fields }) as OrchestrationV2TurnItem;
@@ -122,6 +137,12 @@ const world = Effect.fn(function* (
       ),
     ),
     Layer.provide(ServerSettings.layerTest({})),
+    Layer.provide(
+      Layer.mock(ScribeMeetings.ScribeMeetings)({
+        context: (meetingId) =>
+          Effect.succeed(meetingId === scribeMeeting.meeting.meetingId ? scribeMeeting : null),
+      }),
+    ),
     Layer.provide(
       Layer.mock(ThreadLaunch.ThreadLaunchService)({
         launch: (input) =>
@@ -1416,6 +1437,35 @@ it.effect(
           noteId: "note:ask",
           text: "## Yes\n\nIt is **dark** enough.",
         });
+
+        // A meeting goes by its id alone, read from Scribe on this computer. One this computer
+        // does not have sends nothing.
+        const withMeeting = (meetingId: string) =>
+          rooms.promptBox({
+            host: "sam.t3.test",
+            shareId,
+            boxId: "box:1",
+            title: "Design",
+            text: "What did we decide?",
+            meetings: [meetingId, meetingId],
+          });
+        const before = (yield* Ref.get(sent)).length;
+        const gone = yield* Effect.flip(withMeeting("0192f3a1-0000-7000-8000-00000000beef"));
+        assert.equal(gone.reason, "meeting_gone");
+        assert.lengthOf(yield* Ref.get(sent), before);
+        yield* withMeeting(scribeMeeting.meeting.meetingId);
+        const fourth = (yield* Ref.get(sent))[before];
+        assert.deepEqual(
+          fourth?.context?.records.map((record) => record.kind),
+          ["scribe-meeting"],
+        );
+        assert.deepInclude(fourth?.context?.records[0], {
+          label: "Meeting · Pricing sync",
+          note: scribeMeeting.note,
+          transcriptPath: scribeMeeting.transcriptPath,
+        });
+        // The room is shown the prompt's own words: the note is only in the record kept here.
+        assert.notInclude(fourth?.text ?? "", "Keep the free plan");
       }).pipe(Effect.provide(layer));
     }),
 );

@@ -28,6 +28,7 @@ import {
   RoomArtifactContextChip,
   RoomCardsContextChip,
   RoomCommentContextChip,
+  ScribeMeetingContextChip,
 } from "./RoomBoardContextChips";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
@@ -375,6 +376,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "room-comment" ? (
           <RoomCommentContextChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "scribe-meeting",
+      canRender: (record) => record.kind === "scribe-meeting",
+      render: (record, context) =>
+        record.kind === "scribe-meeting" ? (
+          <ScribeMeetingContextChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

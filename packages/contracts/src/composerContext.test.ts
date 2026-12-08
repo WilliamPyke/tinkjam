@@ -147,6 +147,14 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     shareId: "share-1",
     noteId: "note-1",
   },
+  "scribe-meeting": {
+    ...base,
+    kind: "scribe-meeting",
+    label: "Meeting · Pricing sync",
+    meetingId: "0192f3a1-0000-7000-8000-000000000000",
+    title: "Pricing sync",
+    note: "**Decisions**\n\n- Keep the free plan",
+  },
 };
 
 describe("ComposerContextRecord", () => {

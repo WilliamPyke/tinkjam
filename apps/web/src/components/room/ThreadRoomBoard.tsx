@@ -54,6 +54,8 @@ import { BoardChatPanel, BoardChatPanelNote, BoardConversation } from "./BoardCh
 import { BoardSharing } from "./BoardSharing";
 import { BoardThreadPicker } from "./BoardThreadPicker";
 import { BoardAgentAccess } from "./BoardAgentAccess";
+import { toastManager } from "../ui/toast";
+import { useMeetingsOnComputer } from "./BoardMeetings";
 import { BoardModelPicker, ThreadBoardModelPicker, composerDraftPick } from "./BoardModelPicker";
 import { boardAgentEndOf, boardQueuedRunToRemove } from "./boardAgents.logic";
 import {
@@ -240,6 +242,7 @@ export function ThreadRoomBoard({
     serverEnvironment.promptRoomBox.permissionAtom(threadRef.environmentId),
   );
   const promptRoomBox = useAtomCommand(serverEnvironment.promptRoomBox, "send the prompt");
+  const meetingsOn = useMeetingsOnComputer();
   // A file that cannot be read says so in its window instead of in a toast.
   const readPatch = useAtomCommand(serverEnvironment.readRoomCodePatch, { reportFailure: false });
   const readCodePatch: ReadRoomCodePatch = ({ note, path, scope }) =>
@@ -380,6 +383,18 @@ export function ThreadRoomBoard({
     // The version the owner saw: the server refuses the prompt once the artifact shows another.
     const artifact =
       prompt.artifactId === null ? undefined : roomArtifactSource(room.board, prompt.artifactId);
+    // A meeting goes only to the agent on the computer whose Scribe has it.
+    const meetings = prompt.meetings ?? [];
+    const missing =
+      meetings.length === 0 ? null : await meetingsOn(threadRef.environmentId, meetings);
+    if (missing !== null) {
+      toastManager.add({
+        type: "error",
+        title: "Could not send the meeting",
+        description: missing,
+      });
+      return false;
+    }
     sendingRef.current = true;
     const result = await promptRoomBox({
       environmentId: threadRef.environmentId,
@@ -400,6 +415,9 @@ export function ThreadRoomBoard({
           : { artifactUpdatedAt: artifact.artifact?.updatedAt ?? null }),
         ...(prompt.commentId === undefined ? {} : { commentId: prompt.commentId }),
         ...(prompt.focus === undefined ? {} : { focus: prompt.focus }),
+        ...(meetings.length === 0
+          ? {}
+          : { meetings: meetings.map((meeting) => meeting.meetingId) }),
         ...(turn.modelSelection === undefined ? {} : { modelSelection: turn.modelSelection }),
       },
     });
@@ -612,6 +630,8 @@ export function ThreadRoomBoard({
               onOpenPullRequest={pullRequest.open}
               openingPullRequest={pullRequest.opening}
               onPromptBox={canPrompt ? promptBox : undefined}
+              // The board is kept on this person's computer, which is where their Scribe is read.
+              meetings={{ computerId: threadRef.environmentId, canAsk: canPrompt }}
               stopBox={canPrompt ? stopBox : undefined}
               resumeBox={canPrompt ? resumeBox : undefined}
               boxChatDeleter={boxChatDeleter}
