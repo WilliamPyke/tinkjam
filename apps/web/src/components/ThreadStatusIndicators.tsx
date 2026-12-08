@@ -644,8 +644,9 @@ function ThreadStatusLabel({
           />
         }
       >
+        {/* The word says the state; the dot stands in only where the word does not fit. */}
         <span
-          className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
+          className={`h-1.5 w-1.5 rounded-full md:hidden ${status.dotClass} ${
             status.pulse ? "motion-safe:animate-status-pulse" : ""
           }`}
         />

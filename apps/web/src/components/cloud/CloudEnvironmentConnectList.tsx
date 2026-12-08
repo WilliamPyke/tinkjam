@@ -28,7 +28,7 @@ import { cn } from "~/lib/utils";
 import { relayEnvironmentDiscovery } from "~/state/relay";
 import { useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { ConnectionStatusIcon, type ConnectionTone } from "../ConnectionStatusIcon";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "../settings/itemRows";
 import { Button } from "../ui/button";
@@ -287,21 +287,21 @@ export function CloudEnvironmentConnectRows({
       savedEnvironment?.serverConfig ??
         (descriptor === undefined ? null : { environment: descriptor }),
     );
-    const dotClassName = savedConnection
+    const tone: ConnectionTone = savedConnection
       ? savedConnection.tone === "connected"
-        ? "bg-success"
+        ? "ok"
         : savedConnection.tone === "connecting"
-          ? "bg-warning"
+          ? "pending"
           : savedConnection.tone === "error"
-            ? "bg-destructive"
-            : "bg-muted-foreground/35"
+            ? "error"
+            : "off"
       : availability === "online"
-        ? "bg-success"
+        ? "ok"
         : availability === "error"
-          ? "bg-destructive"
+          ? "error"
           : availability === "checking"
-            ? "bg-warning"
-            : "bg-muted-foreground/35";
+            ? "pending"
+            : "off";
     const notAdded = savedWithoutRelay.has(environment.environmentId)
       ? "Saved without Tinkjam Sync"
       : "Not added";
@@ -324,14 +324,8 @@ export function CloudEnvironmentConnectRows({
         <div className={ITEM_ROW_INNER_CLASSNAME}>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <ConnectionStatusDot
-                dotClassName={dotClassName}
-                pingClassName={
-                  savedConnection?.tone === "connecting" ||
-                  (savedConnection === null && availability === "checking")
-                    ? "bg-warning/60 duration-2000"
-                    : null
-                }
+              <ConnectionStatusIcon
+                tone={tone}
                 tooltipText={
                   unsupportedDetail !== null
                     ? unsupportedDetail

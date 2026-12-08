@@ -66,11 +66,7 @@ import { useEnvironmentSessionState } from "../../state/session";
 import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
-import {
-  ConnectionStatusDot,
-  connectionPhaseDotClassName,
-  connectionPhasePingClassName,
-} from "../ConnectionStatusDot";
+import { ConnectionStatusIcon, connectionPhaseTone } from "../ConnectionStatusIcon";
 import {
   isProviderSettingsUpdateCandidate,
   isProviderUpdateActive,
@@ -401,9 +397,8 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
                       />
                       <span className="max-w-40 truncate">{environment.label}</span>
                       {environment.connection.phase !== "connected" ? (
-                        <ConnectionStatusDot
-                          dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
-                          pingClassName={connectionPhasePingClassName(environment.connection.phase)}
+                        <ConnectionStatusIcon
+                          tone={connectionPhaseTone(environment.connection.phase)}
                         />
                       ) : null}
                       <span className="sr-only">
