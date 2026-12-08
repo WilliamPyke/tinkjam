@@ -94,14 +94,20 @@ export function SimpleChatPanel({
   const room = joined.find((share) => share.shareId === roomLink?.shareId) ?? null;
   const ownBoards = boardsHoldingChat(threadRef, shells);
   const changed = chatFilesChanged(checkpoints);
-  const onBoard = ownBoards.length > 0 || room !== null || shell?.hasRoomBoard === true;
-  const privateToYou =
-    !isServerThread ||
-    (shell !== null &&
-      shell.guestShared !== true &&
-      shell.hasRoomBoard !== true &&
-      shell.roomLinked === false &&
-      ownBoards.length === 0);
+  const onBoard =
+    ownBoards.length > 0 ||
+    room !== null ||
+    shell?.hasRoomBoard === true ||
+    shell?.roomLinked === true;
+  const shared = onBoard || shell?.guestShared === true;
+  // An older Tinkjam Sync does not say whether a chat shows on a board: then the row is left out.
+  const seenBy = shared
+    ? onBoard
+      ? "People on its board"
+      : "People with its link"
+    : !isServerThread || shell?.roomLinked === false
+      ? "Only you"
+      : null;
   const hidden = Math.max(0, changed.count - Math.min(FILES_SHOWN, changed.files.length));
 
   return (
@@ -144,16 +150,14 @@ export function SimpleChatPanel({
                   <span className="min-w-0 truncate font-mono text-xs">{folder}</span>
                 </Row>
               )}
-              <Row label="Seen by">
-                {privateToYou ? <LockIcon aria-hidden /> : <UsersIcon aria-hidden />}
-                <span className="min-w-0 truncate" data-simple-chat-seen-by>
-                  {privateToYou
-                    ? "Only you"
-                    : onBoard
-                      ? "People on its board"
-                      : "People with its link"}
-                </span>
-              </Row>
+              {seenBy === null ? null : (
+                <Row label="Seen by">
+                  {shared ? <UsersIcon aria-hidden /> : <LockIcon aria-hidden />}
+                  <span className="min-w-0 truncate" data-simple-chat-seen-by>
+                    {seenBy}
+                  </span>
+                </Row>
+              )}
             </dl>
           </Section>
 
