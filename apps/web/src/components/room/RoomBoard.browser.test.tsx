@@ -4132,6 +4132,82 @@ describe("RoomBoard copy and paste", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("makes a dropped or pasted Scribe meeting note one section of its decisions and tasks, one undo taking it all back", async () => {
+    await using _viewport = await boardSizedViewport();
+    using add = vi.spyOn(toastManager, "add");
+    const rosa = GuestId.make("rosa");
+    const board = renderBoard([], undefined, {
+      guests: [{ id: rosa, name: "Rosa Diaz", joinedAt: "2026-12-08T00:00:00.000Z" }],
+    });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Room board" }).element();
+    const note = [
+      "---",
+      "type: meeting-note",
+      'title: "Pricing sync"',
+      "date: 2026-08-12",
+      "---",
+      "**Decisions**",
+      "- Keep the free plan",
+      "**Action items**",
+      "- [x] Rosa: send the price list [00:12:34]",
+      "- [ ] Marc: book the follow-up",
+      "",
+      "---",
+      "",
+      "What the person typed, which stays in Scribe.",
+    ].join("\n");
+    const data = new DataTransfer();
+    data.items.add(new File([note], "enhanced.md", { type: "text/markdown" }));
+    for (const type of ["dragover", "drop"]) {
+      surface.dispatchEvent(
+        new DragEvent(type, {
+          dataTransfer: data,
+          bubbles: true,
+          cancelable: true,
+          clientX: 400,
+          clientY: 300,
+        }),
+      );
+    }
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(4));
+    const puts = sent(onChange, "note.put");
+    expect(puts.map((put) => [put.text, put.section, put.kind, put.done, put.assignee])).toEqual([
+      ["Pricing sync, 12 Aug 2026", true, undefined, undefined, undefined],
+      ["Keep the free plan", undefined, undefined, undefined, undefined],
+      ["send the price list", undefined, "task", true, { guestId: rosa }],
+      ["Marc: book the follow-up", undefined, "task", false, null],
+    ]);
+    expect(JSON.stringify(onChange.mock.calls)).not.toContain("stays in Scribe");
+    expect(add).toHaveBeenCalledWith({
+      type: "success",
+      title: "Added 1 decision and 2 tasks from Pricing sync",
+    });
+    await expect.element(screen.getByRole("status")).toHaveTextContent("4 selected");
+
+    surface.focus();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        sent(onChange, "note.remove")
+          .map((remove) => remove.noteId)
+          .toSorted(),
+      ).toEqual(puts.map((put) => put.noteId).toSorted()),
+    );
+
+    // Pasted as text, the same note comes in the same way; a transcript stays the text it is.
+    const pasted = new DataTransfer();
+    pasted.setData("text/plain", note);
+    clip(surface, "paste", pasted);
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(8));
+    const transcript = new DataTransfer();
+    transcript.setData("text/plain", "---\ntype: transcript\n---\n**Decisions**\n- none");
+    clip(surface, "paste", transcript);
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(9));
+    expect(sent(onChange, "note.put")[8]?.text).toContain("type: transcript");
+  });
+
   it("pastes a copied deck as a deck in the same order, and one undo takes all of it back", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
