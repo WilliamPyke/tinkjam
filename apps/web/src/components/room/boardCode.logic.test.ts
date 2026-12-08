@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { RoomBoardNote } from "@t3tools/contracts";
+
 import type { BoardAgentStatus } from "./boardAgents.logic";
 import {
   type BoardCodeRow,
+  boardCodeArtifactShown,
+  boardCodeArtifacts,
   boardCodeGroups,
   boardCodeOffer,
   boardCodeShown,
@@ -152,5 +156,49 @@ describe("boardCodeOffer", () => {
     ["someone who cannot add another", { ...can, canAdd: false }, null],
   ])("offers the right way in to %s", (_name, input, offer) => {
     expect(boardCodeOffer(input)).toBe(offer);
+  });
+});
+
+describe("an agent's artifacts in Code", () => {
+  const artifact = (id: string, updatedAt?: string): RoomBoardNote => ({
+    id,
+    text: ` ${id} `,
+    x: 0,
+    y: 0,
+    kind: "artifact",
+    ...(updatedAt === undefined ? {} : { artifact: { body: "Words", turnId: "t", updatedAt } }),
+  });
+  const note: RoomBoardNote = { id: "note", text: "A note", x: 0, y: 0 };
+  const breakdown = artifact("Breakdown", "2026-12-08T10:00:00.000Z");
+  const web = artifact("Web", "2026-12-08T12:00:00.000Z");
+  const mobile = artifact("Mobile");
+
+  it("lists those its replies can rewrite, then those that go with its prompts, each once", () => {
+    const listed = boardCodeArtifacts({
+      rewritable: [breakdown, mobile],
+      // A view of Breakdown goes as Breakdown; a note is no artifact; one that left the board is none.
+      carried: [web, breakdown, note, undefined, web],
+    });
+    expect(listed.map((one) => [one.id, one.title, one.rewritable])).toEqual([
+      ["Breakdown", "Breakdown", true],
+      ["Mobile", "Mobile", true],
+      ["Web", "Web", false],
+    ]);
+    expect(listed.map((one) => one.changedAt > 0)).toEqual([true, false, true]);
+    expect(boardCodeArtifacts({ rewritable: [], carried: [note] })).toEqual([]);
+  });
+
+  const listed = boardCodeArtifacts({ rewritable: [breakdown, mobile], carried: [web] });
+  it.each<[string, string | undefined, string | null, string]>([
+    ["the one its replies rewrite", undefined, "Mobile", "Mobile"],
+    ["the one changed last when its replies rewrite none", undefined, null, "Web"],
+    ["the one this person picked", "Breakdown", "Mobile", "Breakdown"],
+    ["the one its replies rewrite once the one picked is gone", "Gone", "Mobile", "Mobile"],
+  ])("shows %s", (_name, picked, rewrites, shown) => {
+    expect(boardCodeArtifactShown(listed, picked, rewrites)?.id).toBe(shown);
+  });
+
+  it("shows none for an agent connected to none", () => {
+    expect(boardCodeArtifactShown([], "Breakdown", "Breakdown")).toBeUndefined();
   });
 });

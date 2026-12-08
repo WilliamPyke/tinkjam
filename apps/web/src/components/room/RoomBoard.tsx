@@ -194,6 +194,7 @@ import {
   boardDuplicates,
   boardNoteRect,
   isBoardCopyable,
+  isBoardHtmlArtifact,
   boardCentreSpot,
   boardKeyEditsNote,
   type BoardMenuEntry,
@@ -469,7 +470,8 @@ import {
 import { useBoardPower } from "./BoardPower";
 import { boardKeyLabel } from "./boardShortcuts";
 import { BoardCode } from "./BoardCode";
-import { boardCodeOffer } from "./boardCode.logic";
+import { useBoardCodeArtifactPicks } from "./BoardCodeArtifact";
+import { type BoardCodeArtifact, boardCodeArtifacts, boardCodeOffer } from "./boardCode.logic";
 import { BoardPlan, BoardViewSwitch, useBoardViewMode } from "./BoardPlan";
 import {
   type BoardPlanSpot,
@@ -1353,6 +1355,7 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
 const NO_AGENT_TURNS: ReadonlyArray<RoomBoardAgentTurn> = [];
 const NO_REACTIONS: ReadonlyArray<RoomBoardReaction> = [];
 const NO_MARK_PINS: ReadonlyArray<BoardMarkPin> = [];
+const NO_CODE_ARTIFACTS: ReadonlyArray<BoardCodeArtifact> = [];
 const NO_HISTORY: {
   readonly undo: ReadonlyArray<BoardHistoryItem>;
   readonly redo: ReadonlyArray<BoardHistoryItem>;
@@ -1659,6 +1662,7 @@ export function RoomBoard({
   const [pickedView, pickView] = useBoardViewMode(viewMode, onViewChange);
   // The agent picked in the Code view, by its box; none until this person picks one.
   const [codeAgent, setCodeAgent] = useState<string | null>(null);
+  const [codeArtifactPicks, pickCodeArtifact] = useBoardCodeArtifactPicks();
   const hasComputer = useHasComputer();
   const running = useRoomRunning();
   const hasProgress = useRoomHasProgress();
@@ -7200,9 +7204,11 @@ export function RoomBoard({
             title: artifact.text,
             updatedAt: artifact.artifact?.updatedAt,
           }))}
-          onPickArtifact={(artifactId) =>
-            setReplyCards((current) => keepReplyCards({ ...current, [box.id]: artifactId }))
-          }
+          onPickArtifact={(artifactId) => {
+            setReplyCards((current) => keepReplyCards({ ...current, [box.id]: artifactId }));
+            // Code shows the artifact the replies go into.
+            pickCodeArtifact(box.id, artifactId);
+          }}
           label={box.title === "" ? "Prompt this agent box" : `Prompt ${box.title}`}
           placeholder={box.guestId === undefined ? "Ask your agent" : guestBoxPlaceholder}
           model={renderBoxModel?.(box.id)}
@@ -7714,6 +7720,98 @@ export function RoomBoard({
         )}
       </div>
     );
+  };
+  /** The artifacts an agent in the Code view is connected to, and the one its replies rewrite. */
+  const codeArtifactsOf = (entry: BoardAgentEntry) => {
+    const context = contexts.get(entry.id);
+    return {
+      artifacts:
+        context === undefined
+          ? NO_CODE_ARTIFACTS
+          : boardCodeArtifacts({
+              rewritable: context.artifacts,
+              carried: context.cards.map((card) =>
+                roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id),
+              ),
+            }),
+      rewrites: context?.artifact?.id ?? null,
+    };
+  };
+  const ownCodeAgent = (entry: BoardAgentEntry) => {
+    const box = threadBoxes.find((candidate) => candidate.id === entry.id);
+    return box !== undefined && onPromptBox !== undefined && canPromptBoardBox(box, viewer);
+  };
+  /**
+   * Shows another of an agent's artifacts in Code. For this person's own agent, one its replies
+   * can rewrite becomes the one they rewrite, as "Reply goes into" on its prompt picks it: kept in
+   * this tab, told to no one. For anyone else's agent it changes only what this person sees.
+   */
+  const pickCodeArtifactFor = (entry: BoardAgentEntry, artifact: BoardCodeArtifact) => {
+    pickCodeArtifact(entry.id, artifact.id);
+    if (artifact.rewritable && ownCodeAgent(entry)) {
+      setReplyCards((current) => keepReplyCards({ ...current, [entry.id]: artifact.id }));
+    }
+  };
+  /** An artifact in the Code view, as its card shows it. Only looked at beside someone else's agent. */
+  const renderCodeArtifact = (entry: BoardAgentEntry, artifactId: string) => {
+    const note = roomArtifactSource(shown, artifactId);
+    if (note === undefined) return null;
+    const edits = canEdit && onChange !== undefined && ownCodeAgent(entry);
+    const slide = slideCardOf(note);
+    const artifactMarks = edits
+      ? {
+          pins: marks.pins.get(note.id) ?? NO_MARK_PINS,
+          onAdd: (mark: RoomBoardMark, words: string) => markArtifact(note, note, mark, words),
+        }
+      : undefined;
+    const links = { spot: pageSpots.get(note.id) };
+    return {
+      // What its card floats over it: a page can always be refreshed, a slide presented.
+      tools:
+        edits ||
+        slide !== undefined ||
+        (note.artifact !== undefined && isBoardHtmlArtifact(note.artifact.body)),
+      node:
+        slide !== undefined ? (
+          <RoomSlideLive
+            noteId={note.id}
+            body={slide.page}
+            title={slide.title}
+            artifact={note.artifact}
+            writingFallback={slideWriting(note.id)}
+            boxName={boxName}
+            onEdit={undefined}
+            onPresent={slide.onPresent}
+            onRestore={edits ? restoreOf(note) : undefined}
+            marks={artifactMarks}
+            links={links}
+            setAside={isOwnReplySetAside(
+              note.replySetAside,
+              people.viewer,
+              note.artifact?.updatedAt,
+            )}
+          />
+        ) : (
+          <RoomArtifactLive
+            noteId={note.id}
+            title={note.text}
+            artifact={note.artifact}
+            author={
+              note.artifact === undefined ? undefined : boardArtifactAuthor(note.artifact, people)
+            }
+            writingFallback={slideWriting(note.id)}
+            boxName={boxName}
+            onRestore={edits ? restoreOf(note) : undefined}
+            onWrite={edits ? writeOf(note) : undefined}
+            people={people}
+            active={embedInUse === note.id}
+            onUse={() => setEmbedInUse(note.id)}
+            onRelease={() => setEmbedInUse(null)}
+            marks={artifactMarks}
+            links={links}
+          />
+        ),
+    };
   };
   // The guide's steps, stable so a pan or a drag does not render the guide again. The invite link
   // and Share live in the header the host gives the board.
@@ -10321,6 +10419,14 @@ export function RoomBoard({
             }}
             renderAgent={renderCodeAgent}
             threadKeyOf={boxThreadKey}
+            artifactsOf={codeArtifactsOf}
+            artifactPicks={codeArtifactPicks}
+            onPickArtifact={pickCodeArtifactFor}
+            renderArtifact={renderCodeArtifact}
+            onShowArtifactOnBoard={(artifactId) => {
+              pickView("board");
+              showCards([artifactId]);
+            }}
           />
         ) : null}
         {contextMenu === null ? null : (
