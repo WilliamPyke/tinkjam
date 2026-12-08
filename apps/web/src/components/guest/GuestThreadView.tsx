@@ -692,14 +692,15 @@ function GuestThreadSession({
   // The guest's own machine's threads, whose records say how their boxes' runs ended.
   const ownShells = useQuietThreadShells();
   // This person's own writing, read by their own agent on their own computer. Someone who only
-  // looks, or has no computer of theirs on this board, has no agent to read it.
+  // looks, or has no computer of theirs on this board, has no agent to read it. Only on a cloud
+  // board: a board kept on someone else's computer could mark that person's words as this one's.
   const ownAgentThread = ownShells.find(
     (candidate) =>
       candidate.environmentId === machine?.environmentId && candidate.id === machine?.threadId,
   );
   const ownSuggestions = useOwnSuggestions({
     shareId: share.shareId,
-    viewer: view?.viewOnly === true ? undefined : view?.guestId,
+    viewer: view?.viewOnly === true || !isCloudShare(share) ? undefined : view?.guestId,
     board: view?.board,
     agent:
       machine == null
