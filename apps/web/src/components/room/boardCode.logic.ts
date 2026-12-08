@@ -299,3 +299,29 @@ export const boardCodeSlideCount = (count: number): string =>
 
 /** The most artifacts the pane names side by side; more are picked from a menu. */
 export const BOARD_CODE_ARTIFACT_TABS = 3;
+
+/** Below this the Code view shows the list or one agent, not both (the board's `@xl` query). */
+const BOARD_CODE_LIST_ONLY_BELOW = 576;
+/** Below this the agents list starts folded, unless the person chose. */
+const BOARD_CODE_FOLD_BELOW = 1152;
+/** The narrowest a conversation gets beside an artifact. */
+const BOARD_CODE_CONVERSATION_MIN_WIDTH = 320;
+export const BOARD_CODE_ARTIFACT_MIN_WIDTH = 320;
+
+/** How the Code view lays out at its width: list or agent alone, a folded list, or all of it. */
+export const boardCodeLayout = (width: number): "list-only" | "narrow" | "wide" =>
+  width < BOARD_CODE_LIST_ONLY_BELOW
+    ? "list-only"
+    : width < BOARD_CODE_FOLD_BELOW
+      ? "narrow"
+      : "wide";
+
+/** The list folds where the person folded it, else where the view is narrow; alone, never. */
+export const boardCodeListFolded = (
+  layout: ReturnType<typeof boardCodeLayout>,
+  choice: boolean | null,
+): boolean => layout !== "list-only" && (choice ?? layout === "narrow");
+
+/** The widest the artifact pane goes in a row it shares with the conversation. */
+export const boardCodeArtifactMaxWidth = (rowWidth: number): number =>
+  Math.max(BOARD_CODE_ARTIFACT_MIN_WIDTH, Math.floor(rowWidth) - BOARD_CODE_CONVERSATION_MIN_WIDTH);
