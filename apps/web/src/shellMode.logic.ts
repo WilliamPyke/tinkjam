@@ -11,16 +11,10 @@ export function resolveShellMode(stored: ShellMode | null, hosted: boolean): She
   return stored ?? defaultShellMode(hosted);
 }
 
-/**
- * Pages only Advanced lists, by name, so Simple can say where they went instead of breaking.
- * Pull requests stay reachable in Simple once the person has a computer connected.
- */
-export function advancedOnlyPageName(
-  pathname: string,
-  pullRequestsAvailable = false,
-): string | null {
+/** Pages only Advanced lists, by name, so Simple can say where they went instead of breaking. */
+export function advancedOnlyPageName(pathname: string): string | null {
   if (pathname === "/usage") return "Usage";
-  if (pathname === "/pull-requests") return pullRequestsAvailable ? null : "Pull requests";
+  if (pathname === "/pull-requests") return "Pull requests";
   if (pathname.startsWith("/projects/")) return "Project settings";
   return null;
 }
@@ -44,9 +38,12 @@ export function paletteActionShows(value: string, mode: ShellMode, hasComputer =
   // Simple's own way to a new chat; Advanced keeps its new-thread actions.
   if (value === "action:new-chat") return mode === "simple" && hasComputer;
   if (mode === "advanced") return true;
-  // Pull requests need a computer connected; without one the action is not offered.
-  if (value === "action:pull-requests") return hasComputer;
   return SIMPLE_PALETTE_ACTIONS.has(value);
+}
+
+/** The engine names an untitled conversation "New thread"; Simple calls it a chat. */
+export function shownChatTitle(title: string, mode: ShellMode): string {
+  return mode === "simple" && title === "New thread" ? "New chat" : title;
 }
 
 /** Simple's own Settings page is the bare /settings; every other settings page is the full set. */

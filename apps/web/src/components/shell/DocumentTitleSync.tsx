@@ -10,6 +10,8 @@ import { useEffect } from "react";
 
 import { setDocumentPageName } from "~/documentTitle";
 import { guestSharesAtom } from "~/guest/guestShares";
+import { useShellMode } from "~/shellMode";
+import { shownChatTitle } from "~/shellMode.logic";
 import { useThreadShell } from "~/state/entities";
 
 const PAGE_NAMES: ReadonlyArray<readonly [string, string]> = [
@@ -42,6 +44,7 @@ export function DocumentTitleSync() {
     params.environmentId && params.threadId && !isGuestEnvironment(params.environmentId)
       ? scopeThreadRef(EnvironmentId.make(params.environmentId), ThreadId.make(params.threadId))
       : null;
+  const shellMode = useShellMode();
   const board = useThreadShell(boardRef);
   const thread = useThreadShell(ownThreadRef);
   const share =
@@ -55,7 +58,9 @@ export function DocumentTitleSync() {
   const name =
     boardRef !== null
       ? (board?.title ?? null)
-      : (share?.title ?? thread?.title ?? pageNameOf(pathname));
+      : (share?.title ??
+        (thread ? shownChatTitle(thread.title, shellMode) : null) ??
+        pageNameOf(pathname));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the page's name into document.title, which lives outside React
   useEffect(() => {
     setDocumentPageName(name);
