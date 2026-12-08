@@ -1,4 +1,5 @@
 import type { RoomBoardNote } from "@t3tools/contracts";
+import { ROOM_UNTITLED_ARTIFACT } from "@t3tools/shared/roomSlides";
 
 import { type BoardAgentStatus, sortBoardAgents } from "./boardAgents.logic";
 
@@ -192,6 +193,8 @@ export function boardCodeArtifacts(input: {
   readonly carried: ReadonlyArray<RoomBoardNote | undefined>;
   /** The deck a card is a slide of; undefined for a card that is no slide. */
   readonly deckOf?: (noteId: string) => BoardCodeDeckOf | undefined;
+  /** An artifact's name as the board reads it; without, its own title. */
+  readonly nameOf?: (note: RoomBoardNote) => string;
 }): ReadonlyArray<BoardCodeArtifact> {
   const found = new Map<string, BoardCodeArtifact>();
   const seen = new Set<string>();
@@ -201,7 +204,8 @@ export function boardCodeArtifacts(input: {
     const changedAt = note.artifact === undefined ? 0 : Date.parse(note.artifact.updatedAt) || 0;
     const deck = input.deckOf?.(note.id);
     if (deck === undefined || deck.slides.length < 2) {
-      found.set(note.id, { id: note.id, title: note.text.trim(), changedAt, rewritable });
+      const title = input.nameOf?.(note) ?? note.text.trim();
+      found.set(note.id, { id: note.id, title, changedAt, rewritable });
       return;
     }
     const id = boardCodeDeckId(deck.sectionId);
@@ -247,7 +251,7 @@ export const boardCodeArtifactName = (
   artifact.title !== ""
     ? artifact.title
     : artifact.deck === undefined
-      ? "Untitled artifact"
+      ? ROOM_UNTITLED_ARTIFACT
       : "Slides";
 
 /**

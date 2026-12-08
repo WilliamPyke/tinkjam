@@ -66,6 +66,7 @@ import {
   roomTaskStatus,
   roomWindowBoxId,
 } from "@t3tools/shared/roomBoard";
+import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 import {
   BOARD_SECTION_PADDING,
   BOARD_SECTION_TITLE_HEIGHT,
@@ -3771,9 +3772,7 @@ export function boardArtifactVersionNote(
 ): string | null {
   if (note.viewOf === undefined) return receives ? "Next reply goes here" : null;
   const source = roomArtifactSource(board, note.id);
-  return source === undefined
-    ? null
-    : `Live view of "${source.text.trim() || "Untitled artifact"}"`;
+  return source === undefined ? null : `Live view of "${roomArtifactNamer(board)(source)}"`;
 }
 
 /**

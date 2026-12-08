@@ -222,6 +222,38 @@ export function boardDecks(board: RoomBoard): ReadonlyArray<BoardDeck> {
   return decks;
 }
 
+/** What an artifact nobody titled is called, when it is no slide. */
+export const ROOM_UNTITLED_ARTIFACT = "Untitled artifact";
+
+/**
+ * Names a board's artifact cards as people read them: the title someone gave the card, else the
+ * title of the artifact it is a live view of. Without one a slide is "Slide 3", by its place in
+ * its deck as the slide editor numbers it, and any other artifact is `untitled`.
+ */
+export function roomArtifactNamer(
+  board: RoomBoard,
+  /** The board's decks, when the caller already has them. */
+  decks?: ReadonlyArray<BoardDeck>,
+): (note: RoomBoardNote, untitled?: string) => string {
+  let places: ReadonlyMap<string, number> | undefined;
+  return (note, untitled = ROOM_UNTITLED_ARTIFACT) => {
+    const own = note.text.trim();
+    if (own !== "") return own;
+    const shown =
+      note.viewOf === undefined ? "" : (roomArtifactSource(board, note.id)?.text.trim() ?? "");
+    if (shown !== "") return shown;
+    if (boardSlideBody(board, note) === undefined) return untitled;
+    places ??= new Map(
+      (decks ?? boardDecks(board)).flatMap((deck) =>
+        deck.slides.map((slide, index) => [slide.id, index + 1] as const),
+      ),
+    );
+    const place = places.get(note.id);
+    // A slide pinned to another card is in no deck.
+    return place === undefined ? "Slide" : `Slide ${place}`;
+  };
+}
+
 /** A card's new place. */
 export interface BoardDeckMove {
   readonly noteId: string;

@@ -1,3 +1,4 @@
+import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 import type { RoomBoard } from "@t3tools/contracts";
 import {
   BotIcon,
@@ -586,12 +587,13 @@ export function useBoardPower(props: BoardPowerProps): {
         run: openSheet,
       },
     ];
+    const artifactName = roomArtifactNamer(props.board);
     const finds: Array<BoardCommand> = [
       ...props.board.notes
         .filter((note) => note.kind !== "comment")
         .map((note): BoardCommand => ({
           id: `card:${note.id}`,
-          title: boardCardLabel(note),
+          title: boardCardLabel(note, artifactName(note, "")),
           keywords: [note.text, ...(note.url === undefined ? [] : [note.url])],
           description: `${boardCardKindName(note)} on this board`,
           icon: icon(SearchIcon),

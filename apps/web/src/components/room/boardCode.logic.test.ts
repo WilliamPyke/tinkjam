@@ -215,13 +215,15 @@ describe("an agent's artifacts in Code", () => {
     rewritable: [artifact("s3", "2026-12-08T09:00:00.000Z"), breakdown],
     carried: [artifact("s1", "2026-12-08T11:00:00.000Z"), artifact("lone"), artifact("s3")],
     deckOf,
+    // As the board names its artifacts: a slide alone in its deck by its place.
+    nameOf: (note) => (note.id === "lone" ? "Slide 1" : note.text.trim()),
   });
 
   it("lists the slides of one deck as the deck, once, and a slide alone in its deck as a slide", () => {
     expect(decked.map((one) => [one.id, one.title, one.rewritable])).toEqual([
       ["deck:pitch", "Pitch", true],
       ["Breakdown", "Breakdown", true],
-      ["lone", "lone", false],
+      ["lone", "Slide 1", false],
     ]);
     // Every slide in the deck's order, and those the agent is connected to in that order too.
     expect(decked[0]?.deck).toEqual({ slides: pitch.slides, connected: ["s1", "s3"] });

@@ -602,6 +602,7 @@ import {
   boardSlideCardWidthFor,
   boardSlidesThatFit,
   boardSlideTitle,
+  roomArtifactNamer,
   isBoardSlide,
 } from "./boardSlide.logic";
 import { AgentListedInCode, RegisterAgentPlaces } from "./AgentWaiting";
@@ -4052,6 +4053,8 @@ export function RoomBoard({
           }),
         };
   const slideDecks = boardDecks(slideBoard);
+  // An artifact's name wherever the board says it: an untitled slide is "Slide 3".
+  const artifactName = roomArtifactNamer(slideBoard, slideDecks);
   const slidePlaces = new Map(
     slideDecks.flatMap((deck) => {
       const shownNumbers = slideDeckNumbers(deck.slides.map((slide) => slideBodyOf(slide) ?? ""));
@@ -7147,11 +7150,11 @@ export function RoomBoard({
           artifact={
             context.artifact === null
               ? null
-              : { id: context.artifact.id, title: context.artifact.text }
+              : { id: context.artifact.id, title: artifactName(context.artifact) }
           }
           artifacts={context.artifacts.map((artifact) => ({
             id: artifact.id,
-            title: artifact.text,
+            title: artifactName(artifact),
             updatedAt: artifact.artifact?.updatedAt,
           }))}
           onPickArtifact={(artifactId) => {
@@ -7668,6 +7671,7 @@ export function RoomBoard({
               carried: context.cards.map((card) =>
                 roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id),
               ),
+              nameOf: artifactName,
               deckOf: (noteId) => {
                 const deck = slidePlaces.get(noteId)?.deck;
                 return deck === undefined
@@ -10271,7 +10275,10 @@ export function RoomBoard({
             anchor={{ getBoundingClientRect: () => askAnchor(asking.refs) }}
             count={askCards.cards.length}
             left={askCards.left}
-            artifactTitle={askDeck?.title ?? askCards.artifact?.text.trim() ?? null}
+            artifactTitle={
+              askDeck?.title ??
+              (askCards.artifact == null ? null : artifactName(askCards.artifact, ""))
+            }
             deckSlides={askDeck?.slides.length}
             note={boardAskDeckNote(shown, askDeck)}
             suggestions={boardAskSuggestions(

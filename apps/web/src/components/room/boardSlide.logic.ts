@@ -24,6 +24,7 @@ export {
   boardSlidesThatFit,
   boardSlideTitle,
   isBoardSlide,
+  roomArtifactNamer,
 } from "@t3tools/shared/roomSlides";
 
 /**

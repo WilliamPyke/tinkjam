@@ -1,6 +1,8 @@
 import { ArrowUpIcon, FrameIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react";
 import { type PointerEvent, type ReactNode, useState } from "react";
 
+import { ROOM_UNTITLED_ARTIFACT } from "@t3tools/shared/roomSlides";
+
 import { boardTimeLabel } from "../boards/boardsHome.logic";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -27,7 +29,7 @@ interface BoardPromptArtifact {
 }
 const NO_ARTIFACTS: ReadonlyArray<BoardPromptArtifact> = [];
 const artifactName = (artifact: Pick<BoardPromptArtifact, "title">) =>
-  artifact.title.trim() === "" ? "Untitled artifact" : artifact.title.trim();
+  artifact.title.trim() === "" ? ROOM_UNTITLED_ARTIFACT : artifact.title.trim();
 
 const cardChangeMark = (card: BoardPromptCard): string | null => {
   const by = card.changedBy ?? card.editedBy;
