@@ -17,6 +17,7 @@ import {
   boardCodeShown,
   boardCodeStateLine,
   boardCodeStatus,
+  boardCodeSuggestionsRow,
   boardCodeTone,
 } from "./boardCode.logic";
 
@@ -73,6 +74,21 @@ describe("boardCodeShown", () => {
     ["falls back to the list in a narrow window", "gone", true, undefined],
   ])("%s", (_name, picked, listFirst, shown) => {
     expect(boardCodeShown(groups, picked, listFirst)?.id).toBe(shown);
+  });
+
+  it("puts the suggestions count on the viewer's agent that makes them, else their first", () => {
+    const mine = boardCodeGroups([
+      row("theirs", { whose: "Sam", person: "sam" }),
+      row("new", { own: true, activity: 9 }),
+      row("reads", { own: true, activity: 1 }),
+    ]);
+    const keyOf = (id: string) => `key-${id}`;
+    expect(boardCodeSuggestionsRow(mine, keyOf, "key-reads")).toBe("reads");
+    expect(boardCodeSuggestionsRow(mine, keyOf, "key-elsewhere")).toBe("new");
+    expect(boardCodeSuggestionsRow(mine, keyOf, "key-theirs")).toBe("new");
+    expect(
+      boardCodeSuggestionsRow(boardCodeGroups([row("theirs", {})]), keyOf, undefined),
+    ).toBeUndefined();
   });
 });
 

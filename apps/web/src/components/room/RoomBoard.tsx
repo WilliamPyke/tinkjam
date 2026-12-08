@@ -3779,6 +3779,7 @@ export function RoomBoard({
   const [minimapShown, toggleMinimap] = useBoardMinimap();
   useFoldSidebarOnNarrowBoard();
   const [agentsOpen, setAgentsOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const zoomBy = (factor: number) => {
     const area = boardAreaOf(surfaceRef.current);
     const center = { x: (area?.width ?? 0) / 2, y: (area?.height ?? 0) / 2 };
@@ -8196,6 +8197,8 @@ export function RoomBoard({
         {suggestions === undefined ? null : (
           <BoardSuggestionsTray
             suggestions={suggestions}
+            open={suggestionsOpen}
+            onOpenChange={setSuggestionsOpen}
             canAdd={canEdit && !full}
             canRun={askTargets.length > 0}
             onAdd={addSuggestion}
@@ -10703,6 +10706,15 @@ export function RoomBoard({
             }}
             renderAgent={renderCodeAgent}
             threadKeyOf={boxThreadKey}
+            suggestions={
+              suggestions?.on === true && suggestions.items.length > 0 && room !== null
+                ? {
+                    waiting: suggestions.items.length,
+                    threadKey: suggestions.threadKey,
+                    onOpen: () => setSuggestionsOpen(true),
+                  }
+                : undefined
+            }
             artifactsOf={codeArtifactsOf}
             artifactPicks={codeArtifactPicks}
             onPickArtifact={pickCodeArtifactFor}

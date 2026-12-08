@@ -701,7 +701,11 @@ export function syncService(baseDir: string, platform: NodeJS.Platform) {
      * Writes the login item and starts it. A login item does not get the shell's PATH, and the
      * agents Sync starts (claude, codex) are found on PATH, so this install's PATH and node go in.
      */
-    start: (urls: { readonly hostedAppUrl: string; readonly syncUrl: string }) => {
+    start: (urls: {
+      readonly hostedAppUrl: string;
+      readonly syncUrl: string;
+      readonly syncVersion: string;
+    }) => {
       if (items === undefined) throw new Error("this system has no supported login items");
       NodeFS.mkdirSync(NodePath.dirname(paths.log), { recursive: true });
       for (const path of [paths.starts, paths.status]) remove(path);
@@ -721,6 +725,7 @@ export function syncService(baseDir: string, platform: NodeJS.Platform) {
           T3CODE_HOME: baseDir,
           T3CODE_HOSTED_APP_URL: urls.hostedAppUrl,
           TINKJAM_SYNC_URL: urls.syncUrl,
+          TINKJAM_SYNC_VERSION: urls.syncVersion,
         },
       });
     },

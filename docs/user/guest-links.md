@@ -329,6 +329,22 @@ finishes, stops, fails or needs you while its box is out of view, a notice says 
 to go to it. The minimap outlines the boxes whose agents are working. "Ended" means the run was on
 someone else's machine and no reply came back, so the board cannot tell whether it finished.
 
+### Suggest as I work
+
+Turn on **Suggest as I work** at the bottom of the **Agents** panel, and your own agent reads what
+you wrote on the board and suggests tasks, notes and questions. It reads only what you typed
+yourself, never other people's cards. About a minute after you stop writing, its suggestions land
+in **Suggestions** in the board's header, which only you see. In Code, your agent's row shows how
+many are waiting; click the number to open them.
+
+Each suggestion has **Add**, which puts it on the board as your own card, **Add and run**, which
+also opens your prompt on it, and **Dismiss**. Nothing reaches the board or any agent until you
+press one, and nothing runs until you press **Send**. A dismissed suggestion does not come back.
+
+It works with Claude and Codex agents, runs on your own computer through
+[Tinkjam Sync](#connect-your-computer-with-tinkjam-sync), and uses your own plan. While your
+computer is not connected, nothing new is suggested.
+
 ### Votes and catching up
 
 Point at a note or task and press its **+1** to vote for it, or select cards and press Alt+V

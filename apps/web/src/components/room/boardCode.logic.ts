@@ -62,6 +62,19 @@ export function boardCodeShown<Row extends { readonly id: string }>(
 }
 
 /**
+ * The row of the viewer's own agent that makes their suggestions: the one on that conversation,
+ * else their first, since a guest's agent may read from a conversation no box shows.
+ */
+export function boardCodeSuggestionsRow<Row extends { readonly id: string; readonly own: boolean }>(
+  groups: ReadonlyArray<BoardCodeGroup<Row>>,
+  keyOf: (id: string) => string | undefined,
+  key: string | undefined,
+): string | undefined {
+  const own = groups.flatMap((group) => group.rows).filter((row) => row.own);
+  return (own.find((row) => key !== undefined && keyOf(row.id) === key) ?? own[0])?.id;
+}
+
+/**
  * An agent's state in the Code view. One of the viewer's own that their computer says is stopped
  * until they answer needs them, whatever the board has heard of its run.
  */

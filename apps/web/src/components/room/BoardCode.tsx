@@ -6,6 +6,7 @@ import {
   ClockIcon,
   DownloadIcon,
   HourglassIcon,
+  LightbulbIcon,
   LocateFixedIcon,
   type LucideIcon,
   PanelLeftCloseIcon,
@@ -47,6 +48,7 @@ import {
   boardCodeShown,
   boardCodeStateLine,
   boardCodeStatus,
+  boardCodeSuggestionsRow,
   boardCodeTone,
 } from "./boardCode.logic";
 import { BoardCodeArtifactPane, useBoardCodeArtifactHidden } from "./BoardCodeArtifact";
@@ -113,6 +115,38 @@ function StateLine({
 function StateMark({ status }: { readonly status: BoardAgentStatus }) {
   const Icon = STATE_ICONS[status.kind];
   return <Icon aria-hidden className={cn("size-3 shrink-0", TONE_TEXT[boardCodeTone(status)])} />;
+}
+
+/** How many of this person's own suggestions wait in their tray, on their agent's row; opens it. */
+function SuggestionsCount({
+  waiting,
+  folded,
+  onOpen,
+}: {
+  readonly waiting: number;
+  readonly folded: boolean;
+  readonly onOpen: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="micro"
+            variant="outline"
+            aria-label={`${waiting} suggestion${waiting === 1 ? "" : "s"} waiting`}
+            className={cn("absolute", folded ? "top-0 end-0" : "end-2 bottom-2")}
+            onClick={onOpen}
+            data-code-suggestions
+          />
+        }
+      >
+        {folded ? null : <LightbulbIcon />}
+        {waiting}
+      </TooltipTrigger>
+      <TooltipPopup side={folded ? "right" : "bottom"}>Suggestions, only you see them</TooltipPopup>
+    </Tooltip>
+  );
 }
 
 const LIST_DEFAULT_WIDTH = 288;
@@ -226,6 +260,7 @@ export function BoardCode({
   onShowOnBoard,
   renderAgent,
   threadKeyOf,
+  suggestions,
   artifactsOf,
   artifactPicks,
   onPickArtifact,
@@ -246,6 +281,14 @@ export function BoardCode({
   readonly renderAgent: (entry: BoardAgentEntry) => ReactNode;
   /** The conversation behind one of the viewer's own agents, by its key, where this client has it. */
   readonly threadKeyOf: ((boxId: string) => string | undefined) | undefined;
+  /** How many of this person's own suggestions wait in their tray, and how to open it. */
+  readonly suggestions?:
+    | {
+        readonly waiting: number;
+        readonly threadKey: string | undefined;
+        readonly onOpen: () => void;
+      }
+    | undefined;
   /** The artifacts an agent is connected to, and the one its replies rewrite, if any. */
   readonly artifactsOf: (entry: BoardAgentEntry) => {
     readonly artifacts: ReadonlyArray<BoardCodeArtifact>;
@@ -327,6 +370,10 @@ export function BoardCode({
       work: row.entry.work,
     });
   const shown = boardCodeShown(groups, picked, listFirst);
+  const suggestingRow =
+    suggestions === undefined
+      ? undefined
+      : boardCodeSuggestionsRow(groups, (id) => threadKeyOf?.(id), suggestions.threadKey);
   // A narrow window shows one of the two: the agent once one is picked, else the list.
   const opened = picked !== null && shown !== undefined;
   const [artifactHidden, setArtifactHidden] = useBoardCodeArtifactHidden();
@@ -457,9 +504,17 @@ export function BoardCode({
                       className="size-6 text-2xs"
                     />
                   );
+                  const count =
+                    suggestions === undefined || suggestingRow !== row.id ? null : (
+                      <SuggestionsCount
+                        waiting={suggestions.waiting}
+                        folded={folded}
+                        onOpen={suggestions.onOpen}
+                      />
+                    );
                   if (folded) {
                     return (
-                      <li key={row.id}>
+                      <li key={row.id} className="relative">
                         <Tooltip>
                           <TooltipTrigger
                             render={
@@ -483,16 +538,17 @@ export function BoardCode({
                             </span>
                           </TooltipPopup>
                         </Tooltip>
+                        {count}
                       </li>
                     );
                   }
                   return (
-                    <li key={row.id}>
+                    <li key={row.id} className="relative">
                       <button
                         type="button"
                         aria-current={current ? "true" : undefined}
                         data-code-agent={row.id}
-                        className={rowClass}
+                        className={cn(rowClass, count !== null && "pe-12")}
                         onClick={() => onPick(row.id)}
                       >
                         <span className="pt-0.5">{face}</span>
@@ -509,6 +565,7 @@ export function BoardCode({
                           <StateLine status={row.status} line={lineOf(row)} />
                         </span>
                       </button>
+                      {count}
                     </li>
                   );
                 })}

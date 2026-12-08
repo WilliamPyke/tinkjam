@@ -5,8 +5,9 @@ import { use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn } from "~/lib/utils";
 
-import { artAgentFor } from "../brand/agentArt";
+import { artAgentFor, artAgentIconIsInk } from "../brand/agentArt";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -20,7 +21,6 @@ import {
   boardAgentSteps,
 } from "./agentActivity.logic";
 import { type BoardPeople, type BoardThreadBox, boardCursorColor } from "./roomBoard.logic";
-import { cn } from "~/lib/utils";
 
 import { RoomLiveContext, type RoomLiveStore, useBoxProgress } from "./roomBoardLive";
 
@@ -831,13 +831,23 @@ export function AgentMark({
   return (
     <span
       aria-hidden
-      className={`grid ${box} shrink-0 place-items-center rounded-full bg-white text-paint-ink`}
+      className={cn(
+        "grid shrink-0 place-items-center rounded-full bg-card text-card-foreground",
+        box,
+      )}
       data-agent-mark
     >
       {icon === null ? (
         <BotIcon className={size === "sm" ? "size-3" : "size-2.5"} strokeWidth={2} />
       ) : (
-        <img src={icon} alt="" className={size === "sm" ? "size-3" : "size-2.5"} />
+        <img
+          src={icon}
+          alt=""
+          className={cn(
+            size === "sm" ? "size-3" : "size-2.5",
+            artAgentIconIsInk(icon) && "dark:invert",
+          )}
+        />
       )}
     </span>
   );

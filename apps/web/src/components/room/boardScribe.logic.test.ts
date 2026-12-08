@@ -4,6 +4,7 @@ import {
   ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
   ROOM_BOARD_NOTE_MAX_LENGTH,
 } from "@t3tools/contracts";
+import { ROOM_BOARD_TASK_SIZE } from "@t3tools/shared/roomBoard";
 import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -98,6 +99,11 @@ describe("boardScribePlan", () => {
       [undefined, "Shout-outs\nJane, for the numbers\nBo, for the demo", undefined, undefined],
     ]);
     expect(inside.every(({ note }) => note.guestId === sam)).toBe(true);
+    // A task is the size of one added by hand: it keeps no size of its own.
+    const tasks = inside.filter(({ note }) => note.kind === "task");
+    expect(tasks.map(({ note, rect }) => [note.size, rect.width, rect.height])).toEqual(
+      tasks.map(() => [undefined, ROOM_BOARD_TASK_SIZE.w, ROOM_BOARD_TASK_SIZE.h]),
+    );
     expect(JSON.stringify(made.cards)).not.toContain("Not for the board");
     // Every card sits in the section, and no two overlap.
     const items = inside.map(({ note, rect }) => ({ ref: note.id, rect }));

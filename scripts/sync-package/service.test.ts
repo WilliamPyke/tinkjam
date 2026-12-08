@@ -305,6 +305,7 @@ fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify([...seen, process.argv
         service.start({
           hostedAppUrl: "https://app.tinkjam.com",
           syncUrl: "https://trellium.org/sync.tgz",
+          syncVersion: "0.1.7+202612081957",
         }),
       ).toThrow("launchctl could not start it");
       expect(NodeFS.existsSync(NodePath.dirname(service.paths.log))).toBe(true);
