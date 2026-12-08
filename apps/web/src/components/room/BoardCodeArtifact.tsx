@@ -1,5 +1,10 @@
 import * as Schema from "effect/Schema";
-import { LocateFixedIcon, PanelRightCloseIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  LocateFixedIcon,
+  PanelRightCloseIcon,
+  PresentationIcon,
+} from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -16,6 +21,23 @@ import {
   type BoardCodeArtifact,
   boardCodeArtifactName,
 } from "./boardCode.logic";
+
+/** An artifact as the switcher names it: a deck as slides, with how many; else a page. */
+function ArtifactChoice({ artifact }: { readonly artifact: BoardCodeArtifact }) {
+  const name = boardCodeArtifactName(artifact);
+  const Icon = artifact.deck === undefined ? AppWindowIcon : PresentationIcon;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
+      <span className="max-w-32 truncate">{name}</span>
+      {artifact.deck === undefined ? null : (
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {artifact.deck.slides.length}
+        </span>
+      )}
+    </span>
+  );
+}
 
 const Picks = Schema.Record(Schema.String, Schema.String);
 const NO_PICKS: Readonly<Record<string, string>> = {};
@@ -110,7 +132,7 @@ export function BoardCodeArtifactPane({
                   >
                     {artifacts.map((artifact) => (
                       <Toggle key={artifact.id} value={artifact.id}>
-                        <span className="max-w-24 truncate">{boardCodeArtifactName(artifact)}</span>
+                        <ArtifactChoice artifact={artifact} />
                       </Toggle>
                     ))}
                   </ToggleGroup>
@@ -119,12 +141,14 @@ export function BoardCodeArtifactPane({
               <div className={cn("min-w-0 flex-1", tabs && "hidden @max-md/artifact:block")}>
                 <Select value={shown.id} onValueChange={pickId}>
                   <SelectTrigger size="xs" aria-label="Artifact shown">
-                    <SelectValue>{boardCodeArtifactName(shown)}</SelectValue>
+                    <SelectValue>
+                      <ArtifactChoice artifact={shown} />
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectPopup align="start" alignItemWithTrigger={false}>
                     {artifacts.map((artifact) => (
                       <SelectItem key={artifact.id} value={artifact.id}>
-                        {boardCodeArtifactName(artifact)}
+                        <ArtifactChoice artifact={artifact} />
                       </SelectItem>
                     ))}
                   </SelectPopup>
