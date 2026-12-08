@@ -1386,10 +1386,10 @@ function KeysSheet({
       <section
         role="dialog"
         aria-label="Keyboard shortcuts"
-        className="w-[min(420px,calc(100vw-32px))] rounded-xl bg-popover p-5 text-popover-foreground shadow-board ring-1 ring-board-hairline"
+        className="w-[min(420px,calc(100vw-32px))] rounded-xl bg-popover p-5 text-popover-foreground shadow-board ring-1 ring-board-ring-strong"
       >
         <div className="mb-3 flex items-center">
-          <h2 className="text-sm font-medium">Keyboard shortcuts</h2>
+          <h2 className="text-ui-sm font-medium">Keyboard shortcuts</h2>
           <Button
             size="icon-xs"
             variant="ghost-muted"
@@ -1400,7 +1400,7 @@ function KeysSheet({
             <XIcon />
           </Button>
         </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-ui-sm">
           {SLIDE_PRESENT_KEYS.map((row) => (
             <div key={row.does} className="contents">
               <dt className="flex gap-1">
@@ -1414,7 +1414,7 @@ function KeysSheet({
             </div>
           ))}
         </dl>
-        <label className="mt-4 flex items-center gap-3 border-t border-border pt-4 text-sm">
+        <label className="mt-4 flex items-center gap-3 border-t border-border pt-4 text-ui-sm">
           <Switch checked={progress} onCheckedChange={onProgress} />
           Show progress along the bottom
         </label>

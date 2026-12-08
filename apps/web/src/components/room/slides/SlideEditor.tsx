@@ -2219,7 +2219,13 @@ export function SlideEditor({
                 onCommit={(notes) => applyMotion(slideNotesSet(bodyNow(), notes), "notes")}
               />
               <div aria-hidden className="min-h-17 flex-1 max-md:min-h-13" />
-              <div className="pointer-events-none absolute inset-x-4 bottom-4.5 z-20 flex items-end gap-3 max-md:inset-x-2 max-md:bottom-2 max-md:gap-2">
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-x-4 bottom-4.5 z-20 flex items-end gap-3 max-md:inset-x-2 max-md:bottom-2 max-md:gap-2",
+                  // All slides covers the stage: its bars stay mounted, out of sight.
+                  slideSet.sorting && "invisible",
+                )}
+              >
                 <div
                   className={cn(
                     "pointer-events-auto flex h-8 shrink-0 items-center rounded-lg px-1",

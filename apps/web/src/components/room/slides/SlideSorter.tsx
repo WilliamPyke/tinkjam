@@ -96,13 +96,13 @@ export function SlideSorter({
     <div
       role="region"
       aria-label="All slides"
-      className="absolute inset-0 z-20 flex flex-col bg-background"
+      className="absolute inset-0 z-20 flex flex-col bg-board-canvas"
       data-slide-set
       data-slide-sorter
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-background px-4 py-1.5">
         <h2 className="text-ui-sm font-medium">All slides</h2>
-        <p className="text-xs text-muted-foreground" role="status">
+        <p className="font-mono text-2xs text-faint" role="status">
           {count > 1 ? `${count} of ${slides.length} selected` : `${slides.length} slides`}
         </p>
         <div className="ms-auto flex flex-wrap items-center gap-0.5">
@@ -166,7 +166,7 @@ export function SlideSorter({
               </Button>
             </WhyNot>
           )}
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <span aria-hidden className="mx-1.5 h-4 w-px bg-board-ring-strong" />
           <Button size="sm" variant="outline" onClick={onClose}>
             <XIcon />
             Back to slide
@@ -216,13 +216,20 @@ export function SlideSorter({
                   }
                 }}
                 className={cn(
-                  "block w-full cursor-pointer touch-none rounded-lg p-1 text-left outline-none ring-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                  isPicked ? "ring-primary" : "ring-transparent hover:ring-foreground/15",
+                  "block w-full cursor-pointer touch-none rounded-lg p-1.5 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                  isPicked
+                    ? "bg-accent-tint ring-2 ring-primary ring-inset"
+                    : "hover:bg-board-hover",
                   (dragging === slide.id || (draggingMany && isPicked)) && "opacity-50",
                 )}
                 data-slide-sorted={slide.id}
               >
-                <span className="relative block overflow-hidden rounded-md ring-1 ring-border">
+                <span
+                  className={cn(
+                    "relative block overflow-hidden rounded-sm ring-1",
+                    open ? "ring-2 ring-primary" : "ring-board-ring-strong",
+                  )}
+                >
                   <span className={cn("block", skipped && "opacity-40")}>
                     <SlideThumb
                       body={slide.body}
@@ -236,20 +243,22 @@ export function SlideSorter({
                     className="absolute right-1 bottom-1"
                   />
                 </span>
-                <span className="mt-1.5 flex items-baseline gap-2 px-0.5 text-xs">
+                <span className="mt-2 flex items-baseline gap-2 px-0.5 text-xs">
                   <span
                     className={cn(
-                      "tabular-nums",
-                      open ? "font-medium text-foreground" : "text-muted-foreground",
+                      "font-mono text-2xs tabular-nums",
+                      open ? "text-foreground" : "text-faint",
                     )}
                   >
                     {index + 1}
                   </span>
-                  <span className="truncate text-foreground">
+                  <span
+                    className={cn("truncate", open ? "text-foreground" : "text-muted-foreground")}
+                  >
                     {boardSlideTitle(slide.body) || "Untitled"}
                   </span>
                   {skipped ? (
-                    <span className="ms-auto flex shrink-0 items-center gap-1 text-muted-foreground">
+                    <span className="ms-auto flex shrink-0 items-center gap-1 text-faint">
                       <EyeOffIcon aria-hidden className="size-3" />
                       Skipped
                     </span>

@@ -101,14 +101,17 @@ export function SlideShortcuts({
           <DialogDescription>On a Mac, use Cmd for Ctrl and Option for Alt.</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
             {GROUPS.map((group) => (
-              <section key={group.title} className="flex flex-col gap-1.5">
-                <h3 className="text-xs font-medium text-muted-foreground">{group.title}</h3>
-                <dl className="flex flex-col gap-1">
+              <section key={group.title} className="flex flex-col gap-2">
+                <h3 className="text-xs font-medium text-faint">{group.title}</h3>
+                <dl className="flex flex-col">
                   {group.keys.map(([what, keys]) => (
-                    <div key={what} className="flex items-start justify-between gap-3 text-sm">
-                      <dt className="min-w-0 text-pretty">{what}</dt>
+                    <div
+                      key={what}
+                      className="flex min-h-7 items-center justify-between gap-3 border-t border-board-hairline py-1 text-ui-sm first:border-t-0"
+                    >
+                      <dt className="min-w-0 text-pretty text-muted-foreground">{what}</dt>
                       <dd className="shrink-0">
                         <KbdGroup>
                           {keys.map((key) => (
