@@ -498,11 +498,12 @@ function ArtifactMarkField({
   };
   return (
     <div
-      className="absolute z-10 w-60"
+      // A solid card of its own: the page under it shows through a bare field.
+      className="absolute z-10 flex w-72 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg"
       // Under what was picked, as the frame placed it, and always inside the card.
       style={{
-        left: `clamp(0.5rem, ${rect.x}px, calc(100% - 15.5rem))`,
-        top: `clamp(0.5rem, ${rect.y + rect.height + 6}px, calc(100% - 2.5rem))`,
+        left: `clamp(0.5rem, ${rect.x}px, calc(100% - 18.5rem))`,
+        top: `clamp(0.5rem, ${rect.y + rect.height + 6}px, calc(100% - 5rem))`,
       }}
       data-board-text
       data-artifact-mark-field
@@ -528,6 +529,7 @@ function ArtifactMarkField({
           done();
         }}
       />
+      <p className="px-0.5 text-2xs text-muted-foreground">Enter adds it as a note. Esc cancels.</p>
     </div>
   );
 }
