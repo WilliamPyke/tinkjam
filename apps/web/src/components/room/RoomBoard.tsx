@@ -7813,11 +7813,16 @@ export function RoomBoard({
             )}
           >
             <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
+              {/* A crumb where there is room for its word; a narrow board keeps the arrow. */}
               <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
-                <ArrowLeftIcon />
-                <ToolLabel>{backLabel}</ToolLabel>
+                <ArrowLeftIcon className="@5xl/board:hidden" />
+                <ToolLabel>
+                  <span className="font-normal text-muted-foreground">{backLabel}</span>
+                </ToolLabel>
               </Button>
-              <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
+              <span aria-hidden className="me-1.5 hidden text-ui-sm text-faint @5xl/board:inline">
+                /
+              </span>
               <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
