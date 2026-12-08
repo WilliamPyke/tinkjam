@@ -1,5 +1,5 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
-import { ownDomainOrigins } from "@t3tools/shared/ownDomains";
+import { hostedAppOrigins } from "@t3tools/shared/ownDomains";
 
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
@@ -48,7 +48,7 @@ export function onThisHostedApp(link: string): string {
 /** The built hosted app's origin on each of our domains, the built one first. */
 export const builtHostedAppOrigins = (): ReadonlyArray<string> => {
   const origin = originFromUrl(builtHostedAppUrl());
-  return origin === null ? [] : ownDomainOrigins(origin);
+  return origin === null ? [] : hostedAppOrigins(origin);
 };
 
 function configuredBackendUrl(): string {

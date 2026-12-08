@@ -23,3 +23,14 @@ export function ownDomainOrigins(origin: string): ReadonlyArray<string> {
   const port = url.port === "" ? "" : `:${url.port}`;
   return ownDomainHosts(url.hostname).map((hostname) => `${url.protocol}//${hostname}${port}`);
 }
+
+/**
+ * The hosted app's origin on each of our domains, itself first. Only the app's own address was
+ * ever served on the older domain: a preview address stands alone.
+ */
+export function hostedAppOrigins(origin: string): ReadonlyArray<string> {
+  const all = ownDomainOrigins(origin);
+  return URL.canParse(origin) && new URL(origin).hostname.startsWith("app.")
+    ? all
+    : all.slice(0, 1);
+}

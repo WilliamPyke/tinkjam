@@ -6,7 +6,7 @@ import {
   HOSTED_APP_ORIGINS,
   readConnectAuthorizeRequest,
 } from "./connectAuth.ts";
-import { ownDomainHosts, ownDomainOrigins } from "./ownDomains.ts";
+import { hostedAppOrigins, ownDomainHosts, ownDomainOrigins } from "./ownDomains.ts";
 
 describe("own domains", () => {
   it("names the same host on each of our domains, and nothing for anyone else's", () => {
@@ -28,6 +28,14 @@ describe("own domains", () => {
       "https://app.tinkjam.com",
     ]);
     expect(ownDomainOrigins("http://localhost:5733")).toEqual(["http://localhost:5733"]);
+    expect(hostedAppOrigins("https://app.tinkjam.com")).toEqual([
+      "https://app.tinkjam.com",
+      "https://app.trellium.org",
+    ]);
+    // A preview address was never served on the older domain, so it has nowhere to ask.
+    expect(hostedAppOrigins("https://graphite.tinkjam.com")).toEqual([
+      "https://graphite.tinkjam.com",
+    ]);
   });
 });
 
