@@ -15,6 +15,7 @@ import {
   BOARD_TIDY_GAP,
   boardGrid,
 } from "@t3tools/shared/boardLayout";
+import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
 import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 
 import type { BoardRect } from "./roomBoard.logic";
@@ -80,10 +81,10 @@ const CARD_WIDTH = 224;
 const COLUMNS = 4;
 const OLDER_MAX_COLUMNS = 6;
 
-/** A card tall enough to show most of its text without scrolling. */
-const cardSize = (text: string, task: boolean): RoomBoardSize => ({
+/** A note tall enough to show most of its text without scrolling. */
+const noteSize = (text: string): RoomBoardSize => ({
   w: CARD_WIDTH,
-  h: (text.length <= 90 ? 144 : text.length <= 260 ? 208 : 288) + (task ? 40 : 0),
+  h: text.length <= 90 ? 144 : text.length <= 260 ? 208 : 288,
 });
 
 export interface BoardScribePlan {
@@ -100,7 +101,8 @@ export interface BoardScribePlan {
   readonly forSize: boolean;
 }
 
-type Draft = Omit<RoomBoardNote, "id" | "x" | "y" | "guestId"> & { readonly size: RoomBoardSize };
+// A task keeps no size, so it shows as one added by hand does.
+type Draft = Omit<RoomBoardNote, "id" | "x" | "y" | "guestId">;
 
 /**
  * The section and cards a Scribe note puts down: a note a decision, a task an action item, one
@@ -121,7 +123,7 @@ export function boardScribePlan(input: {
   // The parser already bounds these; a board never holds more than its cap either way.
   const decisions = note.decisions.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((decision): Draft[] => {
     const text = boardScribeText(decision, maxText);
-    return text === "" ? [] : [{ text, size: cardSize(text, false) }];
+    return text === "" ? [] : [{ text, size: noteSize(text) }];
   });
   const tasks = note.actionItems.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((item): Draft[] => {
     const assignee = boardScribeAssignee(item.owner, input.people);
@@ -134,7 +136,6 @@ export function boardScribePlan(input: {
       {
         text,
         kind: "task",
-        size: cardSize(text, true),
         ...(item.done ? { done: true } : {}),
         ...(assignee === null ? {} : { assignee }),
       },
@@ -145,7 +146,7 @@ export function boardScribePlan(input: {
     maxText,
   );
   const shoutOuts: Draft[] =
-    praise === "" ? [] : [{ text: praise, color: "pink", size: cardSize(praise, false) }];
+    praise === "" ? [] : [{ text: praise, color: "pink", size: noteSize(praise) }];
   const wanted = decisions.length + tasks.length + shoutOuts.length;
   const title = note.title.trim() === "" ? "the meeting" : note.title.trim();
   const none = {
@@ -172,10 +173,10 @@ export function boardScribePlan(input: {
     const placed = groups.flatMap((group) => {
       if (group.length === 0) return [];
       const grid = boardGrid(
-        group.map(({ size }, index) => ({
-          ref: String(index),
-          rect: { x: 0, y: 0, width: size.w, height: size.h },
-        })),
+        group.map((draft, index) => {
+          const size = roomBoardNoteSize(draft);
+          return { ref: String(index), rect: { x: 0, y: 0, width: size.w, height: size.h } };
+        }),
         columns,
       );
       const at = grid.at({ x: BOARD_SECTION_PADDING, y: top });
@@ -222,10 +223,13 @@ export function boardScribePlan(input: {
   return {
     cards: [
       { note: section, rect: { x: 0, y: 0, width: layout.size.w, height: layout.size.h } },
-      ...layout.placed.map(({ draft, x, y }) => ({
-        note: { id: input.newId(), x, y, ...owned, ...draft },
-        rect: { x, y, width: draft.size.w, height: draft.size.h },
-      })),
+      ...layout.placed.map(({ draft, x, y }) => {
+        const size = roomBoardNoteSize(draft);
+        return {
+          note: { id: input.newId(), x, y, ...owned, ...draft },
+          rect: { x, y, width: size.w, height: size.h },
+        };
+      }),
     ],
     title,
     decisions: someDecisions.length,
