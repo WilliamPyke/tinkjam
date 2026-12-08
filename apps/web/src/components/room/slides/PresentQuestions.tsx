@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import type { PresentAnswer } from "./slidePresent.logic";
+import { PRESENT_BUTTON, PRESENT_TOOL } from "./presentChrome";
 
 /** Questions in a presentation the board passes on: asked and upvoted by those following. */
 export interface PresentQuestionsLink {
@@ -39,11 +40,11 @@ export function PresentQuestionOnScreen({
   if (question === null) return null;
   return (
     <div
-      className="pointer-events-none absolute inset-x-[6%] bottom-[9%] z-[4] bg-black text-white shadow-lg ring-1 ring-white/15"
+      className="pointer-events-none absolute inset-x-[6%] bottom-[9%] z-[4] bg-present-ground text-present-ink shadow-lg ring-1 ring-present-ring-strong"
       style={ON_SCREEN_BOX}
       data-present-question-on-screen
     >
-      <p className="text-white/65" style={{ fontSize: "1.5cqw" }}>
+      <p className="text-present-ink-2" style={{ fontSize: "1.5cqw" }}>
         Question from {name}
       </p>
       <p className="leading-snug font-medium" style={{ fontSize: "2.6cqw", marginTop: "0.4cqw" }}>
@@ -67,10 +68,10 @@ export function PresentQuestionCard({
   return (
     <section
       aria-label="Question on screen"
-      className="w-full shrink-0 rounded-xl bg-black px-3 py-2 text-white shadow-lg ring-1 ring-white/15"
+      className="w-full shrink-0 rounded-xl bg-present-ground px-3 py-2 text-present-ink shadow-lg ring-1 ring-present-ring-strong"
       data-present-question-on-screen
     >
-      <p className="text-xs text-white/65">Question from {name}</p>
+      <p className="text-xs text-present-ink-2">Question from {name}</p>
       <p className="text-base leading-snug font-medium break-words">{question.text}</p>
     </section>
   );
@@ -93,19 +94,26 @@ export function PresentQuestionsHost({
   return (
     <section
       aria-label="Questions"
-      className="flex min-h-0 flex-col gap-2 rounded-xl bg-black/80 p-3 text-white ring-1 ring-white/15"
+      className="flex min-h-0 flex-col gap-2 rounded-xl bg-present-ground p-3 text-present-ink ring-1 ring-present-ring-strong"
       data-present-questions-host
     >
       <header className="flex items-center gap-2">
         <h2 className="flex-1 text-sm font-medium">Questions</h2>
         {onClose === undefined ? null : (
-          <Button size="icon-xs" variant="overlay" aria-label="Close questions" onClick={onClose}>
+          <button
+            type="button"
+            className={PRESENT_TOOL}
+            aria-label="Close questions"
+            onClick={onClose}
+          >
             <XIcon />
-          </Button>
+          </button>
         )}
       </header>
       {questions.length === 0 ? (
-        <p className="text-sm text-white/60">No questions yet. People following can ask one.</p>
+        <p className="text-sm text-present-ink-2">
+          No questions yet. People following can ask one.
+        </p>
       ) : (
         <ol className="flex min-h-0 flex-col gap-2 overflow-y-auto">
           {questions.map((question) => {
@@ -115,43 +123,43 @@ export function PresentQuestionsHost({
                 key={question.id}
                 className={cn(
                   "flex flex-col gap-1.5 rounded-lg p-2 ring-1",
-                  shown ? "ring-primary" : "ring-white/15",
+                  shown ? "ring-primary" : "ring-present-ring-strong",
                   question.answered === true && "opacity-60",
                 )}
               >
                 <p className="text-sm break-words">{question.text}</p>
-                <p className="text-xs text-white/60">
+                <p className="text-xs text-present-ink-2">
                   {nameOf(question)} · {votesLabel(question.votes)}
                   {question.answered === true ? " · Answered" : ""}
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  <Button
-                    size="xs"
-                    variant="overlay"
+                  <button
+                    type="button"
+                    className={PRESENT_BUTTON}
                     aria-pressed={shown}
                     onClick={() => onModerate(question.id, shown ? "hide" : "show")}
                   >
                     {shown ? <MonitorXIcon /> : <MonitorUpIcon />}
                     {shown ? "Take off screen" : "Show on screen"}
-                  </Button>
+                  </button>
                   {question.answered === true ? null : (
-                    <Button
-                      size="xs"
-                      variant="overlay"
+                    <button
+                      type="button"
+                      className={PRESENT_BUTTON}
                       onClick={() => onModerate(question.id, "answer")}
                     >
                       <CheckIcon />
                       Answered
-                    </Button>
+                    </button>
                   )}
-                  <Button
-                    size="xs"
-                    variant="overlay"
+                  <button
+                    type="button"
+                    className={PRESENT_BUTTON}
                     onClick={() => onModerate(question.id, "dismiss")}
                   >
                     <XIcon />
                     Dismiss
-                  </Button>
+                  </button>
                 </div>
               </li>
             );
@@ -212,13 +220,18 @@ export function PresentQuestionsAsk({
       <section
         role="dialog"
         aria-label="Ask a question"
-        className="flex min-h-0 w-full flex-col gap-3 rounded-xl bg-black p-3 text-white shadow-lg ring-1 ring-white/15"
+        className="flex min-h-0 w-full flex-col gap-3 rounded-xl bg-present-ground p-3 text-present-ink shadow-lg ring-1 ring-present-ring-strong"
       >
         <header className="flex items-center gap-2">
           <h2 className="flex-1 text-base font-medium">Ask a question</h2>
-          <Button size="icon-sm" variant="overlay" aria-label="Close questions" onClick={onClose}>
+          <button
+            type="button"
+            className={PRESENT_TOOL}
+            aria-label="Close questions"
+            onClick={onClose}
+          >
             <XIcon />
-          </Button>
+          </button>
         </header>
         <form
           className="flex flex-col gap-2"
@@ -233,7 +246,7 @@ export function PresentQuestionsAsk({
             maxLength={ROOM_QUESTION_LIMITS.textMax}
             value={text}
             placeholder="Your question for the presenter"
-            className="min-h-16 w-full resize-none rounded-lg bg-white/10 px-3 py-2 text-base text-white ring-1 ring-white/20 outline-none placeholder:text-white/45 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="min-h-16 w-full resize-none rounded-lg bg-present-hover px-3 py-2 text-base text-present-ink ring-1 ring-present-ring-strong outline-none placeholder:text-present-ink-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
@@ -243,7 +256,7 @@ export function PresentQuestionsAsk({
             }}
           />
           <div className="flex items-center gap-2">
-            <span className="flex-1 text-xs text-white/60" role="status">
+            <span className="flex-1 text-xs text-present-ink-2" role="status">
               {said ?? `${text.length}/${ROOM_QUESTION_LIMITS.textMax}`}
             </span>
             <Button type="submit" size="sm" disabled={text.trim() === "" || sending}>
@@ -260,11 +273,11 @@ export function PresentQuestionsAsk({
               return (
                 <li
                   key={question.id}
-                  className="flex items-start gap-2 rounded-lg p-2 ring-1 ring-white/15"
+                  className="flex items-start gap-2 rounded-lg p-2 ring-1 ring-present-ring-strong"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm break-words">{question.text}</p>
-                    <p className="text-xs text-white/60">
+                    <p className="text-xs text-present-ink-2">
                       {question.asked === true ? "You" : nameOf(question)}
                       {question.answered === true ? " · Answered" : ""}
                     </p>
@@ -278,7 +291,7 @@ export function PresentQuestionsAsk({
                       "flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-lg text-xs tabular-nums ring-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50",
                       upvoted
                         ? "bg-primary/25 ring-primary"
-                        : "ring-white/25 enabled:hover:bg-white/10",
+                        : "ring-present-ring-strong enabled:hover:bg-present-hover",
                     )}
                     onClick={() => upvote(question.id, !upvoted)}
                     data-present-upvote

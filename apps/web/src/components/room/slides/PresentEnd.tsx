@@ -65,7 +65,7 @@ export function PresentEndSheet({
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <div
-      className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-4"
+      className="absolute inset-0 z-30 grid place-items-center bg-present/70 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
       }}

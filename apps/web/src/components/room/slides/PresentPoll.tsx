@@ -6,9 +6,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import type { PresentAudience } from "../../../guest/presentAudience";
-import { Button } from "../../ui/button";
 import { type SlidePoll, slidePollsOf } from "./slidePoll.logic";
 import type { PresentAnswer } from "./slidePresent.logic";
+import { PRESENT_BUTTON, PRESENT_TOOL } from "./presentChrome";
 
 const LETTERS = "ABCDEF";
 
@@ -125,25 +125,34 @@ function PollBars({
 }) {
   const counts = state.counts;
   const total = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
+  const most = Math.max(0, ...(counts ?? []));
   return (
-    <ol className="flex flex-col gap-1.5" aria-label={poll.question || "Poll"}>
+    <ol className="flex flex-col gap-2" aria-label={poll.question || "Poll"}>
       {poll.options.map((option, at) => {
         const count = counts?.[at];
         const share = count === undefined || total === 0 ? 0 : Math.round((count / total) * 100);
         const mine = state.mine === at;
+        const leads = count !== undefined && count > 0 && count === most;
         const content = (
           <>
             {count === undefined ? null : (
               <span
                 aria-hidden
-                className="absolute inset-y-0 left-0 bg-primary/35 transition-[width] duration-300"
+                className={cn(
+                  "absolute inset-y-0 left-0 transition-[width] duration-300",
+                  leads ? "bg-primary/30" : "bg-present-hover",
+                )}
                 style={{ width: `${share}%` }}
               />
             )}
-            <span className="relative font-semibold text-white/70">{LETTERS[at]}</span>
-            <span className="relative min-w-0 flex-1 truncate text-left">{option}</span>
+            <span className="relative font-mono text-2xs text-present-ink-3">{LETTERS[at]}</span>
+            <span
+              className={cn("relative min-w-0 flex-1 truncate text-left", leads && "font-medium")}
+            >
+              {option}
+            </span>
             {count === undefined ? null : (
-              <span className="relative text-white/70 tabular-nums">
+              <span className="relative font-mono text-2xs text-present-ink-2 tabular-nums">
                 {share}% · {count}
               </span>
             )}
@@ -153,7 +162,7 @@ function PollBars({
           // oxlint-disable-next-line react/no-array-index-key -- options are places in the poll
           <li key={at}>
             {onVote === undefined ? (
-              <div className="relative flex min-h-9 items-center gap-2 overflow-hidden rounded-lg px-3 py-1.5 text-sm ring-1 ring-white/20">
+              <div className="relative flex min-h-8.5 items-center gap-2 overflow-hidden rounded-md px-2.5 py-1.5 text-xs ring-1 ring-present-ring ring-inset">
                 {content}
               </div>
             ) : (
@@ -163,7 +172,9 @@ function PollBars({
                 disabled={!voting}
                 className={cn(
                   "relative flex min-h-12 w-full items-center gap-2 overflow-hidden rounded-lg px-3 py-2 text-base ring-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
-                  mine ? "bg-primary/25 ring-primary" : "ring-white/25 enabled:hover:bg-white/10",
+                  mine
+                    ? "bg-primary/25 ring-primary"
+                    : "ring-present-ring-strong enabled:hover:bg-present-hover",
                 )}
                 onClick={() => onVote(at)}
                 data-present-poll-option={at}
@@ -197,34 +208,43 @@ export function PresentPollsHost({
         <section
           key={poll.id}
           aria-label={`Poll: ${poll.question || "Poll"}`}
-          className="flex flex-col gap-2 rounded-xl bg-black/80 p-3 text-white ring-1 ring-white/15"
+          className="flex flex-col gap-2 rounded-xl bg-present-ground p-4 text-present-ink ring-1 ring-present-ring-strong"
         >
-          <header className="flex items-baseline gap-2">
+          <header className="mb-1 flex items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate text-sm font-medium">
               {poll.question || "Poll"}
             </h2>
-            <span className="shrink-0 text-xs text-white/60 tabular-nums" role="status">
-              {votesText(state.votes)}
-              {state.closed ? " · Closed" : ""}
+            <span
+              className={cn(
+                "shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-2xs",
+                state.closed
+                  ? "text-present-ink-3 ring-1 ring-present-ring-strong ring-inset"
+                  : "bg-primary/30 text-present-ink",
+              )}
+            >
+              {state.closed ? "Closed" : "Open"}
             </span>
           </header>
           <PollBars poll={poll} state={state} voting={false} />
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              size="xs"
-              variant="overlay"
+          <p className="font-mono text-2xs text-present-ink-3 tabular-nums" role="status">
+            {votesText(state.votes)}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className={PRESENT_BUTTON}
               aria-pressed={state.shown}
               onClick={() => onPoll(state, { shown: !state.shown })}
             >
               {state.shown ? "Hide results" : "Show results"}
-            </Button>
-            <Button
-              size="xs"
-              variant="overlay"
+            </button>
+            <button
+              type="button"
+              className={PRESENT_BUTTON}
               onClick={() => onPoll(state, { closed: !state.closed })}
             >
               {state.closed ? "Open voting" : "Close voting"}
-            </Button>
+            </button>
           </div>
         </section>
       ))}
@@ -265,7 +285,7 @@ export function PresentPollsVote({
   if (polls.length === 0) return null;
   return (
     <div className="flex min-h-0 w-full flex-col" data-present-poll-vote>
-      <div className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-xl bg-black p-3 text-white shadow-lg ring-1 ring-white/15">
+      <div className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-xl bg-present-ground p-3 text-present-ink shadow-lg ring-1 ring-present-ring-strong">
         {polls.map(({ poll, state: told }) => {
           const choice = picked.get(poll.id);
           const state =
@@ -280,9 +300,14 @@ export function PresentPollsVote({
             >
               <header className="flex items-start gap-2">
                 <h2 className="min-w-0 flex-1 text-base font-medium">{poll.question || "Poll"}</h2>
-                <Button size="icon-sm" variant="overlay" aria-label="Hide poll" onClick={onHide}>
+                <button
+                  type="button"
+                  className={PRESENT_TOOL}
+                  aria-label="Hide poll"
+                  onClick={onHide}
+                >
                   <ChevronDownIcon />
-                </Button>
+                </button>
               </header>
               <PollBars
                 poll={poll}
@@ -290,7 +315,7 @@ export function PresentPollsVote({
                 voting={!state.closed}
                 onVote={(option) => vote(state, option)}
               />
-              <p className="text-xs text-white/60" role="status">
+              <p className="text-xs text-present-ink-2" role="status">
                 {state.closed
                   ? "Voting is closed."
                   : choice?.is === "sending"

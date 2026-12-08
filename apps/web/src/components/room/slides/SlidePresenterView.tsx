@@ -17,6 +17,7 @@ import { Button } from "../../ui/button";
 import type { SlidePlayState } from "./slidePlay.logic";
 import type { PresentAt, PresentPlace, PresentSlide } from "./slidePresent.logic";
 import { type SlidePoint, SlideStage } from "./SlideStage";
+import { PRESENT_BUTTON, PRESENT_TOOL } from "./presentChrome";
 
 const two = (value: number) => String(value).padStart(2, "0");
 
@@ -107,12 +108,15 @@ export function SlidePresenterView({
   const nextLabel =
     next === null ? "End of slides" : next.slideId === at.slideId ? "Next step" : "Next slide";
   return (
-    <div className="absolute inset-0 flex flex-col bg-black text-white" data-slide-presenter>
-      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-white/10 px-5">
-        <p className="text-sm tabular-nums text-white/85" aria-live="polite">
+    <div
+      className="absolute inset-0 flex flex-col bg-present text-present-ink"
+      data-slide-presenter
+    >
+      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-present-ring px-5">
+        <p className="text-sm tabular-nums text-present-ink" aria-live="polite">
           Slide {place.number} of {place.total}
           {place.steps > 0 ? (
-            <span className="text-white/50">
+            <span className="text-present-ink-3">
               {" "}
               · Step {place.step} of {place.steps}
             </span>
@@ -122,38 +126,48 @@ export function SlidePresenterView({
           <span
             className={cn(
               "min-w-16 text-right font-medium text-lg tabular-nums",
-              timing ? "text-white" : "text-white/55",
+              timing ? "text-present-ink" : "text-present-ink-3",
             )}
             aria-label="Time presenting"
             data-present-timer
           >
             {presentElapsed(elapsed)}
           </span>
-          <Button
-            size="icon-sm"
-            variant="overlay"
+          <button
+            type="button"
+            className={PRESENT_TOOL}
             aria-label={timing ? "Pause timer" : "Start timer"}
             onClick={onTiming}
           >
             {timing ? <PauseIcon /> : <PlayIcon />}
-          </Button>
-          <Button size="icon-sm" variant="overlay" aria-label="Reset timer" onClick={onResetTimer}>
+          </button>
+          <button
+            type="button"
+            className={PRESENT_TOOL}
+            aria-label="Reset timer"
+            onClick={onResetTimer}
+          >
             <RotateCcwIcon />
-          </Button>
+          </button>
         </div>
         <p
-          className="text-right text-sm whitespace-nowrap tabular-nums text-white/60"
+          className="text-right text-sm whitespace-nowrap tabular-nums text-present-ink-2"
           aria-label="Clock"
         >
           {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
         </p>
-        <Button size="icon-sm" variant="overlay" aria-label="Stop presenting" onClick={onClose}>
+        <button
+          type="button"
+          className={PRESENT_TOOL}
+          aria-label="Stop presenting"
+          onClick={onClose}
+        >
           <XIcon />
-        </Button>
+        </button>
       </header>
       <div className="flex min-h-0 flex-1 gap-5 p-5">
         <section aria-label="Current slide" className="flex min-w-0 flex-[1.7] flex-col gap-2">
-          <h2 className="font-mono text-2xs text-white/55">Now</h2>
+          <h2 className="font-mono text-2xs text-present-ink-3">Now</h2>
           <div className="relative min-h-0 flex-1" style={{ containerType: "size" }}>
             <SlideStage
               slides={slides}
@@ -176,7 +190,7 @@ export function SlidePresenterView({
                   window.open(message.href, "_blank", "noopener,noreferrer");
                 }
               }}
-              className="absolute inset-0 m-auto max-h-full rounded-md ring-1 ring-white/10"
+              className="absolute inset-0 m-auto max-h-full rounded-md ring-1 ring-present-ring"
               style={{ width: "min(100cqw, calc(100cqh * 16 / 9))", aspectRatio: "16 / 9" }}
             />
           </div>
@@ -187,7 +201,7 @@ export function SlidePresenterView({
                   key={index}
                   className={cn(
                     "size-1.5 rounded-full",
-                    index < place.step ? "bg-primary" : "bg-white/25",
+                    index < place.step ? "bg-primary" : "bg-present-ring-strong",
                   )}
                 />
               ))}
@@ -201,9 +215,9 @@ export function SlidePresenterView({
         </section>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           <section aria-label={nextLabel} className="flex flex-col gap-2">
-            <h2 className="font-mono text-2xs text-white/55">{nextLabel}</h2>
+            <h2 className="font-mono text-2xs text-present-ink-3">{nextLabel}</h2>
             {next === null ? (
-              <div className="grid aspect-video place-items-center rounded-md text-sm text-white/45 ring-1 ring-white/10">
+              <div className="grid aspect-video place-items-center rounded-md text-sm text-present-ink-3 ring-1 ring-present-ring">
                 That was the last slide.
               </div>
             ) : (
@@ -214,41 +228,40 @@ export function SlidePresenterView({
                 label={nextLabel}
                 timeScale={0}
                 preload={false}
-                className="aspect-video rounded-md ring-1 ring-white/10"
+                className="aspect-video rounded-md ring-1 ring-present-ring"
               />
             )}
           </section>
           {side}
           <section aria-label="Speaker notes" className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-1">
-              <h2 className="font-mono text-2xs text-white/55">Notes</h2>
-              <Button
-                size="icon-xs"
-                variant="overlay"
+              <h2 className="font-mono text-2xs text-present-ink-3">Notes</h2>
+              <button
+                type="button"
+                className={cn(PRESENT_TOOL, "ml-auto")}
                 aria-label="Smaller notes"
-                className="ml-auto"
                 disabled={notesSize <= NOTES_SIZES[0]}
                 onClick={() => onNotesSize(-1)}
               >
                 <AArrowDownIcon />
-              </Button>
-              <Button
-                size="icon-xs"
-                variant="overlay"
+              </button>
+              <button
+                type="button"
+                className={PRESENT_TOOL}
                 aria-label="Larger notes"
                 disabled={notesSize >= (NOTES_SIZES.at(-1) ?? 0)}
                 onClick={() => onNotesSize(1)}
               >
                 <AArrowUpIcon />
-              </Button>
+              </button>
             </div>
             <div
-              className="min-h-0 flex-1 overflow-y-auto rounded-md bg-white/[0.04] px-4 py-3 whitespace-pre-wrap text-white/90 leading-snug"
+              className="min-h-0 flex-1 overflow-y-auto rounded-md bg-present-hover px-4 py-3 whitespace-pre-wrap text-present-ink leading-snug"
               style={{ fontSize: notesSize }}
               data-present-notes
             >
               {notes.trim() === "" ? (
-                <span className="text-white/40" style={{ fontSize: 15 }}>
+                <span className="text-present-ink-3" style={{ fontSize: 15 }}>
                   No notes on this slide.
                 </span>
               ) : (
@@ -258,29 +271,29 @@ export function SlidePresenterView({
           </section>
         </div>
       </div>
-      <footer className="flex h-16 shrink-0 items-center gap-2 border-t border-white/10 px-5">
-        <Button variant="overlay" size="sm" onClick={onBack} disabled={place.atStart}>
+      <footer className="flex h-16 shrink-0 items-center gap-2 border-t border-present-ring px-5">
+        <button type="button" className={PRESENT_BUTTON} onClick={onBack} disabled={place.atStart}>
           <ChevronLeftIcon />
           Back
-        </Button>
+        </button>
         <Button variant="default" size="sm" onClick={onNext} disabled={place.atEnd}>
           Next
           <ChevronRightIcon />
         </Button>
-        <div className="mx-2 h-5 w-px bg-white/15" />
+        <div className="mx-2 h-5 w-px bg-present-ring-strong" />
         {tools}
         <div className="ml-auto flex items-center gap-3">
-          <p className="text-xs text-white/55" aria-live="polite">
+          <p className="text-xs text-present-ink-3" aria-live="polite">
             {audience === "open"
               ? "Audience window open. Move it to the projector and press F in it."
               : audience === "blocked"
                 ? "The audience window could not open. If the browser blocked it, allow pop-ups for this site."
                 : "No audience window."}
           </p>
-          <Button variant="overlay" size="sm" onClick={onAudience}>
+          <button type="button" className={PRESENT_BUTTON} onClick={onAudience}>
             <MonitorUpIcon />
             {audience === "open" ? "Show audience window" : "Open audience window"}
-          </Button>
+          </button>
         </div>
       </footer>
     </div>

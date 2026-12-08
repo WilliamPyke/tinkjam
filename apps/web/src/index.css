@@ -352,6 +352,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-board-wait: var(--board-wait);
   --color-board-wait-text: var(--board-wait-text);
   --color-board-wait-soft: var(--board-wait-soft);
+  --color-present: var(--present-stage);
+  --color-present-ground: var(--present-ground);
+  --color-present-raised: var(--present-raised);
+  --color-present-ink: var(--present-ink);
+  --color-present-ink-2: var(--present-ink-2);
+  --color-present-ink-3: var(--present-ink-3);
+  --color-present-ring: var(--present-ring);
+  --color-present-ring-strong: var(--present-ring-strong);
+  --color-present-hover: var(--present-hover);
   --color-board-ok: var(--board-ok);
   --color-board-danger: var(--board-danger);
   --shadow-board: var(--board-shadow);
@@ -1478,6 +1487,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --board-wait-soft: var(--wait-soft, rgb(255 200 61 / 20%));
   --board-ok: #1c9a5e;
   --board-danger: #d43f45;
+  /* The stage a deck is presented on, and the controls drawn on it. A stage is dark in both modes,
+     as a projector's screen is; in a light window it is a step softer than in a dark one. */
+  --present-stage: #0b0c0e;
+  --present-ground: #17181b;
+  --present-raised: #24262b;
+  --present-ink: #ecedef;
+  --present-ink-2: #adb0b7;
+  --present-ink-3: #7d8088;
+  --present-ring: rgb(255 255 255 / 9%);
+  --present-ring-strong: rgb(255 255 255 / 17%);
+  --present-hover: rgb(255 255 255 / 6%);
   --paint-yellow: #ffe58a;
   --paint-green: #c0ebca;
   --paint-blue: #c6daff;
@@ -1520,6 +1540,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --board-wait-soft: var(--wait-soft, rgb(255 200 61 / 11%));
     --board-ok: #4cc38a;
     --board-danger: #f16a6e;
+    --present-stage: #050506;
+    --present-ground: #111214;
+    --present-raised: #1e2024;
+    --present-ink: #ecedef;
+    --present-ink-2: #a3a6ad;
+    --present-ink-3: #6c6f77;
+    --present-ring: rgb(255 255 255 / 8%);
+    --present-ring-strong: rgb(255 255 255 / 15%);
+    --present-hover: rgb(255 255 255 / 5%);
     --paint-yellow: #efd476;
     --paint-green: #a6dbb3;
     --paint-blue: #a9c5f5;

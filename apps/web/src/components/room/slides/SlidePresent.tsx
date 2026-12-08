@@ -26,6 +26,8 @@ import { createPortal } from "react-dom";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+
 import { Button } from "../../ui/button";
 import { Kbd } from "../../ui/kbd";
 import { Switch } from "../../ui/switch";
@@ -85,6 +87,7 @@ import {
 } from "./PresentPoll";
 import { type SlidePoint, SlideStage } from "./SlideStage";
 import { usePlayerFocused } from "./SlideVideoLayer";
+import { PRESENT_BUTTON, PRESENT_FLOAT, PRESENT_TOOL } from "./presentChrome";
 
 const STILL_MS = 2_000;
 /** How long the controls stay after a tap asks for them, with no pointer to keep them. */
@@ -1018,7 +1021,7 @@ export function SlidePresent({
           aria-label={`Presenting ${title}`}
           tabIndex={-1}
           className={cn(
-            "fixed inset-0 z-[80] overflow-hidden bg-black outline-none",
+            "fixed inset-0 z-[80] overflow-hidden bg-present outline-none",
             still && view === "audience" && "cursor-none",
           )}
           onPointerMove={(event) => {
@@ -1028,7 +1031,7 @@ export function SlidePresent({
           data-slide-present-view
         >
           {at === null ? (
-            <p className="absolute inset-0 grid place-items-center text-sm text-white/65">
+            <p className="absolute inset-0 grid place-items-center text-sm text-present-ink-2">
               There are no slides to show.
             </p>
           ) : view === "presenter" && place !== null ? (
@@ -1117,18 +1120,21 @@ export function SlidePresent({
               <div
                 role="toolbar"
                 aria-label="Presenting"
-                className="flex max-w-[calc(100vw-1rem)] items-center gap-1 rounded-full bg-black/75 p-1 text-white/80 shadow-sm ring-1 ring-white/15 max-sm:gap-0"
+                className={cn(
+                  "flex h-11 max-w-[calc(100vw-1rem)] items-center gap-0.5 rounded-xl px-1.5 max-sm:gap-0 max-sm:px-1",
+                  PRESENT_FLOAT,
+                )}
               >
                 <ToolButton label="Back" shortcut="←" disabled={place?.atStart} onClick={goBack}>
                   <ChevronLeftIcon />
                 </ToolButton>
                 <span
-                  className="min-w-16 text-center text-xs tabular-nums max-sm:min-w-10"
+                  className="min-w-14 px-1 text-center font-mono text-xs whitespace-nowrap text-present-ink tabular-nums max-sm:min-w-10"
                   aria-live="polite"
                 >
                   {place === null ? "" : `${place.number} / ${place.total}`}
                   {place !== null && place.steps > 0 ? (
-                    <span className="text-white/45">
+                    <span className="text-present-ink-3">
                       {" "}
                       · {place.step}/{place.steps}
                     </span>
@@ -1137,7 +1143,7 @@ export function SlidePresent({
                 <ToolButton label="Next" shortcut="→" disabled={place?.atEnd} onClick={goNext}>
                   <ChevronRightIcon />
                 </ToolButton>
-                <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
+                <div className="mx-1.5 h-4.5 w-px shrink-0 bg-present-ring-strong max-sm:mx-0.5" />
                 {tools}
                 <ToolButton label="Presenter view" shortcut="P" onClick={togglePresenter}>
                   <PresentationIcon />
@@ -1149,16 +1155,28 @@ export function SlidePresent({
                 >
                   {fullScreen ? <MinimizeIcon /> : <MaximizeIcon />}
                 </ToolButton>
-                <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
-                <ToolButton label="Stop presenting" shortcut="Esc" onClick={leave}>
-                  <XIcon />
-                </ToolButton>
+                <div className="mx-1.5 h-4.5 w-px shrink-0 bg-present-ring-strong max-sm:mx-0.5" />
+                <button
+                  type="button"
+                  className={PRESENT_BUTTON}
+                  aria-label="Stop presenting"
+                  aria-keyshortcuts="Escape"
+                  onClick={leave}
+                >
+                  End
+                  <kbd
+                    aria-hidden
+                    className="rounded-xs px-1 font-mono text-2xs font-normal text-present-ink-2 ring-1 ring-present-ring-strong ring-inset max-sm:hidden"
+                  >
+                    Esc
+                  </kbd>
+                </button>
               </div>
             </div>
           ) : null}
           {typed !== "" && !overview ? (
             <p
-              className="absolute top-5 left-5 z-30 rounded-md bg-black/75 px-3 py-1.5 text-sm text-white tabular-nums ring-1 ring-white/15"
+              className="absolute top-5 left-5 z-30 rounded-lg bg-present-raised px-3 py-1.5 font-mono text-xs text-present-ink tabular-nums ring-1 ring-present-ring-strong"
               aria-live="polite"
             >
               Go to slide {typed}
@@ -1167,7 +1185,7 @@ export function SlidePresent({
           {livePill === null ? null : (
             <div
               className={cn(
-                "absolute top-5 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 py-1 ps-4 pe-1 text-xs text-white/80 ring-1 ring-white/15 transition-opacity duration-200",
+                "absolute top-5 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-present-raised py-1 ps-4 pe-1 text-xs text-present-ink ring-1 ring-present-ring-strong transition-opacity duration-200",
                 livePill.fades && still ? "pointer-events-none opacity-0" : "opacity-100",
                 livePill.action === undefined && livePill.reactions !== true && "py-1.5 pe-4",
               )}
@@ -1179,23 +1197,23 @@ export function SlidePresent({
               {livePill.reactions === true ? (
                 <div className="flex items-center" role="group" aria-label="React">
                   {ROOM_PRESENT_REACTIONS.map((reaction) => (
-                    <Button
+                    <button
+                      type="button"
+                      className={PRESENT_TOOL}
                       key={reaction}
-                      size="icon-xs"
-                      variant="overlay"
                       aria-label={`React ${reaction}`}
                       disabled={reactionsRest}
                       onClick={() => react(reaction)}
                     >
                       {reaction}
-                    </Button>
+                    </button>
                   ))}
                 </div>
               ) : null}
               {livePill.action === undefined ? null : (
-                <Button size="xs" variant="overlay" onClick={livePill.action.onClick}>
+                <button type="button" className={PRESENT_BUTTON} onClick={livePill.action.onClick}>
                   {livePill.action.label}
-                </Button>
+                </button>
               )}
             </div>
           )}
@@ -1289,17 +1307,29 @@ function ToolButton({
   readonly children: ReactNode;
 }) {
   return (
-    <Button
-      size="icon-sm"
-      variant={pressed === true ? "default" : "overlay"}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={shortcut === undefined ? label : `${label} (${shortcut})`}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className={PRESENT_TOOL}
+            aria-label={label}
+            aria-pressed={pressed}
+            aria-keyshortcuts={shortcut}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        {label}
+        {shortcut === undefined ? null : (
+          <span className="ms-1.5 font-mono text-2xs opacity-70">{shortcut}</span>
+        )}
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -1314,7 +1344,7 @@ function AudienceWindow({
   const [still, poke] = useStill();
   return (
     <div
-      className={cn("fixed inset-0 bg-black", still && "cursor-none")}
+      className={cn("fixed inset-0 bg-present", still && "cursor-none")}
       onPointerMove={poke}
       data-slide-audience
     >
@@ -1325,12 +1355,12 @@ function AudienceWindow({
           still ? "pointer-events-none opacity-0" : "opacity-100",
         )}
       >
-        <div className="flex items-center gap-2 rounded-full bg-black/75 py-1 pr-1 pl-4 text-xs text-white/75 ring-1 ring-white/15">
+        <div className="flex items-center gap-2 rounded-full bg-present-raised py-1 pr-1 pl-4 text-xs text-present-ink-2 ring-1 ring-present-ring-strong">
           Move this window to the projector, then
-          <Button size="sm" variant="overlay" onClick={onFullScreen}>
+          <button type="button" className={PRESENT_BUTTON} onClick={onFullScreen}>
             <MaximizeIcon />
             Full screen
-          </Button>
+          </button>
         </div>
       </div>
     </div>
@@ -1348,7 +1378,7 @@ function KeysSheet({
 }) {
   return (
     <div
-      className="absolute inset-0 z-30 grid place-items-center bg-black/60"
+      className="absolute inset-0 z-30 grid place-items-center bg-present/70"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
