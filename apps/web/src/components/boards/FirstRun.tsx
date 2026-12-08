@@ -3,8 +3,7 @@ import { useState } from "react";
 import { useBoardAccount } from "~/guest/boardAccount";
 import { detectSyncOs } from "~/syncDownloads";
 
-import { BrandArtPanel } from "../brand/BrandArtPanel";
-import { SignInArtCards } from "../brand/SignInArtCards";
+import { BoardArt } from "../brand/BoardArt";
 import { SplitHeading, SplitScreen, splitLinkClassName } from "../brand/SplitScreen";
 import { ConnectComputerFlow, StepEyebrow } from "../ConnectComputerDialog";
 import { Button } from "../ui/button";
@@ -73,11 +72,7 @@ export function FirstRun() {
             Back
           </button>
         }
-        art={
-          <BrandArtPanel headline={{ kind: "build" }}>
-            <SignInArtCards />
-          </BrandArtPanel>
-        }
+        art={<BoardArt />}
       >
         <StepEyebrow>Step 2 of 2</StepEyebrow>
         <SplitHeading>Start your first board</SplitHeading>

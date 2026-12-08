@@ -7,8 +7,7 @@ import { cloudBoardsOrigin } from "~/guest/cloudBoardsHost";
 import { PRIVACY_POLICY_URL } from "~/legalLinks";
 import { sampleBoardHref } from "~/sampleBoard";
 
-import { BrandArtPanel } from "../brand/BrandArtPanel";
-import { SignInArtCards } from "../brand/SignInArtCards";
+import { BoardArt } from "../brand/BoardArt";
 import { SplitScreen, splitLinkClassName } from "../brand/SplitScreen";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -59,11 +58,7 @@ export function SignInPage() {
           </a>
         </>
       }
-      art={
-        <BrandArtPanel headline={{ kind: "build" }}>
-          <SignInArtCards />
-        </BrandArtPanel>
-      }
+      art={<BoardArt />}
     >
       {clerkMounted ? <SignInForm request={request} /> : <SignInStarting />}
       {cloudBoardsOrigin() === null ? null : signInFromBoard(request.from) ? (
