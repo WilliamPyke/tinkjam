@@ -42,6 +42,61 @@ export function SidebarLabel({ children, action }: { children: string; action?: 
   );
 }
 
+/** The link that opens a listed board: its own address, or a session first for one only the account lists. */
+type RecentBoard = ReturnType<typeof useRecentBoards>[number];
+
+export function boardLinkElement(board: RecentBoard, navigate: ReturnType<typeof useNavigate>) {
+  if (board.kind === "own") {
+    return (
+      <Link
+        {...roomBoardLocation(
+          scopeThreadRef(EnvironmentId.make(board.environmentId), ThreadId.make(board.threadId)),
+        )}
+      />
+    );
+  }
+  return (
+    <Link
+      {...sharedThreadLocationOf(board, board.cloud)}
+      {...(board.remote
+        ? {
+            // Only the account lists it: a session here first, as the same person.
+            onClick: (event) => {
+              event.preventDefault();
+              void openListedBoard(board).then((opened) => {
+                if (typeof opened === "string") {
+                  toastManager.add({ type: "error", title: opened });
+                  return;
+                }
+                void navigate(guestShareLocation(opened));
+              });
+            },
+          }
+        : {})}
+    />
+  );
+}
+
+/** The key of the board the address shows, if it shows one. */
+export function useOpenBoardId() {
+  return useParams({
+    strict: false,
+    select: (params) =>
+      params.roomThreadId ??
+      (isGuestEnvironment(params.environmentId) ? params.threadId : null) ??
+      null,
+  });
+}
+
+/** The boards most recently open in the workspace the brand row's switcher shows. */
+export function useRecentBoards() {
+  const boards = useListedBoards();
+  const scope = useWorkspaceScope();
+  return sortHomeBoards(boardsInScope(boards, scope), "recent")
+    .slice(0, RECENT_BOARDS)
+    .filter((board) => board.kind !== "team");
+}
+
 /** The keys of a shortcut, each on its own key cap: "Ctrl+K" is Ctrl and K. */
 const shortcutKeys = (label: string) => label.split("+").filter((key) => key !== "");
 
@@ -50,8 +105,6 @@ const shortcutKeys = (label: string) => label.split("+").filter((key) => key !==
  * recently open in the workspace the brand row's switcher shows, and a new one.
  */
 export function BoardsSection({ canStart }: { readonly canStart: boolean }) {
-  const boards = useListedBoards();
-  const scope = useWorkspaceScope();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
   const startNewBoard = useStartNewBoard();
@@ -60,15 +113,9 @@ export function BoardsSection({ canStart }: { readonly canStart: boolean }) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const searchShortcut = shortcutLabelForCommand(keybindings, "commandPalette.toggle");
   const atHome = useLocation({ select: (location) => location.pathname === "/" });
-  const openBoard = useParams({
-    strict: false,
-    select: (params) =>
-      params.roomThreadId ??
-      (isGuestEnvironment(params.environmentId) ? params.threadId : null) ??
-      null,
-  });
+  const openBoard = useOpenBoardId();
   // The brand row's workspace decides which boards these are.
-  const recent = sortHomeBoards(boardsInScope(boards, scope), "recent").slice(0, RECENT_BOARDS);
+  const recent = useRecentBoards();
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -145,81 +192,49 @@ export function BoardsSection({ canStart }: { readonly canStart: boolean }) {
         </p>
       ) : null}
       <SidebarMenu spacing="tight" data-sidebar-recent>
-        {recent.map((board) =>
-          board.kind === "team" ? null : (
-            <SidebarMenuItem
-              key={board.key}
-              data-expanded={expandedBoards.includes(board.key) ? "" : undefined}
+        {recent.map((board) => (
+          <SidebarMenuItem
+            key={board.key}
+            data-expanded={expandedBoards.includes(board.key) ? "" : undefined}
+          >
+            <SidebarMenuButton
+              size="nav"
+              variant="nav"
+              isActive={openBoard === board.threadId}
+              aria-current={openBoard === board.threadId ? "page" : undefined}
+              onClick={closeMobile}
+              render={boardLinkElement(board, navigate)}
             >
-              <SidebarMenuButton
-                size="nav"
-                variant="nav"
-                isActive={openBoard === board.threadId}
-                aria-current={openBoard === board.threadId ? "page" : undefined}
-                onClick={closeMobile}
-                render={
-                  board.kind === "own" ? (
-                    <Link
-                      {...roomBoardLocation(
-                        scopeThreadRef(
-                          EnvironmentId.make(board.environmentId),
-                          ThreadId.make(board.threadId),
-                        ),
-                      )}
-                    />
-                  ) : (
-                    <Link
-                      {...sharedThreadLocationOf(board, board.cloud)}
-                      {...(board.remote
-                        ? {
-                            // Only the account lists it: a session here first, as the same person.
-                            onClick: (event) => {
-                              event.preventDefault();
-                              void openListedBoard(board).then((opened) => {
-                                if (typeof opened === "string") {
-                                  toastManager.add({ type: "error", title: opened });
-                                  return;
-                                }
-                                void navigate(guestShareLocation(opened));
-                              });
-                            },
-                          }
-                        : {})}
-                    />
-                  )
-                }
+              {/* The outline's chevron takes the board's mark's place whenever it shows. */}
+              <span
+                aria-hidden
+                className="grid size-4 shrink-0 place-items-center group-hover/menu-item:invisible group-focus-within/menu-item:invisible group-data-[expanded]/menu-item:invisible pointer-coarse:invisible"
               >
-                {/* The outline's chevron takes the board's mark's place whenever it shows. */}
                 <span
-                  aria-hidden
-                  className="grid size-4 shrink-0 place-items-center group-hover/menu-item:invisible group-focus-within/menu-item:invisible group-data-[expanded]/menu-item:invisible pointer-coarse:invisible"
-                >
-                  <span
-                    className={cn(
-                      "size-2.25 rounded-xs",
-                      paintSwatchClassName(
-                        boardPaint(board.kind === "joined" ? board : { key: board.key }),
-                      ),
-                    )}
-                  />
-                </span>
-                <span className="min-w-0 truncate">{board.title}</span>
-              </SidebarMenuButton>
-              {/* Over the mark, in the row itself: the item grows once its outline is open. */}
-              <div className="absolute start-[calc(var(--sidebar-row-content-inset)-2px)] top-0 flex h-7 items-center opacity-0 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 group-data-[expanded]/menu-item:opacity-100 pointer-coarse:h-10 pointer-coarse:opacity-100">
-                <BoardOutlineToggle board={board} expanded={expandedBoards.includes(board.key)} />
+                  className={cn(
+                    "size-2.25 rounded-xs ring-1 ring-inset ring-board-ring-strong",
+                    paintSwatchClassName(
+                      boardPaint(board.kind === "joined" ? board : { key: board.key }),
+                    ),
+                  )}
+                />
+              </span>
+              <span className="min-w-0 truncate">{board.title}</span>
+            </SidebarMenuButton>
+            {/* Over the mark, in the row itself: the item grows once its outline is open. */}
+            <div className="absolute start-[calc(var(--sidebar-row-content-inset)-2px)] top-0 flex h-7 items-center opacity-0 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 group-data-[expanded]/menu-item:opacity-100 pointer-coarse:h-10 pointer-coarse:opacity-100">
+              <BoardOutlineToggle board={board} expanded={expandedBoards.includes(board.key)} />
+            </div>
+            {board.kind === "joined" ? (
+              <div className="absolute end-1 top-0 flex h-7 items-center opacity-0 group-hover/menu-item:opacity-100 has-[[data-popup-open]]:opacity-100 focus-within:opacity-100 pointer-coarse:h-10">
+                <JoinedBoardMenu board={board} size="icon-micro" variant="ghost-muted" />
               </div>
-              {board.kind === "joined" ? (
-                <div className="absolute end-1 top-0 flex h-7 items-center opacity-0 group-hover/menu-item:opacity-100 has-[[data-popup-open]]:opacity-100 focus-within:opacity-100 pointer-coarse:h-10">
-                  <JoinedBoardMenu board={board} size="icon-micro" variant="ghost-muted" />
-                </div>
-              ) : null}
-              {expandedBoards.includes(board.key) ? (
-                <BoardOutline board={board} open={openBoard === board.threadId} />
-              ) : null}
-            </SidebarMenuItem>
-          ),
-        )}
+            ) : null}
+            {expandedBoards.includes(board.key) ? (
+              <BoardOutline board={board} open={openBoard === board.threadId} />
+            ) : null}
+          </SidebarMenuItem>
+        ))}
       </SidebarMenu>
     </div>
   );
