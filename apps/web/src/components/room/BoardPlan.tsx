@@ -43,15 +43,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
 import {
@@ -66,7 +57,6 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Textarea } from "../ui/textarea";
 import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -204,6 +194,7 @@ const MANUAL_SORTS: Readonly<Record<RoomTaskStatus, BoardPlanSort>> = {
   done: "manual",
 };
 const NO_PICKS: ReadonlySet<string> = new Set();
+const PLAN_LIST_GROUPS: ReadonlyArray<RoomTaskStatus> = ["doing", "todo", "done"];
 const SORTS: ReadonlyArray<{ readonly sort: BoardPlanSort; readonly title: string }> = [
   { sort: "manual", title: "As ordered" },
   { sort: "priority", title: "Priority" },
@@ -243,6 +234,7 @@ export function BoardPlan({
   canEdit,
   cannotAdd,
   boxOf,
+  sectionOf,
   workerOf,
   history,
   onAdd,
@@ -270,6 +262,8 @@ export function BoardPlan({
   /** Why no task can be added now, or null. */
   readonly cannotAdd: string | null;
   readonly boxOf: (task: RoomBoardNote) => BoardPlanBox | undefined;
+  /** The name of the section a task sits in on the board, if it is in one. */
+  readonly sectionOf: (task: RoomBoardNote) => string | undefined;
   /** Whose agent works on the task now, on their own machine. */
   readonly workerOf: (task: RoomBoardNote) => string | undefined;
   /** The board's undo and redo, which take back moves here too. */
@@ -370,9 +364,21 @@ export function BoardPlan({
     ),
     listSort,
   );
+  // As ordered, the List is grouped by status, what is under way first; sorted, it is one list.
+  const listGroups =
+    listSort === "manual"
+      ? PLAN_LIST_GROUPS.map((status) => ({
+          status,
+          tasks: boardPlanSorted(
+            columns[status].filter((task) => boardPlanShows(task, filter)),
+            "manual",
+          ),
+        }))
+      : null;
+  const listShown = listGroups === null ? listRows : listGroups.flatMap((group) => group.tasks);
   // The order Shift-click selects along: down each column in turn, or down the list.
   const shownOrder = (
-    layout === "list" ? listRows : BOARD_PLAN_COLUMNS.flatMap(({ status }) => shownColumns[status])
+    layout === "list" ? listShown : BOARD_PLAN_COLUMNS.flatMap(({ status }) => shownColumns[status])
   ).map((task) => task.id);
   function focusAfterDelete(taskIds: ReadonlyArray<string>) {
     const deleted = new Set(taskIds);
@@ -643,7 +649,7 @@ export function BoardPlan({
     const next = boardPlanPick(picked, anchor.current, task.id, event, shownOrder);
     if (!event.shiftKey) anchor.current = task.id;
     setPicked(next.picked);
-    if (next.open) setEditing(task.id);
+    if (next.open || (editing !== null && !isPicking(event))) setEditing(task.id);
   };
   const moveTo = (task: RoomBoardNote, to: RoomTaskStatus) => {
     if (picked.has(task.id) && picked.size > 1) onMoveAll(picked, to);
@@ -657,6 +663,7 @@ export function BoardPlan({
     task,
     attached: attachments.get(task.id),
     box: boxOf(task),
+    section: sectionOf(task),
     worker: workerOf(task),
     people,
     guests,
@@ -694,6 +701,35 @@ export function BoardPlan({
           : undefined
       }
       onClearPicked={() => setPicked(NO_PICKS)}
+      trailing={
+        <>
+          {layout === "list" ? (
+            <>
+              <span className="hidden font-mono text-2xs text-faint @3xl/board:inline">
+                {listSort === "manual"
+                  ? "Grouped by status"
+                  : listSort === "priority"
+                    ? "Sorted by priority"
+                    : "Sorted by due date"}
+              </span>
+              <SortMenu sort={listSort} onSort={setListSort} label="Sort the list" />
+            </>
+          ) : null}
+          {canEdit && total > 0 ? (
+            <WhyNot reason={cannotAdd}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={cannotAdd !== null}
+                onClick={() => setAdding("todo")}
+              >
+                New task
+                <kbd className="font-mono text-2xs text-faint pointer-coarse:hidden">C</kbd>
+              </Button>
+            </WhyNot>
+          ) : null}
+        </>
+      }
     />
   );
   if (total === 0 && adding === null) {
@@ -742,12 +778,15 @@ export function BoardPlan({
     );
   }
 
-  const dialog =
+  const panel =
     editingTask === undefined ? null : (
-      <PlanTaskDialog
+      <PlanTaskPanel
         key={editingTask.id}
         task={editingTask}
         attached={attachments.get(editingTask.id)}
+        box={boxOf(editingTask)}
+        section={sectionOf(editingTask)}
+        worker={workerOf(editingTask)}
         people={people}
         guests={guests}
         ownerAssignable={ownerAssignable}
@@ -761,71 +800,88 @@ export function BoardPlan({
             columns[status].filter((task) => task.id !== editingTask.id).length,
           )
         }
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          const id = editingTask.id;
+          setEditing(null);
+          window.setTimeout(() => planTaskButton(id)?.focus(), 0);
+        }}
       />
     );
 
   if (layout === "list") {
-    const rows = listRows;
+    const rowOf = (task: RoomBoardNote) => (
+      <PlanListRow
+        key={task.id}
+        {...cardOf(task)}
+        picked={picked.has(task.id)}
+        opened={editing === task.id}
+        canEdit={canEdit}
+        actions={actionsFor(task)}
+        pickedCount={picked.has(task.id) ? picked.size : 1}
+        onMoveTo={(to) => moveTo(task, to)}
+        onOpen={(event) => open(event, task)}
+        onDetails={() => setEditing(task.id)}
+      />
+    );
     return (
-      <PlanFrame toolbar={toolbar}>
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 scrollbar-gutter-both @3xl/board:px-7 @3xl/board:pb-6">
-          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-board-hairline bg-card shadow-xs">
-            <div className="flex items-center gap-2 border-b border-board-hairline px-4 py-2 font-mono text-2xs text-muted-foreground">
-              <span className="min-w-0 flex-1">Task</span>
-              <span className="hidden w-28 sm:block">For</span>
-              <span className="w-20">Priority</span>
-              <span className="hidden w-28 sm:block">Due</span>
-              <SortMenu sort={listSort} onSort={setListSort} label="Sort the list" />
+      <PlanFrame toolbar={toolbar} panel={panel}>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <ol aria-label="Tasks">
+            {listGroups === null
+              ? listShown.map(rowOf)
+              : listGroups.flatMap(({ status, tasks }) =>
+                  tasks.length === 0
+                    ? []
+                    : [
+                        <li
+                          key={`group:${status}`}
+                          data-plan-group={status}
+                          className="sticky top-0 z-10 flex h-8 items-center gap-2 border-b border-board-hairline bg-sidebar px-4 @3xl/board:px-4.5"
+                        >
+                          <h2 className="text-ui-sm font-medium text-foreground">
+                            {BOARD_PLAN_COLUMNS.find((column) => column.status === status)?.title}
+                          </h2>
+                          <span className="font-mono text-2xs text-faint tabular-nums">
+                            {tasks.length === columns[status].length
+                              ? tasks.length
+                              : `${tasks.length} of ${columns[status].length}`}
+                          </span>
+                        </li>,
+                        ...tasks.map(rowOf),
+                      ],
+                )}
+          </ol>
+          {listShown.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+              <p className="text-ui-sm text-muted-foreground">No task matches these filters.</p>
+              <Button size="sm" variant="outline" onClick={() => setFilter(NO_PLAN_FILTER)}>
+                <XIcon />
+                Clear filters
+              </Button>
             </div>
-            <ol aria-label="Tasks">
-              {rows.map((task) => (
-                <PlanListRow
-                  key={task.id}
-                  {...cardOf(task)}
-                  picked={picked.has(task.id)}
-                  canEdit={canEdit}
-                  actions={actionsFor(task)}
-                  pickedCount={picked.has(task.id) ? picked.size : 1}
-                  onMoveTo={(to) => moveTo(task, to)}
-                  onOpen={(event) => open(event, task)}
-                  onDetails={() => setEditing(task.id)}
-                />
-              ))}
-            </ol>
-            {rows.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-                <p className="text-ui-sm text-muted-foreground">No task matches these filters.</p>
-                <Button size="sm" variant="outline" onClick={() => setFilter(NO_PLAN_FILTER)}>
-                  <XIcon />
-                  Clear filters
-                </Button>
-              </div>
-            ) : null}
-            {canEdit ? (
-              <div className="border-t border-board-hairline">
-                <PlanAdd
-                  status="todo"
-                  open={adding !== null}
-                  cannotAdd={cannotAdd}
-                  onOpen={() => setAdding("todo")}
-                  onClose={() => setAdding(null)}
-                  onAdd={(text) => onAdd("todo", text)}
-                />
-              </div>
-            ) : null}
-          </div>
+          ) : null}
+          {canEdit ? (
+            <div className="px-2 pt-1">
+              <PlanAdd
+                status="todo"
+                open={adding !== null}
+                cannotAdd={cannotAdd}
+                onOpen={() => setAdding("todo")}
+                onClose={() => setAdding(null)}
+                onAdd={(text) => onAdd("todo", text)}
+              />
+            </div>
+          ) : null}
         </div>
-        {dialog}
       </PlanFrame>
     );
   }
 
   return (
-    <PlanFrame toolbar={toolbar}>
+    <PlanFrame toolbar={toolbar} panel={panel}>
       <div
         ref={scrollerRef}
-        className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-3 sm:snap-none @3xl/board:gap-4 @3xl/board:px-7 @3xl/board:pb-6"
+        className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-3 pt-3 pb-3 sm:snap-none @3xl/board:gap-4 @3xl/board:px-4 @3xl/board:pt-4 @3xl/board:pb-4"
       >
         {BOARD_PLAN_COLUMNS.map(({ status, title }) => {
           const tasks = shownColumns[status];
@@ -939,25 +995,30 @@ export function BoardPlan({
             </div>,
             document.body,
           )}
-      {dialog}
     </PlanFrame>
   );
 }
 
 function PlanFrame({
   toolbar,
+  panel = null,
   children,
 }: {
   readonly toolbar: ReactNode;
+  /** The open task's details: beside the tasks on a wide board, over them on a narrow one. */
+  readonly panel?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <div
-      className="relative z-10 flex min-h-0 flex-1 flex-col"
+      className="relative z-10 flex min-h-0 flex-1"
       style={{ paddingBottom: "var(--software-keyboard-inset, 0px)" }}
     >
-      {toolbar}
-      {children}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {toolbar}
+        {children}
+      </div>
+      {panel}
     </div>
   );
 }
@@ -984,6 +1045,7 @@ function PlanToolbar({
   onAssign,
   onDelete,
   onClearPicked,
+  trailing,
 }: {
   readonly history: ReactNode;
   readonly total: number;
@@ -1003,6 +1065,8 @@ function PlanToolbar({
   /** Absent when none of the selected tasks is this person's to delete. */
   readonly onDelete: (() => void) | undefined;
   readonly onClearPicked: () => void;
+  /** What stands at the end of the bar, before undo and redo. */
+  readonly trailing?: ReactNode;
 }) {
   const person = filter.person;
   const personValue =
@@ -1027,7 +1091,7 @@ function PlanToolbar({
         : boardPersonName(people, value === OWNER ? undefined : value);
   return (
     // The bar that says an agent waits floats over the top of the page: the filters move below it.
-    <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-3 @3xl/board:gap-2.5 @3xl/board:px-7 @3xl/board:pt-5 @3xl/board:pb-4 [[data-agent-waiting-bar]_&]:pt-14">
+    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-board-hairline px-3 py-1.5 @3xl/board:px-4 [[data-agent-waiting-bar]_&]:pt-14">
       {picked.size > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span role="status" className="text-xs font-medium">
@@ -1160,11 +1224,14 @@ function PlanToolbar({
           </span>
         </span>
       ) : picked.size > 0 ? null : (
-        <p className="hidden text-xs text-muted-foreground sm:block">
+        <p className="hidden font-mono text-2xs text-faint sm:block">
           {total === 1 ? "1 task" : `${total} tasks`}
         </p>
       )}
-      <div className="ms-auto flex items-center gap-0.5">{history}</div>
+      <div className="ms-auto flex items-center gap-1.5">
+        {trailing}
+        <span className="flex items-center gap-0.5">{history}</span>
+      </div>
     </div>
   );
 }
@@ -1316,6 +1383,8 @@ interface PlanCardShows {
   readonly task: RoomBoardNote;
   readonly attached: BoardPlanAttached | undefined;
   readonly box: BoardPlanBox | undefined;
+  /** The section the task sits in on the board. */
+  readonly section: string | undefined;
   readonly worker: string | undefined;
   readonly people: BoardPeople;
   readonly guests: ReadonlyArray<ThreadGuest>;
@@ -1501,10 +1570,11 @@ function PlanCard({
   );
 }
 
-/** One task as a row of the List: status, title, who it is for, priority and due day. */
+/** One task as a row of the List: status, title, its agent, its section, priority, due day, who. */
 function PlanListRow({
   canEdit,
   picked,
+  opened,
   pickedCount,
   actions,
   onMoveTo,
@@ -1514,13 +1584,15 @@ function PlanListRow({
 }: PlanCardShows & {
   readonly canEdit: boolean;
   readonly picked: boolean;
+  /** Its details are open in the panel. */
+  readonly opened: boolean;
   readonly pickedCount: number;
   readonly actions: PlanTaskActions;
   readonly onMoveTo: (to: RoomTaskStatus) => void;
   readonly onOpen: (event: ReactMouseEvent) => void;
   readonly onDetails: () => void;
 }) {
-  const { task, people, guests, today } = shows;
+  const { task, box, section, worker, people, guests, today } = shows;
   const status = roomTaskStatus(task);
   const done = task.done === true;
   const label = task.text.trim() || "Untitled task";
@@ -1529,9 +1601,13 @@ function PlanListRow({
   return (
     <li
       data-plan-card={task.id}
+      data-plan-opened={opened ? "" : undefined}
       className={cn(
-        "group/plan relative flex min-h-12 items-center gap-2.5 border-b border-board-hairline px-4 py-2 last:border-b-0 hover:bg-accent/40",
+        "group/plan relative flex min-h-10 items-center gap-2.5 border-b border-board-hairline px-4 py-1.5 hover:bg-board-hover @3xl/board:px-4.5",
         picked && "bg-primary/8",
+        // The task open in the panel: a cobalt line down its leading edge.
+        opened &&
+          "bg-board-hover before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-primary",
       )}
       onContextMenu={(event) => {
         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -1544,7 +1620,7 @@ function PlanListRow({
         <span
           className={cn(
             "block truncate text-ui-sm font-medium",
-            done && "text-muted-foreground line-through",
+            done && "text-muted-foreground",
             task.text.trim() === "" && "text-muted-foreground italic",
           )}
         >
@@ -1569,29 +1645,43 @@ function PlanListRow({
           </span>
         )}
       </span>
-      <span className="hidden w-28 min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-        {assignee === undefined ? null : (
-          <>
-            <PersonFace
-              name={boardPersonName(people, assignee.guestId)}
-              color={boardCursorColor(guests, assignee.guestId)}
-              imageUrl={boardPersonPicture(people, assignee.guestId)}
-              className="size-4 text-4xs"
-            />
-            <span className="truncate">{boardPersonName(people, assignee.guestId)}</span>
-          </>
-        )}
+      {box === undefined || done ? (
+        worker === undefined ? null : (
+          <BoardChip tone="primary" className="hidden sm:inline-flex">
+            <span className="first-letter:uppercase">{worker} working</span>
+          </BoardChip>
+        )
+      ) : (
+        <span className="hidden min-w-0 shrink sm:flex">
+          <PlanBoxChip box={box} />
+        </span>
+      )}
+      <span className="hidden w-28 min-w-0 truncate font-mono text-2xs text-faint @3xl/board:block">
+        {section}
       </span>
       <span
         data-plan-priority
         className={cn(
-          task.priority === undefined ? "hidden sm:flex sm:w-20" : "flex w-auto sm:w-20",
+          "justify-center",
+          task.priority === undefined ? "hidden sm:flex sm:w-5" : "flex w-auto sm:w-5",
         )}
       >
-        {task.priority === undefined ? null : <TaskPriorityMark priority={task.priority} />}
+        {task.priority === undefined ? null : (
+          <TaskPriorityMark priority={task.priority} iconOnly />
+        )}
       </span>
-      <span className="hidden w-28 sm:flex">
+      <span className="hidden w-24 justify-end sm:flex">
         {task.due === undefined ? null : <TaskDueChip due={task.due} today={today} done={done} />}
+      </span>
+      <span className="hidden w-5 sm:flex">
+        {assignee === undefined ? null : (
+          <TaskAssigneeDot
+            assignee={assignee}
+            name={boardPersonName(people, assignee.guestId)}
+            color={boardCursorColor(guests, assignee.guestId)}
+            imageUrl={boardPersonPicture(people, assignee.guestId)}
+          />
+        )}
       </span>
       <button
         type="button"
@@ -1756,12 +1846,31 @@ function PlanBoxLine({ box, running }: { readonly box: BoardPlanBox; readonly ru
   );
 }
 
+/** What a task's agent is doing now, as one chip: cobalt at work, yellow while it waits. No clock, so a row never ticks. */
+function PlanBoxChip({ box }: { readonly box: BoardPlanBox }) {
+  const progress = useBoxProgress(box.id);
+  if (progress === undefined) return null;
+  return (
+    <BoardChip tone={progress.phase === "approval" ? "wait" : "primary"}>
+      <span className="max-w-28 truncate">{box.name}</span>
+      {progress.phase === "approval" ? "is waiting" : "working"}
+    </BoardChip>
+  );
+}
+
 const NO_ONE = "none";
 const NO_PRIORITY = "none";
 
-function PlanTaskDialog({
+/**
+ * One task's details: beside the tasks on a wide board, over them on a narrow one. It takes the
+ * keys while focus is in it, and Escape closes it.
+ */
+function PlanTaskPanel({
   task,
   attached,
+  box,
+  section,
+  worker,
   people,
   guests,
   ownerAssignable,
@@ -1773,6 +1882,9 @@ function PlanTaskDialog({
 }: {
   readonly task: RoomBoardNote;
   readonly attached: BoardPlanAttached | undefined;
+  readonly box: BoardPlanBox | undefined;
+  readonly section: string | undefined;
+  readonly worker: string | undefined;
   readonly people: BoardPeople;
   readonly guests: ReadonlyArray<ThreadGuest>;
   readonly ownerAssignable: boolean;
@@ -1835,159 +1947,203 @@ function PlanTaskDialog({
     value === NO_ONE ? "No one" : boardPersonName(people, value === OWNER ? undefined : value);
   const priorityName = (value: RoomTaskPriority | undefined) =>
     BOARD_PLAN_PRIORITIES.find((one) => one.priority === value)?.title ?? "No priority";
+  const panelRef = useRef<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus is the browser's: the panel takes it once, as it opens, so its keys work
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
+    <aside
+      ref={panelRef}
+      role="dialog"
+      aria-label="Task"
+      tabIndex={-1}
+      data-plan-panel
+      className="absolute inset-0 z-20 flex min-h-0 flex-col gap-4 overflow-y-auto bg-sidebar px-4.5 py-4 outline-none @4xl/board:static @4xl/board:w-97 @4xl/board:shrink-0 @4xl/board:border-s @4xl/board:border-board-hairline"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        close();
       }}
     >
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>Task</DialogTitle>
-          <DialogDescription>
-            Added by{" "}
-            {task.agent === undefined
-              ? boardPersonName(people, task.guestId)
-              : boardAgentName(people, task.guestId)}
-            {line === "" ? "" : ` · joined to ${line}`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <Textarea
-            aria-label="Task"
-            rows={3}
-            value={draft ?? task.text}
-            readOnly={!canEdit}
-            maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-            placeholder="Write a task"
-            onChange={(event) => {
-              setDraft(event.target.value);
-              mention.track(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              mention.keyDown(event);
-            }}
-            onBlur={() => {
-              mention.close();
-              saveText();
-            }}
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate font-mono text-2xs text-faint">
+          {section === undefined ? "Task" : `Task in ${section}`}
+        </p>
+        <Button size="icon-xs" variant="ghost-muted" aria-label="Close" onClick={close}>
+          <XIcon />
+        </Button>
+      </div>
+      <textarea
+        aria-label="Task"
+        rows={1}
+        className="field-sizing-content w-full resize-none bg-transparent text-xl leading-tight font-medium tracking-tight text-foreground outline-none placeholder:text-faint"
+        value={draft ?? task.text}
+        readOnly={!canEdit}
+        maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+        placeholder="Write a task"
+        onChange={(event) => {
+          setDraft(event.target.value);
+          mention.track(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          mention.keyDown(event);
+        }}
+        onBlur={() => {
+          mention.close();
+          saveText();
+        }}
+      />
+      {mention.popup}
+      <div className="grid grid-cols-[5.25rem_minmax(0,1fr)] items-center gap-y-2 text-ui-sm text-faint">
+        <span>Status</span>
+        <ToggleGroup
+          aria-label="Status"
+          disabled={!canEdit}
+          value={[status]}
+          onValueChange={(next) => {
+            const picked = next[0];
+            if (picked === "todo" || picked === "doing" || picked === "done") onStatus(picked);
+          }}
+        >
+          {BOARD_PLAN_COLUMNS.map((column) => (
+            <GroupToggle key={column.status} value={column.status}>
+              {column.title}
+            </GroupToggle>
+          ))}
+        </ToggleGroup>
+        <span>Priority</span>
+        <Select
+          value={task.priority ?? NO_PRIORITY}
+          disabled={!canEdit}
+          onValueChange={(next) => {
+            if (typeof next === "string") setPriority(next);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Priority">
+            <SelectValue>{priorityName(task.priority)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value={NO_PRIORITY}>No priority</SelectItem>
+            {BOARD_PLAN_PRIORITIES.map((one) => (
+              <SelectItem key={one.priority} value={one.priority}>
+                <TaskPriorityIcon priority={one.priority} />
+                {one.title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <span>Assignee</span>
+        <Select
+          value={assignee}
+          disabled={!canEdit}
+          onValueChange={(next) => {
+            if (typeof next === "string") assign(next);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Assignee">
+            <SelectValue>{nameOf(assignee)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value={NO_ONE}>No one</SelectItem>
+            {choices.map((choice) => (
+              <SelectItem key={choice.guestId ?? OWNER} value={choice.guestId ?? OWNER}>
+                {boardPersonName(people, choice.guestId)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <span>Due</span>
+        <span className="flex items-center gap-1">
+          <Input
+            nativeInput
+            size="sm"
+            type="date"
+            aria-label="Due"
+            disabled={!canEdit}
+            value={task.due ?? ""}
+            onChange={(event) => setDue(event.target.value)}
           />
-          {mention.popup}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Status</span>
-            <ToggleGroup
-              aria-label="Status"
-              disabled={!canEdit}
-              value={[status]}
-              onValueChange={(next) => {
-                const picked = next[0];
-                if (picked === "todo" || picked === "doing" || picked === "done") onStatus(picked);
-              }}
-            >
-              {BOARD_PLAN_COLUMNS.map((column) => (
-                <GroupToggle key={column.status} value={column.status}>
-                  {column.title}
-                </GroupToggle>
-              ))}
-            </ToggleGroup>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">For</span>
-              <Select
-                value={assignee}
-                disabled={!canEdit}
-                onValueChange={(next) => {
-                  if (typeof next === "string") assign(next);
-                }}
-              >
-                <SelectTrigger aria-label="Assignee">
-                  <SelectValue>{nameOf(assignee)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value={NO_ONE}>No one</SelectItem>
-                  {choices.map((choice) => (
-                    <SelectItem key={choice.guestId ?? OWNER} value={choice.guestId ?? OWNER}>
-                      {boardPersonName(people, choice.guestId)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Priority</span>
-              <Select
-                value={task.priority ?? NO_PRIORITY}
-                disabled={!canEdit}
-                onValueChange={(next) => {
-                  if (typeof next === "string") setPriority(next);
-                }}
-              >
-                <SelectTrigger aria-label="Priority">
-                  <SelectValue>{priorityName(task.priority)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value={NO_PRIORITY}>No priority</SelectItem>
-                  {BOARD_PLAN_PRIORITIES.map((one) => (
-                    <SelectItem key={one.priority} value={one.priority}>
-                      <TaskPriorityIcon priority={one.priority} />
-                      {one.title}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Due</span>
-              <span className="flex items-center gap-1">
-                <Input
-                  nativeInput
-                  type="date"
-                  aria-label="Due"
-                  disabled={!canEdit}
-                  value={task.due ?? ""}
-                  onChange={(event) => setDue(event.target.value)}
-                />
-                {task.due === undefined || !canEdit ? null : (
-                  <Button size="sm" variant="ghost" onClick={() => setDue("")}>
-                    Clear
-                  </Button>
-                )}
-              </span>
-            </div>
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          {/* One wrapping row, so four actions never run out of the dialog on a narrow screen. */}
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
-            {actions.onDelete === undefined ? null : (
-              <span className="me-auto">
-                <Button variant="destructive-outline" onClick={then(actions.onDelete)}>
-                  <Trash2Icon />
-                  Delete
-                </Button>
-              </span>
-            )}
-            <Button variant="outline" onClick={then(actions.onShow)}>
-              <LocateFixedIcon />
-              Show on board
+          {task.due === undefined || !canEdit ? null : (
+            <Button size="sm" variant="ghost" onClick={() => setDue("")}>
+              Clear
             </Button>
-            {actions.onTake === undefined ? null : (
-              <Button variant="outline" onClick={then(actions.onTake)}>
-                <BotIcon />
-                Take it to my agent
-              </Button>
-            )}
-            {actions.onRun === undefined ? null : (
-              <Button onClick={then(actions.onRun)}>
-                <PlayIcon />
-                Run with an agent
-              </Button>
-            )}
-          </div>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+          )}
+        </span>
+        {line === "" ? null : (
+          <>
+            <span>From</span>
+            <span className="truncate text-foreground">{line}</span>
+          </>
+        )}
+        <span>Added by</span>
+        <span className="truncate text-foreground">
+          {task.agent === undefined
+            ? boardPersonName(people, task.guestId)
+            : boardAgentName(people, task.guestId)}
+        </span>
+      </div>
+      {box === undefined && worker === undefined && task.answer === undefined ? null : (
+        <div className="flex flex-col gap-2 border-t border-board-hairline pt-4">
+          {box === undefined ? null : (
+            <div className="flex min-w-0 items-center gap-2">
+              <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 truncate text-ui-sm font-medium">{box.name}</span>
+              <PlanBoxState box={box} />
+            </div>
+          )}
+          {worker === undefined ? null : (
+            <p role="status" className="text-ui-sm text-muted-foreground first-letter:uppercase">
+              {worker} is working on this
+            </p>
+          )}
+          {task.answer === undefined ? null : (
+            <p className="text-ui-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="font-medium text-foreground">Answered:</span> {task.answer.excerpt}
+            </p>
+          )}
+        </div>
+      )}
+      {/* One wrapping row at the foot, so four actions never run out of a narrow panel. */}
+      <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-board-hairline pt-4">
+        {actions.onDelete === undefined ? null : (
+          <span className="me-auto">
+            <Button size="sm" variant="destructive-outline" onClick={then(actions.onDelete)}>
+              <Trash2Icon />
+              Delete
+            </Button>
+          </span>
+        )}
+        <Button size="sm" variant="outline" onClick={then(actions.onShow)}>
+          <LocateFixedIcon />
+          Show on board
+        </Button>
+        {actions.onTake === undefined ? null : (
+          <Button size="sm" variant="outline" onClick={then(actions.onTake)}>
+            <BotIcon />
+            Take it to my agent
+          </Button>
+        )}
+        {actions.onRun === undefined ? null : (
+          <Button size="sm" onClick={then(actions.onRun)}>
+            <PlayIcon />
+            Run with an agent
+          </Button>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** What the task's agent is doing now, in words; nothing while it rests. */
+function PlanBoxState({ box }: { readonly box: BoardPlanBox }) {
+  const progress = useBoxProgress(box.id);
+  if (progress === undefined) return null;
+  return (
+    <span className="ms-auto flex shrink-0">
+      <BoardChip tone={progress.phase === "approval" ? "wait" : "primary"}>
+        <BoardProgressLine progress={progress} />
+      </BoardChip>
+    </span>
   );
 }

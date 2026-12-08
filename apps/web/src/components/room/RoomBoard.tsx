@@ -260,6 +260,7 @@ import {
   boardItemsCentredIn,
   boardSectionAround,
   boardSectionSummaries,
+  boardTaskSections,
   boardSectionCardsToDelete,
   boardSectionFrameAt,
   boardSectionHolding,
@@ -7432,6 +7433,8 @@ export function RoomBoard({
   };
   const planColumns = planShown && !codeShown ? boardPlanColumns(shown.notes) : null;
   const planAttachments = planShown && !codeShown ? boardPlanAttachments(shown) : null;
+  const planSections =
+    planShown && !codeShown ? boardTaskSections(shown.notes, drawnHeights) : null;
   // A task an inbox item opened in the Plan.
   // Each new stamp opens a new task to write in the Plan, as the command menu asks.
   const [planAdd, setPlanAdd] = useState(0);
@@ -10216,6 +10219,7 @@ export function RoomBoard({
             canEdit={canEdit}
             cannotAdd={cannotAdd}
             boxOf={planBox}
+            sectionOf={(task) => planSections?.get(task.id)}
             workerOf={(task) => {
               const worker = running.find((agent) => agent.taskId === task.id);
               return worker === undefined ? undefined : boardAgentName(people, worker.guestId);

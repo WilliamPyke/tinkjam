@@ -4001,6 +4001,35 @@ export function boardSectionSummaries(
 }
 
 /**
+ * The name of the section each task sits in, by the task's id: the one its centre is inside, as
+ * `boardSectionSummaries` counts it. A task in no section, or in one with no name, has no entry.
+ */
+export function boardTaskSections(
+  notes: ReadonlyArray<RoomBoardNote>,
+  drawnHeights: ReadonlyMap<string, number>,
+): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  const sections = notes.flatMap((note) =>
+    note.section === true && note.text.trim() !== ""
+      ? [{ name: note.text.trim(), area: boardNoteBox(note) }]
+      : [],
+  );
+  if (sections.length === 0) return names;
+  for (const note of notes) {
+    if (note.kind !== "task") continue;
+    const box = boardNoteBox(note, 1, drawnHeights.get(roomBoardNoteRef(note.id)));
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const section = sections.find(
+      ({ area }) =>
+        x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height,
+    );
+    if (section !== undefined) names.set(note.id, section.name);
+  }
+  return names;
+}
+
+/**
  * The first section whose rect holds every one of `points`: the one a selection centred inside it
  * is tidied in, and the one whose menu a right-click on its empty space opens. None for no points.
  */

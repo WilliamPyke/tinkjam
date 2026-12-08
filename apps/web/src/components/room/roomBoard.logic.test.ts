@@ -108,6 +108,7 @@ import {
   boardItemsInRect,
   boardItemsCentredIn,
   boardSectionSummaries,
+  boardTaskSections,
   boardDuplicates,
   boardCentreSpot,
   BOARD_READABLE_ZOOM,
@@ -3853,6 +3854,8 @@ describe("selecting several cards", () => {
     const summaries = boardSectionSummaries(notes, new Map(), () => false);
     expect(summaries.get("research")).toBe("2 notes, 1 task, 1 image, 1 link");
     expect(summaries.has("empty")).toBe(false);
+    // The Plan names the section each task sits in, and no other card's.
+    expect([...boardTaskSections(notes, new Map())]).toEqual([["t", "Research"]]);
   });
 
   it("carries what sits mostly inside a section, and frames cards in a new one", () => {
