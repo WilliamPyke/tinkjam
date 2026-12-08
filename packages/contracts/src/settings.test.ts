@@ -494,6 +494,13 @@ describe("requiredScopesForProjectMutation", () => {
   });
 });
 
+it("reads stored settings that still carry the removed board tools placement", () => {
+  const stored = { boardToolsPlacement: "bottom", confirmThreadDelete: false };
+  expect(decodeClientSettings(stored).confirmThreadDelete).toBe(false);
+  expect(decodeClientSettings(stored)).not.toHaveProperty("boardToolsPlacement");
+  expect(decodeClientSettingsPatch(stored)).toEqual({ confirmThreadDelete: false });
+});
+
 describe("voice settings", () => {
   it("does not import voice consent from ordinary device preferences", () => {
     const imported = {
