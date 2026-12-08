@@ -1,5 +1,5 @@
 import type { RoomBoardViewport } from "@t3tools/contracts";
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 
 /** Following someone's view of the board, for the pointers' layer and the list of who is on it. */
 export interface BoardFollow {
@@ -15,3 +15,6 @@ export interface BoardFollow {
 
 /** The board's follow mode; null outside a board, where nobody can be followed. */
 export const BoardFollowContext = createContext<BoardFollow | null>(null);
+
+/** The board's agents count, handed to the top bar's people so it sits beside their faces. */
+export const BoardHeaderAgentsContext = createContext<ReactNode>(null);

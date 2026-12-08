@@ -39,7 +39,11 @@ import { ensureLocalApi } from "~/localApi";
 import { useDeleteCloudBoard, useForgetJoinedBoard } from "../boards/removeJoinedBoard";
 import { artAgentFor } from "../brand/agentArt";
 import { AgentFace, PersonFace } from "../room/BoardFaces";
-import { type BoardFollow, BoardFollowContext } from "../room/boardFollow";
+import {
+  type BoardFollow,
+  BoardFollowContext,
+  BoardHeaderAgentsContext,
+} from "../room/boardFollow";
 import { BoardChip } from "../room/BoardChrome";
 import { boardAgentKey } from "../room/agentActivity.logic";
 import { markBoardGuideStep } from "../room/boardGuideState";
@@ -305,6 +309,7 @@ export function CloudBoardSharing({
   // brought, where each can be followed. The face of whoever this board follows is ringed.
   const roster = boardRoster({ guests, viewer, online, board });
   const following = use(BoardFollowContext)?.following ?? null;
+  const agents = use(BoardHeaderAgentsContext);
   const faceOf = (guest: ThreadGuest, className: string) => (
     <PersonFace
       key={guest.id}
@@ -330,11 +335,14 @@ export function CloudBoardSharing({
           .map((guest, index) =>
             faceOf(
               guest,
-              cn("size-7 text-xs ring-2 ring-background", index > 1 && "@max-[66rem]/board:hidden"),
+              cn(
+                "size-6 text-2xs ring-2 ring-background",
+                index > 1 && "@max-[66rem]/board:hidden",
+              ),
             ),
           )}
         {here.length > 4 ? (
-          <span className="inline-grid size-7 place-items-center rounded-full bg-muted text-2xs font-medium text-muted-foreground ring-2 ring-background @max-[66rem]/board:hidden">
+          <span className="inline-grid size-6 place-items-center rounded-full bg-muted text-2xs font-medium text-muted-foreground ring-2 ring-background @max-[66rem]/board:hidden">
             +{here.length - 4}
           </span>
         ) : null}
@@ -441,7 +449,7 @@ export function CloudBoardSharing({
   );
 
   return (
-    <span className="flex min-w-0 items-center justify-end gap-1">
+    <span className="flex min-w-0 items-center justify-end gap-2">
       <AccessChangeDialog
         open={askOpen}
         change={asking}
@@ -476,12 +484,24 @@ export function CloudBoardSharing({
           </span>
         </Button>
       )}
-      {faces}
-      {phoneFaces}
+      {/* Who is here and how many agents they brought, as one ringed group. */}
+      {here.length === 0 && agents === null ? null : (
+        <span
+          className={cn(
+            "flex shrink-0 items-center rounded-full p-0.5 ring-1 ring-border",
+            agents !== null && "@xl/board:pe-1",
+          )}
+          data-cloud-board-here
+        >
+          {faces}
+          {phoneFaces}
+          {agents}
+        </span>
+      )}
       {asSheet ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger
-            render={<Button size="sm" data-cloud-board-people />}
+            render={<Button size="sm" variant="outline" data-cloud-board-people />}
             aria-label={shareLabel}
           >
             {shareMark}
@@ -496,7 +516,7 @@ export function CloudBoardSharing({
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
-            render={<Button size="sm" data-cloud-board-people />}
+            render={<Button size="sm" variant="outline" data-cloud-board-people />}
             aria-label={shareLabel}
           >
             {shareMark}

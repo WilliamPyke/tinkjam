@@ -161,7 +161,7 @@ import {
   guestShareIdOfEnvironment,
   nextAwaitingRowIds,
 } from "./guestStream.logic";
-import { BoardSyncNote, holdBoardChange } from "./BoardSyncNote";
+import { BoardSaved, BoardSyncNote, holdBoardChange } from "./BoardSyncNote";
 import { ownAgentFailureMessage } from "./bringAgent.logic";
 import { decodeHandoff, openOnMyMachine, postGuestAction, postGuestMessage } from "./guestRequests";
 import { useJoinBoardOnComputer } from "./joinBoardOnComputer";
@@ -1260,6 +1260,9 @@ function GuestThreadSession({
                     ),
                     sharing: (
                       <>
+                        {viewOnly ? null : (
+                          <BoardSaved live={thread.status === "live"} shareId={share.shareId} />
+                        )}
                         <span className="contents @max-[62rem]/board:hidden">
                           <InboxBell nudge={view.inboxAt} />
                         </span>

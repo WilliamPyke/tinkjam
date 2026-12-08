@@ -54,6 +54,7 @@ import {
   CodeXmlIcon,
   CopyIcon,
   EllipsisIcon,
+  UsersIcon,
   ExternalLinkIcon,
   EyeOffIcon,
   FrameIcon,
@@ -391,7 +392,7 @@ import {
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
-import { type BoardFollow, BoardFollowContext } from "./boardFollow";
+import { type BoardFollow, BoardFollowContext, BoardHeaderAgentsContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
   AgentWorkMark,
@@ -7790,6 +7791,47 @@ export function RoomBoard({
     onToggleChat: codeShown ? undefined : onToggleChat,
   });
 
+  const headerAgents =
+    cards !== undefined || room === null ? null : (
+      <BoardAgents
+        entries={agentEntries}
+        viewer={viewer}
+        open={agentsOpen}
+        onOpenChange={setAgentsOpen}
+        onShow={(boxId) => {
+          if (planShown) pickView("board");
+          showBox(boxId);
+        }}
+        onShowTask={(noteId) => {
+          if (planShown) pickView("board");
+          showCards([noteId]);
+        }}
+        isOnScreen={boxOnScreen}
+        hasThreadBoxes={threadBoxes.some((box) => box.id !== ROOM_BOARD_ROOM_BOX)}
+        cloud={!holds.agents}
+        viewing={viewOnly}
+        bringAgent={bringAgent}
+        takeAgentAway={takeAgentAway}
+        changeAgentFolder={changeAgentFolder}
+        recent={agentRecent}
+        onOpenInCode={openInCode}
+        renderNeeds={(entry, need) =>
+          need === "approval" ? (
+            (renderBoxApproval?.(entry.id) ?? null)
+          ) : (
+            <BoxRequests
+              requests={entry.requests}
+              board={shown}
+              people={people}
+              onResolve={onResolveRequest}
+              resolving={resolvingRequests}
+              model={renderRequestModel?.(entry.id)}
+            />
+          )
+        }
+      />
+    );
+
   return (
     <div className="@container/board flex min-h-0 min-w-0 flex-1 flex-col overflow-clip overscroll-none">
       {/* The board fills this below its header; the tools, zoom and minimap float over the canvas. */}
@@ -7807,7 +7849,7 @@ export function RoomBoard({
             data-board-chrome="top"
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
-              "relative z-30 flex h-12 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-3 @3xl/board:pr-3.5 @3xl/board:pl-4",
+              "relative z-30 flex h-11 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-3 @3xl/board:pr-3.5 @3xl/board:pl-4",
               "@max-xl/board:h-auto @max-xl/board:flex-wrap @max-xl/board:gap-x-2 @max-xl/board:gap-y-2 @max-xl/board:py-2 @max-xl/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
@@ -7831,7 +7873,6 @@ export function RoomBoard({
                   </span>
                 ) : null}
               </h1>
-              {power.menu}
             </div>
             {plannable ? (
               <div className="flex shrink-0 justify-center @max-xl/board:order-last @max-xl/board:basis-full">
@@ -7839,45 +7880,7 @@ export function RoomBoard({
               </div>
             ) : null}
             <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
-              {cards !== undefined || room === null ? null : (
-                <BoardAgents
-                  entries={agentEntries}
-                  viewer={viewer}
-                  open={agentsOpen}
-                  onOpenChange={setAgentsOpen}
-                  onShow={(boxId) => {
-                    if (planShown) pickView("board");
-                    showBox(boxId);
-                  }}
-                  onShowTask={(noteId) => {
-                    if (planShown) pickView("board");
-                    showCards([noteId]);
-                  }}
-                  isOnScreen={boxOnScreen}
-                  hasThreadBoxes={threadBoxes.some((box) => box.id !== ROOM_BOARD_ROOM_BOX)}
-                  cloud={!holds.agents}
-                  viewing={viewOnly}
-                  bringAgent={bringAgent}
-                  takeAgentAway={takeAgentAway}
-                  changeAgentFolder={changeAgentFolder}
-                  recent={agentRecent}
-                  onOpenInCode={openInCode}
-                  renderNeeds={(entry, need) =>
-                    need === "approval" ? (
-                      (renderBoxApproval?.(entry.id) ?? null)
-                    ) : (
-                      <BoxRequests
-                        requests={entry.requests}
-                        board={shown}
-                        people={people}
-                        onResolve={onResolveRequest}
-                        resolving={resolvingRequests}
-                        model={renderRequestModel?.(entry.id)}
-                      />
-                    )
-                  }
-                />
-              )}
+              {sharing === undefined ? headerAgents : null}
               {sharing === undefined ? null : (
                 <BoardFollowContext value={follow}>
                   <div
@@ -7886,7 +7889,10 @@ export function RoomBoard({
                       !sharingFolds && "@max-xl/board:hidden",
                     )}
                   >
-                    {sharing}
+                    {/* Only this copy holds the agents count: the folded one below would mount it twice. */}
+                    <BoardHeaderAgentsContext value={headerAgents}>
+                      {sharing}
+                    </BoardHeaderAgentsContext>
                   </div>
                   <div
                     className={
@@ -7906,7 +7912,7 @@ export function RoomBoard({
                           />
                         }
                       >
-                        <EllipsisIcon />
+                        <UsersIcon />
                       </PopoverTrigger>
                       <PopoverPopup side="bottom" align="end" sideOffset={8}>
                         <div className="flex flex-wrap items-center gap-1.5 [&_:is([data-board-share],[data-cloud-board-people],[data-cloud-board-faces])]:hidden">
@@ -7917,6 +7923,7 @@ export function RoomBoard({
                   </div>
                 </BoardFollowContext>
               )}
+              {power.menu}
             </div>
           </header>
           {sharingBanner}

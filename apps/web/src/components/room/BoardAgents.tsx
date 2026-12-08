@@ -4,7 +4,7 @@ import {
   type RoomBoxProgress,
   type ThreadGuestMessage,
 } from "@t3tools/contracts";
-import { BotIcon, SquareTerminalIcon } from "lucide-react";
+import { SquareTerminalIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -566,13 +566,22 @@ export function BoardAgents({
           <TooltipTrigger
             render={
               <PopoverTrigger
-                render={<Button ref={trigger} size="sm" variant="outline" aria-label={label} />}
+                render={<Button ref={trigger} size="xs" variant="ghost" aria-label={label} />}
               />
             }
           >
-            {/* The robot turns cobalt while an agent works; a count says how many wait for you. */}
-            <BotIcon className={working ? "text-primary" : undefined} />
-            <span className="sr-only @3xl/board:not-sr-only">Agents</span>
+            {/* How many agents are on the board, cobalt while one works; a count says how many wait for you. */}
+            <span
+              className={cn(
+                "font-mono text-2xs font-normal",
+                working ? "text-primary" : "text-muted-foreground",
+              )}
+              data-board-agents-count
+            >
+              {entries.length === 0
+                ? "No agents"
+                : `${entries.length} agent${entries.length === 1 ? "" : "s"}`}
+            </span>
             {needs === 0 ? null : <BoardWaitCount>{needs}</BoardWaitCount>}
           </TooltipTrigger>
           <TooltipPopup side="bottom">Agents · {boardAgentsShortcut()}</TooltipPopup>

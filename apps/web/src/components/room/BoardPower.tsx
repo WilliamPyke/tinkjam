@@ -1,7 +1,7 @@
 import type { RoomBoard } from "@t3tools/contracts";
 import {
   BotIcon,
-  ChevronDownIcon,
+  EllipsisIcon,
   ClipboardCopyIcon,
   CommandIcon,
   DownloadIcon,
@@ -821,9 +821,9 @@ export function useBoardPower(props: BoardPowerProps): {
           <Button size="icon-sm" variant="ghost" aria-label={`Board menu for ${props.title}`} />
         }
       >
-        <ChevronDownIcon />
+        <EllipsisIcon />
       </MenuTrigger>
-      <MenuPopup align="start">
+      <MenuPopup align="end">
         <MenuGroup>
           <MenuGroupLabel>Export</MenuGroupLabel>
           <MenuItem onClick={exports.copyBoard}>
@@ -871,7 +871,7 @@ export function useBoardPower(props: BoardPowerProps): {
   const overlay = (
     <>
       {hand ? (
-        <div className="pointer-events-none absolute top-16 left-1/2 z-30 -translate-x-1/2">
+        <div className="pointer-events-none absolute top-15 left-1/2 z-30 -translate-x-1/2">
           <BoardFloat className="gap-2 px-3 py-1.5 text-xs text-muted-foreground" role="status">
             <HandIcon className="size-3.5" aria-hidden />
             Hand tool: drag to move around. V or Esc to stop.

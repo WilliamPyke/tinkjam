@@ -109,3 +109,33 @@ export function BoardSyncNote({
     </ConnectionNote>
   );
 }
+
+/**
+ * "Saved" in the board's top bar once every change this person made has reached the board, and
+ * "Saving" until then. Says nothing while offline or reconnecting: the note under the bar does.
+ */
+export function BoardSaved({
+  live,
+  shareId,
+}: {
+  readonly live: boolean;
+  readonly shareId: string;
+}) {
+  const online = useOnline();
+  const waiting =
+    useSyncExternalStore(
+      subscribe,
+      () => readWaiting(shareId),
+      () => 0,
+    ) > 0;
+  if (!online || !live) return null;
+  return (
+    <span
+      role="status"
+      className="shrink-0 px-1 font-mono text-2xs text-faint @max-[62rem]/board:hidden"
+      data-board-saved
+    >
+      {waiting ? "Saving" : "Saved"}
+    </span>
+  );
+}

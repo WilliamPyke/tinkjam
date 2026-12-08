@@ -300,7 +300,7 @@ export function AgentWaitingBar() {
   return (
     <div
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-14 z-[46] flex justify-center px-4",
+        "pointer-events-none fixed inset-x-0 top-13 z-[46] flex justify-center px-4",
         // A narrow window's top bars take two rows, and the slide editor's panel opens on the right.
         "max-md:top-[5.25rem] max-md:justify-start",
       )}
