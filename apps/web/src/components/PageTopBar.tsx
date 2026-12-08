@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { isElectron } from "~/env";
+import { cn } from "~/lib/utils";
 
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
@@ -25,9 +26,17 @@ export function PageTopBar({
       className="sticky top-0 z-20 gap-2 border-b border-rule bg-sidebar"
       data-page-top-bar
     >
-      <h1 className="min-w-0 shrink truncate text-ui-sm font-medium text-foreground">{title}</h1>
+      <h1 className="shrink-0 text-ui-sm font-medium text-foreground">{title}</h1>
       {meta === undefined || meta === null ? null : (
-        <p className="min-w-0 shrink-[2] truncate font-mono text-2xs text-faint">{meta}</p>
+        <p
+          className={cn(
+            "min-w-0 shrink truncate font-mono text-2xs text-faint",
+            // On a phone the page's actions need the room.
+            children === undefined ? null : "max-sm:hidden",
+          )}
+        >
+          {meta}
+        </p>
       )}
       {children === undefined ? null : (
         <div className="ms-auto flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
