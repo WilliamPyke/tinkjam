@@ -1,6 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec8 = [
+  {
+    title: "Everyone sees when an agent waits for its person",
+    text: "When an agent stopped to ask its person to approve something, other people on the board could keep seeing Thinking on its box. Its box now says it is waiting. This comes with the next Tinkjam Sync update on that person's computer.",
+  },
+];
+
 const dec7 = [
   {
     title: "Chats",
@@ -727,6 +734,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>8 December</h2>
+      <ul class="changelog__list">
+        {
+          dec8.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>7 December</h2>
       <ul class="changelog__list">

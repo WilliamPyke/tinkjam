@@ -12,6 +12,13 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-08",
+    title: "Everyone sees when an agent waits for its person",
+    items: [
+      "When an agent stopped to ask its person to approve something, other people on the board could keep seeing Thinking on its box. Its box now says it is waiting. This comes with the next Tinkjam Sync update on that person's computer.",
+    ],
+  },
+  {
     date: "2026-12-07",
     title: "Chats, following from the list, pasted images and longer notes",
     items: [
