@@ -1,6 +1,6 @@
 import type { CloudInboxItem } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { BellIcon } from "lucide-react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { BellIcon, InboxIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
@@ -22,11 +22,14 @@ import { cn } from "~/lib/utils";
 import { formatRecentTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
-import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { useQuietThreadShells } from "~/state/entities";
+
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
+import { waitingAgents } from "./waitingAgents.logic";
 import { toastManager } from "../ui/toast";
 
 /** What an item says happened, in a few words. */
-function inboxItemHeadline(item: CloudInboxItem): string {
+export function inboxItemHeadline(item: CloudInboxItem): string {
   switch (item.kind) {
     case "mention":
       return `${item.by} mentioned you`;
@@ -51,7 +54,7 @@ function inboxItemHeadline(item: CloudInboxItem): string {
   }
 }
 
-const requestStatus = (item: CloudInboxItem) =>
+export const requestStatus = (item: CloudInboxItem) =>
   item.request?.status === "approved"
     ? "Approved"
     : item.request?.status === "declined"
@@ -71,18 +74,75 @@ export function InboxBell({
   readonly presentation?: "icon" | "sidebar";
 }) {
   const account = useBoardAccount();
+  if (presentation === "sidebar") return <InboxRow signedIn={account.status === "signed-in"} />;
   if (account.status !== "signed-in") return null;
-  return <SignedInBell nudge={nudge} presentation={presentation} />;
+  return <SignedInBell nudge={nudge} />;
 }
 
-function SignedInBell({
-  nudge,
-  presentation,
-}: {
-  readonly nudge: string | undefined;
-  readonly presentation: "icon" | "sidebar";
-}) {
-  const sidebar = presentation === "sidebar";
+/** Keeps the unread count fresh while a signed-in person has the app open. */
+function InboxWatch() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the inbox count on focus and once a minute while the page shows
+  useEffect(() => watchInbox(), []);
+  return null;
+}
+
+/**
+ * The sidebar's way to the inbox. Its count is yellow only while one of the person's own agents
+ * waits for them; anything else unread is a plain number.
+ */
+function InboxRow({ signedIn }: { readonly signedIn: boolean }) {
+  const count = useInboxCount();
+  const waiting = waitingAgents(useQuietThreadShells()).length;
+  const atInbox = useLocation({ select: (location) => location.pathname === "/inbox" });
+  const { isMobile, setOpenMobile } = useSidebar();
+  const unread = signedIn ? (count?.unread ?? 0) : 0;
+  const capped = (value: number) => (value > 99 ? "99+" : String(value));
+  return (
+    <SidebarMenuItem>
+      {signedIn ? <InboxWatch /> : null}
+      <SidebarMenuButton
+        size="nav"
+        variant="nav"
+        isActive={atInbox}
+        aria-current={atInbox ? "page" : undefined}
+        aria-label={
+          waiting > 0
+            ? `Inbox, ${waiting} ${waiting === 1 ? "agent waits" : "agents wait"} for you`
+            : unread > 0
+              ? `Inbox, ${unread} unread`
+              : "Inbox"
+        }
+        render={<Link to="/inbox" />}
+        onClick={() => {
+          if (isMobile) setOpenMobile(false);
+        }}
+        data-inbox-bell
+      >
+        <InboxIcon aria-hidden />
+        <span className="min-w-0 flex-1 truncate">Inbox</span>
+        {waiting > 0 ? (
+          <span
+            aria-hidden
+            className="ms-auto shrink-0 rounded-sm bg-wait px-1.25 py-0.5 font-mono text-3xs leading-none font-semibold text-wait-ink tabular-nums"
+            data-inbox-waiting
+          >
+            {capped(waiting)}
+          </span>
+        ) : unread > 0 ? (
+          <span
+            aria-hidden
+            className="ms-auto shrink-0 font-mono text-3xs text-faint tabular-nums"
+            data-inbox-unread
+          >
+            {capped(unread)}
+          </span>
+        ) : null}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+function SignedInBell({ nudge }: { readonly nudge: string | undefined }) {
   const count = useInboxCount();
   const inbox = useInbox();
   const inboxLoadFailed = useInboxLoadFailed();
@@ -134,48 +194,22 @@ function SignedInBell({
       }}
     >
       <PopoverTrigger
-        render={
-          sidebar ? (
-            <SidebarMenuButton size="nav" variant="nav" data-inbox-bell />
-          ) : (
-            <Button size="icon-sm" variant="ghost-muted" data-inbox-bell />
-          )
-        }
+        render={<Button size="icon-sm" variant="ghost-muted" data-inbox-bell />}
         aria-label={unread === 0 ? "Inbox" : `Inbox, ${unread} unread`}
       >
-        {sidebar ? (
-          <>
-            <BellIcon />
-            <span className="min-w-0 flex-1 truncate">Inbox</span>
-            {unread === 0 ? null : (
-              <span
-                aria-hidden
-                className="ms-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-sm bg-primary px-1 font-mono text-2xs leading-none font-medium text-primary-foreground tabular-nums"
-              >
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
-          </>
-        ) : (
-          <span className="relative">
-            <BellIcon />
-            {unread === 0 ? null : (
-              <span
-                aria-hidden
-                className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-primary px-1 font-mono text-3xs leading-none font-medium text-primary-foreground tabular-nums"
-              >
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
-          </span>
-        )}
+        <span className="relative">
+          <BellIcon />
+          {unread === 0 ? null : (
+            <span
+              aria-hidden
+              className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-primary px-1 font-mono text-3xs leading-none font-medium text-primary-foreground tabular-nums"
+            >
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
+        </span>
       </PopoverTrigger>
-      <PopoverPopup
-        width="md"
-        side={sidebar ? "right" : "bottom"}
-        align={sidebar ? "start" : "end"}
-        padding="compact"
-      >
+      <PopoverPopup width="md" side="bottom" align="end" padding="compact">
         <div className="mb-2 flex items-center gap-2">
           <PopoverTitle className="flex-1">Inbox</PopoverTitle>
           {unread === 0 ? null : (
@@ -262,5 +296,5 @@ function SignedInBell({
       </PopoverPopup>
     </Popover>
   );
-  return sidebar ? <SidebarMenuItem>{popover}</SidebarMenuItem> : popover;
+  return popover;
 }

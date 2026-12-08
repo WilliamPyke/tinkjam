@@ -111,9 +111,9 @@ function AccountMenu({
         {sidebar ? (
           <>
             {user?.hasImage === true ? (
-              <AccountPicture src={user.imageUrl} className="size-6 shrink-0 rounded-full" />
+              <AccountPicture src={user.imageUrl} className="size-4 shrink-0 rounded-full" />
             ) : (
-              <Avatar name={name ?? email ?? "?"} size="sm" tone="claude" aria-hidden />
+              <Avatar name={name ?? email ?? "?"} size="2xs" tone="claude" aria-hidden />
             )}
             <span className="min-w-0 flex-1 truncate">{name ?? email ?? "Your account"}</span>
           </>

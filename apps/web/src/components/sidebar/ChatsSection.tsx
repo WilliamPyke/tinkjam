@@ -1,28 +1,36 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { Link, useRouter } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useGuestOnly, useHasComputer } from "~/state/environments";
 import { shownChatTitle } from "~/shellMode.logic";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { Button } from "../ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SidebarLabel } from "./BoardsSection";
 import { startNewChat } from "./newChat";
-import { hasUnlistedChats, privateChats } from "./privateChats.logic";
+import {
+  chatActivityAt,
+  chatTimeLabel,
+  hasUnlistedChats,
+  privateChats,
+} from "./privateChats.logic";
+import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
 // A short list keeps the boards in view; the rest open in place.
 const RECENT_CHATS = 8;
 
 const quietRowClassName =
-  "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-ui-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-ui-sm text-faint outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /**
  * Simple's private chats with the person's own agent, below the boards: the newest few, the rest
@@ -32,11 +40,18 @@ export const ChatsSection = memo(function ChatsSection({
   threads,
   delegatedUnderParent,
   activeThreadKey,
+  providerEntriesByEnvironment,
 }: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly activeThreadKey: string | null;
+  /** Each computer's agents, so a chat's row wears its agent's mark. */
+  readonly providerEntriesByEnvironment: ReadonlyMap<
+    string,
+    ReadonlyMap<string, SidebarProviderEntry>
+  >;
 }) {
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
   const router = useRouter();
   const handleNewThread = useNewThreadHandler();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -63,7 +78,7 @@ export const ChatsSection = memo(function ChatsSection({
           }}
           data-sidebar-chats-connect
         >
-          Connect your computer to chat with your agent
+          Connect a computer to chat with your agent
         </button>
       </div>
     );
@@ -97,7 +112,7 @@ export const ChatsSection = memo(function ChatsSection({
                 />
               }
             >
-              <SquarePenIcon />
+              <PlusIcon />
             </TooltipTrigger>
             <TooltipPopup side="right">New chat</TooltipPopup>
           </Tooltip>
@@ -105,18 +120,20 @@ export const ChatsSection = memo(function ChatsSection({
       >
         Chats
       </SidebarLabel>
-      <SidebarMenu data-sidebar-chat-list>
+      <SidebarMenu spacing="tight" data-sidebar-chat-list>
         {chats.length === 0 ? (
           <SidebarMenuItem>
-            <SidebarMenuButton size="nav" variant="nav" onClick={newChat}>
-              <SquarePenIcon aria-hidden />
-              <span className="min-w-0 truncate">New chat</span>
-            </SidebarMenuButton>
+            <p className="flex h-7 items-center px-2 text-ui-sm text-faint" data-sidebar-no-chats>
+              No chats yet
+            </p>
           </SidebarMenuItem>
         ) : null}
         {shown.map((chat) => {
           const key = keyOf(chat);
           const active = key === activeThreadKey;
+          const agent =
+            providerEntriesByEnvironment.get(chat.environmentId)?.get(chat.providerInstanceId) ??
+            null;
           return (
             <SidebarMenuItem key={key}>
               <SidebarMenuButton
@@ -133,8 +150,29 @@ export const ChatsSection = memo(function ChatsSection({
                 }
                 data-sidebar-chat={key}
               >
-                <MessageSquareIcon aria-hidden />
-                <span className="min-w-0 truncate">{shownChatTitle(chat.title, "simple")}</span>
+                {agent === null ? (
+                  <MessageSquareIcon aria-hidden />
+                ) : (
+                  <span aria-hidden className="grid size-4 shrink-0 place-items-center">
+                    <ProviderInstanceIcon
+                      driverKind={agent.driverKind}
+                      displayName={agent.displayName}
+                      acpRegistryAgentId={agent.acpRegistryAgentId}
+                      acpRegistryIconUrl={agent.acpRegistryIconUrl}
+                      showBadge={false}
+                      iconClassName="size-3"
+                    />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate">
+                  {shownChatTitle(chat.title, "simple")}
+                </span>
+                <time
+                  dateTime={chatActivityAt(chat)}
+                  className="ms-auto shrink-0 font-mono text-3xs font-normal text-faint"
+                >
+                  {chatTimeLabel(chatActivityAt(chat), nowMs)}
+                </time>
               </SidebarMenuButton>
             </SidebarMenuItem>
           );
@@ -149,9 +187,9 @@ export const ChatsSection = memo(function ChatsSection({
               data-sidebar-chats-more
             >
               {expanded ? (
-                <ChevronUpIcon aria-hidden className="size-4 shrink-0" />
+                <ChevronUpIcon aria-hidden className="size-3.5 shrink-0" />
               ) : (
-                <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
+                <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
               )}
               {expanded ? "Show fewer" : `Show ${hiddenCount} more`}
             </button>
@@ -159,10 +197,7 @@ export const ChatsSection = memo(function ChatsSection({
         ) : null}
       </SidebarMenu>
       {hasUnlistedChats(threads) ? (
-        <p
-          className="px-2.5 py-1.5 text-xs text-pretty text-sidebar-muted-foreground"
-          data-sidebar-chats-update
-        >
+        <p className="px-2 py-1.5 text-xs text-pretty text-faint" data-sidebar-chats-update>
           Update Tinkjam Sync on your computer to list all your chats here.
         </p>
       ) : null}

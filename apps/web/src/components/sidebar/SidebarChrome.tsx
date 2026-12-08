@@ -5,7 +5,6 @@ import {
   ChartNoAxesColumnIcon,
   LaptopIcon,
   MegaphoneIcon,
-  SettingsIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -30,7 +29,9 @@ import {
   usePullRequestsSupported,
 } from "../../state/environments";
 import { boardAccountsEnabled } from "../../guest/boardAccount";
+import { setWorkspaceScope } from "../../guest/workspaces";
 import { BoardsAccount } from "../boards/BoardsAccount";
+import { WorkspaceSwitcher } from "../boards/Workspaces";
 import { useBeforeFirstBoard } from "../boards/homeFocus";
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { TinkjamMark, TinkjamWord } from "../TinkjamLogo";
@@ -92,8 +93,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label="Toggle main sidebar"
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
+      <div className="relative z-10 flex h-8 min-w-0 flex-1 items-center gap-x-2 py-0.5">
+        <div className="flex min-w-0 shrink-0 items-center gap-1">
           <SidebarBrand onBackdrop={backdropVariant !== null} />
           {isElectron ? (
             <div className="hidden items-center md:flex">
@@ -109,10 +110,29 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             </Badge>
           </div>
         ) : null}
+        <div className="ms-auto flex min-w-0 shrink items-center [-webkit-app-region:no-drag]">
+          <SidebarWorkspaceSwitcher />
+        </div>
       </div>
     </div>
   );
 });
+
+/** The brand row's switcher: picking a workspace shows its boards on the home. */
+function SidebarWorkspaceSwitcher() {
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const atHome = useLocation({ select: (location) => location.pathname === "/" });
+  return (
+    <WorkspaceSwitcher
+      onPick={(scope) => {
+        setWorkspaceScope(scope);
+        if (isMobile) setOpenMobile(false);
+        if (!atHome) void navigate({ to: "/" });
+      }}
+    />
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,
@@ -188,7 +208,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
     <Link
       aria-label="Tinkjam home"
       className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+        "relative z-10 flex h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:ml-[var(--workspace-titlebar-content-left)]",
         onBackdrop ? "text-white" : "text-foreground",
       )}
       to="/"
@@ -200,8 +220,8 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <TinkjamMark aria-hidden className="size-6 shrink-0" />
+    <span className="inline-flex min-w-0 items-center gap-1.75">
+      <TinkjamMark aria-hidden className="size-5 shrink-0" />
       <TinkjamWord
         aria-hidden
         className={cn("text-wordmark-sm", onBackdrop ? "text-white" : "text-foreground")}
@@ -276,7 +296,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const utilityRows = sidebarUtilityRows({ advanced, boardsOnly, hasComputer });
 
   return (
-    <SidebarMenu>
+    <SidebarMenu spacing="tight">
       {isOnUtilityPage ? (
         <SidebarFootRow
           icon={<ArrowLeftIcon />}
@@ -301,13 +321,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           {utilityRows.usage ? (
             <SidebarFootRow icon={<ChartNoAxesColumnIcon />} label="Usage" onClick={go("/usage")} />
           ) : null}
-          <SidebarFootRow
-            icon={<MegaphoneIcon />}
-            label="What's new"
-            onClick={go("/whats-new")}
-            marked={whatsNew.unseen && !beforeFirstBoard}
-            data-sidebar-whats-new
-          />
+          {/* Simple keeps the foot to three rows: the news shows only while there is some. */}
+          {advanced || (whatsNew.unseen && !beforeFirstBoard) ? (
+            <SidebarFootRow
+              icon={<MegaphoneIcon />}
+              label="What's new"
+              onClick={go("/whats-new")}
+              marked={whatsNew.unseen && !beforeFirstBoard}
+              data-sidebar-whats-new
+            />
+          ) : null}
         </>
       )}
       <div className="flex min-w-0 items-center empty:hidden">
@@ -319,108 +342,98 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   );
 });
 
-/** Who is signed in, opening their account menu, and the way to Settings beside it. */
+/** Settings, then who is signed in, opening their account menu: the last two rows. */
 function SidebarAccountRow({ onNavigate }: { onNavigate: () => void }) {
   const navigate = useNavigate();
-  const openSettings = () => {
-    onNavigate();
-    void navigate({ to: "/settings" });
-  };
-  // Without sign-in in this build, Settings takes the account's row.
-  if (!boardAccountsEnabled()) {
-    return (
+  const atSettings = useLocation({
+    select: (location) => location.pathname.startsWith("/settings"),
+  });
+  return (
+    <>
       <SidebarMenuItem>
-        <SidebarMenuButton size="nav" variant="nav" onClick={openSettings} data-sidebar-settings>
-          <SettingsIcon />
+        <SidebarMenuButton
+          size="nav"
+          variant="nav"
+          isActive={atSettings}
+          aria-current={atSettings ? "page" : undefined}
+          onClick={() => {
+            onNavigate();
+            void navigate({ to: "/settings" });
+          }}
+          data-sidebar-settings
+        >
+          <SlidersHorizontalIcon />
           <span className="min-w-0 flex-1 truncate">Settings</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
-    );
-  }
-  return (
-    <SidebarMenuItem>
-      <div className="flex items-center gap-1">
-        <BoardsAccount presentation="sidebar" />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost-muted"
-                aria-label="Settings"
-                onClick={openSettings}
-                data-sidebar-settings
-              />
-            }
-          >
-            <SlidersHorizontalIcon />
-          </TooltipTrigger>
-          <TooltipPopup side="top">Settings</TooltipPopup>
-        </Tooltip>
-      </div>
-    </SidebarMenuItem>
+      {boardAccountsEnabled() ? (
+        <SidebarMenuItem>
+          <BoardsAccount presentation="sidebar" />
+        </SidebarMenuItem>
+      ) : null}
+    </>
   );
 }
 
-/** The person's computer and whether it is connected; until they have one, the way to connect. */
+const computerRowClassName =
+  "mb-1.5 flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-sidebar-muted-foreground ring-1 ring-inset ring-sidebar-border outline-none transition-colors pointer-coarse:h-10 hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring";
+
+/**
+ * The person's computer and whether Tinkjam Sync on it is reaching this page, said in words;
+ * until they have one, the way to connect it.
+ */
 function SidebarConnectComputer() {
   const { isMobile, setOpenMobile } = useSidebar();
   const navigate = useNavigate();
   const hasComputer = useHasComputer();
-  const beforeFirstBoard = useBeforeFirstBoard();
   const computer = useOwnComputer();
   const shellMode = useShellMode();
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
-  if (hasComputer && computer !== null) {
-    const phase = computer.connection.phase;
-    const status =
-      phase === "connected"
-        ? "Connected"
+  if (hasComputer && computer === null) return null;
+  const phase = computer?.connection.phase ?? null;
+  const status =
+    computer === null
+      ? "Connect"
+      : phase === "connected"
+        ? "Sync on"
         : phase === "connecting" || phase === "reconnecting"
           ? "Connecting"
-          : "Not connected";
-    return (
-      <SidebarMenu>
-        <SidebarFootRow
-          icon={<LaptopIcon />}
-          label={computer.label}
-          onClick={() => {
-            closeMobile();
-            void navigate({
-              to: shellMode === "simple" ? "/settings" : "/settings/connections",
-            });
-          }}
-          trailing={
-            <span
-              className={cn(
-                "ms-auto shrink-0 font-mono text-3xs",
-                phase === "connected" ? "text-success-foreground" : "text-faint",
-              )}
-            >
-              {status}
-            </span>
-          }
-          data-sidebar-computer
-        />
-      </SidebarMenu>
-    );
-  }
-  if (hasComputer) return null;
+          : "Sync off";
   return (
-    <SidebarMenu>
-      <SidebarFootRow
-        icon={<LaptopIcon />}
-        label="Connect a computer"
-        onClick={() => {
-          closeMobile();
+    <button
+      type="button"
+      className={computerRowClassName}
+      onClick={() => {
+        closeMobile();
+        if (computer === null) {
           openConnectComputer();
-        }}
-        marked={!beforeFirstBoard}
-        data-sidebar-connect-computer
-      />
-    </SidebarMenu>
+          return;
+        }
+        void navigate({ to: shellMode === "simple" ? "/settings" : "/settings/connections" });
+      }}
+      {...(computer === null
+        ? { "data-sidebar-connect-computer": "" }
+        : { "data-sidebar-computer": "" })}
+    >
+      <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
+      <span className="min-w-0 flex-1 truncate text-start">
+        {computer === null ? "No computer yet" : "This computer"}
+      </span>
+      <span
+        className={cn(
+          "shrink-0 font-mono text-3xs",
+          phase === "connected"
+            ? "text-success-foreground"
+            : computer === null
+              ? "text-accent-text"
+              : "text-faint",
+        )}
+      >
+        {status}
+      </span>
+    </button>
   );
 }
 
@@ -442,7 +455,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
     <SidebarFooter>
       {simple ? null : <SidebarProviderUpdatePill />}
       <SidebarUpdateArchitectureWarning />
-      <div className="flex flex-col gap-px border-t border-sidebar-border pt-2.5">
+      <div className="flex flex-col gap-px">
         <SidebarConnectComputer />
         <SidebarUtilityMenu boardsOnly={boardsOnly} />
       </div>

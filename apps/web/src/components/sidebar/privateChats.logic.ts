@@ -64,8 +64,27 @@ export function privateChats<T extends ChatCandidate>(
     .map(({ thread }) => thread);
 }
 
-function chatActivityAt(thread: ChatCandidate): string {
+export function chatActivityAt(thread: ChatCandidate): string {
   return resolveThreadActivityTimestamp(thread) ?? thread.createdAt;
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * When a chat last moved, short enough for the end of its row: "now", "2m" and "1h" within a
+ * day, the weekday within a week, then the day and month.
+ */
+export function chatTimeLabel(isoDate: string, nowMs: number): string {
+  const at = Date.parse(isoDate);
+  if (Number.isNaN(at)) return "";
+  const minutes = Math.floor(Math.max(0, nowMs - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  const date = new Date(at);
+  if (minutes < 7 * 24 * 60) return WEEKDAYS[date.getDay()]!;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
 function compareIds(left: string, right: string): number {

@@ -7,7 +7,12 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hasUnlistedChats, newChatProjectRef, privateChats } from "./privateChats.logic";
+import {
+  chatTimeLabel,
+  hasUnlistedChats,
+  newChatProjectRef,
+  privateChats,
+} from "./privateChats.logic";
 
 const computer = EnvironmentId.make("computer");
 const otherComputer = EnvironmentId.make("other-computer");
@@ -152,5 +157,18 @@ describe("hasUnlistedChats", () => {
         chat("old", { roomLinked: undefined, environmentId: guestEnvironmentId("share") }),
       ]),
     ).toBe(false);
+  });
+});
+
+describe("chatTimeLabel", () => {
+  it("says minutes and hours within a day, the weekday within a week, then the date", () => {
+    const now = new Date(2026, 11, 8, 12, 0).getTime();
+    const at = (date: Date) => chatTimeLabel(date.toISOString(), now);
+    expect(at(new Date(2026, 11, 8, 11, 59, 40))).toBe("now");
+    expect(at(new Date(2026, 11, 8, 11, 58))).toBe("2m");
+    expect(at(new Date(2026, 11, 8, 9, 30))).toBe("2h");
+    expect(at(new Date(2026, 11, 6, 9, 0))).toBe("Sun");
+    expect(at(new Date(2026, 10, 19, 9, 0))).toBe("19 Nov");
+    expect(chatTimeLabel("not a date", now)).toBe("");
   });
 });

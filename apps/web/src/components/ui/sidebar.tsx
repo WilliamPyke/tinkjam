@@ -27,7 +27,7 @@ import { resolveSidebarState, type ResponsiveSidebarState } from "./sidebarState
 import * as Schema from "effect/Schema";
 import { announceSidebarVisibility } from "~/lib/accessibilityAnnouncements";
 
-const SIDEBAR_WIDTH = "16rem";
+const SIDEBAR_WIDTH = "14.5rem";
 const SIDEBAR_WIDTH_MOBILE = "calc(100vw - var(--spacing) * 3)";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 16 * 16;
@@ -716,10 +716,21 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
+function SidebarMenu({
+  className,
+  spacing = "default",
+  ...props
+}: React.ComponentProps<"ul"> & {
+  /** `tight` stacks the boards navigation's 28px rows a hairline apart. */
+  spacing?: "default" | "tight";
+}) {
   return (
     <ul
-      className={cn("flex w-full min-w-0 flex-col gap-1", className)}
+      className={cn(
+        "flex w-full min-w-0 flex-col",
+        spacing === "tight" ? "gap-px" : "gap-1",
+        className,
+      )}
       data-sidebar="menu"
       data-slot="sidebar-menu"
       {...props}
@@ -753,14 +764,14 @@ const sidebarMenuButtonVariants = cva(
         icon: "size-8 justify-center rounded-[var(--control-radius)] p-0 pointer-coarse:size-10",
         lg: "h-12 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-sm group-data-[collapsible=icon]:p-0!",
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs pointer-coarse:h-10",
-        // The boards navigation's rows: 28px with 16px icons.
-        nav: "h-7 gap-2 rounded-md px-2 text-ui-sm pointer-coarse:h-10 [&>svg:not([class*='size-'])]:size-4",
+        // The boards navigation's rows: 28px, a 14px icon in a 16px column.
+        nav: "h-7 gap-2 rounded-md px-2 text-ui-sm pointer-coarse:h-10 [&>svg:not([class*='size-'])]:mx-px [&>svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
         default: "font-medium text-sidebar-muted-foreground/80",
         outline: "bg-sidebar-control-surface ring-1 ring-sidebar-border",
         // A place to go: the current one sits on a faint fill inside a 1px ring.
-        nav: "font-normal text-sidebar-foreground data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-medium data-[active=true]:shadow-[inset_0_0_0_1px_var(--color-sidebar-border)] data-[active=true]:[&>svg]:text-sidebar-foreground",
+        nav: "font-normal text-sidebar-muted-foreground [&>svg]:text-faint data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-normal data-[active=true]:shadow-[inset_0_0_0_1px_var(--color-sidebar-border)] data-[active=true]:[&>svg]:text-sidebar-foreground",
         // One of several to pick between, such as a workspace: the chosen one on the accent tint.
         selectable:
           "font-normal text-sidebar-foreground data-[active=true]:bg-accent-tint data-[active=true]:font-medium data-[active=true]:text-accent-text",

@@ -9,6 +9,7 @@ const avatarVariants = cva(
     defaultVariants: { size: "md", tone: "person" },
     variants: {
       size: {
+        "2xs": "size-4 text-[0.5rem]",
         xs: "size-5 text-3xs",
         sm: "size-6 text-3xs",
         md: "size-7.5 text-xs",

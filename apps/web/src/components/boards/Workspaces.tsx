@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
   EllipsisIcon,
   LogOutIcon,
@@ -28,7 +29,10 @@ import {
   renewWorkspaceInvite,
   setWorkspaceMemberRole,
   setWorkspaceScope,
+  useWorkspaceScope,
+  useWorkspaces,
   workspaceInviteLink,
+  type WorkspaceScope,
 } from "~/guest/workspaces";
 import { cn } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
@@ -48,10 +52,16 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const initialOf = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? "?";
 
@@ -100,46 +110,71 @@ export function CreateWorkspaceButton() {
   );
 }
 
-/** The sidebar's way to a first workspace, as a row of its own until there is one. */
-export function NewWorkspaceRow() {
-  const [creating, setCreating] = useState(false);
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        size="nav"
-        variant="nav"
-        onClick={() => setCreating(true)}
-        data-sidebar-first-workspace
-      >
-        <PlusIcon />
-        <span className="min-w-0 truncate">New workspace</span>
-      </SidebarMenuButton>
-      {creating ? <NewWorkspaceDialog onClose={() => setCreating(false)} /> : null}
-    </SidebarMenuItem>
-  );
+/** What a scope is called: a workspace's name, the person's own boards, or every board. */
+function workspaceScopeLabel(
+  scope: WorkspaceScope,
+  workspaces: ReadonlyArray<CloudWorkspace> | null,
+): string {
+  if (scope === "personal") return "Just me";
+  return workspaces?.find((workspace) => workspace.id === scope)?.name ?? "All boards";
 }
 
-/** The + beside the sidebar's Workspaces label. */
-export function NewWorkspaceButton() {
+/**
+ * The switcher in the sidebar's brand row: whose boards the home and the sidebar list, and the
+ * way to a new workspace. Nothing signed out, where there are no workspaces to switch between.
+ */
+export function WorkspaceSwitcher({
+  onPick,
+}: {
+  readonly onPick: (scope: WorkspaceScope) => void;
+}) {
+  const workspaces = useWorkspaces();
+  const scope = useWorkspaceScope();
   const [creating, setCreating] = useState(false);
+  if (workspaces === null) return null;
+  const label = workspaceScopeLabel(scope, workspaces);
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger
+      <Menu>
+        <MenuTrigger
           render={
             <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label="New workspace"
-              onClick={() => setCreating(true)}
-              data-sidebar-new-workspace
+              size="xs"
+              variant="outline"
+              aria-label={`Showing ${label}. Switch workspace`}
+              data-sidebar-workspace-switcher
             />
           }
         >
-          <PlusIcon />
-        </TooltipTrigger>
-        <TooltipPopup side="right">New workspace</TooltipPopup>
-      </Tooltip>
+          <span className="max-w-24 min-w-0 truncate">{label}</span>
+          <ChevronDownIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuRadioGroup value={scope} onValueChange={(value) => onPick(String(value))}>
+            <MenuRadioItem value="all" closeOnClick data-sidebar-all-boards>
+              All boards
+            </MenuRadioItem>
+            <MenuRadioItem value="personal" closeOnClick data-sidebar-my-boards>
+              Just me
+            </MenuRadioItem>
+            {workspaces.map((workspace) => (
+              <MenuRadioItem
+                key={workspace.id}
+                value={workspace.id}
+                closeOnClick
+                data-sidebar-workspace={workspace.id}
+              >
+                {workspace.name}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          <MenuSeparator />
+          <MenuItem onClick={() => setCreating(true)} data-sidebar-new-workspace>
+            <PlusIcon />
+            New workspace
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
       {creating ? <NewWorkspaceDialog onClose={() => setCreating(false)} /> : null}
     </>
   );

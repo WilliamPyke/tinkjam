@@ -3285,6 +3285,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threads={threads}
                 delegatedUnderParent={delegatedUnderParent}
                 activeThreadKey={routeRowThreadKey}
+                providerEntriesByEnvironment={providerEntriesByEnvironment}
               />
             </SidebarGroup>
           ) : null
