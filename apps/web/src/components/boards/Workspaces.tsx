@@ -62,6 +62,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
+import { HomeCard } from "./HomeCard";
 
 const initialOf = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? "?";
 
@@ -175,6 +176,23 @@ export function WorkspaceSwitcher({
           </MenuItem>
         </MenuPopup>
       </Menu>
+      {creating ? <NewWorkspaceDialog onClose={() => setCreating(false)} /> : null}
+    </>
+  );
+}
+
+/** On the boards home, beside the workspaces: the way to another one. */
+export function NewWorkspaceCard() {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <HomeCard
+        icon={<PlusIcon />}
+        name="New workspace"
+        meta="Invite people later"
+        onClick={() => setCreating(true)}
+        data-new-workspace
+      />
       {creating ? <NewWorkspaceDialog onClose={() => setCreating(false)} /> : null}
     </>
   );

@@ -557,6 +557,28 @@ export const BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
   },
 ];
 
+const SUMMARY_KINDS: ReadonlyArray<readonly [string, string, string]> = [
+  ["section", "section", "sections"],
+  ["task", "task", "tasks"],
+  ["note", "note", "notes"],
+  ["slide", "slide", "slides"],
+  ["thread", "agent", "agents"],
+  ["artifact", "page", "pages"],
+];
+
+/** What a template puts on a board, in a few words: "2 sections, 6 notes". */
+export function boardTemplateSummary(template: BoardTemplate): string {
+  const parts = SUMMARY_KINDS.flatMap(([kind, one, many]) => {
+    const count = template.items.filter((item) => item.kind === kind).length;
+    return count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
+  });
+  return parts.length === 0 ? "Nothing on it" : parts.slice(0, 2).join(", ");
+}
+
+/** Whether a template is mostly work to do, which its icon says. */
+export const boardTemplateHasTasks = (template: BoardTemplate) =>
+  template.items.some((item) => item.kind === "task");
+
 /** The few templates a first board is offered from: blank, and two that fill in. */
 export const STARTER_BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
   "blank",

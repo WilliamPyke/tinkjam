@@ -1,13 +1,20 @@
 import { guestEnvironmentId } from "@t3tools/client-runtime/environment";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { agentWaitOf, waitingAgents } from "./waitingAgents.logic";
+import {
+  agentWaitOf,
+  boardsWithWaitingAgents,
+  ownBoardKey,
+  waitingAgents,
+} from "./waitingAgents.logic";
 
 const computer = EnvironmentId.make("computer");
 
 const agent = (
   fields: Partial<{
+    id: string;
+    boxes: string[];
     environmentId: EnvironmentId;
     archivedAt: string;
     approvals: boolean;
@@ -16,6 +23,10 @@ const agent = (
   }> = {},
 ) => ({
   environmentId: fields.environmentId ?? computer,
+  id: ThreadId.make(fields.id ?? "agent"),
+  ...(fields.boxes === undefined
+    ? {}
+    : { boardBoxThreadIds: fields.boxes.map((box) => ThreadId.make(box)) }),
   archivedAt: fields.archivedAt ?? null,
   hasPendingApprovals: fields.approvals ?? false,
   hasPendingUserInput: fields.input ?? false,
@@ -39,5 +50,17 @@ describe("waitingAgents", () => {
         agent({ approvals: true, environmentId: guestEnvironmentId("share") }),
       ]),
     ).toEqual([]);
+  });
+
+  it("names the boards where an agent in one of their boxes waits", () => {
+    expect(
+      boardsWithWaitingAgents([
+        agent({ id: "board", boxes: ["box"] }),
+        agent({ id: "box", approvals: true }),
+        agent({ id: "quiet-board", boxes: ["quiet-box"] }),
+        agent({ id: "quiet-box" }),
+        agent({ id: "chat", input: true }),
+      ]),
+    ).toEqual(new Set([ownBoardKey(computer, "board")]));
   });
 });

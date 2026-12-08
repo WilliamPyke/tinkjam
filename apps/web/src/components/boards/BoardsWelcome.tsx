@@ -1,5 +1,5 @@
 import { CLOUD_BOARD_TITLE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "@t3tools/contracts";
-import { CheckIcon } from "lucide-react";
+import { CircleCheckIcon, PlusIcon, StickyNoteIcon } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 
@@ -20,13 +20,13 @@ import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { AccountCorner } from "./BoardsAccount";
-import { BoardThumbnail } from "./BoardThumbnail";
 import {
   BLANK_BOARD_TEMPLATE,
-  type BoardTemplate,
   STARTER_BOARD_TEMPLATES,
-  boardTemplateShapes,
+  boardTemplateHasTasks,
+  boardTemplateSummary,
 } from "./boardTemplates";
+import { HomeCard } from "./HomeCard";
 import { UNTITLED_BOARD } from "./boardsHome.logic";
 import { useFirstRunFocusOffered } from "./homeFocus";
 import { openBoardTemplates, useNewBoardWaiting, useStartNewBoard } from "./newBoard";
@@ -132,8 +132,6 @@ export function StartBoardForm({
   const template =
     STARTER_BOARD_TEMPLATES.find((choice) => choice.id === draft.templateId) ??
     STARTER_BOARD_TEMPLATES[0]!;
-  const describe = (choice: BoardTemplate) =>
-    cloud ? (choice.cloudDescription ?? choice.description) : choice.description;
   const accountName = account.status === "signed-in" ? account.name : null;
   // Signing in from here with an account that has a name: it shows where the field was.
   const named = asked && accountName !== null && !submitted;
@@ -164,64 +162,13 @@ export function StartBoardForm({
     }
   };
   return (
-    <form className={className} onSubmit={start}>
+    <form className={cn("@container", className)} onSubmit={start}>
       {heading}
-      <fieldset className="flex min-w-0 flex-col">
-        <legend className="sr-only">Start with</legend>
-        <ul className="grid grid-cols-3 gap-2" data-welcome-templates>
-          {STARTER_BOARD_TEMPLATES.map((choice) => {
-            const selected = choice.id === template.id;
-            return (
-              <li key={choice.id}>
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  className={cn(
-                    "relative flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border bg-raised text-start outline-none transition-[border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    selected
-                      ? "border-primary ring-1 ring-primary"
-                      : "border-rule hover:border-quiet/60",
-                  )}
-                  data-welcome-template={choice.id}
-                  onClick={() => change({ templateId: choice.id })}
-                >
-                  <span className="border-b border-rule">
-                    <BoardThumbnail shapes={boardTemplateShapes(choice, cloud)} ratio="tile" />
-                  </span>
-                  {selected ? (
-                    <span
-                      aria-hidden
-                      className="absolute end-1.5 top-1.5 grid size-4.5 place-items-center rounded-full bg-primary text-primary-foreground"
-                    >
-                      <CheckIcon className="size-3" />
-                    </span>
-                  ) : null}
-                  <span className="px-2 py-1.5 text-xs leading-4.5 font-medium text-foreground">
-                    {choice.name}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-2 flex items-start justify-between gap-3">
-          <p className="text-xs text-quiet">{describe(template)}</p>
-          <InlineButton
-            tone="accent"
-            className="shrink-0"
-            onClick={openBoardTemplates}
-            data-welcome-more-templates
-          >
-            More templates
-          </InlineButton>
-        </div>
-      </fieldset>
       <div className="flex flex-col gap-3.5">
         {typing ? (
-          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
+          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-body">
             Your name
             <Input
-              size="lg"
               autoFocus={caret}
               autoComplete="name"
               maxLength={GUEST_NAME_MAX_LENGTH}
@@ -235,20 +182,19 @@ export function StartBoardForm({
           </label>
         ) : null}
         {named ? (
-          <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
+          <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-body">
             Your name
             <span
-              className="flex h-10 items-center truncate text-ui-sm font-normal sm:h-9"
+              className="flex h-8 items-center truncate text-ui-sm font-normal text-foreground"
               data-welcome-account-name
             >
               {accountName}
             </span>
           </div>
         ) : null}
-        <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
+        <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-body">
           Board name
           <Input
-            size="lg"
             autoFocus={caret && !typing}
             maxLength={CLOUD_BOARD_TITLE_MAX_LENGTH}
             placeholder={template.id === BLANK_BOARD_TEMPLATE.id ? UNTITLED_BOARD : template.name}
@@ -263,16 +209,54 @@ export function StartBoardForm({
           </p>
         ) : null}
       </div>
-      <div>
+      <fieldset className="flex min-w-0 flex-col gap-1.5">
+        <legend className="mb-1.5 text-xs font-medium text-body">Start from</legend>
+        <ul className="grid grid-cols-1 gap-2 @md:grid-cols-3" data-welcome-templates>
+          {STARTER_BOARD_TEMPLATES.map((choice) => {
+            const selected = choice.id === template.id;
+            return (
+              <li key={choice.id}>
+                <HomeCard
+                  icon={
+                    choice.id === BLANK_BOARD_TEMPLATE.id ? (
+                      <PlusIcon />
+                    ) : boardTemplateHasTasks(choice) ? (
+                      <CircleCheckIcon />
+                    ) : (
+                      <StickyNoteIcon />
+                    )
+                  }
+                  name={choice.id === BLANK_BOARD_TEMPLATE.id ? "Empty board" : choice.name}
+                  meta={boardTemplateSummary(choice)}
+                  selected={selected}
+                  aria-pressed={selected}
+                  data-welcome-template={choice.id}
+                  onClick={() => change({ templateId: choice.id })}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="submit"
-          size="pill"
+          size="md"
           disabled={busy || needsName}
           aria-busy={busy || undefined}
           data-welcome-start
         >
           {busy ? <Spinner aria-hidden /> : null}
           Start a board
+        </Button>
+        <Button
+          type="button"
+          size="md"
+          variant="ghost"
+          onClick={openBoardTemplates}
+          data-welcome-more-templates
+        >
+          More templates
         </Button>
       </div>
       {children}
