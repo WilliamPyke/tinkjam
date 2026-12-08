@@ -77,6 +77,7 @@ import {
   SplineIcon,
   Undo2Icon,
   SquareDashedIcon,
+  StickyNoteIcon,
   ThumbsUpIcon,
   Trash2Icon,
   XIcon,
@@ -8453,6 +8454,41 @@ export function RoomBoard({
             </BoardFloat>
           </div>
         </div>
+        {boxes.size === 0 && canEdit && !viewOnly && !planShown && cannotAdd === null ? (
+          // A board with nothing on it says how to start; it lets every press through to the board.
+          <div
+            data-board-empty
+            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center"
+          >
+            <span
+              aria-hidden
+              className="grid size-9 place-items-center rounded-lg bg-card text-muted-foreground shadow-board-card ring-1 ring-board-hairline"
+            >
+              <StickyNoteIcon className="size-4" />
+            </span>
+            <p className="text-ui-sm font-medium text-foreground">
+              {touchFirst()
+                ? "Pick Note below, then tap the board"
+                : "Double-click anywhere to add a note"}
+            </p>
+            {cards === undefined && holds.agents && cannotAddThread === null ? (
+              <span className="pointer-events-auto flex">
+                <Button
+                  size="sm"
+                  onClick={bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))}
+                >
+                  Add your agent
+                  <kbd
+                    aria-hidden
+                    className="font-mono text-3xs font-normal opacity-70 pointer-coarse:hidden"
+                  >
+                    A
+                  </kbd>
+                </Button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <BoardGuide
           canEdit={canEdit && !viewOnly}
           canInvite={sharing !== undefined && (marksStart ?? viewer === null)}

@@ -23,6 +23,7 @@ import {
   ClockIcon,
   EllipsisIcon,
   HandIcon,
+  LockIcon,
   type LucideIcon,
   MessagesSquareIcon,
   PauseIcon,
@@ -669,13 +670,13 @@ export function BoxRequests({
           <li
             key={message.id}
             className={cn(
-              "flex flex-col gap-1 rounded-md px-2 py-1.5 text-xs",
+              "flex flex-col gap-1.5 rounded-md p-2.5 text-ui-sm",
               onResolve === undefined
-                ? "border border-board-hairline"
-                : "border-s-2 border-primary bg-board-sunken ring-1 ring-board-hairline ring-inset",
+                ? "ring-1 ring-board-hairline ring-inset"
+                : "border-s-2 border-primary bg-card ring-1 ring-board-ring-strong ring-inset",
             )}
           >
-            <span className="text-2xs font-medium text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               {who === "You" ? "You asked" : `${who} asked`}
               {artifact === null ? "" : ` · rewrites "${artifact}"`}
             </span>
@@ -687,10 +688,17 @@ export function BoxRequests({
                 Waiting for {people.ownerName ?? "the owner"} to press Send
               </p>
             ) : (
-              <div className="flex items-center justify-end gap-1">
-                <div className="flex min-w-0 flex-1 items-center" onPointerDown={stopPointer}>
-                  {model}
-                </div>
+              // Send first, as the one thing that puts these words before the agent.
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="micro"
+                  disabled={busy}
+                  aria-label={`Send message from ${who}`}
+                  onPointerDown={stopPointer}
+                  onClick={() => onResolve(message, "send")}
+                >
+                  Send
+                </Button>
                 <Button
                   size="micro"
                   variant="ghost-muted"
@@ -701,15 +709,13 @@ export function BoxRequests({
                 >
                   Dismiss
                 </Button>
-                <Button
-                  size="micro"
-                  disabled={busy}
-                  aria-label={`Send message from ${who}`}
-                  onPointerDown={stopPointer}
-                  onClick={() => onResolve(message, "send")}
-                >
-                  Send
-                </Button>
+                <span className="flex min-w-0 items-center gap-1 font-mono text-3xs text-faint">
+                  <LockIcon aria-hidden className="size-3 shrink-0" />
+                  <span className="truncate">Your agent has not seen this</span>
+                </span>
+                <div className="ms-auto flex min-w-0 items-center" onPointerDown={stopPointer}>
+                  {model}
+                </div>
               </div>
             )}
           </li>
@@ -890,7 +896,7 @@ export function BoxApproval({
  * One approval a box's agent waits on: what it is for, the request itself in mono, and the
  * answers. A and D answer it only while the keyboard is on the request, never from the board.
  */
-export function BoxApprovalRequest({
+function BoxApprovalRequest({
   kind,
   detail,
   options,
