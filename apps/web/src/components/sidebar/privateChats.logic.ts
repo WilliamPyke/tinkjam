@@ -33,35 +33,39 @@ type ChatCandidate = Pick<
   | "createdAt"
 >;
 
+/** One of the person's conversations with their agent, and whether it is an agent on a board. */
+export interface SidebarChat<T> {
+  readonly thread: T;
+  readonly onBoard: boolean;
+}
+
 /**
  * The person's own conversations with their agent, newest first: on their own computers, not
- * archived, and not a board, an agent box on a board, a subagent or a task another computer ran.
- * Only computers that say which threads are on a board list any.
+ * archived, and not a board itself, a subagent or a task another computer ran. Their agents on
+ * boards are listed too, marked, as an older computer may not say which those are.
  */
-export function privateChats<T extends ChatCandidate>(
+export function sidebarChats<T extends ChatCandidate>(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
-): T[] {
+): SidebarChat<T>[] {
   const onBoards = boardBoxThreadKeys(threads);
   return threads
-    .filter((thread) => {
+    .flatMap((thread) => {
       const ref = scopeThreadRef(thread.environmentId, thread.id);
-      return (
+      const listed =
         !isGuestEnvironment(thread.environmentId) &&
         thread.archivedAt === null &&
         thread.deletedAt === null &&
         thread.delegatedFrom === null &&
         thread.guestShared !== true &&
         thread.hasRoomBoard !== true &&
-        // An older computer leaves it unsaid, so its boards' agents would list as chats.
-        thread.roomLinked === false &&
-        !onBoards.has(scopedThreadKey(ref)) &&
-        !isShownUnderParent(ref, thread.lineage, delegatedUnderParent)
-      );
+        !isShownUnderParent(ref, thread.lineage, delegatedUnderParent);
+      if (!listed) return [];
+      const onBoard = thread.roomLinked === true || onBoards.has(scopedThreadKey(ref));
+      return [{ thread, onBoard, at: Date.parse(chatActivityAt(thread)) || 0 }];
     })
-    .map((thread) => ({ thread, at: Date.parse(chatActivityAt(thread)) || 0 }))
     .sort((left, right) => right.at - left.at || compareIds(left.thread.id, right.thread.id))
-    .map(({ thread }) => thread);
+    .map(({ thread, onBoard }) => ({ thread, onBoard }));
 }
 
 function chatActivityAt(thread: ChatCandidate): string {
@@ -110,16 +114,4 @@ export function newChatProjectRef(input: {
   return own.length === 1 && only !== undefined
     ? scopeProjectRef(only.environmentId, only.id)
     : null;
-}
-
-/** Whether one of the person's computers is too old to say which of its threads are chats. */
-export function hasUnlistedChats(
-  threads: readonly Pick<EnvironmentThreadShell, "environmentId" | "roomLinked" | "archivedAt">[],
-): boolean {
-  return threads.some(
-    (thread) =>
-      !isGuestEnvironment(thread.environmentId) &&
-      thread.archivedAt === null &&
-      thread.roomLinked === undefined,
-  );
 }

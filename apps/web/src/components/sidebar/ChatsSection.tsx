@@ -1,7 +1,13 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { Link, useRouter } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react";
+import {
+  BotIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  MessageSquareIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import { memo, useState } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
@@ -15,7 +21,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SidebarLabel } from "./BoardsSection";
 import { startNewChat } from "./newChat";
-import { hasUnlistedChats, privateChats } from "./privateChats.logic";
+import { sidebarChats } from "./privateChats.logic";
 
 // A short list keeps the boards in view; the rest open in place.
 const RECENT_CHATS = 8;
@@ -24,8 +30,9 @@ const quietRowClassName =
   "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /**
- * Simple's private chats with the person's own agent, below the boards: the newest few, the rest
- * on request, and a new one. Without a computer, the way to connect one. Guests see nothing.
+ * Simple's chats with the person's own agent, below the boards, with their agents on boards marked:
+ * the newest few, the rest on request, and a new one. Without a computer, the way to connect one.
+ * Guests see nothing.
  */
 export const ChatsSection = memo(function ChatsSection({
   threads,
@@ -72,9 +79,9 @@ export const ChatsSection = memo(function ChatsSection({
     closeMobile();
     void startNewChat(router, handleNewThread);
   };
-  const chats = privateChats(threads, delegatedUnderParent);
-  const keyOf = (chat: EnvironmentThreadShell) =>
-    scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id));
+  const chats = sidebarChats(threads, delegatedUnderParent);
+  const keyOf = ({ thread }: { readonly thread: EnvironmentThreadShell }) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
   const hiddenCount = Math.max(0, chats.length - RECENT_CHATS);
   const shown = expanded
     ? chats
@@ -113,8 +120,9 @@ export const ChatsSection = memo(function ChatsSection({
             </SidebarMenuButton>
           </SidebarMenuItem>
         ) : null}
-        {shown.map((chat) => {
-          const key = keyOf(chat);
+        {shown.map((entry) => {
+          const chat = entry.thread;
+          const key = keyOf(entry);
           const active = key === activeThreadKey;
           return (
             <SidebarMenuItem key={key}>
@@ -132,8 +140,9 @@ export const ChatsSection = memo(function ChatsSection({
                 }
                 data-sidebar-chat={key}
               >
-                <MessageSquareIcon aria-hidden />
+                {entry.onBoard ? <BotIcon aria-hidden /> : <MessageSquareIcon aria-hidden />}
                 <span className="min-w-0 truncate">{chat.title}</span>
+                {entry.onBoard ? <span className="sr-only">, an agent on a board</span> : null}
               </SidebarMenuButton>
             </SidebarMenuItem>
           );
@@ -157,14 +166,6 @@ export const ChatsSection = memo(function ChatsSection({
           </SidebarMenuItem>
         ) : null}
       </SidebarMenu>
-      {hasUnlistedChats(threads) ? (
-        <p
-          className="px-2.5 py-1.5 text-xs text-pretty text-sidebar-muted-foreground"
-          data-sidebar-chats-update
-        >
-          Update Tinkjam Sync on your computer to list all your chats here.
-        </p>
-      ) : null}
     </div>
   );
 });
