@@ -1644,6 +1644,7 @@ describe("RoomBoard keys and pointer", () => {
   });
 
   it("takes a new note never written in off the board on Escape, keeping it left any other way", async () => {
+    await using _viewport = await boardSizedViewport();
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
     const { onChange } = board;
     await using screen = await board.screen;

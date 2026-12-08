@@ -7664,8 +7664,9 @@ export function RoomBoard({
     const chat = own ? renderConversation?.(box.id) : null;
     if (chat != null) return chat;
     const work = shown.agentTurns?.findLast((turn) => turn.boxId === box.id);
-    // The same prompt box its card has, for the person it belongs to only.
-    const prompt = boxParts(box, null).prompt;
+    // The same prompt box its card has, for the person it belongs to only: the line above the
+    // shared work already says whose it is to send work to.
+    const prompt = own ? boxParts(box, null).prompt : undefined;
     return (
       <div className="flex min-h-0 flex-1 flex-col" data-code-agent-shared>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 scrollbar-gutter-both">
