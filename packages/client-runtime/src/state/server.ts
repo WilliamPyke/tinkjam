@@ -1673,6 +1673,22 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 10_000,
       refreshIntervalMs: 30_000,
     }),
+    // What this computer's agent suggests from the person's own writing. Mounted only while
+    // their switch is on: closing it is what stops the agent being asked.
+    ownSuggestions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:own-suggestions:watch",
+      tag: WS_METHODS.ownSuggestionsWatch,
+      idleTtlMs: 0,
+    }),
+    // Tells this computer the person changed their own writing; a newer one replaces one not sent.
+    observeOwnWriting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:own-suggestions:observe",
+      tag: WS_METHODS.ownSuggestionsObserve,
+      concurrency: {
+        mode: "latest",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.threadId]),
+      },
+    }),
     // Which guests have a shared thread open. Mounted only while the owner's guest list is open.
     guestPresence: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:guest-share:presence",

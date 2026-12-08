@@ -100,6 +100,7 @@ import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as RoomBoardAgent from "./guest/RoomBoardAgent.ts";
 import * as RoomBoxes from "./guest/RoomBoxes.ts";
 import * as SharedRoomLink from "./guest/SharedRoomLink.ts";
+import * as OwnSuggestions from "./suggestions/OwnSuggestions.ts";
 import * as SharedThreadJoin from "./guest/SharedThreadJoin.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -827,6 +828,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(SharedThreadJoin.SharedThreadJoin)({}),
   Layer.mock(SharedRoomLink.SharedRoomLink)({}),
+  Layer.mock(OwnSuggestions.OwnSuggestions)({}),
   Layer.mock(RoomBoxes.RoomBoxes)({}),
   Layer.mock(RoomBoardAgent.RoomBoardAgent)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),

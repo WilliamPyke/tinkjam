@@ -419,6 +419,7 @@ export function BoardAgents({
   bringAgent,
   takeAgentAway,
   changeAgentFolder,
+  suggest = null,
 }: {
   readonly entries: ReadonlyArray<BoardAgentEntry>;
   readonly viewer: string | null;
@@ -447,6 +448,8 @@ export function BoardAgents({
   readonly takeAgentAway?: (() => Promise<void>) | undefined;
   /** This person's agent is on this cloud board: brings it again in another folder. */
   readonly changeAgentFolder?: (() => Promise<void>) | undefined;
+  /** This person's switch for their own suggestions; nothing where they have no agent for it. */
+  readonly suggest?: ReactNode;
 }) {
   const store = use(RoomLiveContext);
   const [takingAway, setTakingAway] = useState(false);
@@ -760,6 +763,7 @@ export function BoardAgents({
                   : "Add an agent box from the toolbar, or select cards and choose Ask an agent."}
             </p>
           )}
+          {suggest}
           {recent.length === 0 ? null : (
             <RecentChanges recent={recent} onClose={() => onOpenChange(false)} />
           )}

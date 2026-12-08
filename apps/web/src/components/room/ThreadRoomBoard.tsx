@@ -39,6 +39,8 @@ import { serverEnvironment } from "~/state/server";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { useOwnSuggestions } from "./useOwnSuggestions";
+
 import { useGuestMessageResolver } from "../chat/GuestShareControls";
 import {
   boardContextCards,
@@ -358,6 +360,19 @@ export function ThreadRoomBoard({
       void onChange?.({ type: "box.model", noteId: boxId, modelSelection: selection, name });
     }
   };
+  // The owner's own writing, read by the agent this board's thread runs on.
+  const own = useOwnSuggestions({
+    shareId: roomId,
+    viewer: null,
+    board: room.board,
+    agent: {
+      environmentId: threadRef.environmentId,
+      threadId: threadRef.threadId,
+      driver: providers.find((provider) => provider.instanceId === shell?.modelSelection.instanceId)
+        ?.driver,
+      instanceId: shell?.modelSelection.instanceId,
+    },
+  });
   const sendingRef = useRef(false);
   const promptBox = async (boxId: string, prompt: BoardPrompt) => {
     if (sendingRef.current) return false;
@@ -578,7 +593,15 @@ export function ThreadRoomBoard({
                 revealRoomReply(messageId);
                 openPanel();
               }}
-              onChange={onChange}
+              onChange={
+                onChange === undefined
+                  ? undefined
+                  : (change) => {
+                      own.ownChange(change);
+                      return onChange(change);
+                    }
+              }
+              suggestions={own.suggestions}
               onCursor={
                 share !== null && canPoint
                   ? (presence) =>

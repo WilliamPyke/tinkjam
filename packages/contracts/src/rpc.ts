@@ -168,6 +168,11 @@ import {
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
+  OwnSuggestionsEvent,
+  OwnSuggestionsObserveInput,
+  OwnSuggestionsWatchInput,
+} from "./ownSuggestions.ts";
+import {
   GuestPresence,
   GuestPresenceInput,
   GuestShareCreateError,
@@ -617,6 +622,8 @@ export const WS_METHODS = {
   guestShareCodePatch: "guestShare.codePatch",
   guestShareRefreshPullRequest: "guestShare.refreshPullRequest",
   guestShareBoardSummaries: "guestShare.boardSummaries",
+  ownSuggestionsWatch: "ownSuggestions.watch",
+  ownSuggestionsObserve: "ownSuggestions.observe",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2178,6 +2185,18 @@ const WsSharedThreadFindRoomRpc = Rpc.make(WS_METHODS.sharedThreadFindRoom, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsOwnSuggestionsWatchRpc = Rpc.make(WS_METHODS.ownSuggestionsWatch, {
+  payload: OwnSuggestionsWatchInput,
+  success: OwnSuggestionsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsOwnSuggestionsObserveRpc = Rpc.make(WS_METHODS.ownSuggestionsObserve, {
+  payload: OwnSuggestionsObserveInput,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2270,6 +2289,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareCodePatchRpc,
   WsGuestShareRefreshPullRequestRpc,
   WsGuestShareBoardSummariesRpc,
+  WsOwnSuggestionsWatchRpc,
+  WsOwnSuggestionsObserveRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
