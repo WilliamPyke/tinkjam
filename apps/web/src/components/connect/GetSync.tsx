@@ -19,7 +19,8 @@ export function SyncInstallAction({
   size = "pill",
 }: {
   readonly os: SyncOs;
-  readonly onChoose: (os: SyncOs) => void;
+  /** Offers the other systems as links; left out where a control beside it already does. */
+  readonly onChoose?: (os: SyncOs) => void;
   /** `pill` is the full-page call to action; `default` sits inside a dialog's steps. */
   readonly size?: "pill" | "default";
 }) {
@@ -82,12 +83,25 @@ export function SyncInstallAction({
           </span>
         </Button>
       )}
-      {SYNC_OSES.filter((other) => other !== os).map((other) => (
+      {onChoose === undefined && install.method === "file" && install.files[0] !== undefined ? (
+        <span className="font-mono text-2xs text-faint">
+          {install.files[0].href.slice(install.files[0].href.lastIndexOf("/") + 1)}
+        </span>
+      ) : null}
+      {onChoose === undefined && install.method === "command" ? (
+        <code
+          className="order-first basis-full rounded-md bg-sunken px-2.5 py-2 font-mono text-xs wrap-anywhere text-body ring-1 ring-inset ring-rule select-all"
+          data-sync-command
+        >
+          {install.command}
+        </code>
+      ) : null}
+      {(onChoose === undefined ? [] : SYNC_OSES.filter((other) => other !== os)).map((other) => (
         <button
           key={other}
           type="button"
           className={cn(splitLinkClassName, "inline-flex min-h-10 items-center")}
-          onClick={() => onChoose(other)}
+          onClick={() => onChoose?.(other)}
         >
           Get it for {SYNC_OS_NAMES[other]}
         </button>

@@ -539,7 +539,7 @@ function AdvancedSection() {
   const navigate = useNavigate();
   return (
     <Section id="advanced" title="Advanced">
-      <div className="flex flex-col border-t border-rule">
+      <div className="flex flex-col">
         <Row
           label="Advanced mode"
           hint="For developers. Adds projects and code changes beside your boards and chats."

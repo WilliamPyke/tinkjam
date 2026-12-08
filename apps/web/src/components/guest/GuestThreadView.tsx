@@ -41,7 +41,7 @@ import {
   type ThreadId,
   type ThreadGuest,
 } from "@t3tools/contracts";
-import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -146,6 +146,7 @@ import {
 import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "../room/roomBoardLive";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { PageTopBar } from "../PageTopBar";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
@@ -436,6 +437,7 @@ function SignedOutBoardNotice() {
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   return (
     <GuestNotice
+      canvas
       title="This address only works for people already on this board"
       detail="If someone sent it to you, ask them for an invite link. They can copy one from Share. If you are already on this board, sign in."
     >
@@ -494,6 +496,7 @@ export function GuestThreadRoute({ threadRef }: { readonly threadRef: ScopedThre
         <TinkjamLoading cover={isLandingOnBoard()} label="Opening the board" />
       ) : share === null && step === "unreachable" ? (
         <GuestNotice
+          canvas
           title="This board could not be opened"
           detail="Could not reach Tinkjam. Check your connection and try again."
         >
@@ -502,13 +505,14 @@ export function GuestThreadRoute({ threadRef }: { readonly threadRef: ScopedThre
           </Button>
         </GuestNotice>
       ) : share === null && endedNotice !== null ? (
-        <GuestNotice title={endedNotice.title} detail={endedNotice.detail}>
+        <GuestNotice canvas title={endedNotice.title} detail={endedNotice.detail}>
           <GoToTinkjam />
         </GuestNotice>
       ) : share === null && signedOut && cloudBoardsHost() !== null ? (
         <SignedOutBoardNotice />
       ) : share === null || share.threadId !== threadRef.threadId ? (
         <GuestNotice
+          canvas
           title={
             atOwnAddress
               ? "This link only works for people already on this board"
@@ -739,31 +743,35 @@ function GuestThreadSession({
     if (!struggling && Option.isNone(thread.error)) {
       return <TinkjamLoading cover={isLandingOnBoard()} label="Opening the board" />;
     }
+    const failed = !struggling && Option.isSome(thread.error);
     return (
-      <GuestNotice
-        title={
-          struggling
-            ? "Retrying..."
+      <>
+        {failed ? <PageTopBar title={share.title} meta="not loaded" /> : null}
+        <GuestNotice
+          canvas
+          title={struggling ? "Retrying..." : failed ? "This board did not load" : "Connecting..."}
+          {...(struggling
+            ? {
+                detail: isCloudShare(share)
+                  ? "Tinkjam has not answered yet. Trying again."
+                  : "The owner's computer has not answered yet. Trying again.",
+              }
             : Option.isSome(thread.error)
-              ? "Could not load this board"
-              : "Connecting..."
-        }
-        {...(struggling
-          ? {
-              detail: isCloudShare(share)
-                ? "Tinkjam has not answered yet. Trying again."
-                : "The owner's computer has not answered yet. Trying again.",
-            }
-          : Option.isSome(thread.error)
-            ? { detail: thread.error.value }
-            : {})}
-      >
-        {struggling ? (
-          <Button type="button" onClick={() => window.location.reload()}>
-            Try again
-          </Button>
-        ) : null}
-      </GuestNotice>
+              ? { detail: thread.error.value, note: "Nothing on it was changed" }
+              : {})}
+        >
+          {struggling || failed ? (
+            <Button type="button" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          ) : null}
+          {failed ? (
+            <Button variant="ghost" render={<Link to="/" />}>
+              Back to boards
+            </Button>
+          ) : null}
+        </GuestNotice>
+      </>
     );
   }
   const historyControls: MessagesTimelineHistoryControls | undefined = shouldShowLoadEarlierControl(

@@ -1,25 +1,52 @@
 import type { GuestSignInFailure } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
+import { LayoutGridIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "../ui/button";
 
+/**
+ * A board that did not open, said in the middle of the page: what happened, what to do about it,
+ * and one quiet line under the buttons when there is something to reassure about.
+ */
 export function GuestNotice({
   title,
   detail,
+  note,
+  canvas = false,
   children,
 }: {
   readonly title: string;
   readonly detail?: string;
+  /** Under the buttons, in mono: "Nothing on it was changed". */
+  readonly note?: string;
+  /** Fills its page with the board's dotted canvas, where the page has no backdrop of its own. */
+  readonly canvas?: boolean;
   readonly children?: ReactNode;
 }) {
+  const notice = (
+    <div
+      className="m-auto flex w-full max-w-sm flex-col items-center gap-2 px-6 py-7 text-center text-foreground"
+      data-guest-notice
+    >
+      <span
+        aria-hidden
+        className="mb-2 grid size-9.5 place-items-center rounded-lg bg-card text-quiet ring-1 ring-inset ring-board-ring-strong"
+      >
+        <LayoutGridIcon className="size-4" />
+      </span>
+      <h1 className="text-sm leading-tight font-medium text-balance">{title}</h1>
+      {detail ? <p className="text-ui-sm text-pretty text-quiet">{detail}</p> : null}
+      {children ? (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{children}</div>
+      ) : null}
+      {note ? <p className="mt-4 font-mono text-2xs text-faint">{note}</p> : null}
+    </div>
+  );
+  if (!canvas) return notice;
   return (
-    <div className="m-auto flex w-full max-w-sm flex-col items-center gap-2 rounded-dialog border bg-raised px-6 py-7 text-center text-card-foreground shadow-board">
-      <h1 className="font-heading text-base leading-tight font-medium tracking-tight text-balance">
-        {title}
-      </h1>
-      {detail ? <p className="text-ui-sm text-pretty text-muted-foreground">{detail}</p> : null}
-      {children ? <div className="mt-3 flex justify-center">{children}</div> : null}
+    <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto bg-board-canvas brand-art-canvas">
+      {notice}
     </div>
   );
 }

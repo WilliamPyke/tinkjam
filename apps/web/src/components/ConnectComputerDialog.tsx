@@ -1,11 +1,10 @@
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { BotIcon, XIcon } from "lucide-react";
+import { BotIcon, LaptopIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -13,13 +12,20 @@ import { environmentCatalog } from "~/connection/catalog";
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { detectSyncOs } from "~/syncDownloads";
+import {
+  SYNC_INSTALLS,
+  SYNC_OS_NAMES,
+  SYNC_OSES,
+  type SyncOs,
+  detectSyncOs,
+} from "~/syncDownloads";
 
 import { artAgentFor, type ArtAgent } from "./brand/agentArt";
 import { ArtCard, ArtConnector, BrandArtPanel, LaptopGlyph } from "./brand/BrandArtPanel";
 import { Copyright, SplitHeading, SplitScreen, splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
 import { SyncInstallAction, SyncSteps, WaitingForSync } from "./connect/GetSync";
+import { syncStepCopy } from "./connect/syncSteps";
 import {
   type AgentState,
   type BringAgentComputer,
@@ -35,6 +41,16 @@ import {
 import { ComputerRow, ComputersLoading, ComputersNotLoaded } from "./guest/ComputerRow";
 import { useRemoveComputer, useYourComputers } from "./guest/yourComputers";
 import { Button } from "./ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "./ui/dialog";
+import { Toggle, ToggleGroup } from "./ui/toggle-group";
 
 const DISCOVERY_REFRESH_MS = 4_000;
 
@@ -47,36 +63,202 @@ export function openConnectComputer(): void {
 
 const closeConnectComputer = () => useConnectComputerStore.setState({ open: false });
 
-/** Connecting a computer, as a page over the app: get Tinkjam Sync, then the computer and its agents. */
+/** Connecting a computer, in a dialog over the app: get Tinkjam Sync, then the computer and its agents. */
 export function ConnectComputerDialogHost() {
   const open = useConnectComputerStore((state) => state.open);
   return (
-    <DialogPrimitive.Root
-      open={open}
-      onOpenChange={(next) => useConnectComputerStore.setState({ open: next })}
-    >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Popup
-          aria-label="Connect a computer"
-          className="fixed inset-0 z-50 overflow-y-auto outline-none"
-          data-connect-computer
-        >
-          {open ? (
-            <ConnectComputerFlow
-              corner={<CloseCorner />}
-              onSkip={closeConnectComputer}
-              done={
-                <Button size="pill" render={<Link to="/" onClick={closeConnectComputer} />}>
-                  Go to my boards
-                </Button>
-              }
-            />
-          ) : null}
-        </DialogPrimitive.Popup>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <Dialog open={open} onOpenChange={(next) => useConnectComputerStore.setState({ open: next })}>
+      <DialogPopup aria-label="Connect a computer" data-connect-computer>
+        {open ? <ConnectComputerDialogBody /> : null}
+      </DialogPopup>
+    </Dialog>
   );
 }
+
+function ConnectComputerDialogBody() {
+  const { list, connected, another } = useConnectFlow(false);
+  const done = (
+    <Button render={<Link to="/" onClick={closeConnectComputer} />}>Go to my boards</Button>
+  );
+  if (connected !== undefined) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>You're connected</DialogTitle>
+          <DialogDescription className="wrap-anywhere" data-computer-connected>
+            {connected.name}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ConnectedAgents computer={connected} />
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="ghost" onClick={another}>
+            Connect another computer
+          </Button>
+          {done}
+        </DialogFooter>
+      </>
+    );
+  }
+  return <GetSyncDialog list={list} onSkip={closeConnectComputer} />;
+}
+
+/** The numbered circle of a step: the one to do now is ringed in the accent. */
+function StepNumber({ index, now }: { readonly index: number; readonly now: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid size-5.5 shrink-0 place-items-center rounded-full font-mono text-2xs ring-1 ring-inset",
+        now ? "text-foreground ring-primary" : "text-faint ring-board-ring-strong",
+      )}
+    >
+      {index + 1}
+    </span>
+  );
+}
+
+/** Getting Tinkjam Sync, in the dialog: the computer's kind, the two steps, and what it waits for. */
+function GetSyncDialog({
+  list,
+  onSkip,
+}: {
+  readonly list: ReturnType<typeof useYourComputers>;
+  readonly onSkip: () => void;
+}) {
+  const [os, setOs] = useState(detectSyncOs);
+  const removeComputer = useRemoveComputer();
+  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  const { computers, withAccount, signedIn } = list;
+  const steps = os === null ? [] : syncStepCopy(os, SYNC_INSTALLS[os]);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Connect your computer</DialogTitle>
+        <DialogDescription>
+          Tinkjam Sync is a small app. It lets your own agent work on your boards.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        {os === null ? (
+          <div className="flex flex-col gap-3 text-ui-sm" data-sync-other-device>
+            <p>
+              Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC,
+              sign in, and connect it from there.
+            </p>
+            <CopyAppLink />
+          </div>
+        ) : (
+          <>
+            <div className="flex">
+              <ToggleGroup
+                aria-label="Your computer"
+                value={[os]}
+                onValueChange={(value) => {
+                  const next = SYNC_OSES.find((candidate) => candidate === value[0]);
+                  if (next !== undefined) setOs(next);
+                }}
+              >
+                {SYNC_DIALOG_OSES.map((option) => (
+                  <Toggle key={option} value={option} data-sync-os={option}>
+                    {SYNC_OS_NAMES[option]}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+            </div>
+            <ol className="flex flex-col gap-4">
+              {steps.map((step, index) => (
+                <li key={step.text} className="flex gap-3">
+                  <StepNumber index={index} now={index === 0} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1 pt-px">
+                    <p
+                      className={cn(
+                        "text-ui-sm font-medium",
+                        index === 0 ? "text-foreground" : "text-quiet",
+                      )}
+                    >
+                      {step.text}
+                    </p>
+                    {step.note === undefined ? null : (
+                      <p className="text-xs text-pretty text-quiet">{step.note}</p>
+                    )}
+                    {index === 0 ? (
+                      <div className="mt-2">
+                        <SyncInstallAction os={os} size="default" />
+                      </div>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {!withAccount ? (
+              <div>
+                <Button
+                  variant="outline"
+                  render={<Link to="/settings/connections" onClick={onSkip} />}
+                >
+                  Add my computer
+                </Button>
+              </div>
+            ) : !signedIn ? (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ui-sm text-quiet">
+                Sign in here with the same account, so your boards find your computer.
+                <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+                  Sign in
+                </Button>
+              </p>
+            ) : list.failed ? (
+              <ComputersNotLoaded onRetry={list.refresh} />
+            ) : list.loading ? (
+              <ComputersLoading />
+            ) : (
+              <div
+                role="status"
+                className="flex min-h-9.5 items-center gap-2.5 rounded-lg bg-sunken px-3 text-ui-sm text-body ring-1 ring-inset ring-rule"
+                data-waiting-for-computer
+              >
+                <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-quiet" />
+                <span className="min-w-0 flex-1">Waiting for Tinkjam Sync on this computer</span>
+                <span className="shrink-0 font-mono text-2xs text-faint">Not found yet</span>
+              </div>
+            )}
+          </>
+        )}
+        {computers.length > 0 ? (
+          <section className="flex flex-col gap-2" data-your-computers>
+            <h2 className="text-xs font-medium text-quiet">Your computers</h2>
+            <ul className="flex flex-col gap-2">
+              {computers.map((computer) => (
+                <ComputerRow
+                  key={computer.environmentId}
+                  computer={computer}
+                  thisComputer={list.primaryIds.has(computer.environmentId)}
+                  onRetry={() => list.retry(computer)}
+                  onRemove={
+                    list.primaryIds.has(computer.environmentId)
+                      ? null
+                      : () => removeComputer.remove(computer)
+                  }
+                  removeQuestion={removeComputer.question(computer.name)}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </DialogPanel>
+      <DialogFooter className="sm:items-center sm:justify-between">
+        <p className="text-xs text-quiet max-sm:hidden">You can connect it later in Settings.</p>
+        <Button variant="ghost" onClick={onSkip} data-connect-skip>
+          Skip for now
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+// Windows first, as most people who see this are on it; the order a row of three reads best in.
+const SYNC_DIALOG_OSES: ReadonlyArray<SyncOs> = ["windows", "mac", "linux"];
 
 /** Opens this browser's connection to each of the person's computers that comes online. */
 function useAddComputersComingOnline(computers: ReadonlyArray<BringAgentComputer>) {
@@ -127,14 +309,14 @@ interface ConnectComputerFlowProps {
   readonly countConnected?: boolean;
 }
 
-/** Getting Tinkjam Sync, then the computer it connected and its agents, as a full page. */
-export function ConnectComputerFlow(props: ConnectComputerFlowProps) {
+/** The person's computers while they connect one: the list, and the one that just connected. */
+function useConnectFlow(countConnected: boolean) {
   const list = useYourComputers({ active: true, pollEveryMs: DISCOVERY_REFRESH_MS });
   useAddComputersComingOnline(list.computers);
   // The computers already connected when this opened, once the account has said: a computer
   // that connects after that is the one just set up.
   const [before, setBefore] = useState<ReadonlySet<EnvironmentId> | null>(
-    props.countConnected === true ? NO_COMPUTERS : null,
+    countConnected ? NO_COMPUTERS : null,
   );
   if (before === null && !list.loading) setBefore(readyIds(list.computers));
   const connected =
@@ -143,22 +325,18 @@ export function ConnectComputerFlow(props: ConnectComputerFlowProps) {
       : list.computers.find(
           (computer) => computer.status === "ready" && !before.has(computer.environmentId),
         );
+  return { list, connected, another: () => setBefore(readyIds(list.computers)) };
+}
+
+/** Getting Tinkjam Sync, then the computer it connected and its agents, as a full page. */
+export function ConnectComputerFlow(props: ConnectComputerFlowProps) {
+  const { list, connected, another } = useConnectFlow(props.countConnected === true);
   return connected === undefined ? (
     <GetSyncScreen list={list} flow={props} />
   ) : (
-    <ConnectedScreen
-      computer={connected}
-      flow={props}
-      onAnother={() => setBefore(readyIds(list.computers))}
-    />
+    <ConnectedScreen computer={connected} flow={props} onAnother={another} />
   );
 }
-
-const CloseCorner = () => (
-  <DialogPrimitive.Close render={<Button variant="ghost" size="icon" aria-label="Close" />}>
-    <XIcon />
-  </DialogPrimitive.Close>
-);
 
 function GetSyncScreen({
   list,
@@ -293,7 +471,6 @@ function ConnectedScreen({
     .map((agent) => artAgentFor(agent.driver))
     .filter((agent): agent is ArtAgent => agent !== null);
   const firstReady = agents.find((agent) => agent.state === "ready");
-  const signedOutAgent = agents.find((agent) => agent.state === "signed-out");
   return (
     <SplitScreen
       corner={flow.corner}
@@ -336,12 +513,33 @@ function ConnectedScreen({
       <p className="mt-2 text-ui-sm wrap-anywhere text-muted-foreground" data-computer-connected>
         {computer.name}
       </p>
+      <div className="mt-6.5">
+        <ConnectedAgents computer={computer} />
+      </div>
+      <div className="mt-7.5 flex flex-wrap items-center gap-x-4.5 gap-y-3">
+        {flow.done}
+        <button type="button" className={splitLinkClassName} onClick={onAnother}>
+          Connect another computer
+        </button>
+      </div>
+    </SplitScreen>
+  );
+}
+
+/** The agents on a computer that just connected, each with how it is, and what to do when none is ready. */
+function ConnectedAgents({ computer }: { readonly computer: BringAgentComputer }) {
+  const providers = useEnvironmentProviders().get(computer.environmentId) ?? [];
+  const agents = computerAgentStates(providers);
+  const firstReady = agents.find((agent) => agent.state === "ready");
+  const signedOutAgent = agents.find((agent) => agent.state === "signed-out");
+  return (
+    <>
       {providers.length === 0 ? (
-        <p role="status" className="mt-6.5 text-ui-sm text-muted-foreground">
+        <p role="status" className="text-ui-sm text-muted-foreground">
           {computer.name} is still checking its agents.
         </p>
       ) : (
-        <ul className="mt-6.5 flex flex-col border-b border-border" data-connected-agents>
+        <ul className="flex flex-col border-b border-border" data-connected-agents>
           {agents.map((agent) => {
             const art = artAgentFor(agent.driver);
             return (
@@ -398,13 +596,7 @@ function ConnectedScreen({
           on {computer.name}, then sign in with your Claude or ChatGPT account.
         </p>
       ) : null}
-      <div className="mt-7.5 flex flex-wrap items-center gap-x-4.5 gap-y-3">
-        {flow.done}
-        <button type="button" className={splitLinkClassName} onClick={onAnother}>
-          Connect another computer
-        </button>
-      </div>
-    </SplitScreen>
+    </>
   );
 }
 
