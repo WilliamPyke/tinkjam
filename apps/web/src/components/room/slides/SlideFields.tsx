@@ -14,7 +14,7 @@ export const SlideThemeColors = createContext<
 >([]);
 
 const SWATCH =
-  "size-7 cursor-pointer rounded-full ring-1 ring-foreground/30 ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary";
+  "size-7 cursor-pointer rounded-md ring-1 ring-board-ring-strong ring-inset outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary";
 
 export function Tip({
   label,
@@ -36,18 +36,24 @@ export function Tip({
 /** One titled block of the side panel. */
 export function PanelSection({
   title,
+  meta,
   action,
   children,
 }: {
   readonly title: string;
+  /** What the block is about, said small beside its title: "3 of 8". */
+  readonly meta?: string | undefined;
   readonly action?: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2 border-b border-border px-3 pt-2.5 pb-3 last:border-b-0">
-      <header className="flex h-6 items-center justify-between gap-2">
-        <h3 className="text-xs font-medium">{title}</h3>
-        {action}
+    <section className="flex flex-col gap-2 border-b border-border p-4 last:border-b-0">
+      <header className="mb-1 flex h-5 items-center justify-between gap-2">
+        <h3 className="text-ui-sm font-medium">{title}</h3>
+        {action ??
+          (meta === undefined ? null : (
+            <span className="min-w-0 truncate font-mono text-2xs text-faint">{meta}</span>
+          ))}
       </header>
       {children}
     </section>
@@ -68,8 +74,8 @@ export function LabelledField({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2">
-      <span className="truncate text-xs text-muted-foreground">{label}</span>
+    <div className="grid min-h-7 grid-cols-[6.25rem_minmax(0,1fr)] items-center gap-2">
+      <span className="truncate text-ui-sm text-muted-foreground">{label}</span>
       {children}
     </div>
   );
@@ -238,7 +244,7 @@ export function ColorField({
       >
         <span
           aria-hidden
-          className="size-3.5 shrink-0 rounded-full ring-1 ring-foreground/30 ring-inset"
+          className="size-3.5 shrink-0 rounded-xs ring-1 ring-board-ring-strong ring-inset"
           style={{ background: value || "transparent" }}
         />
         {wide ? <span className="min-w-0 flex-1 truncate text-start">{name}</span> : null}
@@ -279,7 +285,7 @@ export function ColorField({
               />
             ))}
             <label
-              className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-full ring-1 ring-foreground/30 ring-inset focus-within:ring-2 focus-within:ring-ring"
+              className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-md ring-1 ring-board-ring-strong ring-inset focus-within:ring-2 focus-within:ring-ring"
               style={{
                 background:
                   "conic-gradient(#ff5f5f, #ffd84d, #61d67b, #4dc3ff, #8b6dff, #ff5fbf, #ff5f5f)",

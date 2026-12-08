@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { LabelledField, PanelSection } from "./SlideFields";
+import { LabelledField, PanelSection, Tip } from "./SlideFields";
+import { SlideToolButton } from "./SlideTool";
 import {
   SLIDE_POLL_OPTION_MAX,
   SLIDE_POLL_QUESTION_MAX,
@@ -17,16 +18,15 @@ import {
 /** Poll: a question and its options, for people following a presentation to vote on. */
 export function SlidePollTool({ onInsert }: { readonly onInsert: (html: string) => void }) {
   return (
-    <Button
-      size="compact"
-      variant="ghost"
-      aria-label="Poll"
-      data-slide-insert="poll"
-      onClick={() => onInsert(slidePollHtml(slidePollBlank()))}
-    >
-      <ListChecksIcon />
-      <span className="max-lg:hidden">Poll</span>
-    </Button>
+    <Tip label="Poll" side="top">
+      <SlideToolButton
+        aria-label="Poll"
+        data-slide-insert="poll"
+        onClick={() => onInsert(slidePollHtml(slidePollBlank()))}
+      >
+        <ListChecksIcon />
+      </SlideToolButton>
+    </Tip>
   );
 }
 

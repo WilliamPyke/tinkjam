@@ -1,11 +1,15 @@
 import { BotIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "~/lib/utils";
+
 import { Button } from "../../ui/button";
 import type { BoardAskTarget } from "../boardAsk.logic";
 import { type SlideAskAbout, slideAgentChangeText, slideAskParts } from "./slideAsk.logic";
 import { slideLayersOf } from "./slideEdit.logic";
+import { Tip } from "./SlideFields";
 import { slideElementsChanged } from "./slideMerge.logic";
+import { SLIDE_FLOAT } from "./SlideTool";
 
 const sectionChildren = (body: string): ReadonlyArray<string> => {
   const section = new DOMParser()
@@ -56,10 +60,17 @@ export interface SlideAskLink {
  */
 export function SlideAskButton({ onOpen }: { readonly onOpen: () => void }) {
   return (
-    <Button size="sm" variant="outline" aria-label="Ask an agent" data-slide-ask onClick={onOpen}>
-      <BotIcon />
-      <span className="max-lg:sr-only">Ask an agent</span>
-    </Button>
+    <Tip label="Ask an agent  A">
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Ask an agent"
+        data-slide-ask
+        onClick={onOpen}
+      >
+        <BotIcon />
+      </Button>
+    </Tip>
   );
 }
 
@@ -100,7 +111,10 @@ export function SlideAgentStrip({
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
+      className={cn(
+        "absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 ps-3 pe-1.5 text-ui-sm",
+        SLIDE_FLOAT,
+      )}
       data-slide-agent-strip
     >
       <BotIcon className="size-4 shrink-0 text-muted-foreground" />

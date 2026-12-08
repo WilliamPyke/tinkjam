@@ -10,7 +10,6 @@ import { type ReactElement, useState } from "react";
 
 import { cn, randomUUID } from "~/lib/utils";
 
-import { Button } from "../../ui/button";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import { CommentThreadPanel } from "../RoomBoardComments";
 import { type BoardPeople, boardCursorColor, boardPersonName } from "../roomBoard.logic";
@@ -23,6 +22,7 @@ import {
 } from "./slideComments.logic";
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from "./slideEdit.logic";
 import { Tip } from "./SlideFields";
+import { SlideToolButton } from "./SlideTool";
 
 type Spot = Omit<RoomSlideAnchor, "slide">;
 
@@ -106,20 +106,19 @@ export function useSlideCommenting(link: SlideCommentsLink | undefined) {
 
 export type SlideCommenting = ReturnType<typeof useSlideCommenting>;
 
-/** The Comment tool in the editor's top bar. */
+/** The Comment tool on the editor's tool bar. */
 export function SlideCommentTool({ commenting }: { readonly commenting: SlideCommenting }) {
   if (commenting.link === undefined) return null;
   return (
-    <Tip label="Comment  C">
-      <Button
-        size="icon-sm"
-        variant="ghost"
+    <Tip label="Comment" side="top">
+      <SlideToolButton
         aria-label="Comment"
+        shortcut="C"
         aria-pressed={commenting.placing}
         onClick={commenting.togglePlacing}
       >
         <MessageCircleIcon />
-      </Button>
+      </SlideToolButton>
     </Tip>
   );
 }

@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { NO_DRAWINGS, type PresentDrawings, withDrawEvent } from "../../../guest/presentAudience";
-import { Button } from "../../ui/button";
 import {
   type DrawSend,
   drawRoomLeft,
@@ -22,6 +21,7 @@ import {
   strokeWith,
 } from "./presentDraw.logic";
 import { SLIDE_BOX } from "./SlideStage";
+import { PRESENT_BUTTON, PRESENT_TOOL } from "./presentChrome";
 
 /** The pen's colours, from the theme, so ink reads the same in every Present. */
 const INK_COLOURS: Readonly<Record<RoomPresentInk, string>> = {
@@ -269,67 +269,67 @@ export function PresentPenBar({
     <div
       role="toolbar"
       aria-label="Pen"
-      className="flex max-w-[calc(100vw-1rem)] flex-wrap items-center justify-center gap-1 rounded-3xl bg-black/75 p-1 text-white/80 shadow-sm ring-1 ring-white/15 max-sm:gap-0"
+      className="flex max-w-[calc(100vw-1rem)] flex-wrap items-center justify-center gap-1 rounded-3xl bg-present-raised p-1 text-present-ink shadow-sm ring-1 ring-present-ring-strong max-sm:gap-0"
       data-slide-pen-bar
     >
       {ROOM_PRESENT_INKS.map((ink) => (
-        <Button
+        <button
+          type="button"
+          className={PRESENT_TOOL}
           key={ink}
-          size="icon-sm"
-          variant={tool === "pen" && pen.ink === ink ? "default" : "overlay"}
           aria-label={`${INK_NAMES[ink]} ink`}
           aria-pressed={tool === "pen" && pen.ink === ink}
           onClick={() => choose({ ink })}
         >
           <span
             aria-hidden
-            className="size-3.5 rounded-full ring-1 ring-white/40"
+            className="size-3.5 rounded-full ring-1 ring-present-ink-3"
             style={{ background: INK_COLOURS[ink] }}
           />
-        </Button>
+        </button>
       ))}
-      <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
-      <Button
-        size="icon-sm"
-        variant={drawingWith("thin") ? "default" : "overlay"}
+      <div className="mx-1 h-4 w-px shrink-0 bg-present-ring-strong max-sm:mx-0.5" />
+      <button
+        type="button"
+        className={PRESENT_TOOL}
         aria-label="Thin pen"
         aria-pressed={drawingWith("thin")}
         onClick={() => choose({ pen: "thin" })}
       >
         <PenLineIcon className="size-3.5" />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant={drawingWith("thick") ? "default" : "overlay"}
+      </button>
+      <button
+        type="button"
+        className={PRESENT_TOOL}
         aria-label="Thick pen"
         aria-pressed={drawingWith("thick")}
         onClick={() => choose({ pen: "thick" })}
       >
         <PenLineIcon />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant={drawingWith("marker") ? "default" : "overlay"}
+      </button>
+      <button
+        type="button"
+        className={PRESENT_TOOL}
         aria-label="Highlighter"
         aria-pressed={drawingWith("marker")}
         onClick={() => choose({ pen: "marker" })}
       >
         <HighlighterIcon />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant={tool === "eraser" ? "default" : "overlay"}
+      </button>
+      <button
+        type="button"
+        className={PRESENT_TOOL}
         aria-label="Eraser"
         aria-pressed={tool === "eraser"}
         onClick={() => onTool("eraser")}
       >
         <EraserIcon />
-      </Button>
-      <div className="mx-1 h-4 w-px shrink-0 bg-white/15 max-sm:mx-0.5" />
-      <Button size="sm" variant="overlay" disabled={!canClear} onClick={onClear}>
+      </button>
+      <div className="mx-1 h-4 w-px shrink-0 bg-present-ring-strong max-sm:mx-0.5" />
+      <button type="button" className={PRESENT_BUTTON} disabled={!canClear} onClick={onClear}>
         <Trash2Icon />
         Clear
-      </Button>
+      </button>
     </div>
   );
 }

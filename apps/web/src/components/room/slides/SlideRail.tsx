@@ -6,7 +6,6 @@ import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
 import { Group, GroupSeparator } from "../../ui/group";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
-import { boardSlideTitle } from "../boardSlide.logic";
 import { useNearRows } from "../LiveFrames";
 import { slideSkipped } from "./slidePresent.logic";
 import { RailPeople, type SlideEditLive } from "./liveEditing";
@@ -16,7 +15,7 @@ import { Tip } from "./SlideFields";
 import { SlideThumb } from "./SlideThumb";
 import { useListDrag } from "./useListDrag";
 
-const THUMB_WIDTH = 168;
+const THUMB_WIDTH = 116;
 const STRIP_THUMB_WIDTH = 96;
 
 const showInRail = (thumb: HTMLButtonElement | null) => thumb?.scrollIntoView({ block: "nearest" });
@@ -107,10 +106,10 @@ export function SlideRail({
       ref={nearList}
       aria-label="Slides"
       data-slide-set
-      className="flex w-56 shrink-0 flex-col overflow-y-auto border-e border-border bg-background max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:overflow-y-hidden max-md:border-e-0 max-md:border-b"
+      className="flex w-41 shrink-0 flex-col overflow-y-auto border-e border-border bg-background max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:overflow-y-hidden max-md:border-e-0 max-md:border-b"
     >
       <ol
-        className="flex flex-col gap-1 p-3 max-md:flex-row max-md:gap-2 max-md:p-2"
+        className="flex flex-col gap-3.25 pt-4 ps-2.5 pe-4 pb-3 max-md:flex-row max-md:gap-2 max-md:p-2"
         data-drag-list
       >
         {slides.map((slide, index) => {
@@ -130,24 +129,24 @@ export function SlideRail({
               {dropAt === index && dragging !== null ? (
                 <span
                   aria-hidden
-                  className="absolute -top-1 right-0 left-6 h-0.5 rounded-full bg-primary"
+                  className="absolute -top-2 right-0 left-5.5 h-0.5 rounded-full bg-primary"
                 />
               ) : null}
               {dropAt === index + 1 && index === slides.length - 1 && dragging !== null ? (
                 <span
                   aria-hidden
-                  className="absolute right-0 -bottom-1 left-6 h-0.5 rounded-full bg-primary"
+                  className="absolute right-0 -bottom-2 left-5.5 h-0.5 rounded-full bg-primary"
                 />
               ) : null}
               <span
                 className={cn(
-                  "w-4 shrink-0 pt-1 text-end text-xs tabular-nums",
-                  open ? "font-medium text-foreground" : "text-muted-foreground",
+                  "w-3.5 shrink-0 pt-0.75 text-end font-mono text-2xs leading-none tabular-nums",
+                  open ? "text-foreground" : "text-faint",
                 )}
               >
                 {index + 1}
               </span>
-              <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 flex-col">
                 <button
                   type="button"
                   aria-label={`Slide ${index + 1}`}
@@ -162,12 +161,12 @@ export function SlideRail({
                   }
                   data-slide-picked={isPicked ? "" : undefined}
                   className={cn(
-                    "relative scroll-my-4 cursor-pointer touch-none overflow-hidden max-md:touch-pan-x rounded-md ring-1 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                    "relative scroll-my-4 cursor-pointer touch-none overflow-hidden max-md:touch-pan-x rounded-sm outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                     open
-                      ? "ring-2 ring-primary"
+                      ? "outline-2 -outline-offset-2 outline-primary ring-4 ring-accent-tint"
                       : isPicked
                         ? "ring-2 ring-primary/45"
-                        : "ring-border hover:ring-foreground/25",
+                        : "ring-1 ring-board-ring-strong hover:ring-foreground/30",
                     (dragging === slide.id || (draggingMany && isPicked)) && "opacity-50",
                   )}
                 >
@@ -191,9 +190,6 @@ export function SlideRail({
                     className="absolute right-1 bottom-1"
                   />
                 </button>
-                <span className="w-42 truncate text-xs text-muted-foreground max-md:hidden">
-                  {boardSlideTitle(slide.body) || "Untitled"}
-                </span>
               </div>
               <div className="absolute top-1 right-1 opacity-0 group-hover/slide:opacity-100 group-focus-within/slide:opacity-100 has-[[data-popup-open]]:opacity-100">
                 <Menu>
@@ -257,7 +253,7 @@ export function SlideRail({
           );
         })}
       </ol>
-      <div className="flex items-center gap-1.5 px-3 pb-3 ps-9 max-md:shrink-0 max-md:p-2">
+      <div className="flex flex-col items-start gap-1.5 ps-8 pe-2 pb-3 max-md:shrink-0 max-md:flex-row max-md:items-center max-md:p-2">
         <Group aria-label="New slide">
           <Button size="sm" variant="outline" onClick={onAdd} data-slide-new>
             <PlusIcon />
@@ -280,13 +276,14 @@ export function SlideRail({
         {set === undefined ? null : (
           <Tip label="All slides  G">
             <Button
-              size="icon-sm"
-              variant="outline"
+              size="sm"
+              variant="ghost-muted"
               aria-label="All slides"
               onClick={set.onSorter}
               data-slide-sorter-open
             >
               <LayoutGridIcon />
+              <span className="max-md:sr-only">All slides</span>
             </Button>
           </Tip>
         )}

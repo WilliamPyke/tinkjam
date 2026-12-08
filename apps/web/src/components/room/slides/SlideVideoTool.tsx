@@ -11,6 +11,7 @@ import {
   roomSlideVideoFromAddress,
   roomSlideVideoHtml,
 } from "@t3tools/shared/roomSlideVideo";
+import { SlideToolButton } from "./SlideTool";
 
 /**
  * The top bar's Video tool: a YouTube, Vimeo or Loom link, or a video file's address. Its still is
@@ -47,12 +48,8 @@ export function SlideVideoTool({
         setProblem(null);
       }}
     >
-      <Tip label="Video">
-        <PopoverTrigger
-          render={
-            <Button size="icon-sm" variant="ghost" aria-label="Video" data-slide-insert="video" />
-          }
-        >
+      <Tip label="Video" side="top">
+        <PopoverTrigger render={<SlideToolButton aria-label="Video" data-slide-insert="video" />}>
           <ClapperboardIcon />
         </PopoverTrigger>
       </Tip>

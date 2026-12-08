@@ -47,6 +47,8 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
+import { cn } from "~/lib/utils";
+
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../../ui/menu";
@@ -170,6 +172,7 @@ import {
   slideThemeOf,
 } from "./slideTheme.logic";
 import { SlideThemeMenu } from "./SlideThemeMenu";
+import { SLIDE_FLOAT, SlideToolButton } from "./SlideTool";
 import { SlideToolStrip } from "./SlideToolStrip";
 import { SlideRulers } from "./SlideRulers";
 import { SlideViewMenu, useSlideView } from "./SlideViewMenu";
@@ -225,6 +228,8 @@ export interface SlideEditorProps {
   readonly slideId: string;
   /** The deck's name (its section's title), shown in the top bar. */
   readonly title: string;
+  /** The board the deck is on, named before the deck in the top bar. */
+  readonly boardName?: string | undefined;
   readonly onOpen: (slideId: string) => void;
   /**
    * Saves a slide's page, made from the slide's restore `against`, to the board; what it answers
@@ -301,7 +306,9 @@ const HISTORY_MAX = 200;
 /** How long a run of steps from one field stays one undo step. */
 const COALESCE_MS = 1_500;
 /** Room around the slide on the canvas, in screen pixels. */
-const CANVAS_MARGIN = 48;
+const CANVAS_MARGIN = 40;
+// Under the slide the notes sit close, as in a deck's outline.
+const CANVAS_MARGIN_Y = 24;
 const ZOOM_LEAST = 0.05;
 const ZOOM_MOST = 4;
 const SENT_KEPT = 8;
@@ -397,9 +404,9 @@ const TYPING = "input, textarea, select, [contenteditable='true'], [contentedita
 const CONTROL =
   "button, a, [role='button'], [role='radio'], [role='menuitem'], [role='option'], [role='tab']";
 
-// The rail's and the side panel's widths (`w-56`, `w-70`).
-const RAIL_WIDTH = 224;
-const PANEL_WIDTH = 280;
+// The rail's and the side panel's widths (`w-41`, `w-90`).
+const RAIL_WIDTH = 164;
+const PANEL_WIDTH = 360;
 /** Whether the side panel would leave the slide narrower than about half the window. */
 const panelCramps = () =>
   window.innerWidth - RAIL_WIDTH - PANEL_WIDTH - CANVAS_MARGIN * 2 < window.innerWidth / 2;
@@ -426,6 +433,7 @@ export function SlideEditor({
   slides,
   slideId,
   title,
+  boardName,
   onOpen,
   onWrite,
   onAdd,
@@ -1103,7 +1111,7 @@ export function SlideEditor({
           ZOOM_LEAST,
           Math.min(
             (area.width - CANVAS_MARGIN * 2) / SLIDE_WIDTH,
-            (area.height - CANVAS_MARGIN * 2) / SLIDE_HEIGHT,
+            (area.height - CANVAS_MARGIN_Y * 2) / SLIDE_HEIGHT,
           ),
         );
   const scale = zoom ?? fit;
@@ -1765,306 +1773,185 @@ export function SlideEditor({
           onDrop={dropped}
           data-slide-editor
         >
-          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 max-md:h-auto max-md:flex-wrap max-md:px-2 max-md:pt-1.5">
-            <div className="flex flex-1 items-center gap-2">
-              <Button
-                size="sm"
-                variant="ghost-muted"
-                onClick={() => {
-                  flush();
-                  onClose();
-                }}
-              >
-                <ArrowLeftIcon />
-                <span className="max-xl:sr-only">Back to board</span>
-              </Button>
+          {/* On a phone the bar is two rows: where you are and the way out, then the controls. */}
+          <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-background ps-2 pe-2.5 max-md:flex-wrap max-md:gap-x-1 max-md:gap-y-0 max-md:px-1.5 max-md:py-1">
+            <div className="flex min-w-0 flex-1 items-center gap-2 max-md:contents">
+              <Tip label="Back to board">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Back to board"
+                  onClick={() => {
+                    flush();
+                    onClose();
+                  }}
+                >
+                  <ArrowLeftIcon />
+                </Button>
+              </Tip>
+              <span className="max-w-48 shrink truncate text-ui-sm text-muted-foreground max-lg:hidden">
+                {boardName?.trim() || "Board"}
+              </span>
+              <span aria-hidden className="text-ui-sm text-faint max-lg:hidden">
+                /
+              </span>
               <Tip label={title.trim() || "Slides"}>
                 <DialogPrimitive.Title
-                  className="w-30 max-w-fit grow truncate text-ui-sm font-medium"
+                  className="w-30 max-w-fit grow truncate text-ui-sm font-medium max-md:order-1 max-md:max-w-none max-md:flex-1"
                   data-slide-title
                 >
                   {title.trim() || "Slides"}
                 </DialogPrimitive.Title>
               </Tip>
               <span
-                role="status"
-                className="flex shrink-0 text-xs text-muted-foreground xl:min-w-12"
-                data-slide-saved
+                className="ms-1 shrink-0 font-mono text-2xs text-faint max-md:hidden"
+                data-slide-count
               >
-                {unsaved ? (
-                  <CloudUploadIcon aria-hidden className="size-4 xl:hidden" />
-                ) : (
-                  <CloudCheckIcon aria-hidden className="size-4 xl:hidden" />
-                )}
-                <span className="max-xl:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
+                Slide {Math.max(1, slides.findIndex((slide) => slide.id === slideId) + 1)} of{" "}
+                {slides.length}
               </span>
-            </div>
-            <SlideToolStrip
-              className="flex min-w-0 items-center gap-0.5 overflow-hidden max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1"
-              fixed={
-                <>
-                  <Tip label="Undo  Ctrl+Z">
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="Undo"
-                      disabled={!canUndo}
-                      onClick={undo}
-                    >
-                      <Undo2Icon />
-                    </Button>
-                  </Tip>
-                  <Tip label="Redo  Ctrl+Shift+Z">
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="Redo"
-                      disabled={!canRedo}
-                      onClick={redo}
-                    >
-                      <Redo2Icon />
-                    </Button>
-                  </Tip>
-                  {deckHistory === undefined ? null : (
-                    <SlideHistoryButton
-                      history={deckHistory}
-                      slides={slides}
-                      onBefore={flushed}
-                      onRestored={restored}
-                      notify={notify}
-                    />
-                  )}
-                  <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
-                </>
-              }
-              tools={[
-                ...SLIDE_SHAPE_TOOLS.flatMap((tool) => [
-                  {
-                    key: tool.kind,
-                    render: (done: () => void) => (
-                      <Tip label={tool.label}>
-                        <Button
-                          size={tool.named ? "compact" : "icon-sm"}
-                          variant="ghost"
-                          aria-label={tool.label}
-                          onClick={() => {
-                            insert(tool.kind);
-                            done();
-                          }}
-                          data-slide-insert={tool.kind}
-                        >
-                          <tool.Icon />
-                          {tool.named ? <span className="max-lg:hidden">{tool.label}</span> : null}
-                        </Button>
-                      </Tip>
-                    ),
-                  },
-                  ...(tool.kind === "note"
-                    ? [
-                        {
-                          key: "shapes",
-                          render: (done: () => void) => (
-                            <SlideShapeTool
-                              onPick={(kind) => {
-                                insertShape(kind);
-                                done();
-                              }}
-                            />
-                          ),
-                        },
-                      ]
-                    : []),
-                ]),
-                {
-                  key: "image",
-                  render: (done: () => void) => (
-                    <SlideImageTool
-                      onInsert={(html) => {
-                        insertImage(html);
-                        done();
-                      }}
-                      onUpload={
-                        uploadPicture === undefined
-                          ? undefined
-                          : (file) => {
-                              void addPicture(file);
-                              done();
-                            }
-                      }
-                    />
-                  ),
-                },
-                {
-                  key: "table",
-                  render: (done: () => void) => (
-                    <SlideTableTool
-                      onInsert={(html) => {
-                        insertImage(html);
-                        done();
-                      }}
-                    />
-                  ),
-                },
-                {
-                  key: "chart",
-                  render: (done: () => void) => (
-                    <SlideChartTool
-                      onInsert={(html) => {
-                        insertImage(html);
-                        done();
-                      }}
-                    />
-                  ),
-                },
-                ...(polls
-                  ? [
-                      {
-                        key: "poll",
-                        render: (done: () => void) => (
-                          <SlidePollTool
-                            onInsert={(html) => {
-                              insertImage(html);
-                              done();
-                            }}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  key: "interactive",
-                  render: (done: () => void) => (
-                    <SlidePlayGallery
-                      onInsert={(html, together) => {
-                        post({ type: "insert", html, place: together ? "group" : "centre" });
-                        focusFrame();
-                        done();
-                      }}
-                    />
-                  ),
-                },
-                {
-                  key: "icon",
-                  render: (done: () => void) => (
-                    <SlideIconTool
-                      onInsert={(html) => {
-                        insertImage(html);
-                        done();
-                      }}
-                    />
-                  ),
-                },
-                {
-                  key: "video",
-                  render: (done: () => void) => (
-                    <SlideVideoTool
-                      onInsert={(html) => {
-                        insertImage(html);
-                        done();
-                      }}
-                      keepStill={keepVideoStill}
-                    />
-                  ),
-                },
-                ...(commenting.link === undefined
-                  ? []
-                  : [
-                      {
-                        key: "comment",
-                        render: () => <SlideCommentTool commenting={commenting} />,
-                      },
-                    ]),
-              ]}
-            />
-            <div className="flex flex-1 items-center justify-end gap-1.5 max-md:flex-none max-md:gap-1">
-              {ask === undefined ? null : <SlideAskButton onOpen={() => openAgent()} />}
-              <EditorAgents agents={agents} slides={slides} onOpen={open} />
-              <EditorPeople live={live} slides={slides} onOpen={open} />
-              <SlideThemeMenu
-                themeId={deckTheme}
-                bodies={deckBodies}
-                onChoose={chooseTheme}
-                onCustomise={(themeId, session) => changeLook({ theme: themeId }, session)}
-              />
-              {narrow ? (
-                <Menu>
-                  <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More" />}>
-                    <EllipsisIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <MenuItem onClick={() => setShortcutsOpen(true)}>
-                      <KeyboardIcon />
-                      Keyboard shortcuts
-                    </MenuItem>
-                    {onExport === undefined ? null : (
-                      <>
-                        <MenuSeparator />
-                        {SLIDE_EXPORT_CHOICES.map((choice) => (
-                          <MenuItem
-                            key={choice.kind}
-                            onClick={() => {
-                              flush();
-                              onExport(choice.kind);
-                            }}
-                          >
-                            Download as {choice.label}
-                          </MenuItem>
-                        ))}
-                      </>
-                    )}
-                  </MenuPopup>
-                </Menu>
-              ) : (
-                <Tip label="Keyboard shortcuts  ?">
+              <span className="ms-2 flex shrink-0 items-center gap-0.5 max-md:order-3 max-md:ms-0">
+                <Tip label="Undo  Ctrl+Z">
                   <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label="Keyboard shortcuts"
-                    onClick={() => setShortcutsOpen(true)}
+                    aria-label="Undo"
+                    disabled={!canUndo}
+                    onClick={undo}
                   >
-                    <KeyboardIcon />
+                    <Undo2Icon />
                   </Button>
                 </Tip>
-              )}
-              <Tip label={panelShown ? "Hide the side panel" : "Show the side panel"}>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Side panel"
-                  aria-pressed={panelShown}
-                  onClick={togglePanel}
+                <Tip label="Redo  Ctrl+Shift+Z">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Redo"
+                    disabled={!canRedo}
+                    onClick={redo}
+                  >
+                    <Redo2Icon />
+                  </Button>
+                </Tip>
+                {deckHistory === undefined ? null : (
+                  <SlideHistoryButton
+                    history={deckHistory}
+                    slides={slides}
+                    onBefore={flushed}
+                    onRestored={restored}
+                    notify={notify}
+                  />
+                )}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-1.5 max-md:contents">
+              <div className="flex shrink-0 items-center justify-end gap-1.5 max-md:order-4 max-md:ms-auto max-md:gap-1">
+                <span
+                  role="status"
+                  className="me-1 flex shrink-0 font-mono text-2xs text-faint max-md:me-0"
+                  data-slide-saved
                 >
-                  <PanelRightIcon />
-                </Button>
-              </Tip>
-              {onExport === undefined || narrow ? null : (
-                <SlideExportMenu
-                  onExport={(kind) => {
-                    flush();
-                    onExport(kind);
-                  }}
+                  {unsaved ? (
+                    <CloudUploadIcon aria-hidden className="size-4 xl:hidden" />
+                  ) : (
+                    <CloudCheckIcon aria-hidden className="size-4 xl:hidden" />
+                  )}
+                  <span className="max-xl:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
+                </span>
+                {ask === undefined ? null : <SlideAskButton onOpen={() => openAgent()} />}
+                <EditorAgents agents={agents} slides={slides} onOpen={open} />
+                <EditorPeople live={live} slides={slides} onOpen={open} />
+                <SlideThemeMenu
+                  themeId={deckTheme}
+                  bodies={deckBodies}
+                  onChoose={chooseTheme}
+                  onCustomise={(themeId, session) => changeLook({ theme: themeId }, session)}
                 />
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  flush();
-                  onPresent(slideId);
-                }}
-              >
-                <PlayIcon />
-                <span className="max-md:sr-only">Present</span>
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  flush();
-                  onClose();
-                }}
-              >
-                Done
-              </Button>
+                {narrow ? (
+                  <Menu>
+                    <MenuTrigger
+                      render={<Button size="icon-sm" variant="ghost" aria-label="More" />}
+                    >
+                      <EllipsisIcon />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      <MenuItem onClick={() => setShortcutsOpen(true)}>
+                        <KeyboardIcon />
+                        Keyboard shortcuts
+                      </MenuItem>
+                      {onExport === undefined ? null : (
+                        <>
+                          <MenuSeparator />
+                          {SLIDE_EXPORT_CHOICES.map((choice) => (
+                            <MenuItem
+                              key={choice.kind}
+                              onClick={() => {
+                                flush();
+                                onExport(choice.kind);
+                              }}
+                            >
+                              Download as {choice.label}
+                            </MenuItem>
+                          ))}
+                        </>
+                      )}
+                    </MenuPopup>
+                  </Menu>
+                ) : (
+                  <Tip label="Keyboard shortcuts  ?">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Keyboard shortcuts"
+                      onClick={() => setShortcutsOpen(true)}
+                    >
+                      <KeyboardIcon />
+                    </Button>
+                  </Tip>
+                )}
+                <Tip label={panelShown ? "Hide the side panel" : "Show the side panel"}>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Side panel"
+                    aria-pressed={panelShown}
+                    onClick={togglePanel}
+                  >
+                    <PanelRightIcon />
+                  </Button>
+                </Tip>
+                {onExport === undefined || narrow ? null : (
+                  <SlideExportMenu
+                    onExport={(kind) => {
+                      flush();
+                      onExport(kind);
+                    }}
+                  />
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5 max-md:order-2 max-md:basis-auto">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    flush();
+                    onClose();
+                  }}
+                >
+                  Done
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    flush();
+                    onPresent(slideId);
+                  }}
+                >
+                  <PlayIcon className="md:hidden" />
+                  <span className="max-md:sr-only">Present</span>
+                </Button>
+              </div>
+              <span aria-hidden className="hidden basis-full max-md:order-2 max-md:block" />
             </div>
           </header>
           <div className="relative flex min-h-0 flex-1 max-md:flex-col">
@@ -2075,7 +1962,7 @@ export function SlideEditor({
                   className="absolute inset-0 z-30"
                   onPointerDown={() => setPicking(false)}
                 />
-                <div className="absolute inset-y-3 left-58 z-30 flex max-w-[calc(100%-15rem)] max-md:inset-x-3 max-md:max-w-none">
+                <div className="absolute inset-y-3 left-43 z-30 flex max-w-[calc(100%-11.5rem)] max-md:inset-x-3 max-md:max-w-none">
                   <SlideLayoutPicker
                     themeId={deckTheme}
                     onPick={(page) => {
@@ -2097,7 +1984,7 @@ export function SlideEditor({
                   className="absolute inset-0 z-30"
                   onPointerDown={() => setRelayout(false)}
                 />
-                <div className="absolute inset-y-3 right-72 z-30 flex max-w-[calc(100%-19rem)]">
+                <div className="absolute inset-y-3 right-92 z-30 flex max-w-[calc(100%-24rem)]">
                   <SlideLayoutPicker
                     title="Layout"
                     themes={false}
@@ -2154,10 +2041,18 @@ export function SlideEditor({
                 }}
               />
             ) : null}
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="@container relative flex min-w-0 flex-1 flex-col bg-board-canvas">
               <div
                 ref={measureCanvas}
-                className="relative min-h-0 flex-1 overflow-hidden bg-board-canvas"
+                className="relative min-h-0 shrink grow-1000 basis-0 overflow-hidden"
+                // Fitted, the canvas is no taller than the slide needs, so the notes sit under it.
+                style={
+                  zoom === null
+                    ? {
+                        maxHeight: `calc((100cqw - ${CANVAS_MARGIN * 2}px) * ${SLIDE_HEIGHT / SLIDE_WIDTH} + ${CANVAS_MARGIN_Y * 2}px)`,
+                      }
+                    : undefined
+                }
                 onPointerDown={(event) => {
                   if (event.target === event.currentTarget) selectOnly([]);
                 }}
@@ -2165,7 +2060,7 @@ export function SlideEditor({
               >
                 <div
                   aria-hidden
-                  className="pointer-events-none absolute rounded-sm bg-white shadow-board ring-1 ring-board-hairline"
+                  className="pointer-events-none absolute rounded-md bg-white shadow-board ring-1 ring-board-ring-strong"
                   style={{
                     left: slideLeft,
                     top: slideTop,
@@ -2216,7 +2111,7 @@ export function SlideEditor({
                 />
                 {preview === null ? null : (
                   <div
-                    className="absolute overflow-hidden rounded-sm"
+                    className="absolute overflow-hidden rounded-md"
                     style={{
                       left: slideLeft,
                       top: slideTop,
@@ -2236,7 +2131,10 @@ export function SlideEditor({
                 {notice !== null || draftOffer?.slideId !== stage.slideId ? null : (
                   <div
                     role="status"
-                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
+                    className={cn(
+                      "absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 ps-3 pe-1.5 text-ui-sm",
+                      SLIDE_FLOAT,
+                    )}
                     data-slide-draft
                   >
                     <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -2279,7 +2177,10 @@ export function SlideEditor({
                 {notice === null ? null : (
                   <div
                     role="alert"
-                    className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-board ring-1 ring-board-hairline"
+                    className={cn(
+                      "absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 ps-3 pe-1.5 text-ui-sm",
+                      SLIDE_FLOAT,
+                    )}
                     data-slide-notice
                   >
                     <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -2310,8 +2211,31 @@ export function SlideEditor({
                     }
                   />
                 ) : null}
-                <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 shadow-sm ring-1 ring-border">
-                  <SlideViewMenu view={view} onChange={changeView} />
+              </div>
+              <SlideNotes
+                key={slideId}
+                notes={motion.notes}
+                width={area.width === 0 ? undefined : SLIDE_WIDTH * scale}
+                onCommit={(notes) => applyMotion(slideNotesSet(bodyNow(), notes), "notes")}
+              />
+              <div aria-hidden className="min-h-17 flex-1 max-md:min-h-13" />
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-x-4 bottom-4.5 z-20 flex items-end gap-3 max-md:inset-x-2 max-md:bottom-2 max-md:gap-2",
+                  // All slides covers the stage: its bars stay mounted, out of sight.
+                  slideSet.sorting && "invisible",
+                )}
+              >
+                <div
+                  className={cn(
+                    "pointer-events-auto flex h-8 shrink-0 items-center rounded-lg px-1",
+                    SLIDE_FLOAT,
+                  )}
+                  data-slide-zoom-bar
+                >
+                  <span className="flex max-md:hidden">
+                    <SlideViewMenu view={view} onChange={changeView} />
+                  </span>
                   <Tip label="Zoom out  Ctrl+-" side="top">
                     <Button
                       size="icon-xs"
@@ -2322,19 +2246,13 @@ export function SlideEditor({
                       <MinusIcon />
                     </Button>
                   </Tip>
-                  <Tip label="Zoom to fit  Shift+1" side="top">
-                    <Button
-                      size="compact"
-                      variant="ghost"
-                      aria-label="Zoom to fit"
-                      onClick={() => zoomTo(null)}
-                      data-slide-zoom
-                    >
-                      <span className="w-9 text-center tabular-nums">
-                        {Math.round(scale * 100)}%
-                      </span>
-                    </Button>
-                  </Tip>
+                  <span
+                    className="w-10 text-center font-mono text-2xs font-medium text-foreground tabular-nums"
+                    data-slide-zoom
+                  >
+                    <span className="sr-only">Zoom </span>
+                    {Math.round(scale * 100)}%
+                  </span>
                   <Tip label="Zoom in  Ctrl+=" side="top">
                     <Button
                       size="icon-xs"
@@ -2345,13 +2263,167 @@ export function SlideEditor({
                       <PlusIcon />
                     </Button>
                   </Tip>
+                  <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-board-ring-strong" />
+                  <Tip label="Zoom to fit  Shift+1" side="top">
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-label="Zoom to fit"
+                      aria-keyshortcuts="Shift+1"
+                      onClick={() => zoomTo(null)}
+                    >
+                      Fit
+                      <kbd
+                        aria-hidden
+                        className="font-mono text-2xs font-normal text-faint pointer-coarse:hidden"
+                      >
+                        1
+                      </kbd>
+                    </Button>
+                  </Tip>
                 </div>
+                {/* As wide as its tools, and wider where there is room: the spacer after it gives way first. */}
+                <div className="flex min-w-0 flex-auto justify-center">
+                  <SlideToolStrip
+                    tools={[
+                      ...SLIDE_SHAPE_TOOLS.flatMap((tool) => [
+                        {
+                          key: tool.kind,
+                          render: (done: () => void) => (
+                            <Tip label={tool.label} side="top">
+                              <SlideToolButton
+                                aria-label={tool.label}
+                                onClick={() => {
+                                  insert(tool.kind);
+                                  done();
+                                }}
+                                data-slide-insert={tool.kind}
+                              >
+                                <tool.Icon />
+                              </SlideToolButton>
+                            </Tip>
+                          ),
+                        },
+                        ...(tool.kind === "note"
+                          ? [
+                              {
+                                key: "shapes",
+                                render: (done: () => void) => (
+                                  <SlideShapeTool
+                                    onPick={(kind) => {
+                                      insertShape(kind);
+                                      done();
+                                    }}
+                                  />
+                                ),
+                              },
+                            ]
+                          : []),
+                      ]),
+                      {
+                        key: "image",
+                        render: (done: () => void) => (
+                          <SlideImageTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                            onUpload={
+                              uploadPicture === undefined
+                                ? undefined
+                                : (file) => {
+                                    void addPicture(file);
+                                    done();
+                                  }
+                            }
+                          />
+                        ),
+                      },
+                      {
+                        key: "table",
+                        render: (done: () => void) => (
+                          <SlideTableTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                          />
+                        ),
+                      },
+                      {
+                        key: "chart",
+                        render: (done: () => void) => (
+                          <SlideChartTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                          />
+                        ),
+                      },
+                      ...(polls
+                        ? [
+                            {
+                              key: "poll",
+                              render: (done: () => void) => (
+                                <SlidePollTool
+                                  onInsert={(html) => {
+                                    insertImage(html);
+                                    done();
+                                  }}
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                      {
+                        key: "interactive",
+                        render: (done: () => void) => (
+                          <SlidePlayGallery
+                            onInsert={(html, together) => {
+                              post({ type: "insert", html, place: together ? "group" : "centre" });
+                              focusFrame();
+                              done();
+                            }}
+                          />
+                        ),
+                      },
+                      {
+                        key: "icon",
+                        render: (done: () => void) => (
+                          <SlideIconTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                          />
+                        ),
+                      },
+                      {
+                        key: "video",
+                        render: (done: () => void) => (
+                          <SlideVideoTool
+                            onInsert={(html) => {
+                              insertImage(html);
+                              done();
+                            }}
+                            keepStill={keepVideoStill}
+                          />
+                        ),
+                      },
+                      ...(commenting.link === undefined
+                        ? []
+                        : [
+                            {
+                              key: "comment",
+                              render: () => <SlideCommentTool commenting={commenting} />,
+                            },
+                          ]),
+                    ]}
+                  />
+                </div>
+                <div aria-hidden className="w-44 shrink-1000 max-md:hidden" />
               </div>
-              <SlideNotes
-                key={slideId}
-                notes={motion.notes}
-                onCommit={(notes) => applyMotion(slideNotesSet(bodyNow(), notes), "notes")}
-              />
             </div>
             {panelShown ? (
               <SlideThemeColors value={themeColors}>
@@ -2365,7 +2437,9 @@ export function SlideEditor({
                     name: slideNameOf(body),
                     heading: boardSlideTitle(body),
                     skipped: slideSkipped(body),
+                    at: `${Math.max(1, slides.findIndex((slide) => slide.id === slideId) + 1)} of ${slides.length}`,
                   }}
+                  onAskAgent={ask === undefined ? undefined : () => openAgent()}
                   motion={motion}
                   layers={layers}
                   onStyle={style}
@@ -2710,20 +2784,16 @@ function SlideFrame({
 
 const SHAPES = slideShapeKit();
 
-/**
- * The top bar's insert tools before Image, in order, Shapes after Note; named ones show their
- * name on wide screens.
- */
+/** The tool bar's insert tools before Image, in order, Shapes after Note. */
 const SLIDE_SHAPE_TOOLS: ReadonlyArray<{
   readonly kind: SlideInsertKind;
   readonly label: string;
   readonly Icon: typeof TypeIcon;
-  readonly named: boolean;
 }> = [
-  { kind: "text", label: "Text", Icon: TypeIcon, named: true },
-  { kind: "note", label: "Note", Icon: StickyNoteIcon, named: true },
-  { kind: "line", label: "Line", Icon: SlashIcon, named: false },
-  { kind: "arrow", label: "Arrow", Icon: ArrowUpRightIcon, named: false },
+  { kind: "text", label: "Text", Icon: TypeIcon },
+  { kind: "note", label: "Note", Icon: StickyNoteIcon },
+  { kind: "line", label: "Line", Icon: SlashIcon },
+  { kind: "arrow", label: "Arrow", Icon: ArrowUpRightIcon },
 ];
 
 /**
@@ -2775,14 +2845,11 @@ function SlideImageTool({
           setProblem(null);
         }}
       >
-        <PopoverTrigger
-          render={
-            <Button size="compact" variant="ghost" aria-label="Image" data-slide-insert="image" />
-          }
-        >
-          <ImageIcon />
-          <span className="max-lg:hidden">Image</span>
-        </PopoverTrigger>
+        <Tip label="Image" side="top">
+          <PopoverTrigger render={<SlideToolButton aria-label="Image" data-slide-insert="image" />}>
+            <ImageIcon />
+          </PopoverTrigger>
+        </Tip>
         <PopoverPopup padding="compact" width="md">
           {onUpload === undefined ? null : (
             <div className="mb-3 flex flex-col gap-1.5">

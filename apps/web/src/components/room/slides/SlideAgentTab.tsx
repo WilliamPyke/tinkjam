@@ -1,10 +1,9 @@
-import { ArrowUpIcon, MessagesSquareIcon, ShieldQuestionIcon } from "lucide-react";
+import { ArrowUpIcon, EyeIcon, MessagesSquareIcon, ShieldQuestionIcon } from "lucide-react";
 import { type Ref, use, useSyncExternalStore } from "react";
 
 import { randomUUID } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
-import { Textarea } from "../../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BoardAskTargetSelect } from "../BoardAsk";
@@ -62,7 +61,7 @@ export function SlideAgentWaitingMark({ boxIds }: { readonly boxIds: ReadonlyArr
     <ShieldQuestionIcon
       role="img"
       aria-label="needs you"
-      className="ms-1 inline-block size-3 align-[-0.125em] text-board-wait-text"
+      className="size-3 shrink-0 text-wait-foreground"
     />
   ) : null;
 }
@@ -98,6 +97,7 @@ export function SlideAgentTab({
   const scope = asking.scope !== null && scopes.includes(asking.scope) ? asking.scope : start;
   const target = slideAskTarget(link, asking);
   const fresh = target === BOARD_ASK_NEW_BOX;
+  const model = link.targets.find((one) => one.id === target)?.model;
   const change = (patch: Partial<SlideAsking>) =>
     onAsking((was) => ({ ...was, ...patch, failed: false }));
   const send = () => {
@@ -122,8 +122,8 @@ export function SlideAgentTab({
   };
   return (
     <div className="flex h-full min-h-0 flex-col" data-slide-agent-tab>
-      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
-        <div className="min-w-0 flex-1">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border ps-4 pe-3">
+        <div className="min-w-0 shrink">
           {target === null ? null : (
             <BoardAskTargetSelect
               targets={link.targets}
@@ -133,35 +133,40 @@ export function SlideAgentTab({
             />
           )}
         </div>
-        {fresh || target === null || onOpenConversation === undefined ? null : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Open the whole conversation"
-                  onClick={() => onOpenConversation(target)}
-                />
-              }
-            >
-              <MessagesSquareIcon />
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">Open the whole conversation on the board</TooltipPopup>
-          </Tooltip>
+        {model === undefined ? null : (
+          <span className="min-w-0 flex-1 truncate font-mono text-2xs text-faint">{model}</span>
         )}
+        <span className="ms-auto flex shrink-0">
+          {fresh || target === null || onOpenConversation === undefined ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Open the whole conversation"
+                    onClick={() => onOpenConversation(target)}
+                  />
+                }
+              >
+                <MessagesSquareIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">Open the whole conversation on the board</TooltipPopup>
+            </Tooltip>
+          )}
+        </span>
       </div>
       <div
         // Opens at the latest, as a conversation does.
         ref={(element) => {
           if (element !== null) element.scrollTop = element.scrollHeight;
         }}
-        className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-2.5"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-2"
         aria-label="Conversation"
         role="region"
       >
         {target === null ? null : fresh ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-ui-sm text-muted-foreground">
             A new agent box starts on the board when you send.
           </p>
         ) : (
@@ -172,7 +177,20 @@ export function SlideAgentTab({
           </BoxAnswerContext>
         )}
       </div>
-      <div className="flex flex-col gap-2 border-t border-border px-3 py-2.5">
+      <div className="flex shrink-0 flex-col gap-2 px-4 pt-3 pb-4">
+        <p className="flex flex-col gap-0.5 font-mono text-2xs text-faint">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <EyeIcon aria-hidden className="size-3 shrink-0" />
+            <span className="min-w-0 truncate">
+              {scope === "part"
+                ? `Your agent sees ${place.parts.join(", ")}`
+                : scope === "deck" && link.deckNote !== null
+                  ? link.deckNote
+                  : "Your agent sees what you picked as it is now"}
+            </span>
+          </span>
+          <span className="ps-4.5">Its reply replaces it for everyone.</span>
+        </p>
         <ToggleGroup
           aria-label="Ask about"
           className="flex-wrap"
@@ -190,28 +208,39 @@ export function SlideAgentTab({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {scope === "part" ? (
-          <p className="truncate text-2xs text-muted-foreground">{place.parts.join(", ")}</p>
-        ) : scope === "deck" && link.deckNote !== null ? (
-          <p className="text-2xs text-muted-foreground">{link.deckNote}</p>
-        ) : null}
-        <Textarea
-          ref={fieldRef}
-          size="sm"
-          rows={3}
-          aria-label="What to ask"
-          placeholder="How should the agent change it?"
-          value={asking.text}
-          disabled={asking.sending}
-          onChange={(event) => change({ text: event.target.value })}
-          onKeyDown={(event) => {
-            // As in the board's ask: Enter sends, Shift+Enter adds a line.
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              send();
-            }
-          }}
-        />
+        <div className="flex flex-col rounded-lg bg-sunken ring-1 ring-border ring-inset focus-within:ring-board-ring-strong has-disabled:opacity-60">
+          <textarea
+            ref={fieldRef}
+            rows={2}
+            aria-label="What to ask"
+            placeholder="Ask your agent to change it"
+            className="field-sizing-content max-h-40 min-h-8 w-full resize-none bg-transparent px-2.5 pt-2 text-ui-sm leading-snug outline-none placeholder:text-placeholder"
+            value={asking.text}
+            disabled={asking.sending}
+            onChange={(event) => change({ text: event.target.value })}
+            onKeyDown={(event) => {
+              // As in the board's ask: Enter sends, Shift+Enter adds a line.
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                send();
+              }
+            }}
+          />
+          <div className="flex min-w-0 items-center gap-1.5 p-1">
+            <div className="flex min-w-0 flex-1 items-center">
+              {target === null ? null : link.renderModel?.(fresh ? asking.newBoxId : target)}
+            </div>
+            <Button
+              size="icon-xs"
+              variant={asking.text.trim() === "" ? "ghost" : "default"}
+              aria-label="Send"
+              disabled={asking.text.trim() === "" || target === null || asking.sending}
+              onClick={send}
+            >
+              <ArrowUpIcon />
+            </Button>
+          </div>
+        </div>
         {asking.text.trim() !== "" ? null : (
           <div className="flex flex-wrap gap-1">
             {slideAskSuggestions(scope).map((one) => (
@@ -226,24 +255,8 @@ export function SlideAgentTab({
             ))}
           </div>
         )}
-        <div className="flex min-w-0 items-center gap-1.5">
-          <div className="flex min-w-0 flex-1 items-center">
-            {target === null ? null : link.renderModel?.(fresh ? asking.newBoxId : target)}
-          </div>
-          <Button
-            size="icon-xs"
-            aria-label="Send"
-            disabled={asking.text.trim() === "" || target === null || asking.sending}
-            onClick={send}
-          >
-            <ArrowUpIcon />
-          </Button>
-        </div>
-        <p className="text-2xs text-muted-foreground">
-          Your agent sees what you picked as it is now. Its reply replaces it for everyone.
-        </p>
         {asking.failed ? (
-          <p role="alert" className="text-2xs text-board-danger">
+          <p role="alert" className="text-xs text-board-danger">
             Could not send it. Nothing was added to the board. Try again.
           </p>
         ) : null}

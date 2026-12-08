@@ -2,10 +2,10 @@ import type { RoomPoll, RoomQuestion } from "@t3tools/contracts";
 import { ListChecksIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { Button } from "../../ui/button";
 import { PresentPollsVote } from "./PresentPoll";
 import { PresentQuestionCard, PresentQuestionsAsk } from "./PresentQuestions";
 import type { SlidePoll } from "./slidePoll.logic";
+import { PRESENT_BUTTON } from "./presentChrome";
 
 /**
  * Present for someone following: the slide, and beside it (below on an upright phone, at the side on
@@ -94,9 +94,9 @@ export function PresentFollowerDock({
         {pollButton || !questionsOpen ? (
           <div className="flex shrink-0 justify-center gap-2">
             {pollButton ? (
-              <Button
-                size="sm"
-                variant="overlay"
+              <button
+                type="button"
+                className={PRESENT_BUTTON}
                 onClick={() => {
                   setPollHidden(null);
                   onQuestionsOpen(false);
@@ -104,13 +104,17 @@ export function PresentFollowerDock({
               >
                 <ListChecksIcon />
                 Poll
-              </Button>
+              </button>
             ) : null}
             {questionsOpen ? null : (
-              <Button size="sm" variant="overlay" onClick={() => onQuestionsOpen(true)}>
+              <button
+                type="button"
+                className={PRESENT_BUTTON}
+                onClick={() => onQuestionsOpen(true)}
+              >
                 <MessageCircleQuestionIcon />
                 {questions.length === 0 ? "Ask a question" : `Questions (${questions.length})`}
-              </Button>
+              </button>
             )}
           </div>
         ) : null}

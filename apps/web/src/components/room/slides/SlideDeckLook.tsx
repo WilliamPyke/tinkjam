@@ -64,8 +64,8 @@ export function SlideDeckFurniture({
   };
   const any = furniture.numbers || furniture.footer !== "" || furniture.logo !== "";
   return (
-    <PanelSection title="On every slide">
-      <label className="flex items-center justify-between gap-2 text-xs">
+    <PanelSection title="Deck" meta="On every slide">
+      <label className="flex min-h-7 items-center justify-between gap-2 text-ui-sm text-muted-foreground">
         Slide numbers
         <Switch
           size="sm"
@@ -101,7 +101,7 @@ export function SlideDeckFurniture({
           This slide keeps its own look, so these do not show on it.
         </p>
       ) : !any ? null : (
-        <label className="flex items-center justify-between gap-2 pt-1 text-xs">
+        <label className="flex min-h-7 items-center justify-between gap-2 text-ui-sm text-muted-foreground">
           Show on this slide
           <Switch
             size="sm"
