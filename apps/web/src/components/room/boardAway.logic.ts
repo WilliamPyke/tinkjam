@@ -1,5 +1,6 @@
 import type { RoomBoardAgentTurn, RoomBoardNote } from "@t3tools/contracts";
 import { roomTaskStatus } from "@t3tools/shared/roomBoard";
+import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 
 import type { BoardCatchUpStep } from "./boardCatchUp.logic";
 import { type BoardPeople, boardAgentName, boardPersonName } from "./roomBoard.logic";
@@ -94,6 +95,7 @@ export function boardAwaySummary(input: BoardAwayInput): ReadonlyArray<BoardAway
     actors.set(key, made);
     return made;
   };
+  const artifactName = roomArtifactNamer({ positions: {}, notes: input.notes });
   const rewrites: Array<BoardAwayRow> = [];
   for (const note of input.notes) {
     const artifact = note.artifact;
@@ -101,7 +103,7 @@ export function boardAwaySummary(input: BoardAwayInput): ReadonlyArray<BoardAway
     if (!inVisit(artifact.updatedAt) || (artifact.guestId ?? null) === people.viewer) continue;
     rewrites.push({
       key: `rewrite:${note.id}`,
-      label: `${capital(boardAgentName(people, artifact.guestId))} rewrote ${note.text.trim() || "an artifact"}`,
+      label: `${capital(boardAgentName(people, artifact.guestId))} rewrote ${artifactName(note, "an artifact")}`,
       noteIds: [note.id],
     });
   }

@@ -604,6 +604,89 @@ describe("RoomBoard view", () => {
     await expect.element(pane).not.toBeInTheDocument();
     expect(board.onChange).not.toHaveBeenCalled();
   });
+
+  it("shows a deck an agent is connected to as one artifact in Code, all its slides in a column", async () => {
+    using _page = visit(`${window.location.pathname}?view=code`);
+    await using _viewport = await boardSizedViewport(1400, 800);
+    const sam = GuestId.make("sam");
+    const at = "2026-12-08T10:00:00.000Z";
+    const slide = (id: string, title: string, index: number): RoomBoardNote => ({
+      id,
+      text: "",
+      x: 32 + index * (BOARD_SLIDE_CARD_SIZE.w + 24),
+      y: 500,
+      kind: "artifact",
+      size: BOARD_SLIDE_CARD_SIZE,
+      artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: at },
+    });
+    const board = renderBoard(
+      [
+        { id: "mine", text: "Review", x: 0, y: 0, kind: "thread" },
+        { id: "theirs", text: "Research", x: 600, y: 0, kind: "thread", guestId: sam },
+        {
+          id: "deck",
+          text: "Pitch",
+          x: 0,
+          y: 440,
+          section: true,
+          size: { w: 4 * (BOARD_SLIDE_CARD_SIZE.w + 24) + 64, h: BOARD_SLIDE_CARD_SIZE.h + 120 },
+        },
+        slide("a", "Launch", 0),
+        slide("b", "Plan", 1),
+        slide("c", "Costs", 2),
+        slide("d", "Thanks", 3),
+      ],
+      undefined,
+      {
+        guests: [{ id: sam, name: "Sam", joinedAt: at }],
+        onPromptBox: vi.fn(async () => true),
+        renderConversation: () => <p>A conversation</p>,
+        containerSize: { width: 1400, height: 800 },
+        edges: [
+          { id: "e1", from: "note:mine", to: "note:c" },
+          { id: "e2", from: "note:mine", to: "note:b" },
+          { id: "e3", from: "note:deck", to: "note:theirs" },
+        ],
+      },
+    );
+    await using screen = await board.screen;
+    const agents = screen.getByRole("navigation", { name: "Agents on this board" });
+    await userEvent.click(agents.getByRole("button", { name: /Review/ }));
+    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    const slides = () =>
+      [...pane.element().querySelectorAll("[data-code-slide]")].map((row) =>
+        row.getAttribute("data-code-slide"),
+      );
+    const ringed = () =>
+      [...pane.element().querySelectorAll("[data-code-slide-marked]")].map((row) =>
+        row.getAttribute("data-code-slide"),
+      );
+    // Two slides of one deck are the deck, named once, with every slide of it in order.
+    await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
+    expect(pane.element().querySelector('[aria-label="Artifact shown"]')).toBeNull();
+    await expect.element(pane.getByText("4 slides")).toBeInTheDocument();
+    expect(slides()).toEqual(["a", "b", "c", "d"]);
+    expect(ringed()).toEqual(["b", "c"]);
+    await expect.element(pane.getByText('Replies rewrite slide 3 of "Pitch"')).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(pane.element().querySelectorAll("iframe[title^='Slide']").length).toBeGreaterThan(1),
+    );
+
+    // A slide's own Edit opens the slide editor on it.
+    await userEvent.click(pane.getByRole("button", { name: "Edit" }).nth(3));
+    await vi.waitFor(() => expect(document.querySelector("[data-slide-editor]")).not.toBeNull());
+    await userEvent.click(page.getByRole("button", { name: "Back to board" }));
+    await vi.waitFor(() => expect(document.querySelector("[data-slide-editor]")).toBeNull());
+
+    // Someone else's agent, connected to the whole deck: to look at, with nothing to change.
+    await userEvent.click(agents.getByRole("button", { name: /Research/ }));
+    await vi.waitFor(() => expect(slides()).toEqual(["a", "b", "c", "d"]));
+    expect(ringed()).toEqual([]);
+    expect(pane.element().querySelector("[data-code-slide-edit]")).toBeNull();
+    expect(pane.element().querySelector("[data-code-artifact-line]")).toBeNull();
+    await expect.element(pane.getByRole("button", { name: "Present" })).toBeInTheDocument();
+    expect(board.onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("RoomBoard sections", () => {

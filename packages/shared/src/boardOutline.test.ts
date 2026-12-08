@@ -7,6 +7,11 @@ import { boardOutline } from "./boardOutline.ts";
 const board = Schema.decodeUnknownSync(RoomBoard);
 const carried = Schema.decodeSync(RoomBoardOutline);
 const at = { x: 0, y: 0 };
+const slidePage = {
+  body: '<!doctype html><html><head><meta name="tinkjam" content="slide"></head><body><section></section></body></html>',
+  turnId: "t",
+  updatedAt: "2026-12-08T10:00:00.000Z",
+};
 
 describe("board outlines", () => {
   it("names artifacts, then thread boxes, then sections, and nothing else on the board", () => {
@@ -21,6 +26,8 @@ describe("board outlines", () => {
           { id: "a1", text: "\n\nLanding page\nsecond line", ...at, kind: "artifact" },
           { id: "c1", text: "On a reply", ...at, kind: "comment", pinnedTo: "message-1" },
           { id: "a2", text: "", ...at, kind: "artifact", viewOf: "a1" },
+          { id: "d1", text: "", ...at, kind: "artifact", artifact: slidePage },
+          { id: "d2", text: "", x: 20, y: 0, kind: "artifact", artifact: slidePage },
         ],
       }),
       "Launch plan",
@@ -29,6 +36,9 @@ describe("board outlines", () => {
       { id: "a1", kind: "artifact", name: "Landing page" },
       // A live view has no title of its own: it is named after what it shows.
       { id: "a2", kind: "artifact", name: "Landing page" },
+      // A slide nobody titled is named by its place in its deck.
+      { id: "d1", kind: "artifact", name: "Slide 1" },
+      { id: "d2", kind: "artifact", name: "Slide 2" },
       { id: "thread", kind: "thread", name: "Launch plan" },
       { id: "b1", kind: "thread", name: "Pricing research" },
       { id: "s1", kind: "section", name: "Ideas" },
