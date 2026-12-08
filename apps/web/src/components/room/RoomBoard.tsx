@@ -10123,6 +10123,7 @@ export function RoomBoard({
             slides={deckSlides(slideEditorDeck)}
             slideId={slideEditor.slideId}
             title={slideEditorDeck.title}
+            boardName={title}
             onOpen={(slideId) => setSlideEditor({ slideId, sectionId: slideEditorDeck.sectionId })}
             onWrite={(slideId, body, against) => {
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
