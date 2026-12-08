@@ -7,12 +7,7 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  chatTimeLabel,
-  hasUnlistedChats,
-  newChatProjectRef,
-  privateChats,
-} from "./privateChats.logic";
+import { chatTimeLabel, newChatProjectRef, sidebarChats } from "./privateChats.logic";
 
 const computer = EnvironmentId.make("computer");
 const otherComputer = EnvironmentId.make("other-computer");
@@ -69,9 +64,9 @@ function chat(
   };
 }
 
-describe("privateChats", () => {
-  it("lists the person's own chats newest first, leaving out boards and their agents", () => {
-    const listed = privateChats(
+describe("sidebarChats", () => {
+  it("lists the person's own chats newest first with their agents on boards marked, leaving out boards", () => {
+    const listed = sidebarChats(
       [
         chat("older", { at: "2026-12-02T00:00:00.000Z" }),
         chat("newer", { at: "2026-12-05T00:00:00.000Z" }),
@@ -90,7 +85,14 @@ describe("privateChats", () => {
       ],
       new Set([threadKey(scopeThreadRef(computer, ThreadId.make("run-elsewhere")))]),
     );
-    expect(listed.map((thread) => thread.id)).toEqual(["newer", "fork", "older"]);
+    expect(listed.map(({ thread, onBoard }) => [thread.id, onBoard])).toEqual([
+      ["newer", false],
+      ["fork", false],
+      ["older", false],
+      ["box", true],
+      ["older-computer", false],
+      ["on-their-board", true],
+    ]);
   });
 });
 
@@ -145,18 +147,6 @@ describe("newChatProjectRef", () => {
     expect(
       newChatProjectRef({ openThread: null, openDraftProject: null, chats: [], projects }),
     ).toBeNull();
-  });
-});
-
-describe("hasUnlistedChats", () => {
-  it("is true only while one of the person's computers leaves board threads unmarked", () => {
-    expect(hasUnlistedChats([chat("new")])).toBe(false);
-    expect(hasUnlistedChats([chat("new"), chat("old", { roomLinked: undefined })])).toBe(true);
-    expect(
-      hasUnlistedChats([
-        chat("old", { roomLinked: undefined, environmentId: guestEnvironmentId("share") }),
-      ]),
-    ).toBe(false);
   });
 });
 

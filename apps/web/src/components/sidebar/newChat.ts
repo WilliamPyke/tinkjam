@@ -7,7 +7,7 @@ import type { NewThreadHandler } from "~/hooks/useHandleNewThread";
 import { readDelegatedUnderParent, readProjects, readThreadShells } from "~/state/entities";
 import { resolveThreadRouteTarget } from "~/threadRoutes";
 
-import { newChatProjectRef, privateChats } from "./privateChats.logic";
+import { newChatProjectRef, sidebarChats } from "./privateChats.logic";
 
 /**
  * Simple's New chat, from the sidebar, the command menu and the shortcut alike. Read when pressed,
@@ -25,7 +25,7 @@ export async function startNewChat(
   const projectRef = newChatProjectRef({
     openThread: target?.kind === "server" ? target.threadRef : null,
     openDraftProject: draft === null ? null : scopeProjectRef(draft.environmentId, draft.projectId),
-    chats: privateChats(readThreadShells(), readDelegatedUnderParent()),
+    chats: sidebarChats(readThreadShells(), readDelegatedUnderParent()).map(({ thread }) => thread),
     projects: readProjects(),
   });
   if (projectRef === null) {
