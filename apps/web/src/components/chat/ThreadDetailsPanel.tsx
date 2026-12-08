@@ -32,6 +32,7 @@ import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import { resolveThreadDetailsVisibility, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { useShellMode } from "../../shellMode";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -88,6 +89,8 @@ interface ThreadDetailsPanelProps extends Pick<
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
+  // Simple shows where the chat runs and what changed, never the code tools.
+  const simple = useShellMode() === "simple";
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const fileScripts = useT3ProjectFileScripts(
     props.environmentId,
@@ -151,13 +154,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
-          scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          branch: props.gitCwd !== null && props.isGitRepo && visible.branch,
+          openIn: !simple && density !== "essential" && visible.openIn && props.showOpenInPicker,
+          scripts: !simple && visible.scripts && props.activeProjectScripts !== undefined,
+          branch: !simple && props.gitCwd !== null && props.isGitRepo && visible.branch,
           git:
             props.gitCwd !== null &&
             props.activeProjectName !== undefined &&
-            (visible.gitActions || (visible.changes && props.isGitRepo)),
+            ((visible.gitActions && !simple) || (visible.changes && props.isGitRepo)),
         };
         return (
           <>
@@ -226,7 +229,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                     {show.git ? (
                       <GitActionsControl
                         compact={density !== "full"}
-                        showActions={visible.gitActions}
+                        showActions={visible.gitActions && !simple}
                         showChanges={visible.changes}
                         gitCwd={props.gitCwd}
                         activeThreadRef={activeThreadRef}

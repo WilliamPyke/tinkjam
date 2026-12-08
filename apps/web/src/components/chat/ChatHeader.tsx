@@ -26,6 +26,7 @@ import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { isSimpleShell, useShellMode } from "~/shellMode";
+import { useQuietThreadShell } from "~/state/entities";
 import { shownChatTitle } from "~/shellMode.logic";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
@@ -298,7 +299,7 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={shellMode === "simple" ? "Chat breadcrumb" : "Thread breadcrumb"}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {activeProject && shellMode !== "simple" ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <Tooltip>
@@ -438,6 +439,9 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {shellMode === "simple" && isServerThread ? (
+        <ChatPrivacyNote threadRef={activeThreadRef} />
+      ) : null}
       {isServerThread ? (
         // Keyed so the catch-up status belongs to the thread it was fetched for.
         <RoomLinkIndicator
@@ -449,3 +453,21 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
+
+/** Beside a chat's name in Simple: nobody else sees it, unless it is on a board or shared. */
+function ChatPrivacyNote({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const shell = useQuietThreadShell(threadRef);
+  if (
+    shell === null ||
+    shell.guestShared === true ||
+    shell.hasRoomBoard === true ||
+    shell.roomLinked !== false
+  ) {
+    return null;
+  }
+  return (
+    <p className="shrink-0 font-mono text-2xs text-faint max-sm:hidden" data-chat-private>
+      Private to you
+    </p>
+  );
+}

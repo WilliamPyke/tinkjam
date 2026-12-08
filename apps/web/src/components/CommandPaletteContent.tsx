@@ -77,7 +77,9 @@ export function CommandPaletteContent({
               claimFocusInOpenDialog(input);
             }}
           />
-          {inputAccessory}
+          {inputAccessory ?? (
+            <Kbd className="absolute end-4 top-1/2 -translate-y-1/2 max-sm:hidden">Esc</Kbd>
+          )}
         </div>
         <CommandPanel
           className={
@@ -99,7 +101,7 @@ export function CommandPaletteContent({
               <Kbd>
                 <ArrowDownIcon />
               </Kbd>
-              <span>Navigate</span>
+              <span>Move</span>
             </KbdGroup>
             {footerActionLabel !== undefined ? (
               <KbdGroup>

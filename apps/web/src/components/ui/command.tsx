@@ -17,6 +17,7 @@ import {
 } from "~/components/ui/autocomplete";
 import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "~/components/ui/dialog-styles";
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import { CommandDialog } from "~/components/ui/command-dialog";
 
 const CommandDialogPortal = CommandDialogPrimitive.Portal;
@@ -73,7 +74,7 @@ function CommandDialogPopup({
           ref={popupRef}
           className={cn(
             DIALOG_POPUP_CLASS,
-            "pointer-events-auto max-h-105 max-w-xl text-foreground",
+            "pointer-events-auto max-h-105 max-w-155 text-foreground",
             className,
           )}
           data-slot="command-dialog-popup"
@@ -207,13 +208,18 @@ function CommandItem({
   );
 }
 
-function CommandShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
+/** A row's shortcut, each key on its own cap: "Ctrl+K" is Ctrl and K. */
+function CommandShortcut({ className, children, ...props }: React.ComponentProps<"kbd">) {
+  const keys =
+    typeof children === "string" ? children.split("+").filter((key) => key !== "") : null;
   return (
     <kbd
-      className={cn("ms-auto font-mono text-2xs text-faint", className)}
+      className={cn("ms-auto flex items-center gap-1 font-mono text-2xs text-faint", className)}
       data-slot="command-shortcut"
       {...props}
-    />
+    >
+      {keys === null ? children : keys.map((key) => <Kbd key={key}>{key}</Kbd>)}
+    </kbd>
   );
 }
 
