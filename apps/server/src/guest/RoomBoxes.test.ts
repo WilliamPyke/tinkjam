@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as RoomBoxes from "./RoomBoxes.ts";
 
@@ -162,6 +163,21 @@ const request = (id: string, threadId: ThreadId, status: string) =>
     payload: { id, kind: "file_change", status },
   }) as unknown as OrchestrationV2DomainEvent;
 
+/** The one meeting Scribe has on this computer. */
+const scribeMeeting: ScribeMeetings.ScribeMeetingContext = {
+  meeting: {
+    meetingId: "0192f3a1-0000-7000-8000-000000000000",
+    title: "Pricing sync",
+    date: "2026-08-12",
+    started: "2026-08-12T14:30:00-04:00",
+    participants: ["Rosa"],
+    enhanced: true,
+    finished: true,
+  },
+  note: "**Decisions**\n\n- Keep the free plan",
+  transcriptPath: "/home/me/Documents/Scribe/2026-08-12-pricing-sync/transcript.md",
+};
+
 const layerWith = (
   events: Queue.Queue<OrchestrationV2DomainEvent>,
   dispatched?: Ref.Ref<ReadonlyArray<OrchestrationV2ServerCommand>>,
@@ -209,6 +225,12 @@ const layerWith = (
       }),
     ),
     Layer.provide(ServerSettings.layerTest({})),
+    Layer.provide(
+      Layer.mock(ScribeMeetings.ScribeMeetings)({
+        context: (meetingId) =>
+          Effect.succeed(meetingId === scribeMeeting.meeting.meetingId ? scribeMeeting : null),
+      }),
+    ),
     Layer.provide(NodeCrypto.layer),
   );
 

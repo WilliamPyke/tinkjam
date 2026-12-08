@@ -135,6 +135,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
   /** Serves ownSuggestions.watch and ownSuggestions.observe. */
   ownSuggestions: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.listMeetings, scribe.readMeeting, subscribeScribeSession and meetings on prompts. */
+  scribeMeetings: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),

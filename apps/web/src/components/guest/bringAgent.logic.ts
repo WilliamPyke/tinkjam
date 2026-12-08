@@ -382,6 +382,8 @@ const OWN_AGENT_FAILURES: Partial<Record<string, string>> = {
   room_ended: "Your agent is no longer on this board. Press Bring my agent to bring it back.",
   too_fast: "Too many tries in a row. Wait a minute, then try again.",
   thread_unavailable: "That chat cannot go on this board. It may be on a board already.",
+  meeting_gone:
+    "That meeting is not in Scribe on the computer that runs this agent. Remove the meeting, or ask an agent on the computer where Scribe runs.",
 };
 
 /**

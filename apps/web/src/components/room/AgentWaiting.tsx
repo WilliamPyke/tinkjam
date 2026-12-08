@@ -280,21 +280,26 @@ const noticesAskable = () =>
  * Review opens each one's request in full, to approve or decline right there, or to go to it.
  * The app shows one, and a full-screen editor its own, since it keeps the app's from being pressed.
  */
-export function AgentWaitingBar() {
-  const top = useTopHost();
+/** The waiting agents the bar names: other notices under the top bar sit below it while any do. */
+export function useWaitingBarAgents(): ReadonlyArray<WaitingAgent> {
   const waiting = useWaitingAgents();
-  const places = useAgentPlaces();
-  const go = useGoToAgent();
   const params = useParams({ strict: false });
-  const [open, setOpen] = useState(false);
-  const [askable, setAskable] = useState(noticesAskable);
   const inCode = useAgentsListedInCode();
   // A conversation open in the chat view shows its own request; a board's Code view marks its agents.
-  const shown = waiting.filter(
+  return waiting.filter(
     (agent) =>
       (agent.environmentId !== params.environmentId || agent.threadId !== params.threadId) &&
       !inCode.has(agent.key),
   );
+}
+
+export function AgentWaitingBar() {
+  const top = useTopHost();
+  const places = useAgentPlaces();
+  const go = useGoToAgent();
+  const [open, setOpen] = useState(false);
+  const [askable, setAskable] = useState(noticesAskable);
+  const shown = useWaitingBarAgents();
   const first = shown[0];
   const floating = top && first !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the document while the bar floats over the page, so a page with controls under it moves them clear

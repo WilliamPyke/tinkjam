@@ -2,13 +2,14 @@ import type {
   RoomArtifactContextRecord,
   RoomCardsContextRecord,
   RoomCommentContextRecord,
+  ScribeMeetingContextRecord,
 } from "@t3tools/contracts";
 import {
   ROOM_COMMENT_INSTRUCTION,
   formatRoomBoardCards,
   roomArtifactInstruction,
 } from "@t3tools/shared/composerContextReferences";
-import { MessageSquareIcon, PanelsTopLeftIcon, StickyNoteIcon } from "lucide-react";
+import { MessageSquareIcon, MicIcon, PanelsTopLeftIcon, StickyNoteIcon } from "lucide-react";
 
 import { ContextChipPopover } from "../contextChipParts";
 
@@ -83,6 +84,30 @@ export function RoomCommentContextChip(props: {
         <div className="whitespace-pre-wrap wrap-break-word text-sm">
           {ROOM_COMMENT_INSTRUCTION}
         </div>
+      </div>
+    </ContextChipPopover>
+  );
+}
+
+/** A meeting from the person's own Scribe that went with a message. Opens the note the agent got. */
+export function ScribeMeetingContextChip(props: {
+  record: ScribeMeetingContextRecord;
+  copyMarkdown?: string;
+}) {
+  return (
+    <ContextChipPopover
+      kind="thread"
+      icon={<MicIcon />}
+      label={props.record.label}
+      accessibleLabel={props.record.label}
+      copyMarkdown={props.copyMarkdown}
+    >
+      <div className="max-h-80 space-y-2 overflow-y-auto">
+        <p className="text-muted-foreground text-xs">
+          A meeting from Scribe on your computer. Your agent got this note and can read the
+          transcript there. Nobody else's agent gets it.
+        </p>
+        <div className="whitespace-pre-wrap wrap-break-word text-sm">{props.record.note}</div>
       </div>
     </ContextChipPopover>
   );

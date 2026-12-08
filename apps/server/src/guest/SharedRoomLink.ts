@@ -56,6 +56,7 @@ import {
   formatComposerContextReference,
   roomArtifactContextRecord,
   roomCardsContextRecord,
+  scribeMeetingContextRecord,
   roomCommentContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
@@ -98,6 +99,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import { type ThreadRoom, threadRoomOf } from "../orchestration-v2/GuestShareDecider.ts";
@@ -406,6 +408,7 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
+  const scribe = yield* ScribeMeetings.ScribeMeetings;
   const http = withoutRedirects(yield* HttpClient.HttpClient);
   const projects = yield* ProjectService.ProjectService;
   const git = yield* GitWorkflow.GitWorkflowService;
@@ -848,8 +851,18 @@ const make = Effect.gen(function* () {
       const text = sanitizeLinkedPrompt(card.text).text;
       return text.trim() === "" ? [] : [{ ...card, text }];
     });
+    // The user's own meetings, read from Scribe on this computer and kept here: the room is
+    // shown the prompt and the reply, never what went with it.
+    const meetings = yield* Effect.forEach([...new Set(input.meetings ?? [])], (meetingId, index) =>
+      Effect.flatMap(scribe.context(meetingId), (found) =>
+        found === null
+          ? Effect.fail(fail("meeting_gone"))
+          : Effect.succeed(scribeMeetingContextRecord({ batch: `${batch}-${index}`, ...found })),
+      ),
+    );
     const records: ReadonlyArray<ComposerContextRecord> = [
       ...(cards.length === 0 ? [] : [roomCardsContextRecord({ batch, cards })]),
+      ...meetings,
       ...(artifact === null || input.artifactId === undefined
         ? []
         : [

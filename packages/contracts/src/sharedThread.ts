@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RoomBoardContextCard } from "./composerContext.ts";
+import { SCRIBE_MEETING_GONE, SCRIBE_PROMPT_MEETINGS_MAX, ScribeMeetingId } from "./scribe.ts";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   ROOM_DECK_TOO_LONG,
@@ -102,6 +103,13 @@ export const SharedThreadPromptBoxInput = Schema.Struct({
   commentId: Schema.optional(RoomBoardNote.fields.id),
   /** The slides of the deck, or the parts of the slide, the ask is about. */
   focus: Schema.optional(RoomAskFocus),
+  /**
+   * Meetings from the sender's own Scribe that go with the prompt, by id alone: this computer
+   * reads each from its own Scribe folder, so a meeting of another computer never reaches its agent.
+   */
+  meetings: Schema.optional(
+    Schema.Array(ScribeMeetingId).check(Schema.isMaxLength(SCRIBE_PROMPT_MEETINGS_MAX)),
+  ),
   /** Absent: the box thread's own model, or the joined thread's for a box prompted first. */
   modelSelection: Schema.optional(ModelSelection),
 });
@@ -230,6 +238,7 @@ const SHARED_THREAD_JOIN_MESSAGES = {
   thread_unavailable:
     "This thread cannot go on the board. It may be archived or deleted, or in a room already.",
   deck_too_long: ROOM_DECK_TOO_LONG,
+  meeting_gone: SCRIBE_MEETING_GONE,
 } as const;
 
 export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinError>()(
@@ -247,6 +256,7 @@ export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinEr
       "too_fast",
       "thread_unavailable",
       "deck_too_long",
+      "meeting_gone",
     ]),
   },
 ) {

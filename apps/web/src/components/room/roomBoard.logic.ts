@@ -85,6 +85,7 @@ import {
   boardLinkTextWithSnapshot,
   boardLinkWithSnapshotChange,
 } from "./boardSnapshot.logic";
+import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { boardVotable } from "./boardVotes.logic";
 
 /** Where the board is scrolled to and how far it is zoomed. `x`/`y` are screen pixels. */
@@ -2610,6 +2611,11 @@ export interface BoardPrompt {
   readonly artifactId: string | null;
   /** The comment thread the reply is posted in, when it was asked from one. */
   readonly commentId?: string | undefined;
+  /**
+   * Meetings from the sender's own Scribe that go with it. Only their own agent, on the computer
+   * that has them, is ever given one.
+   */
+  readonly meetings?: ReadonlyArray<BoardPromptMeeting> | undefined;
   /** The box whose model pick it runs on, when not its own: new boxes made together share one. */
   readonly modelOf?: string | undefined;
   /** The slides of the deck, or the parts of the slide, an ask from the slide editor is about. */
@@ -5054,6 +5060,7 @@ export type BoardMenuEntry =
   | "add-thread"
   | "add-artifact"
   | "add-slides"
+  | "add-meeting"
   | "add-link"
   | "edit"
   | "connect"
@@ -5095,6 +5102,8 @@ export interface BoardMenuRights {
   readonly canAddArtifact: boolean;
   /** Slides count apart from pages and other cards. */
   readonly canAddSlides: boolean;
+  /** The board offers the viewer's meetings in Scribe. */
+  readonly meetings?: boolean | undefined;
   /** The browser lets the page read the clipboard without asking. */
   readonly canPaste: boolean;
   /** The viewer says where new visitors start: the room's owner, or a cloud board's maker. */
@@ -5121,6 +5130,7 @@ export function boardMenuEntries(
     add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-artifact", rights.canAddArtifact && rights.roomBoard);
     add("add-slides", rights.canAddSlides && rights.roomBoard);
+    add("add-meeting", rights.meetings === true && rights.canAdd && rights.roomBoard);
     add("paste", rights.canEdit && rights.canPaste);
     add("select-all", rights.canEdit);
     add("fit", true);

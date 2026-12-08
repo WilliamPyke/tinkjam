@@ -25,6 +25,7 @@ const PEOPLE = [
   { guestId: GuestId.make("sam-2"), name: "Sam Lee" },
 ];
 const MEETING: ScribeMeetingNote = {
+  meetingId: "0192f3a1-0000-7000-8000-000000000000",
   title: "Pricing sync",
   date: "2026-08-12",
   participants: [],

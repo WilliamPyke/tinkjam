@@ -16,6 +16,7 @@ import {
   ListChecksIcon,
   ListTodoIcon,
   MessagesSquareIcon,
+  MicIcon,
   MousePointer2Icon,
   PencilIcon,
   Redo2Icon,
@@ -133,6 +134,8 @@ export interface BoardPowerProps {
   /** Adds the viewer's own agent box and gives its ref, where they can; null when it could not. */
   readonly onAddOwnBox?: (() => string | null) | undefined;
   readonly onBringAgent?: (() => void) | undefined;
+  /** Opens the viewer's meetings in Scribe, to add one to the board. */
+  readonly onMeetings?: (() => void) | undefined;
   readonly onToggleChat?: (() => void) | undefined;
   /** Brings the first-run guide back; absent for someone it has no steps for. */
   readonly onShowGuide?: (() => void) | undefined;
@@ -381,6 +384,14 @@ export function useBoardPower(props: BoardPowerProps): {
               title: "Add my agent box",
               keywords: ["thread", "agent", "bot"],
               icon: icon(BotIcon),
+              run,
+            })),
+            ...has(props.onMeetings, (run) => ({
+              id: "meetings",
+              title: "Meetings",
+              keywords: ["scribe", "call", "notes", "import", "decisions"],
+              description: "Add decisions and tasks from a meeting in Scribe",
+              icon: icon(MicIcon),
               run,
             })),
             ...has(props.onLineTool, (run) => ({

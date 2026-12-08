@@ -22,6 +22,7 @@ import {
   RoomSlideOutline,
   RoomSlideStamps,
 } from "./guestShare.ts";
+import { ScribeMeetingId } from "./scribe.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
@@ -40,6 +41,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "room-cards",
   "room-artifact",
   "room-comment",
+  "scribe-meeting",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -358,6 +360,28 @@ export const RoomCommentContextRecord = Schema.Struct({
 });
 export type RoomCommentContextRecord = typeof RoomCommentContextRecord.Type;
 
+export const COMPOSER_CONTEXT_SCRIBE_NOTE_MAX_CHARS = 48_000;
+
+/**
+ * A meeting from the user's own Scribe, which they attached to a message. Only the server of the
+ * computer that runs the agent makes one, from the Scribe folder on that computer.
+ */
+export const ScribeMeetingContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("scribe-meeting"),
+  meetingId: ScribeMeetingId,
+  title: BoundedString(300),
+  /** The call's day, `YYYY-MM-DD`. */
+  date: Schema.optional(BoundedString(10)),
+  /** Scribe's enhanced note of the call. */
+  note: BoundedString(COMPOSER_CONTEXT_SCRIBE_NOTE_MAX_CHARS),
+  /** The note was longer than a message takes, and its end was cut. */
+  truncated: Schema.optional(Schema.Literal(true)),
+  /** The transcript file on this computer, which the agent may read itself. */
+  transcriptPath: Schema.optional(ShortString),
+});
+export type ScribeMeetingContextRecord = typeof ScribeMeetingContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -393,6 +417,7 @@ export const KnownComposerContextRecord = Schema.Union([
   RoomCardsContextRecord,
   RoomArtifactContextRecord,
   RoomCommentContextRecord,
+  ScribeMeetingContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 
