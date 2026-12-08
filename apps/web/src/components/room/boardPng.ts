@@ -1,5 +1,6 @@
 import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
 import { roomArtifactSource, roomTaskStatus } from "@t3tools/shared/roomBoard";
+import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 
 import { boardCardKindName, boardCardLabel } from "./boardCommands.logic";
 import { boardLinkTitle } from "./boardSnapshot.logic";
@@ -106,6 +107,7 @@ export async function boardPng(
   drawn: ReadonlyMap<string, BoardRect>,
 ): Promise<Blob | null> {
   const notes = board.notes.filter((note) => note.kind !== "comment");
+  const artifactName = roomArtifactNamer(board);
   const rects = new Map(notes.map((note) => [note.id, rectOf(note, drawn)]));
   const bounds = boardBounds([...rects.values()]);
   if (bounds === null) return null;
@@ -219,7 +221,7 @@ export async function boardPng(
     const title =
       note.kind === "link" || note.kind === "pull-request"
         ? boardLinkTitle(note)
-        : boardCardLabel(note);
+        : boardCardLabel(note, artifactName(note, ""));
     const body =
       note.kind === "artifact"
         ? `${title}\n${(roomArtifactSource(board, note.id) ?? note).artifact?.body ?? ""}`

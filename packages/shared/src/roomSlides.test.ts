@@ -17,6 +17,7 @@ import {
   BOARD_SLIDE_CARD_SIZE,
   boardDeckOf,
   boardSectionDeck,
+  roomArtifactNamer,
   roomArtifactRead,
   roomBoardWithSlides,
   roomDeckAsk,
@@ -78,6 +79,50 @@ const deckBoard = () =>
   );
 const deckOrder = (board: RoomBoard) =>
   boardDeckOf(board, board.notes.find((n) => n.kind === "artifact")!.id).slides.map((n) => n.id);
+
+describe("roomArtifactNamer", () => {
+  const written = (id: string, text: string, viewOf?: string): RoomBoardNote => ({
+    id,
+    text,
+    x: 0,
+    y: 900,
+    kind: "artifact",
+    ...(viewOf === undefined
+      ? { artifact: { body: "Words", turnId: "old", updatedAt: AT } }
+      : { viewOf }),
+  });
+  // A deck of three, the middle one titled by hand; a slide outside every section; a view of it.
+  const board = boardOf(
+    ...deckBoard().notes.map((note) => (note.id === "b" ? { ...note, text: " Pricing " } : note)),
+    slide("loose", 4_000, 0),
+    { ...written("view", "", "loose"), x: 4_000 + W + 24, y: 0, size: BOARD_SLIDE_CARD_SIZE },
+    written("brief", "Brief"),
+    written("blank", "  "),
+    written("briefView", "", "brief"),
+    { ...slide("pinned", 0, 2_000), pinnedTo: "brief" },
+  );
+  const name = roomArtifactNamer(board);
+  const byId = (id: string) => board.notes.find((note) => note.id === id)!;
+
+  it.each<[string, string, string]>([
+    ["a slide nobody titled by its place in its deck", "a", "Slide 1"],
+    ["a slide someone titled by that title", "b", "Pricing"],
+    ["a later slide by its place, whatever the ones before are called", "c", "Slide 3"],
+    ["a slide outside every section among the others outside", "loose", "Slide 1"],
+    ["a live view of a slide, a slide itself where it sits", "view", "Slide 2"],
+    ["a titled artifact by its title", "brief", "Brief"],
+    ["an artifact nobody titled as untitled", "blank", "Untitled artifact"],
+    ["a live view with no title after what it shows", "briefView", "Brief"],
+    ["a slide in no deck as a slide", "pinned", "Slide"],
+  ])("names %s", (_what, id, said) => {
+    expect(name(byId(id))).toBe(said);
+  });
+
+  it("says the caller's own words for an untitled artifact that is no slide, never for a slide", () => {
+    expect(name(byId("blank"), "an artifact")).toBe("an artifact");
+    expect(name(byId("a"), "an artifact")).toBe("Slide 1");
+  });
+});
 
 describe("roomReplySlides", () => {
   it("takes each html block holding a slide page, in order, with the card its fence names", () => {

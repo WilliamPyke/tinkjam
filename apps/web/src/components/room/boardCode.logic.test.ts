@@ -7,8 +7,10 @@ import {
   type BoardCodeRow,
   boardCodeArtifactShown,
   boardCodeArtifacts,
+  boardCodeDeckMarks,
   boardCodeGroups,
   boardCodeOffer,
+  boardCodeRewritesLine,
   boardCodeShown,
   boardCodeStateLine,
   boardCodeStatus,
@@ -200,5 +202,89 @@ describe("an agent's artifacts in Code", () => {
 
   it("shows none for an agent connected to none", () => {
     expect(boardCodeArtifactShown([], "Breakdown", "Breakdown")).toBeUndefined();
+  });
+
+  const pitch = { sectionId: "pitch", title: " Pitch ", slides: ["s1", "s2", "s3", "s4"] };
+  const deckOf = (noteId: string) =>
+    pitch.slides.includes(noteId)
+      ? pitch
+      : noteId === "lone"
+        ? { sectionId: undefined, title: "Slides", slides: ["lone"] }
+        : undefined;
+  const decked = boardCodeArtifacts({
+    rewritable: [artifact("s3", "2026-12-08T09:00:00.000Z"), breakdown],
+    carried: [artifact("s1", "2026-12-08T11:00:00.000Z"), artifact("lone"), artifact("s3")],
+    deckOf,
+    // As the board names its artifacts: a slide alone in its deck by its place.
+    nameOf: (note) => (note.id === "lone" ? "Slide 1" : note.text.trim()),
+  });
+
+  it("lists the slides of one deck as the deck, once, and a slide alone in its deck as a slide", () => {
+    expect(decked.map((one) => [one.id, one.title, one.rewritable])).toEqual([
+      ["deck:pitch", "Pitch", true],
+      ["Breakdown", "Breakdown", true],
+      ["lone", "Slide 1", false],
+    ]);
+    // Every slide in the deck's order, and those the agent is connected to in that order too.
+    expect(decked[0]?.deck).toEqual({ slides: pitch.slides, connected: ["s1", "s3"] });
+    expect(decked[0]?.changedAt).toBe(Date.parse("2026-12-08T11:00:00.000Z"));
+    expect(decked[2]?.deck).toBeUndefined();
+  });
+
+  it.each<[string, string | undefined, string | null, string]>([
+    ["the deck whose slide its replies rewrite", undefined, "s3", "deck:pitch"],
+    ["the deck picked", "deck:pitch", "Breakdown", "deck:pitch"],
+    ["the deck of a slide picked from its prompt", "s1", "Breakdown", "deck:pitch"],
+    ["another artifact over the deck when picked", "Breakdown", "s3", "Breakdown"],
+  ])("shows %s", (_name, picked, rewrites, shown) => {
+    expect(boardCodeArtifactShown(decked, picked, rewrites)?.id).toBe(shown);
+  });
+
+  it.each<[string | null, string | null]>([
+    ["Breakdown", 'Replies rewrite "Breakdown"'],
+    ["s3", 'Replies rewrite slide 3 of "Pitch"'],
+    // A slide it is not connected to, and nothing at all.
+    ["s2", null],
+    [null, null],
+  ])("says what replies rewrite when it is %s", (rewrites, line) => {
+    expect(boardCodeRewritesLine(decked, rewrites)).toBe(line);
+  });
+
+  it.each<
+    [string, ReadonlyArray<string>, ReadonlyArray<[string, number]>, ReadonlyArray<string>, string]
+  >([
+    [
+      "the slides it is connected to, when only some",
+      ["s2", "s4"],
+      [["s1", 9]],
+      ["s2", "s4"],
+      "s2",
+    ],
+    [
+      "those it changed last, when connected to all",
+      pitch.slides,
+      [
+        ["s4", 5],
+        ["s2", 5],
+        ["s1", 2],
+      ],
+      ["s2", "s4"],
+      "s2",
+    ],
+    ["none when it changed none, opening on the first", pitch.slides, [], [], "s1"],
+    [
+      "none when it changed every slide at once",
+      pitch.slides,
+      pitch.slides.map((id) => [id, 5]),
+      [],
+      "s1",
+    ],
+  ])("rings %s", (_name, connected, changed, marked, open) => {
+    expect(
+      boardCodeDeckMarks(
+        { slides: pitch.slides, connected },
+        changed.map(([id, at]) => ({ id, at })),
+      ),
+    ).toEqual({ marked, open });
   });
 });

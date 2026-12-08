@@ -8,8 +8,10 @@ import {
   type RoomBoardOutlineItem,
 } from "@t3tools/contracts";
 
+import { ROOM_UNTITLED_ARTIFACT, roomArtifactNamer } from "./roomSlides.ts";
+
 const UNNAMED: Readonly<Record<RoomBoardOutlineItem["kind"], string>> = {
-  artifact: "Untitled artifact",
+  artifact: ROOM_UNTITLED_ARTIFACT,
   thread: "Untitled agent",
   section: "Untitled section",
 };
@@ -37,7 +39,8 @@ const kindOf = (note: RoomBoardNote): RoomBoardOutlineItem["kind"] | null =>
 /**
  * A board's artifacts, thread boxes, then sections, each in the order added; notes are left out.
  * `roomThread` titles the room thread's own box, null on a board without one (a cloud board).
- * A live view is named after what it shows. A summary sent over the wire keeps `perKind`'s default.
+ * A live view is named after what it shows, and an untitled slide by its place in its deck. A
+ * summary sent over the wire keeps `perKind`'s default.
  */
 export function boardOutline(
   board: RoomBoard | undefined,
@@ -45,13 +48,13 @@ export function boardOutline(
   perKind: number = ROOM_BOARD_OUTLINE_MAX_PER_KIND,
 ): RoomBoardOutline {
   const notes = board?.notes ?? [];
-  const byId = new Map(notes.map((note) => [note.id, note]));
+  const artifactName = board === undefined ? undefined : roomArtifactNamer(board);
   const of = (kind: RoomBoardOutlineItem["kind"]) =>
     notes
       .filter((note) => kindOf(note) === kind)
       .map((note): RoomBoardOutlineItem => {
-        const source = note.viewOf === undefined ? undefined : byId.get(note.viewOf);
-        return { id: note.id, kind, name: nameOf(note.text || (source?.text ?? ""), kind) };
+        const text = kind === "artifact" ? (artifactName?.(note, "") ?? note.text) : note.text;
+        return { id: note.id, kind, name: nameOf(text, kind) };
       });
   const threads: ReadonlyArray<RoomBoardOutlineItem> = [
     ...(roomThread === null

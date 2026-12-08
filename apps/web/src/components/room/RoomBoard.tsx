@@ -472,7 +472,13 @@ import { useBoardPower } from "./BoardPower";
 import { boardKeyLabel } from "./boardShortcuts";
 import { BoardCode } from "./BoardCode";
 import { useBoardCodeArtifactPicks } from "./BoardCodeArtifact";
-import { type BoardCodeArtifact, boardCodeArtifacts, boardCodeOffer } from "./boardCode.logic";
+import { BoardCodeDeckView } from "./BoardCodeDeck";
+import {
+  type BoardCodeArtifact,
+  boardCodeArtifacts,
+  boardCodeDeckMarks,
+  boardCodeOffer,
+} from "./boardCode.logic";
 import { BoardPlan, BoardViewSwitch, useBoardViewMode } from "./BoardPlan";
 import {
   type BoardPlanSpot,
@@ -605,6 +611,7 @@ import {
   boardSlideCardWidthFor,
   boardSlidesThatFit,
   boardSlideTitle,
+  roomArtifactNamer,
   isBoardSlide,
 } from "./boardSlide.logic";
 import {
@@ -1671,6 +1678,8 @@ export function RoomBoard({
   // The agent picked in the Code view, by its box; none until this person picks one.
   const [codeAgent, setCodeAgent] = useState<string | null>(null);
   const [codeArtifactPicks, pickCodeArtifact] = useBoardCodeArtifactPicks();
+  // The slide the deck in Code's pane shows first, which "Go to it on the board" centres.
+  const codeDeckSlide = useRef<string | null>(null);
   const hasComputer = useHasComputer();
   const running = useRoomRunning();
   const hasProgress = useRoomHasProgress();
@@ -4110,6 +4119,8 @@ export function RoomBoard({
           }),
         };
   const slideDecks = boardDecks(slideBoard);
+  // An artifact's name wherever the board says it: an untitled slide is "Slide 3".
+  const artifactName = roomArtifactNamer(slideBoard, slideDecks);
   const slidePlaces = new Map(
     slideDecks.flatMap((deck) => {
       const shownNumbers = slideDeckNumbers(deck.slides.map((slide) => slideBodyOf(slide) ?? ""));
@@ -7269,11 +7280,11 @@ export function RoomBoard({
           artifact={
             context.artifact === null
               ? null
-              : { id: context.artifact.id, title: context.artifact.text }
+              : { id: context.artifact.id, title: artifactName(context.artifact) }
           }
           artifacts={context.artifacts.map((artifact) => ({
             id: artifact.id,
-            title: artifact.text,
+            title: artifactName(artifact),
             updatedAt: artifact.artifact?.updatedAt,
           }))}
           onPickArtifact={(artifactId) => {
@@ -7806,6 +7817,17 @@ export function RoomBoard({
               carried: context.cards.map((card) =>
                 roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id),
               ),
+              nameOf: artifactName,
+              deckOf: (noteId) => {
+                const deck = slidePlaces.get(noteId)?.deck;
+                return deck === undefined
+                  ? undefined
+                  : {
+                      sectionId: deck.sectionId,
+                      title: deck.title,
+                      slides: deck.slides.map((slide) => slide.id),
+                    };
+              },
             }),
       rewrites: context?.artifact?.id ?? null,
     };
@@ -7817,17 +7839,68 @@ export function RoomBoard({
   /**
    * Shows another of an agent's artifacts in Code. For this person's own agent, one its replies
    * can rewrite becomes the one they rewrite, as "Reply goes into" on its prompt picks it: kept in
-   * this tab, told to no one. For anyone else's agent it changes only what this person sees.
+   * this tab, told to no one. For anyone else's agent it changes only what this person sees. A deck
+   * is no one card a reply goes into, so picking it leaves that as it is.
    */
   const pickCodeArtifactFor = (entry: BoardAgentEntry, artifact: BoardCodeArtifact) => {
     pickCodeArtifact(entry.id, artifact.id);
-    if (artifact.rewritable && ownCodeAgent(entry)) {
+    if (artifact.deck === undefined && artifact.rewritable && ownCodeAgent(entry)) {
       setReplyCards((current) => keepReplyCards({ ...current, [entry.id]: artifact.id }));
     }
   };
+  /**
+   * A deck in the Code view: all its slides, ringed where the agent is connected to some of them or
+   * changed them last. Beside someone else's agent it is only looked at and presented.
+   */
+  const renderCodeDeck = (entry: BoardAgentEntry, deck: NonNullable<BoardCodeArtifact["deck"]>) => {
+    const notes = new Map(shown.notes.map((note) => [note.id, note]));
+    const slides = deck.slides.flatMap((id) => {
+      const note = notes.get(id);
+      const slide = note === undefined ? undefined : slideCardOf(note);
+      return slide === undefined
+        ? []
+        : [{ id, page: slide.page, title: slide.title, writing: slideWriting(id) }];
+    });
+    if (slides.length === 0) return null;
+    // What this agent wrote: its replies' slides, and the cards its last change to the board left.
+    const work = shown.agentTurns?.findLast((turn) => turn.boxId === entry.id);
+    const turnIds = new Set([
+      ...(notes.get(entry.id)?.thread?.turns ?? []).map((turn) => turn.id),
+      ...(shown.agentTurns ?? []).flatMap((turn) => (turn.boxId === entry.id ? [turn.id] : [])),
+    ]);
+    const changed = [
+      ...(work?.cards ?? []).map((card) => ({ id: card.id, at: Date.parse(work?.at ?? "") || 0 })),
+      ...slides.flatMap(({ id }) => {
+        const version = roomArtifactSource(shown, id)?.artifact;
+        return version === undefined || !turnIds.has(version.turnId)
+          ? []
+          : [{ id, at: Date.parse(version.updatedAt) || 0 }];
+      }),
+    ];
+    const marks = boardCodeDeckMarks(deck, changed);
+    const edits = canEdit && onChange !== undefined && ownCodeAgent(entry);
+    return {
+      tools: false,
+      node: (
+        <BoardCodeDeckView
+          slides={slides}
+          marked={marks.marked}
+          mark={deck.connected.length < deck.slides.length ? "Connected" : "Changed last"}
+          open={marks.open}
+          boxName={boxName}
+          onPresent={presentSlides}
+          onEdit={edits ? openSlideEditor : undefined}
+          onView={(slideId) => {
+            codeDeckSlide.current = slideId;
+          }}
+        />
+      ),
+    };
+  };
   /** An artifact in the Code view, as its card shows it. Only looked at beside someone else's agent. */
-  const renderCodeArtifact = (entry: BoardAgentEntry, artifactId: string) => {
-    const note = roomArtifactSource(shown, artifactId);
+  const renderCodeArtifact = (entry: BoardAgentEntry, artifact: BoardCodeArtifact) => {
+    if (artifact.deck !== undefined) return renderCodeDeck(entry, artifact.deck);
+    const note = roomArtifactSource(shown, artifact.id);
     if (note === undefined) return null;
     const edits = canEdit && onChange !== undefined && ownCodeAgent(entry);
     const slide = slideCardOf(note);
@@ -10496,9 +10569,17 @@ export function RoomBoard({
             artifactPicks={codeArtifactPicks}
             onPickArtifact={pickCodeArtifactFor}
             renderArtifact={renderCodeArtifact}
-            onShowArtifactOnBoard={(artifactId) => {
+            onShowArtifactOnBoard={(artifact) => {
               pickView("board");
-              showCards([artifactId]);
+              // A deck: the slide its column shows, else all of it.
+              showCards(
+                artifact.deck === undefined
+                  ? [artifact.id]
+                  : codeDeckSlide.current !== null &&
+                      artifact.deck.slides.includes(codeDeckSlide.current)
+                    ? [codeDeckSlide.current]
+                    : artifact.deck.slides,
+              );
             }}
           />
         ) : null}
@@ -10542,7 +10623,10 @@ export function RoomBoard({
             anchor={{ getBoundingClientRect: () => askAnchor(asking.refs) }}
             count={askCards.cards.length}
             left={askCards.left}
-            artifactTitle={askDeck?.title ?? askCards.artifact?.text.trim() ?? null}
+            artifactTitle={
+              askDeck?.title ??
+              (askCards.artifact == null ? null : artifactName(askCards.artifact, ""))
+            }
             deckSlides={askDeck?.slides.length}
             note={boardAskDeckNote(shown, askDeck)}
             suggestions={boardAskSuggestions(

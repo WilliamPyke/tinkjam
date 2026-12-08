@@ -52,9 +52,13 @@ export const boardCardKindName = (
 
 const CARD_LABEL_LENGTH = 80;
 
-/** A card as a list names it: its first line of text, else its address, else its kind. */
+/**
+ * A card as a list names it: its first line of text, else its address, else its kind. `untitled`
+ * names an artifact that has no text, as the board names it ("Slide 3").
+ */
 export function boardCardLabel(
   note: Pick<RoomBoardNote, "kind" | "section" | "text" | "url" | "image">,
+  untitled?: string,
 ) {
   const line =
     note.text
@@ -64,6 +68,7 @@ export function boardCardLabel(
   const label =
     line ||
     (note.image === undefined ? note.url : "Image") ||
+    (note.kind === "artifact" ? untitled : undefined) ||
     `Untitled ${boardCardKindName(note).toLowerCase()}`;
   return label.length > CARD_LABEL_LENGTH ? `${label.slice(0, CARD_LABEL_LENGTH - 1)}…` : label;
 }
