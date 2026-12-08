@@ -3,6 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { artAgentFor } from "../brand/agentArt";
 import {
+  type AgentStep,
+  agentStepAfter,
+  agentStepSlots,
   agentStepsQueued,
   boardAgentCursorName,
   boardAgentDriver,
@@ -173,6 +176,41 @@ describe("agentStepsQueued", () => {
     const burst = Array.from({ length: 50 }, (_, index) => index);
     expect(agentStepsQueued([], burst, 5)).toEqual([0, 1, 2, 3, 49]);
     expect(agentStepsQueued([0, 1, 2], [3, 4, 5, 6], 5)).toEqual([0, 1, 2, 3, 6]);
+  });
+});
+
+describe("agentStepSlots", () => {
+  it("plays a short run a step apart, and a burst in the same time with the cursor at a few", () => {
+    expect(agentStepSlots(3, 1_000, 900)).toEqual([
+      { at: 1_000, visit: true },
+      { at: 1_900, visit: true },
+      { at: 2_800, visit: true },
+    ]);
+    const burst = agentStepSlots(50, 1_000, 900, 5);
+    const times = burst.map((slot) => slot.at);
+    expect(times).toEqual(times.toSorted((a, b) => a - b));
+    expect(new Set(times).size).toBe(50);
+    expect([times[0], times.at(-1)]).toEqual([1_000, 1_000 + 4 * 900]);
+    expect(burst.flatMap((slot, index) => (slot.visit ? [index] : []))).toEqual([
+      0, 12, 25, 37, 49,
+    ]);
+  });
+});
+
+describe("agentStepAfter", () => {
+  const moved = (x: number): AgentStep => ({
+    boxId: "box-a",
+    kind: "moved",
+    ref: "note:n",
+    from: { x, y: 0 },
+  });
+  const added: AgentStep = { boxId: "box-a", kind: "added", ref: "note:n" };
+  const changed: AgentStep = { boxId: "box-a", kind: "changed", ref: "note:n" };
+  it("shows a card changed twice before it played once: added where it ended, moved from where it began", () => {
+    expect(agentStepAfter(added, moved(40))).toEqual(added);
+    expect(agentStepAfter(moved(0), moved(40))).toEqual(moved(0));
+    expect(agentStepAfter(moved(0), changed)).toEqual(moved(0));
+    expect(agentStepAfter(changed, moved(40))).toEqual(moved(40));
   });
 });
 
