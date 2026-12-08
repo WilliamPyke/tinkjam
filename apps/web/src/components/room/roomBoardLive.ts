@@ -191,6 +191,10 @@ export interface RoomLiveStore {
   readonly hasProgress: () => boolean;
   /** A box's run in flight, or, when none has started, the first queued behind it. */
   readonly box: (boxId: string) => RoomBoxProgress | undefined;
+  /** What a box's run has done so far, as this page saw it, oldest first; its last is what it does now. */
+  readonly steps: (boxId: string) => ReadonlyArray<BoxStep>;
+  /** What a box's agent may do without asking, as its last run here reported. */
+  readonly access: (boxId: string) => RoomBoxProgress["access"];
   /** The prompts queued behind the run a box shows, oldest first. */
   readonly queued: (boxId: string) => ReadonlyArray<RoomBoxProgress>;
   readonly artifact: (artifactId: string) => RoomBoxProgress | undefined;
@@ -250,6 +254,17 @@ function boardRunsShown(
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** One thing a box's run did, as this page saw it: its phase, a tool's few words, and when it began. */
+export interface BoxStep {
+  readonly phase: Exclude<RoomBoxProgress["phase"], "queued">;
+  readonly detail: string | undefined;
+  readonly at: number;
+}
+
+/** The steps of a run a box keeps to show: what it does now and the three before. */
+const BOX_STEPS_KEPT = 4;
+const NO_STEPS: ReadonlyArray<BoxStep> = [];
+
 export function createRoomLiveStore(): RoomLiveStore {
   const listeners = new Set<() => void>();
   const clockListeners = new Set<() => void>();
@@ -260,6 +275,9 @@ export function createRoomLiveStore(): RoomLiveStore {
   let queuedByBox = new Map<string, ReadonlyArray<RoomBoxProgress>>();
   let byArtifact = new Map<string, RoomBoxProgress>();
   let byComment = new Map<string, RoomBoxProgress>();
+  // Each box's run as it went, kept past its end until the box runs again.
+  const stepsByBox = new Map<string, { run: string; steps: ReadonlyArray<BoxStep> }>();
+  const accessByBox = new Map<string, RoomBoxProgress["access"]>();
   let now = Date.now();
   let timer: ReturnType<typeof setInterval> | null = null;
   const dragListeners = new Set<() => void>();
@@ -358,6 +376,20 @@ export function createRoomLiveStore(): RoomLiveStore {
       [...nextByBox].some(([id, entry]) => byBox.get(id) !== entry) ||
       nextQueuedByBox.size !== queuedByBox.size ||
       [...nextQueuedByBox].some(([id, entries]) => queuedByBox.get(id) !== entries);
+    for (const entry of nextByBox.values()) {
+      if (entry.access !== undefined) accessByBox.set(entry.boxId, entry.access);
+      if (entry.phase === "queued") continue;
+      const log = stepsByBox.get(entry.boxId);
+      const steps = log?.run === entry.startedAt ? log.steps : NO_STEPS;
+      const last = steps.at(-1);
+      if (last?.phase === entry.phase && last.detail === entry.detail) continue;
+      stepsByBox.set(entry.boxId, {
+        run: entry.startedAt,
+        steps: [...steps, { phase: entry.phase, detail: entry.detail, at: Date.now() }].slice(
+          -BOX_STEPS_KEPT,
+        ),
+      });
+    }
     boxes = next;
     byBox = nextByBox;
     queuedByBox = nextQueuedByBox;
@@ -389,6 +421,8 @@ export function createRoomLiveStore(): RoomLiveStore {
     running: () => running,
     hasProgress: () => boxes !== undefined,
     box: (boxId) => byBox.get(boxId),
+    steps: (boxId) => stepsByBox.get(boxId)?.steps ?? NO_STEPS,
+    access: (boxId) => accessByBox.get(boxId),
     queued: (boxId) => queuedByBox.get(boxId) ?? NO_QUEUED,
     artifact: (artifactId) => byArtifact.get(artifactId),
     comment: (commentId) => byComment.get(commentId),
@@ -458,6 +492,18 @@ export function useRoomHasProgress(): boolean {
 export function useBoxProgress(boxId: string): RoomBoxProgress | undefined {
   const store = use(RoomLiveContext);
   return useSyncExternalStore(store.subscribe, () => store.box(boxId));
+}
+
+/** What a box's run has done so far; a new array only when it starts something else. */
+export function useBoxSteps(boxId: string): ReadonlyArray<BoxStep> {
+  const store = use(RoomLiveContext);
+  return useSyncExternalStore(store.subscribe, () => store.steps(boxId));
+}
+
+/** What a box's agent may do without asking, once a run of it here has said. */
+export function useBoxAccess(boxId: string): RoomBoxProgress["access"] {
+  const store = use(RoomLiveContext);
+  return useSyncExternalStore(store.subscribe, () => store.access(boxId));
 }
 
 export function useArtifactProgress(artifactId: string): RoomBoxProgress | undefined {

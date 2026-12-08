@@ -538,6 +538,8 @@ import {
 import {
   BoxBoardWork,
   BoxMarkdown,
+  BoxAccessChip,
+  BoxModelLine,
   BoxProgress,
   BoxRequests,
   BoxStateEdge,
@@ -7140,6 +7142,7 @@ export function RoomBoard({
         {tail}
         <BoxProgress
           boxId={box.id}
+          ready={box.id !== ROOM_BOARD_ROOM_BOX}
           fallback={fallback}
           approval={renderBoxApproval?.(box.id)}
           onStop={stopBox?.(box.id)}
@@ -9231,7 +9234,9 @@ export function RoomBoard({
                         box === undefined
                           ? undefined
                           : {
-                              label: `${boardBoxAgentLabel(note, people, note.thread?.turns.at(-1))}${boxOffline(note) ? ` · ${boxOfflineNote(note)}` : ""}`,
+                              whose: boardBoxAgentLabel(note, people, note.thread?.turns.at(-1)),
+                              model: agentEntries.find((entry) => entry.id === note.id)?.model,
+                              offline: boxOfflineNote(note),
                               body: box.body,
                               footer: box.prompt,
                               onOpen: box.onOpen,
@@ -10557,7 +10562,12 @@ function BoardNote({
   /** A thread box's agent, conversation and prompt box, and how a double-click opens it. */
   readonly box:
     | {
-        readonly label: string;
+        /** Whose agent it is: "Sam's agent". */
+        readonly whose: string;
+        /** The model it last ran on, or was given, as this page can name it. */
+        readonly model: string | undefined;
+        /** Why it cannot run now. */
+        readonly offline: string | undefined;
         readonly body: ReactNode;
         readonly footer: ReactNode;
         readonly onOpen: (() => void) | undefined;
@@ -10745,9 +10755,7 @@ function BoardNote({
                     : pullRequest
                       ? "Add a title"
                       : thread
-                        ? canChange
-                          ? "Name this agent box"
-                          : "Untitled agent box"
+                        ? (box?.whose ?? (canChange ? "Name this agent box" : "Untitled agent box"))
                         : "Write a note, or paste a link"
         }
         className={cn(
@@ -10772,7 +10780,10 @@ function BoardNote({
           agentDone === true && "text-paint-ink-muted",
           titled &&
             linked === null &&
-            "shrink-0 cursor-grab pt-2.5 pb-2 font-medium focus:cursor-text",
+            (box === undefined
+              ? "shrink-0 cursor-grab pt-2.5 pb-2 font-medium focus:cursor-text"
+              : // A box with no name of its own is called by whose agent it is.
+                "cursor-grab overflow-hidden p-0 text-ui-sm leading-tight font-semibold whitespace-nowrap placeholder:text-card-foreground focus:cursor-text focus:placeholder:text-placeholder"),
           !titleLine && !task && size !== undefined && "min-h-0 flex-1",
           !canChange && "cursor-default",
         )}
@@ -10945,12 +10956,14 @@ function BoardNote({
                 )
               : cn(
                   "cursor-grab active:cursor-grabbing",
-                  titled
-                    ? BOARD_TITLE_BAR_CLASS
-                    : sheet
-                      ? // A slim row the words start under, so paper keeps its top for them.
-                        "mt-0.5 -mb-1.5 h-5 ps-3 pe-1"
-                      : "h-6 ps-3 pe-3",
+                  box !== undefined
+                    ? "gap-3 px-3 pt-3 pb-2.5"
+                    : titled
+                      ? BOARD_TITLE_BAR_CLASS
+                      : sheet
+                        ? // A slim row the words start under, so paper keeps its top for them.
+                          "mt-0.5 -mb-1.5 h-5 ps-3 pe-1"
+                        : "h-6 ps-3 pe-3",
                 ),
           )}
         >
@@ -10966,7 +10979,8 @@ function BoardNote({
                 color={authorColor}
                 imageUrl={authorPicture}
                 icon={boardAgentIcon([note.thread?.turns.at(-1)?.model])}
-                className="size-6 text-2xs"
+                label={box?.whose}
+                className={box === undefined ? "size-6 text-2xs" : "size-7 text-xs"}
               />
             </span>
           ) : code ? (
@@ -10978,34 +10992,36 @@ function BoardNote({
           ) : null}
           {floating ? null : markChip}
           {/* A window's bar says what it is; its own title is below, and who added it beside. */}
+          {box === undefined ? null : (
+            // Its name, which its person types here, over the model its agent runs on.
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              {field}
+              <BoxModelLine boxId={note.id} model={box.model} note={box.offline} />
+            </div>
+          )}
+          {box === undefined ? null : <BoxAccessChip boxId={note.id} />}
           <span
-            hidden={floating}
+            hidden={floating || box !== undefined}
             className={cn(
               "min-w-0 flex-1 truncate",
-              box !== undefined
-                ? "font-medium"
-                : titled
-                  ? "font-medium text-muted-foreground"
-                  : "text-2xs opacity-60",
+              titled ? "font-medium text-muted-foreground" : "text-2xs opacity-60",
             )}
           >
-            {box !== undefined
-              ? box.label
-              : thread
-                ? "Agent box"
-                : artifact
-                  ? "Artifact"
-                  : code
-                    ? "Code window"
-                    : pullRequest
-                      ? "Pull request"
-                      : linked !== null
-                        ? linked.kind
-                        : note.pinnedTo === undefined
-                          ? paper
-                            ? null
-                            : author
-                          : `${author} on a reply`}
+            {thread
+              ? "Agent box"
+              : artifact
+                ? "Artifact"
+                : code
+                  ? "Code window"
+                  : pullRequest
+                    ? "Pull request"
+                    : linked !== null
+                      ? linked.kind
+                      : note.pinnedTo === undefined
+                        ? paper
+                          ? null
+                          : author
+                        : `${author} on a reply`}
           </span>
           {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
           {box === undefined && titled && linked === null && !thread
@@ -11027,6 +11043,9 @@ function BoardNote({
                   !selected && "pointer-coarse:hidden",
                 ),
               sheet && !task && "gap-0.5 [&_button]:size-5",
+              // Over a box's access chip while they show: its name and model stay in view.
+              box !== undefined &&
+                "absolute end-2.5 top-3 gap-0.5 rounded-md bg-card p-0.5 shadow-board-card ring-1 ring-board-hairline",
               !selected && BOARD_HOVER_CHROME_CLASS,
             )}
           >
@@ -11156,7 +11175,7 @@ function BoardNote({
               </span>
             </div>
           </div>
-        ) : (
+        ) : box !== undefined ? null : (
           field
         )}
         {mention.popup}
@@ -11318,15 +11337,12 @@ function BoardNote({
         {box === undefined ? null : (
           <>
             <BoardScrollTail
-              className={cn("px-3 pb-2", size === undefined ? "max-h-80" : "flex-1")}
+              className={cn("px-3 pb-2.5", size === undefined ? "max-h-80" : "flex-1")}
             >
               {box.body}
             </BoardScrollTail>
             {box.footer === undefined ? null : (
-              <div
-                data-board-controls
-                className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
-              >
+              <div data-board-controls className="shrink-0 px-3 pb-3">
                 {box.footer}
               </div>
             )}
