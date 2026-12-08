@@ -147,7 +147,7 @@ export function BoardGuide({
   };
   const open = !state.collapsed && (!narrow || openedHere);
   // Clear of the toolbar until the board is wide enough for both on one row.
-  const corner = "absolute right-3 bottom-16 z-30 @5xl/board:bottom-3";
+  const corner = "absolute right-3 bottom-16 z-30 @7xl/board:bottom-3";
   return (
     <>
       {/* Always there while the guide is not hidden: a selection docked over the open guide's
@@ -196,7 +196,7 @@ export function BoardGuide({
             className="w-64 flex-col items-stretch gap-2 p-3"
           >
             <div className="flex items-center gap-1">
-              <p className="min-w-0 flex-1 truncate text-sm font-semibold">
+              <p className="min-w-0 flex-1 truncate text-ui-sm font-medium">
                 {complete ? "You're all set" : "Getting started"}
               </p>
               <span className="pe-1 text-xs text-muted-foreground tabular-nums">

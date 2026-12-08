@@ -131,7 +131,6 @@ import {
   useCopyToClipboard,
   writeTextToClipboard,
 } from "~/hooks/useCopyToClipboard";
-import { useClientSettings } from "~/hooks/useSettings";
 import { holdChunkReload } from "~/lib/chunkReloadGuard";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -848,17 +847,8 @@ function withFlag(flag: { current: boolean }, run: () => void) {
   }
 }
 
-/** Whether the person keeps the board's tools along the bottom, whatever the board's width. */
-const useToolsAlongBottom = () =>
-  useClientSettings((settings) => settings.boardToolsPlacement === "bottom");
-
-// In a row a finger's extra width would cover the next tool; in a column, its extra height.
+// In a row a finger's extra width would cover the next tool.
 const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
-const BOARD_TOUCH_COLUMN = "[&_button]:pointer-coarse:after:min-h-auto";
-const BOARD_TOUCH_COLUMN_OR_ROW = cn(
-  `@xl/board:${BOARD_TOUCH_COLUMN}`,
-  `@max-xl/board:${BOARD_TOUCH_ROW}`,
-);
 
 /** The key that picks a tool, in its corner. A touch screen has no keys, so it shows none. */
 const ToolKey = ({ children }: { readonly children: string }) => (
@@ -870,7 +860,7 @@ const ToolKey = ({ children }: { readonly children: string }) => (
   </kbd>
 );
 
-/** A tool on the board's rail: an icon, named on hover and to screen readers. */
+/** A tool on the board's bar: an icon, named on hover and to screen readers. */
 function BoardTool({
   label,
   hint,
@@ -904,7 +894,7 @@ function BoardTool({
         {children}
         {shortcut === undefined ? null : <ToolKey>{shortcut}</ToolKey>}
       </TooltipTrigger>
-      <TooltipPopup side={useToolsAlongBottom() ? "top" : "right"}>{hint ?? label}</TooltipPopup>
+      <TooltipPopup side="top">{hint ?? label}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -921,14 +911,11 @@ function BoardToolHint({
   ...props
 }: ComponentProps<"p"> & { readonly onCancel: () => void }) {
   const touch = touchFirst();
-  const alongBottom = useToolsAlongBottom();
   return (
     <p
       {...props}
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-28 z-30 flex justify-center px-4",
-        !alongBottom && "@xl/board:bottom-5",
-      )}
+      // Above the tool bar, and above the zoom corner where a narrower board lifts it over the bar.
+      className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center px-4 @max-4xl/board:bottom-28"
     >
       <span className="flex items-center gap-1 rounded-lg border border-board-hairline bg-card py-1 ps-3 pe-1 text-center text-xs text-muted-foreground shadow-board">
         <span className="py-0.5 pe-2">
@@ -947,16 +934,9 @@ function BoardToolHint({
   );
 }
 
-// Across the rail, or upright in the narrow board's bottom bar. A phone's bar has no room for
-// them: without, its last tool stays inside it.
+// A phone's bar has no room for them: without, its last tool stays inside it.
 const BoardToolDivider = () => (
-  <span
-    aria-hidden
-    className={cn(
-      "my-1 h-px w-5.5 shrink-0 bg-board-hairline @max-xl/board:mx-1 @max-xl/board:my-0 @max-xl/board:h-5 @max-xl/board:w-px @max-md/board:hidden",
-      useToolsAlongBottom() && "mx-1 my-0 h-5 w-px",
-    )}
-  />
+  <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-board-hairline @max-md/board:hidden" />
 );
 
 /** A toolbar button's words, read out but not shown while the board is too narrow for them. */
@@ -7354,7 +7334,6 @@ export function RoomBoard({
   // The Plan is the same tasks as the board's: a team's relay may not keep their status yet.
   const plannable = cards === undefined && room !== null;
   const planShown = plannable && pickedView !== "board";
-  const toolsAlongBottom = useToolsAlongBottom();
   // A selection belongs to the view it was made in: switching views lets go of it.
   const switchView = (next: BoardViewMode) => {
     setSelection(NO_SELECTION);
@@ -7671,7 +7650,7 @@ export function RoomBoard({
                 <ToolLabel>{backLabel}</ToolLabel>
               </Button>
               <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
-              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-sm font-semibold text-foreground">
+              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -7817,23 +7796,19 @@ export function RoomBoard({
             data-board-chrome="rail"
             inert={planShown}
             className={cn(
-              // A rail down the board's left, centred between the header and the zoom corner. A
-              // narrow board lays it along the bottom instead, as a phone's thumb expects.
-              "pointer-events-none absolute top-[3.875rem] bottom-[8.75rem] left-3.5 z-30 flex items-center",
-              "@max-xl/board:inset-x-3 @max-xl/board:top-auto @max-xl/board:bottom-3 @max-xl/board:justify-center",
-              toolsAlongBottom && "inset-x-3 top-auto bottom-3 justify-center",
+              // A bar floating at the bottom centre of the board. From 56rem up it shares its row
+              // with the zoom corner: the first column keeps that corner's width free, so the bar
+              // sits at the centre where there is room and just right of the corner where not.
+              "pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center",
+              "@4xl/board:grid @4xl/board:grid-cols-[minmax(16rem,1fr)_auto_1fr] pointer-coarse:@4xl/board:grid-cols-[minmax(19.5rem,1fr)_auto_1fr]",
               planShown && "invisible",
             )}
           >
             {/* Tighter on the narrowest phones, so the last tool stays inside it. */}
             <BoardFloat
               className={cn(
-                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto rounded-xl p-1 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
-                toolsAlongBottom || linkDraft !== null
-                  ? BOARD_TOUCH_ROW
-                  : BOARD_TOUCH_COLUMN_OR_ROW,
-                linkDraft === null && "flex-col",
-                toolsAlongBottom && "flex-row overflow-x-auto overflow-y-visible",
+                "pointer-events-auto max-w-full min-w-0 flex-row gap-0.5 overflow-x-auto overflow-y-visible rounded-xl p-1 @max-sm/board:gap-0 @max-sm/board:px-0.5 @4xl/board:col-start-2",
+                BOARD_TOUCH_ROW,
               )}
             >
               {linkDraft === null ? (
@@ -7930,7 +7905,7 @@ export function RoomBoard({
                             <BotIcon />
                             <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
                           </TooltipTrigger>
-                          <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
+                          <TooltipPopup side="top">
                             Agent box: write to your agent here, and everyone sees its replies
                           </TooltipPopup>
                         </Tooltip>
@@ -7986,7 +7961,7 @@ export function RoomBoard({
                             <PresentationIcon />
                             <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
                           </TooltipTrigger>
-                          <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
+                          <TooltipPopup side="top">
                             Slides: a deck of slides in a section, to edit together and present
                           </TooltipPopup>
                         </Tooltip>
@@ -8191,7 +8166,7 @@ export function RoomBoard({
               )}
               <BoardToolDivider />
               <BoardHistoryButtons
-                side={toolsAlongBottom ? "top" : "right"}
+                side="top"
                 canUndo={
                   canEdit &&
                   (history.undo.length > 0 ||
@@ -8208,11 +8183,10 @@ export function RoomBoard({
           data-board-corner
           inert={planShown}
           className={cn(
-            // Below the rail; above the bottom bar of a narrow board, and in its corner when the
-            // board has no tools to lay along the bottom.
+            // In the corner beside the tool bar where the board is wide enough for both on one
+            // row; above the bar on a narrower board. A board with no tools keeps it in the corner.
             "absolute bottom-3.5 left-3.5 z-30 flex flex-col items-start gap-2",
-            !viewOnly && "@max-xl/board:bottom-16 @max-xl/board:left-3",
-            !viewOnly && toolsAlongBottom && "bottom-16",
+            !viewOnly && "@max-4xl/board:bottom-16 @max-xl/board:left-3",
             planShown && "invisible",
           )}
         >
@@ -8225,8 +8199,8 @@ export function RoomBoard({
               onDismiss={catchUp.dismiss}
             />
           )}
-          {/* A narrow board stacks the minimap above the zoom bar, so the bar stays on screen. */}
-          <div className="flex items-end gap-2.5 @max-xl/board:flex-col @max-xl/board:items-start">
+          {/* The minimap sits above the zoom bar, so neither reaches under the tool bar. */}
+          <div className="flex flex-col items-start gap-2.5">
             {minimapShown ? (
               // A selection docked above the toolbar would sit under it.
               <div className="group-data-[selection-docked]/room:hidden">
@@ -8343,7 +8317,9 @@ export function RoomBoard({
           // focusing a card at the edge cannot scroll the board out from under the pointer.
           tabIndex={0}
           className={cn(
-            "relative min-h-0 flex-1 touch-none overflow-clip bg-board-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            // Ringed only for a keyboard: a click focuses the board from script, which the browser
+            // counts as :focus-visible whenever a text field had the focus before.
+            "relative min-h-0 flex-1 touch-none overflow-clip bg-board-canvas outline-none data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
             // Select mode's drag draws the box; the grab cursor is only for boards one cannot edit,
             // where a drag still pans, and while the hand tool or Space overrides it inline.
             canEdit ? "cursor-default" : "cursor-grab active:cursor-grabbing",
@@ -8733,7 +8709,10 @@ export function RoomBoard({
             const target = event.target;
             const keyDriven = performance.now() - keyFocusAt.current < 150;
             const keyboard =
-              keyDriven || (!textLikeFocus(target) && target.matches(":focus-visible"));
+              keyDriven ||
+              (target !== event.currentTarget &&
+                !textLikeFocus(target) &&
+                target.matches(":focus-visible"));
             keyboardFocused.current?.removeAttribute("data-board-keyboard-focus");
             keyboardFocused.current = null;
             if (keyboard) {
@@ -10321,11 +10300,11 @@ function TypingMark({
       data-board-typing
     >
       {dots.map((one) => (
-        <span
+        <PencilIcon
           key={one.key}
           aria-hidden
-          className="size-1.5 shrink-0 rounded-full"
-          style={{ backgroundColor: one.color }}
+          className="size-3 shrink-0"
+          style={{ color: one.color }}
         />
       ))}
       <span className="truncate">{label}</span>
@@ -10862,7 +10841,7 @@ function BoardNote({
             className={cn(
               "min-w-0 flex-1 truncate",
               box !== undefined
-                ? "font-semibold"
+                ? "font-medium"
                 : titled
                   ? "font-medium text-muted-foreground"
                   : "text-2xs opacity-60",
@@ -11030,7 +11009,7 @@ function BoardNote({
               // Finished with, so it reads quieter; its words stay as they were written.
               agentDone === true && "text-paint-ink-muted",
               titleLine
-                ? "shrink-0 pt-2.5 pb-2 font-semibold"
+                ? "shrink-0 pt-2.5 pb-2 font-medium"
                 : size !== undefined && "min-h-0 flex-1",
               !canChange && "cursor-default",
               paper && "cursor-default focus:cursor-text",
@@ -11542,7 +11521,7 @@ function BoardCard({
       <header className={cn("cursor-grab active:cursor-grabbing", BOARD_TITLE_BAR_CLASS)}>
         {/* Whose card it is, as a bar of their colour along the title. */}
         {color === undefined ? null : <PersonDot color={color} className="h-3.5 w-0.5" />}
-        <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium">{title}</h2>
         {action}
         <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
       </header>

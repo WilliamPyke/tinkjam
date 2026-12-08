@@ -1481,7 +1481,7 @@ describe("RoomBoard keys and pointer", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.dblClick(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 300, y: 600 },
+      position: { x: 300, y: 450 },
     });
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     const [added] = puts(onChange);
@@ -1524,7 +1524,7 @@ describe("RoomBoard keys and pointer", () => {
     const field = () => screen.getByRole("textbox", { name: "Note", exact: true }).last();
 
     // A note just added, never written in, goes on Escape.
-    await userEvent.dblClick(surface, { position: { x: 700, y: 600 } });
+    await userEvent.dblClick(surface, { position: { x: 700, y: 450 } });
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     const added = puts(onChange)[0]!.noteId;
     await expect.element(field()).toHaveFocus();
@@ -1533,7 +1533,7 @@ describe("RoomBoard keys and pointer", () => {
     await vi.waitFor(() => expect(drawn(added)).toBeNull());
 
     // Its text left any other way, it stays.
-    await userEvent.dblClick(surface, { position: { x: 700, y: 600 } });
+    await userEvent.dblClick(surface, { position: { x: 700, y: 450 } });
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(2));
     const kept = puts(onChange)[1]!.noteId;
     await expect.element(field()).toHaveFocus();
@@ -1546,7 +1546,7 @@ describe("RoomBoard keys and pointer", () => {
     expect(removes()).toEqual([added]);
 
     // Written in, then emptied, Escape still leaves it.
-    await userEvent.dblClick(surface, { position: { x: 500, y: 600 } });
+    await userEvent.dblClick(surface, { position: { x: 500, y: 450 } });
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(3));
     const emptied = puts(onChange)[2]!.noteId;
     await expect.element(field()).toHaveFocus();
@@ -1698,14 +1698,14 @@ describe("RoomBoard keys and pointer", () => {
 
       // N adds a note under the pointer at once.
       const pointed = surface.getBoundingClientRect();
-      await userEvent.click(surface, { position: { x: 150, y: 500 } });
+      await userEvent.click(surface, { position: { x: 300, y: 450 } });
       await userEvent.keyboard("n");
       await vi.waitFor(() =>
         expect(puts(onChange).find((change) => change.noteId !== placed)).toBeDefined(),
       );
       expectUnder(drawnAt(puts(onChange).find((change) => change.noteId !== placed)!.noteId), {
-        x: pointed.left + 150,
-        y: pointed.top + 500,
+        x: pointed.left + 300,
+        y: pointed.top + 450,
       });
 
       // The Task tool's task lands under the click as well, with the caret in it.
@@ -3343,18 +3343,17 @@ describe("RoomBoard link cards", () => {
     expect(drawn.right).toBeLessThanOrEqual(area.right);
     expect(drawn.top).toBeGreaterThanOrEqual(area.top);
     expect(drawn.bottom).toBeLessThanOrEqual(area.bottom);
-    const rail = [...document.querySelectorAll<HTMLElement>('[data-board-chrome="rail"]')].find(
-      (element) => element.offsetHeight > element.offsetWidth,
-    );
-    const left = rail?.getBoundingClientRect().right ?? area.left;
+    // The tool bar and the zoom corner both float over the bottom of the board.
     const bottom = Math.min(
       area.bottom,
-      ...[...document.querySelectorAll<HTMLElement>('[data-board-chrome="bottom"]')].map(
-        (element) => element.getBoundingClientRect().top,
-      ),
+      ...[
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-board-chrome="bottom"], [data-board-chrome="rail"]',
+        ),
+      ].map((element) => element.getBoundingClientRect().top),
     );
     const centre = middleOf(card);
-    expect(Math.abs(centre.x - (left + area.right) / 2)).toBeLessThan(2);
+    expect(Math.abs(centre.x - (area.left + area.right) / 2)).toBeLessThan(2);
     expect(Math.abs(centre.y - (area.top + bottom) / 2)).toBeLessThan(2);
   });
 
@@ -3490,7 +3489,7 @@ describe("RoomBoard writing together", () => {
     await expect.element(field).toHaveFocus();
     await userEvent.keyboard(" after-move");
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 700, y: 600 },
+      position: { x: 700, y: 450 },
     });
     await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: "Gamma T-start after-move" }));
     expect(card()?.style.left).toBe("130px");
@@ -3590,7 +3589,7 @@ describe("RoomBoard writing together", () => {
     // Left, the note shows what the board says, and their words wait under it.
     await screen.rerender(board("A1A2", "A1A2"));
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 700, y: 600 },
+      position: { x: 700, y: 450 },
     });
     await expect.element(field).toHaveValue("A1A2");
     await expect.element(alert.getByText("You wrote: C1C2C3")).toBeVisible();
