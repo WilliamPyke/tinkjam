@@ -1,14 +1,15 @@
 import { ClerkFailed, ClerkLoading, SignIn } from "@clerk/react";
 import { useNavigate } from "@tanstack/react-router";
-import { XIcon } from "lucide-react";
+import { EyeIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { cloudBoardsOrigin } from "~/guest/cloudBoardsHost";
 import { PRIVACY_POLICY_URL } from "~/legalLinks";
+import { sampleBoardHref } from "~/sampleBoard";
 
 import { BrandArtPanel } from "../brand/BrandArtPanel";
 import { SignInArtCards } from "../brand/SignInArtCards";
-import { Copyright, SplitScreen, splitLinkClassName } from "../brand/SplitScreen";
+import { SplitScreen, splitLinkClassName } from "../brand/SplitScreen";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { signInScreenAppearance } from "./clerkAppearance";
@@ -26,6 +27,7 @@ export function SignInPage() {
   const [request] = useState(readSignInPageRequest);
   const clerkMounted = useClerkMounted();
   const navigate = useNavigate();
+  const sample = sampleBoardHref();
   const leave = (href: string) => {
     clearSignInPageRequestOnLeave(window.location.pathname, href, window.location.origin);
     void navigate({ href, replace: true });
@@ -39,7 +41,14 @@ export function SignInPage() {
       }
       footer={
         <>
-          <Copyright />
+          <a
+            href="https://tinkjam.com"
+            target="_blank"
+            rel="noreferrer"
+            className="pointer-coarse:-my-3 pointer-coarse:py-3 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            tinkjam.com
+          </a>
           <a
             href={PRIVACY_POLICY_URL}
             target="_blank"
@@ -65,12 +74,19 @@ export function SignInPage() {
           </button>
         </p>
       ) : (
-        <p className="mt-8 border-t border-border pt-5 text-ui-sm text-muted-foreground">
-          Just want to try it?{" "}
-          <button type="button" className={splitLinkClassName} onClick={() => leave("/")}>
-            Start a board without an account
-          </button>
-        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-5 text-ui-sm text-body">
+          <EyeIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
+          <span className="me-auto">Not ready to sign in?</span>
+          {sample === null ? (
+            <Button size="ui-sm" variant="outline" onClick={() => leave("/")}>
+              Start a board without an account
+            </Button>
+          ) : (
+            <Button size="ui-sm" variant="outline" render={<a href={sample} />}>
+              Look around a sample board
+            </Button>
+          )}
+        </div>
       )}
     </SplitScreen>
   );
