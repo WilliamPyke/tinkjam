@@ -1006,6 +1006,12 @@ export const RoomBoardNote = Schema.Struct({
   ),
   /** The owner's thread box whose agent added it. Only the owner's server sets it. */
   agent: Schema.optional(RoomBoardAgentMark),
+  /**
+   * The one person who wrote every word of its text by hand: a guest, or the owner when it names
+   * none. Set when a person adds the card; gone for good once anyone else, or any agent, changes
+   * its text. Absent says nothing about who wrote it, so readers that need to know leave it out.
+   */
+  soleWriter: Schema.optional(Schema.Struct({ guestId: Schema.optional(GuestId) })),
 });
 export type RoomBoardNote = typeof RoomBoardNote.Type;
 

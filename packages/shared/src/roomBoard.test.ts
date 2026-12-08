@@ -718,6 +718,7 @@ describe("applyRoomBoardChange", () => {
       section: true,
       color: "green",
       changed: { at, guestId: sam },
+      soleWriter: { guestId: sam },
     });
     expect(applied(framed, put("s", { text: "Plan" })).notes[0]?.section).toBe(true);
     expect(applied(EMPTY_ROOM_BOARD, put("n", { text: "Hi" })).notes[0]?.section).toBeUndefined();
@@ -1016,6 +1017,7 @@ describe("applyRoomBoardChange", () => {
         kind: "comment",
         createdAt: at,
         changed: { at, guestId: sam },
+        soleWriter: { guestId: sam },
       },
     );
 

@@ -357,8 +357,22 @@ function putNote(
     framed: _framed,
     mentions: _mentions,
     anchor: _anchor,
+    soleWriter: _soleWriter,
     ...rest
   } = base;
+  // Kept only while every word is the same person's: someone else's edit ends it for good.
+  const soleWriter =
+    existing === undefined
+      ? // Only cards that hold a person's own words: a note, a task, a section, a comment.
+        kind !== undefined && kind !== "task" && kind !== "comment"
+        ? undefined
+        : author === null
+          ? {}
+          : { guestId: author }
+      : change.text === existing.text ||
+          (existing.soleWriter !== undefined && (existing.soleWriter.guestId ?? null) === author)
+        ? existing.soleWriter
+        : undefined;
   // Unticked, a done task goes back to to do; ticked or not, an older client's edit keeps it.
   const status =
     change.status ??
@@ -396,6 +410,7 @@ function putNote(
     ...(framed ? { framed: true } : {}),
     ...(mentions.length === 0 ? {} : { mentions }),
     ...(anchor === undefined ? {} : { anchor }),
+    ...(soleWriter === undefined ? {} : { soleWriter }),
   };
   // Moving or resizing a card is not changing it, for whoever catches up on the board later.
   return Result.succeed(
@@ -599,6 +614,14 @@ const isInState = (note: RoomBoardNote, state: RoomBoardAgentCardState) =>
   note.assignee?.guestId === state.assignee?.guestId &&
   sameSize(note.size, state.size);
 
+/** A card whose text an agent wrote or changed: no one person wrote all of it by hand. */
+function withoutSoleWriter<Note extends Pick<RoomBoardNote, "soleWriter">>(
+  note: Note,
+): Omit<Note, "soleWriter"> {
+  const { soleWriter: _soleWriter, ...rest } = note;
+  return rest;
+}
+
 /**
  * The board after a change a thread box's agent made as `author` (null for the owner, or the guest
  * whose own machine runs it): a note it added marked as its own, and its turn's record of what it
@@ -618,11 +641,17 @@ export function roomBoardWithAgentChange(
   const board =
     change.type === "artifact.write"
       ? roomBoardWithAgentVersion(before, after, change.noteId, agent, author)
-      : change.type === "note.put" && previous === undefined
+      : change.type === "note.put"
         ? {
             ...after,
             notes: after.notes.map((note) =>
-              note.id === change.noteId ? { ...note, agent } : note,
+              note.id !== change.noteId
+                ? note
+                : previous === undefined
+                  ? { ...withoutSoleWriter(note), agent }
+                  : note.text === previous.text
+                    ? note
+                    : withoutSoleWriter(note),
             ),
           }
         : after;
@@ -882,8 +911,10 @@ function noteInState(
     due: _due,
     priority: _priority,
     assignee: _assignee,
-    ...rest
+    ...kept
   } = note;
+  // Text put back is not text its person typed again.
+  const rest = note.text === state.text ? kept : withoutSoleWriter(kept);
   const edited =
     note.text !== state.text ||
     (note.done === true) !== (state.done === true) ||
