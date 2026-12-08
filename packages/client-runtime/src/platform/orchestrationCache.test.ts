@@ -74,7 +74,7 @@ describe("orchestration cache envelopes", () => {
     expect(decoded.visibleTurnItems.find((entry) => entry.item.id === item.id)?.item).toEqual(item);
   });
 
-  it("rejects thread snapshots saved before human history was bounded, but not shells", () => {
+  it("rejects thread snapshots saved before human history was bounded, and shells before roomLinked", () => {
     const currentThread = encodeStoredThreadSnapshotJson({
       schemaVersion: ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
       environmentId,
@@ -93,7 +93,9 @@ describe("orchestration cache envelopes", () => {
       environmentId,
       snapshot: v2ShellSnapshot,
     });
-    expect(decodeStoredShellSnapshotSync(shell).schemaVersion).toBe(3);
+    expect(decodeStoredShellSnapshotSync(shell).schemaVersion).toBe(4);
+    // Saved before thread lists said which threads are on a board: refetched, not resumed.
+    expect(() => decodeStoredShellSnapshotSync({ ...shell, schemaVersion: 3 })).toThrow();
   });
 
   it.effect("discards V1-versioned cache envelopes after a decode failure", () =>
