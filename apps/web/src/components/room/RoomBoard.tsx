@@ -6670,7 +6670,14 @@ export function RoomBoard({
   };
   // A section made from a meeting in the viewer's own Scribe, as this browser remembers it.
   const sectionMeetingActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
-    if (note.section !== true || onPromptBox === undefined || meetings?.canAsk !== true) return [];
+    if (
+      note.section !== true ||
+      boardMeetings.open === undefined ||
+      onPromptBox === undefined ||
+      meetings?.canAsk !== true
+    ) {
+      return [];
+    }
     const meeting = boardSectionMeeting(viewKey ?? shareId ?? title, note.id);
     return meeting === null
       ? []
@@ -7298,7 +7305,7 @@ export function RoomBoard({
           label={box.title === "" ? "Prompt this agent box" : `Prompt ${box.title}`}
           placeholder={box.guestId === undefined ? "Ask your agent" : guestBoxPlaceholder}
           model={renderBoxModel?.(box.id)}
-          meetings={boxMeetings[box.id]}
+          meetings={boardMeetings.open === undefined ? undefined : boxMeetings[box.id]}
           onRemoveMeeting={(meetingId) =>
             setBoxMeetings((current) => ({
               ...current,

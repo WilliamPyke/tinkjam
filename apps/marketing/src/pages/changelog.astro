@@ -1,21 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
-const dec9 = [
-  {
-    title: "Your meetings from Scribe, on a board",
-    text: "With Tinkjam Sync running on the computer where Scribe runs, a board lists your recent meetings from Scribe: open the command menu and choose Meetings, or right-click the board and choose Add from a meeting. Pick one and its decisions, tasks and shout-outs go down as one section, as when you drop its note. A meeting Scribe has not enhanced yet says so. Needs the newest Tinkjam Sync on that computer.",
-  },
-  {
-    title: "A board offers the call you just finished",
-    text: "When a call you recorded in Scribe ends while a board is open, and Scribe has enhanced it, the board asks once whether to put its decisions and tasks there. Nothing is added unless you press Add.",
-  },
-  {
-    title: "Ask your agent about a meeting",
-    text: "Ask your own agent about a meeting: choose Ask your agent in the list of meetings, or Ask your agent about this meeting in the menu of a section that came from one. The meeting shows as a chip on your agent's next prompt, and you can remove it before you send. When you press Send, your agent gets the meeting's note from Scribe on your computer and can read the transcript there. The transcript is never put on the board, and no one else's agent gets the meeting. The agent has to be on the computer where Scribe runs.",
-  },
-];
-
 const dec8 = [
   {
     title: "Drop a Scribe meeting note on a board",
@@ -761,18 +746,6 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
-
-      <h2>9 December</h2>
-      <ul class="changelog__list">
-        {
-          dec9.map((entry) => (
-            <li>
-              <b>{entry.title}</b>
-              <span>{entry.text}</span>
-            </li>
-          ))
-        }
-      </ul>
 
       <h2>8 December</h2>
       <ul class="changelog__list">

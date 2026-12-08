@@ -7,6 +7,7 @@ import { MicIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
+import { useEnvironment } from "~/state/environments";
 import { scribeEnvironment } from "~/state/scribe";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -134,7 +135,10 @@ export function useBoardMeetings(input: {
   /** Attaches a meeting to the next prompt of one of the viewer's own agent boxes. */
   readonly onAsk: ((meeting: BoardPromptMeeting) => void) | undefined;
 }): {
-  /** Opens the picker; absent where the board has no meetings to offer. */
+  /**
+   * Opens the picker; absent where the board has no meetings to offer, including while the
+   * person's computer runs a Tinkjam Sync that cannot read Scribe.
+   */
   readonly open: (() => void) | undefined;
   readonly dialog: ReactNode;
   readonly notice: ReactNode;
@@ -147,13 +151,12 @@ export function useBoardMeetings(input: {
   const [adding, setAdding] = useState<string | null>(null);
   const [offer, setOffer] = useState<BoardPromptMeeting | null>(null);
   const belowWaiting = useWaitingBarAgents().length > 0;
-  if (source === undefined) return { open: undefined, dialog: null, notice: null };
+  const readsScribe =
+    useEnvironment(computerId)?.serverConfig?.environment.capabilities.scribeMeetings === true;
+  if (source === undefined || !readsScribe) return { open: undefined, dialog: null, notice: null };
 
   const open = () => {
-    if (computerId === null) {
-      setListing({ status: "ready", result: { found: false, meetings: [] } });
-      return;
-    }
+    if (computerId === null) return;
     setListing({ status: "loading" });
     void listMeetings({ environmentId: computerId, input: {} }).then((result) =>
       setListing((current) =>
