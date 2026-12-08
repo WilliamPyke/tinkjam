@@ -33,6 +33,7 @@ import {
   boardCodeArtifactName,
   boardCodeArtifactShown,
   boardCodeGroups,
+  boardCodeRewritesLine,
   boardCodeShown,
   boardCodeStateLine,
   boardCodeStatus,
@@ -213,13 +214,16 @@ export function BoardCode({
   /** The artifact this person picked to see beside each agent, by its box. */
   readonly artifactPicks: Readonly<Record<string, string>>;
   readonly onPickArtifact: (entry: BoardAgentEntry, artifact: BoardCodeArtifact) => void;
-  /** An artifact as its card shows it, and whether it has actions of its own over it. */
+  /**
+   * An artifact as its card shows it, a deck as all its slides, and whether it has actions of its
+   * own floating over it.
+   */
   readonly renderArtifact: (
     entry: BoardAgentEntry,
-    artifactId: string,
+    artifact: BoardCodeArtifact,
   ) => { readonly node: ReactNode; readonly tools: boolean } | null;
-  /** Switches to the board and centres the artifact's card. */
-  readonly onShowArtifactOnBoard: (artifactId: string) => void;
+  /** Switches to the board and centres the artifact's card, or the deck's slide in view. */
+  readonly onShowArtifactOnBoard: (artifact: BoardCodeArtifact) => void;
 }) {
   const runOf = useAgentRuns(entries);
   const listFirst = useMediaQuery("max-sm");
@@ -279,8 +283,7 @@ export function BoardCode({
     artifact === undefined ||
     !(artifactFull || (!listFirst && !artifactHidden))
       ? null
-      : renderArtifact(shown.entry, artifact.id);
-  const rewrites = connected?.artifacts.find((one) => one.id === connected.rewrites);
+      : renderArtifact(shown.entry, artifact);
 
   if (entries.length === 0) {
     return (
@@ -443,13 +446,13 @@ export function BoardCode({
                   shown={artifact}
                   onPick={(next) => onPickArtifact(shown.entry, next)}
                   line={
-                    shown.own && rewrites !== undefined
-                      ? `Replies rewrite "${boardCodeArtifactName(rewrites)}"`
+                    shown.own
+                      ? boardCodeRewritesLine(connected.artifacts, connected.rewrites)
                       : null
                   }
                   tools={drawn.tools}
                   full={artifactFull}
-                  onShowOnBoard={() => onShowArtifactOnBoard(artifact.id)}
+                  onShowOnBoard={() => onShowArtifactOnBoard(artifact)}
                   onHide={() => {
                     setArtifactHidden(true);
                     setArtifactOpenFor(null);

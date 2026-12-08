@@ -147,35 +147,72 @@ export function boardCodeOffer(input: {
   return input.canAdd ? "add" : null;
 }
 
+/** A deck as the Code view's pane shows it: every slide, and those the agent is connected to. */
+export interface BoardCodeDeck {
+  /** Every slide in the deck, in its order. */
+  readonly slides: ReadonlyArray<string>;
+  /** Those the agent has a line to or that go with its prompts, in the deck's order. */
+  readonly connected: ReadonlyArray<string>;
+}
+
 /** An artifact an agent is connected to, as the Code view's pane offers it. */
 export interface BoardCodeArtifact {
   readonly id: string;
-  /** Its title; "" for an untitled one. */
+  /** Its title; "" for an untitled one. A deck's is its section's name. */
   readonly title: string;
   /** When its current version was written, in ms; 0 while it is empty. */
   readonly changedAt: number;
   /** The agent has a line to it, so a reply of its can rewrite it. */
   readonly rewritable: boolean;
+  /** Set when it stands for a deck of several slides, which the pane shows together. */
+  readonly deck?: BoardCodeDeck;
 }
+
+/** The deck a slide is in, as the board reads it. */
+export interface BoardCodeDeckOf {
+  /** The section that holds it; absent for the slides outside every section. */
+  readonly sectionId: string | undefined;
+  readonly title: string;
+  readonly slides: ReadonlyArray<string>;
+}
+
+/** A deck's id among an agent's artifacts: no card's id, since one deck stands for many cards. */
+const boardCodeDeckId = (sectionId: string | undefined): string => `deck:${sectionId ?? ""}`;
 
 /**
  * The artifacts an agent box is connected to: those it has a line to, which its replies can
  * rewrite, then those that go with its prompts. Each once, as the artifact a live view shows.
+ * Slides of one deck are one entry, the deck, where its first slide would be; a slide alone in its
+ * deck stays a slide.
  */
 export function boardCodeArtifacts(input: {
   /** The artifacts the box has a line to, in the order the lines were drawn. */
   readonly rewritable: ReadonlyArray<RoomBoardNote>;
   /** The cards that go with the box's prompts, each as the artifact it is or shows, if any. */
   readonly carried: ReadonlyArray<RoomBoardNote | undefined>;
+  /** The deck a card is a slide of; undefined for a card that is no slide. */
+  readonly deckOf?: (noteId: string) => BoardCodeDeckOf | undefined;
 }): ReadonlyArray<BoardCodeArtifact> {
   const found = new Map<string, BoardCodeArtifact>();
+  const seen = new Set<string>();
   const add = (note: RoomBoardNote | undefined, rewritable: boolean) => {
-    if (note === undefined || note.kind !== "artifact" || found.has(note.id)) return;
-    found.set(note.id, {
-      id: note.id,
-      title: note.text.trim(),
-      changedAt: note.artifact === undefined ? 0 : Date.parse(note.artifact.updatedAt) || 0,
-      rewritable,
+    if (note === undefined || note.kind !== "artifact" || seen.has(note.id)) return;
+    seen.add(note.id);
+    const changedAt = note.artifact === undefined ? 0 : Date.parse(note.artifact.updatedAt) || 0;
+    const deck = input.deckOf?.(note.id);
+    if (deck === undefined || deck.slides.length < 2) {
+      found.set(note.id, { id: note.id, title: note.text.trim(), changedAt, rewritable });
+      return;
+    }
+    const id = boardCodeDeckId(deck.sectionId);
+    const before = found.get(id);
+    const connected = new Set([...(before?.deck?.connected ?? []), note.id]);
+    found.set(id, {
+      id,
+      title: deck.title.trim(),
+      changedAt: Math.max(before?.changedAt ?? 0, changedAt),
+      rewritable: rewritable || before?.rewritable === true,
+      deck: { slides: deck.slides, connected: deck.slides.filter((slide) => connected.has(slide)) },
     });
   };
   for (const note of input.rewritable) add(note, true);
@@ -183,9 +220,14 @@ export function boardCodeArtifacts(input: {
   return [...found.values()];
 }
 
+/** Whether an artifact is the card `id` names, or the deck that card is a connected slide of. */
+const isOrHolds = (artifact: BoardCodeArtifact, id: string | null | undefined): boolean =>
+  id != null && (artifact.id === id || artifact.deck?.connected.includes(id) === true);
+
 /**
  * The artifact the pane shows: the one this person picked for the agent while it is still
- * connected, else the one its replies rewrite, else the one changed last.
+ * connected, else the one its replies rewrite, else the one changed last. A slide picked or
+ * rewritten shows as its deck.
  */
 export function boardCodeArtifactShown(
   artifacts: ReadonlyArray<BoardCodeArtifact>,
@@ -193,14 +235,63 @@ export function boardCodeArtifactShown(
   rewrites: string | null,
 ): BoardCodeArtifact | undefined {
   return (
-    artifacts.find((artifact) => artifact.id === picked) ??
-    artifacts.find((artifact) => artifact.id === rewrites) ??
+    artifacts.find((artifact) => isOrHolds(artifact, picked)) ??
+    artifacts.find((artifact) => isOrHolds(artifact, rewrites)) ??
     artifacts.toSorted((a, b) => b.changedAt - a.changedAt)[0]
   );
 }
 
-export const boardCodeArtifactName = (artifact: Pick<BoardCodeArtifact, "title">): string =>
-  artifact.title === "" ? "Untitled artifact" : artifact.title;
+export const boardCodeArtifactName = (
+  artifact: Pick<BoardCodeArtifact, "title" | "deck">,
+): string =>
+  artifact.title !== ""
+    ? artifact.title
+    : artifact.deck === undefined
+      ? "Untitled artifact"
+      : "Slides";
+
+/**
+ * What an agent's replies rewrite, in words: `Replies rewrite "Brief"`, or for a slide of a deck
+ * `Replies rewrite slide 3 of "Pitch"`. Null when they rewrite none of its artifacts.
+ */
+export function boardCodeRewritesLine(
+  artifacts: ReadonlyArray<BoardCodeArtifact>,
+  rewrites: string | null,
+): string | null {
+  const artifact = artifacts.find((one) => isOrHolds(one, rewrites));
+  if (artifact === undefined || rewrites === null) return null;
+  const name = `"${boardCodeArtifactName(artifact)}"`;
+  return artifact.deck === undefined
+    ? `Replies rewrite ${name}`
+    : `Replies rewrite slide ${artifact.deck.slides.indexOf(rewrites) + 1} of ${name}`;
+}
+
+/**
+ * The slides a deck's pane rings, in the deck's order, and the one it opens scrolled to. Those the
+ * agent is connected to when that is only some of the deck; when it is connected to all of it,
+ * those it changed last. None ringed: it opens on the first slide.
+ */
+export function boardCodeDeckMarks(
+  deck: BoardCodeDeck,
+  /** The slides the agent changed, and when, in ms. */
+  changed: ReadonlyArray<{ readonly id: string; readonly at: number }>,
+): { readonly marked: ReadonlyArray<string>; readonly open: string | undefined } {
+  const some = deck.connected.length < deck.slides.length;
+  const latest = Math.max(0, ...changed.map((one) => one.at));
+  const ringed = new Set(
+    some
+      ? deck.connected
+      : changed.filter((one) => latest > 0 && one.at === latest).map((one) => one.id),
+  );
+  const marked = deck.slides.filter((slide) => ringed.has(slide));
+  // All of them ringed says nothing about any one.
+  if (marked.length === deck.slides.length) return { marked: [], open: deck.slides[0] };
+  return { marked, open: marked[0] ?? deck.slides[0] };
+}
+
+/** "1 slide", "12 slides". */
+export const boardCodeSlideCount = (count: number): string =>
+  `${count} ${count === 1 ? "slide" : "slides"}`;
 
 /** The most artifacts the pane names side by side; more are picked from a menu. */
 export const BOARD_CODE_ARTIFACT_TABS = 3;
