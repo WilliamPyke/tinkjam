@@ -61,6 +61,7 @@ import {
   roomBoardNoteSize,
   roomBoxIdOfRef,
   roomBoxesReachedFrom as boxesReachedFrom,
+  roomLinesOfDoneTasks,
   roomBoxPerson as personOfBox,
   roomSectionCarried,
   roomSectionCards,
@@ -801,6 +802,18 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       if (reason !== undefined) {
         refuse(reason);
         continue;
+      }
+      // A task it ticks leaves its own person's boxes, as one a person ticks does. A line into
+      // another person's agent is that person's to take away.
+      const ticked =
+        note.done !== true && (change.done === true || change.status === "done")
+          ? roomLinesOfDoneTasks(target.board, [note.id])
+          : [];
+      for (const edge of ticked) {
+        if (someoneElsesBox(target, [roomBoxIdOfRef(target.board, edge.to)]) !== undefined) {
+          continue;
+        }
+        yield* ops.apply({ type: "edge.remove", edgeId: edge.id });
       }
     }
     if (change.lineTo !== undefined) {

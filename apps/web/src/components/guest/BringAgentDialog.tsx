@@ -14,6 +14,7 @@ import { TINKJAM_AGENT_PROMPT } from "~/branding";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { environmentCatalog } from "~/connection/catalog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { pageLinkOrigin } from "~/hostedPairing";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
@@ -680,7 +681,7 @@ export function CopyAppLink() {
         description: "Your browser did not allow it. Copy the address below yourself.",
       }),
   });
-  const address = typeof window === "undefined" ? "" : window.location.origin;
+  const address = typeof window === "undefined" ? "" : pageLinkOrigin();
   return (
     <div className="flex flex-col gap-1.5" data-sync-app-link>
       <Button onClick={() => copyToClipboard(address, undefined)}>

@@ -23,6 +23,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A board now holds 100 cards, up from 50. A board kept on someone's computer holds 50 until the newest Tinkjam Sync is there.",
       "Ask an agent about every card in a section, or run all of a section's tasks, and they go along one line from the section instead of a line from each. A comment thread pinned inside a section now goes with the section's line too.",
       "A profile picture with see-through parts no longer shows your initial or colour behind it.",
+      "Tick a task, or move it to Done in the Plan, and its line to an agent goes, so the agent is no longer given it. A section's line stays until every card in it is a done task. Undo puts the line back. A task your agent ticks leaves your agent the same way; on a board kept on someone's computer that needs the newest Tinkjam Sync there.",
+      "Signed in, joining a board no longer counts against everyone else on your network, so a whole room can join one board at once.",
+      "Every link Tinkjam copies now starts with tinkjam.com. Older trellium.org links still open.",
     ],
   },
   {

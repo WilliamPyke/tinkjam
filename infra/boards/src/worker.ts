@@ -190,6 +190,7 @@ import {
 } from "./accessRequests.ts";
 import {
   BOARD_MAKING_LIMIT,
+  limitKeyOf,
   BOARD_MAKING_WINDOW_MS,
   copiedBoard,
   copyRefusal,
@@ -555,15 +556,19 @@ async function accountRoute(request: Request, env: Env, url: URL): Promise<Respo
   return failureResponse(roomFailure("unavailable"));
 }
 
-/** One address's count of something other than making boards, in the same store under its own key. */
-function takeForAddress(
+/**
+ * One address's count of something other than making boards, in the same store under its own key;
+ * a signed-in `account`'s own count instead.
+ */
+function takeFor(
   env: Env,
   request: Request,
   kind: "join" | "frame-check",
   limit: { readonly count: number; readonly windowMs: number },
+  account: string | null = null,
 ): Promise<boolean> {
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  return env.CREATE_LIMITS.get(env.CREATE_LIMITS.idFromName(`${kind}:${ip}`)).take(
+  const key = limitKeyOf(account, request.headers.get("cf-connecting-ip"));
+  return env.CREATE_LIMITS.get(env.CREATE_LIMITS.idFromName(`${kind}:${key}`)).take(
     Date.now(),
     limit,
   );
@@ -579,7 +584,7 @@ async function frameCheckRoute(request: Request, env: Env, url: URL): Promise<Re
   if (pageOrigin === null || address === null || address.length > 2048) {
     return failureResponse(roomFailure("bad_request"));
   }
-  if (!(await takeForAddress(env, request, "frame-check", FRAME_CHECKS_PER_ADDRESS))) {
+  if (!(await takeFor(env, request, "frame-check", FRAME_CHECKS_PER_ADDRESS))) {
     return failureResponse(roomFailure("too_fast"));
   }
   const frame = await frameCheck({
@@ -623,11 +628,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path === CLOUD_BOARD_ROUTE && request.method === "POST") {
     const account = await optionalAccountOf(request, env);
     if (account !== null && typeof account !== "string") return failureResponse(account);
-    // A signed-in person has their own count: people behind one address do not share a limit.
-    const maker =
-      account === null
-        ? (request.headers.get("cf-connecting-ip") ?? "unknown")
-        : `account:${account}`;
+    const maker = limitKeyOf(account, request.headers.get("cf-connecting-ip"));
     const limit = env.CREATE_LIMITS.get(env.CREATE_LIMITS.idFromName(maker));
     if (!(await limit.take(Date.now()))) return failureResponse(roomFailure("too_fast"));
     const shareId = crypto.randomUUID();
@@ -647,12 +648,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (Option.isNone(copy)) return failureResponse(roomFailure("bad_request"));
     const sourceId = shareOfSecret(copy.value.source);
     if (sourceId === null) return failureResponse(roomFailure("invalid"));
-    // A copy is a new board: it counts against the same limit as making one, keyed the
-    // same way so a signed-in person's address is not shared with strangers behind it.
-    const maker =
-      account === null
-        ? (request.headers.get("cf-connecting-ip") ?? "unknown")
-        : `account:${account}`;
+    // A copy is a new board: it counts against the same limit as making one.
+    const maker = limitKeyOf(account, request.headers.get("cf-connecting-ip"));
     const limit = env.CREATE_LIMITS.get(env.CREATE_LIMITS.idFromName(maker));
     if (!(await limit.take(Date.now()))) return failureResponse(roomFailure("too_fast"));
     // The copier's id is made here, so the source writes the copy's cards as theirs.
@@ -682,12 +679,15 @@ async function route(request: Request, env: Env): Promise<Response> {
     (path === INVITE_ROUTE || path === REDEEM_ROUTE || path === CLOUD_BOARD_VIEW_ROUTE) &&
     request.method === "POST"
   ) {
-    if (path === REDEEM_ROUTE && !(await takeForAddress(env, request, "join", JOINS_PER_ADDRESS))) {
-      return failureResponse(roomFailure("too_fast"));
-    }
     // Looking on from the view link is nobody's seat: no account comes into it.
     const account = path === REDEEM_ROUTE ? await optionalAccountOf(request, env) : null;
     if (account !== null && typeof account !== "string") return failureResponse(account);
+    if (
+      path === REDEEM_ROUTE &&
+      !(await takeFor(env, request, "join", JOINS_PER_ADDRESS, account))
+    ) {
+      return failureResponse(roomFailure("too_fast"));
+    }
     const body = await readBody(request, JSON_MAX_BODY_BYTES);
     if (typeof body !== "string") return failureResponse(body);
     const credential = decodeInvite(body);

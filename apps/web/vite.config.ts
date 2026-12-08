@@ -18,7 +18,7 @@ import {
   DEV_PROXIED_PATH_PREFIXES,
 } from "@t3tools/shared/devProxy";
 import { guestHostZoneOf } from "@t3tools/shared/guestLinks";
-import { ownDomainOrigins } from "@t3tools/shared/ownDomains";
+import { hostedAppOrigins } from "@t3tools/shared/ownDomains";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -294,7 +294,7 @@ const originOf = (url: string | undefined) =>
 // other build drops the script. The board host is found as `cloudBoardsOrigin` finds it.
 function hostedHeadPlugin(): Plugin {
   const hosted = originOf(configuredHostedAppUrl);
-  const origins = hosted === null ? [] : ownDomainOrigins(hosted);
+  const origins = hosted === null ? [] : hostedAppOrigins(hosted);
   const zone = configuredGuestHostZone || (hosted === null ? null : guestHostZoneOf(hosted));
   const boards = configuredCloudBoardsUrl
     ? originOf(configuredCloudBoardsUrl)
