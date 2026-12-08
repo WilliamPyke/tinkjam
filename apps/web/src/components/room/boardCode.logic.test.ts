@@ -5,10 +5,13 @@ import type { RoomBoardNote } from "@t3tools/contracts";
 import type { BoardAgentStatus } from "./boardAgents.logic";
 import {
   type BoardCodeRow,
+  boardCodeArtifactMaxWidth,
   boardCodeArtifactShown,
   boardCodeArtifacts,
   boardCodeDeckMarks,
   boardCodeGroups,
+  boardCodeLayout,
+  boardCodeListFolded,
   boardCodeOffer,
   boardCodeRewritesLine,
   boardCodeShown,
@@ -286,5 +289,25 @@ describe("an agent's artifacts in Code", () => {
         changed.map(([id, at]) => ({ id, at })),
       ),
     ).toEqual({ marked, open });
+  });
+});
+
+describe("the Code view's columns", () => {
+  it("folds the list where the view is narrow, unless the person chose, and never when alone", () => {
+    const cases: ReadonlyArray<readonly [number, boolean | null, boolean]> = [
+      [400, null, false],
+      [400, true, false],
+      [900, null, true],
+      [900, false, false],
+      [1400, null, false],
+      [1400, true, true],
+    ];
+    for (const [width, choice, folded] of cases) {
+      expect(boardCodeListFolded(boardCodeLayout(width), choice)).toBe(folded);
+    }
+  });
+
+  it("lets the artifact grow until the conversation is at its narrowest", () => {
+    expect([1000.6, 700, 500].map(boardCodeArtifactMaxWidth)).toEqual([680, 380, 320]);
   });
 });
