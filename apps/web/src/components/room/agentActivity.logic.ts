@@ -200,6 +200,44 @@ export function agentStepsQueued<Step>(
   return last === undefined ? all.slice(0, max) : [...all.slice(0, max - 1), last];
 }
 
+/**
+ * When each of `count` changes waiting on one agent plays, from `start`, and which of them its
+ * cursor goes to. Up to `max` play a step apart, the cursor at each. More share the time `max`
+ * would take, so a burst shows every change in order and never replays for long; the cursor goes
+ * to `max` of them, the first and the last among them.
+ */
+export function agentStepSlots(
+  count: number,
+  start: number,
+  stepMs: number,
+  max = AGENT_STEPS_MAX,
+): ReadonlyArray<{ readonly at: number; readonly visit: boolean }> {
+  if (count <= max) {
+    return Array.from({ length: count }, (_, index) => ({
+      at: start + index * stepMs,
+      visit: true,
+    }));
+  }
+  const visited = new Set(
+    Array.from({ length: max }, (_, index) => Math.round((index * (count - 1)) / (max - 1))),
+  );
+  const span = (max - 1) * stepMs;
+  return Array.from({ length: count }, (_, index) => ({
+    at: start + Math.round((index * span) / (count - 1)),
+    visit: visited.has(index),
+  }));
+}
+
+/**
+ * One change standing for two to the same thing, the `earlier` still waiting to play when the
+ * `later` came: a card not yet shown appears where it ended, and one moved twice moves once.
+ */
+export function agentStepAfter(earlier: AgentStep, later: AgentStep): AgentStep {
+  if (earlier.kind === "added") return earlier;
+  if (earlier.kind !== "moved" || earlier.from === undefined) return later;
+  return later.kind === "moved" ? { ...later, from: earlier.from } : earlier;
+}
+
 const AGENT_KINDS: ReadonlyArray<readonly [driver: string, words: RegExp]> = [
   ["claudeAgent", /claude|opus|sonnet|haiku|fable/i],
   ["codex", /codex|gpt|openai/i],

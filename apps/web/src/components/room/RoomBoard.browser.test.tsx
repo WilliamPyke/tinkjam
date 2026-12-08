@@ -4223,8 +4223,8 @@ describe("RoomBoard agents at work", () => {
     guestId: maya,
   };
   const turnAt = "2026-12-01T10:00:00.000Z";
-  /** The board as Maya's agent left it, having added these cards in one go. */
-  const agentBoard = (added: ReadonlyArray<RoomBoardNote>) => (
+  /** The board as Maya's agent left it `at` a time, having added these cards in one go. */
+  const agentBoard = (added: ReadonlyArray<RoomBoardNote>, at = turnAt) => (
     <RoomBoard
       title="Launch"
       room={{
@@ -4242,7 +4242,7 @@ describe("RoomBoard agents at work", () => {
                     boxId: "box",
                     guestId: maya,
                     model: "Claude Sonnet 4.5",
-                    at: turnAt,
+                    at,
                     cards: added.map((note) => ({
                       id: note.id,
                       after: { text: note.text, x: note.x, y: note.y },
@@ -4300,16 +4300,31 @@ describe("RoomBoard agents at work", () => {
     expect(screen.container.querySelector('[data-agent-cursor="box"]')).not.toBeNull();
   });
 
-  it("plays a burst of fifty changes as a few, and leaves nothing animating once it settles", async () => {
+  it("sets down every card of a burst in sight, in order and soon, and leaves nothing animating once it settles", async () => {
     setup();
     await using screen = await render(agentBoard([]), { container: sizedContainer() });
     using _clock = fakeTimers();
-    await screen.rerender(agentBoard(cardsAdded(50)));
+    // As an agent that does all its board work in one script leaves the board.
+    const burst = cardsAdded(50);
+    await screen.rerender(agentBoard(burst));
     await expect
       .element(screen.getByRole("button", { name: "Follow Maya's Claude" }))
       .toBeInTheDocument();
+    const waits = burst.flatMap(({ id }) =>
+      cardOf(id)
+        .getAnimations()
+        .map((animation) => Number(animation.effect?.getTiming().delay)),
+    );
+    // More cards than the cursor goes to, each after the one before, none long after the burst.
+    expect(waits.length).toBeGreaterThan(AGENT_STEPS_MAX);
+    expect(waits).toEqual(waits.toSorted((a, b) => a - b));
+    expect(new Set(waits).size).toBe(waits.length);
+    expect(waits.at(-1)).toBeLessThanOrEqual(AGENT_STEPS_MAX * AGENT_STEP_MS);
+    // The same script arranges them a moment later: each still appears once, where it ended.
+    const arranged = burst.map((note) => ({ ...note, y: note.y + 40 }));
+    await screen.rerender(agentBoard(arranged, "2026-12-01T10:00:00.200Z"));
+    expect(burst.flatMap(({ id }) => cardOf(id).getAnimations())).toHaveLength(waits.length);
     // The cursor's own glide may run beside the cards' animations.
-    expect(document.getAnimations().length).toBeGreaterThan(0);
     expect(document.getAnimations().length).toBeLessThanOrEqual(AGENT_EFFECTS_MAX + 1);
     for (let step = 0; step < AGENT_STEPS_MAX + 1; step += 1) {
       vi.advanceTimersByTime(AGENT_STEP_MS);
