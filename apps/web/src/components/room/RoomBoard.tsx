@@ -260,6 +260,7 @@ import {
   boardItemsCentredIn,
   boardSectionAround,
   boardSectionSummaries,
+  boardSectionsUnderCards,
   boardTaskSections,
   boardSectionCardsToDelete,
   boardSectionFrameAt,
@@ -2286,6 +2287,8 @@ export function RoomBoard({
   ]);
   // What each section holds, in words; worked out from the cards' places, never from the page.
   const sectionSummaries = boardSectionSummaries(shown.notes, drawnHeights, isBoardSlideNote);
+  // A card dropped on a section's top left corner would hide its name: those show it above the card.
+  const sectionsUnderCards = boardSectionsUnderCards(shown.notes, boxes);
   const threadBoxes =
     cards === undefined && holds.agents ? boardThreadBoxes(shown, MAIN_BOX_TITLE, holds.room) : [];
   // Where an agent is working: the cards its turn just added or changed, in its box's colour.
@@ -8662,6 +8665,7 @@ export function RoomBoard({
           </div>
         ) : null}
         <BoardGuide
+          overMinimap={minimapShown}
           canEdit={canEdit && !viewOnly}
           canInvite={sharing !== undefined && (marksStart ?? viewer === null)}
           othersJoined={guests.some((guest) => guest.id !== viewer)}
@@ -9123,6 +9127,7 @@ export function RoomBoard({
                       key={note.id}
                       note={note}
                       summary={sectionSummaries.get(note.id)}
+                      covered={sectionsUnderCards.has(note.id)}
                       canRename={own}
                       canDelete={own}
                       canMove={canEdit}

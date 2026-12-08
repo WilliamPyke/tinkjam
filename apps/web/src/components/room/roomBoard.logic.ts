@@ -4000,6 +4000,47 @@ export function boardSectionSummaries(
   return summaries;
 }
 
+/** How much of a section's top left corner its name takes, in board pixels. */
+const SECTION_NAME_AREA = { width: 220, height: 36 };
+
+/**
+ * The sections whose name a card lies over, by id. A section is drawn behind the cards, so one
+ * dropped on its top left corner would hide what the section is called: those show their name on
+ * a plate above the card. `boxes` is every drawn item by its ref; pins and other sections do not
+ * count.
+ */
+export function boardSectionsUnderCards(
+  notes: ReadonlyArray<RoomBoardNote>,
+  boxes: ReadonlyMap<string, BoardRect>,
+): ReadonlySet<string> {
+  const under = new Set<string>();
+  const sections = notes.filter((note) => note.section === true);
+  if (sections.length === 0) return under;
+  const skipped = new Set(
+    notes
+      .filter((note) => note.section === true || note.kind === "comment")
+      .map((note) => roomBoardNoteRef(note.id)),
+  );
+  for (const section of sections) {
+    const area = boardNoteBox(section);
+    const right = area.x + Math.min(area.width, SECTION_NAME_AREA.width);
+    const bottom = area.y + SECTION_NAME_AREA.height;
+    for (const [ref, box] of boxes) {
+      if (skipped.has(ref)) continue;
+      if (
+        box.x < right &&
+        box.x + box.width > area.x &&
+        box.y < bottom &&
+        box.y + box.height > area.y
+      ) {
+        under.add(section.id);
+        break;
+      }
+    }
+  }
+  return under;
+}
+
 /**
  * The name of the section each task sits in, by the task's id: the one its centre is inside, as
  * `boardSectionSummaries` counts it. A task in no section, or in one with no name, has no entry.

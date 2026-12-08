@@ -143,7 +143,12 @@ import {
   boardPresenceWithin,
   boardThreadBoxTitle,
 } from "../room/roomBoard.logic";
-import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "../room/roomBoardLive";
+import {
+  RoomLiveContext,
+  type RoomLiveStore,
+  boardLiveKept,
+  createRoomLiveStore,
+} from "../room/roomBoardLive";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
@@ -572,7 +577,7 @@ function GuestThreadSession({
   const [sideBox, setSideBox] = useState<string | null>(null);
   // Read here too: Code shows a conversation itself, so none is open beside the board meanwhile.
   const [boardView, pickBoardView] = useBoardViewMode(undefined, undefined);
-  const [live] = useState(createRoomLiveStore);
+  const [live] = useState(() => createRoomLiveStore(boardLiveKept(share.shareId)));
   // Here, not in the composer, so a note from the board can land in it.
   const [draft, setDraft] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);

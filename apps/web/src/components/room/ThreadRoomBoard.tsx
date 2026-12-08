@@ -82,7 +82,12 @@ import {
   boardMessages,
 } from "./roomBoard.logic";
 import { roomBoardViewKey } from "./roomBoardNavigation";
-import { RoomLiveContext, type RoomLiveStore, createRoomLiveStore } from "./roomBoardLive";
+import {
+  RoomLiveContext,
+  type RoomLiveStore,
+  boardLiveKept,
+  createRoomLiveStore,
+} from "./roomBoardLive";
 import { useOpenPullRequest } from "./useOpenPullRequest";
 
 const NO_GUESTS: ReadonlyArray<ThreadGuest> = [];
@@ -178,7 +183,7 @@ export function ThreadRoomBoard({
   };
   const roomId = share?.id ?? unsharedRoomId(threadRef.threadId);
   const items = useThreadVisibleTurnItems(threadRef);
-  const [live] = useState(createRoomLiveStore);
+  const [live] = useState(() => createRoomLiveStore(boardLiveKept(roomId)));
   const { data: presence } = useEnvironmentQuery(
     serverEnvironment.guestPresence({
       environmentId: threadRef.environmentId,

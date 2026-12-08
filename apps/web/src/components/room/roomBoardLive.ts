@@ -1,4 +1,10 @@
-import type { RoomAgentActivity, RoomBoardDrag, RoomBoxProgress } from "@t3tools/contracts";
+import {
+  type RoomAgentActivity,
+  type RoomBoardDrag,
+  type RoomBoxProgress,
+  RuntimeMode,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { type CSSProperties, createContext, use, useSyncExternalStore } from "react";
 
 const TICK_MS = 1_000;
@@ -265,7 +271,58 @@ export interface BoxStep {
 const BOX_STEPS_KEPT = 4;
 const NO_STEPS: ReadonlyArray<BoxStep> = [];
 
-export function createRoomLiveStore(): RoomLiveStore {
+/**
+ * Where a board's live store keeps what a reload would otherwise forget: what each box's agent
+ * may do, as its last run said, and the steps of the run it is on. Only what this page was
+ * already told, kept in this tab.
+ */
+export interface BoardLiveKept {
+  readonly read: () => string | null;
+  readonly write: (value: string) => void;
+}
+
+const KeptLive = Schema.Struct({
+  access: Schema.Array(Schema.Tuple([Schema.String, RuntimeMode])),
+  steps: Schema.Array(
+    Schema.Tuple([
+      Schema.String,
+      Schema.Struct({
+        run: Schema.String,
+        steps: Schema.Array(
+          Schema.Struct({
+            phase: Schema.Literals(["thinking", "tool", "writing", "approval"]),
+            detail: Schema.optional(Schema.String),
+            at: Schema.Number,
+          }),
+        ),
+      }),
+    ]),
+  ),
+});
+const decodeKeptLive = Schema.decodeUnknownOption(KeptLive);
+
+/** This tab's storage for one board's live store, by the board's id. */
+export function boardLiveKept(boardId: string): BoardLiveKept {
+  const key = `t3code:board-live:${boardId}`;
+  return {
+    read: () => {
+      try {
+        return sessionStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    write: (value) => {
+      try {
+        sessionStorage.setItem(key, value);
+      } catch {
+        // A full or blocked store only means a reload starts empty, as before.
+      }
+    },
+  };
+}
+
+export function createRoomLiveStore(kept?: BoardLiveKept): RoomLiveStore {
   const listeners = new Set<() => void>();
   const clockListeners = new Set<() => void>();
   let running = NO_RUNNING;
@@ -278,6 +335,24 @@ export function createRoomLiveStore(): RoomLiveStore {
   // Each box's run as it went, kept past its end until the box runs again.
   const stepsByBox = new Map<string, { run: string; steps: ReadonlyArray<BoxStep> }>();
   const accessByBox = new Map<string, RoomBoxProgress["access"]>();
+  if (kept !== undefined) {
+    let stored: unknown = null;
+    try {
+      stored = JSON.parse(kept.read() ?? "null");
+    } catch {
+      // Not ours, or cut short: start empty.
+    }
+    const was = decodeKeptLive(stored);
+    if (was._tag === "Some") {
+      for (const [boxId, access] of was.value.access) accessByBox.set(boxId, access);
+      for (const [boxId, log] of was.value.steps) {
+        stepsByBox.set(boxId, {
+          run: log.run,
+          steps: log.steps.map((step) => ({ ...step, detail: step.detail })),
+        });
+      }
+    }
+  }
   let now = Date.now();
   let timer: ReturnType<typeof setInterval> | null = null;
   const dragListeners = new Set<() => void>();
@@ -376,8 +451,12 @@ export function createRoomLiveStore(): RoomLiveStore {
       [...nextByBox].some(([id, entry]) => byBox.get(id) !== entry) ||
       nextQueuedByBox.size !== queuedByBox.size ||
       [...nextQueuedByBox].some(([id, entries]) => queuedByBox.get(id) !== entries);
+    let learned = false;
     for (const entry of nextByBox.values()) {
-      if (entry.access !== undefined) accessByBox.set(entry.boxId, entry.access);
+      if (entry.access !== undefined && accessByBox.get(entry.boxId) !== entry.access) {
+        accessByBox.set(entry.boxId, entry.access);
+        learned = true;
+      }
       if (entry.phase === "queued") continue;
       const log = stepsByBox.get(entry.boxId);
       const steps = log?.run === entry.startedAt ? log.steps : NO_STEPS;
@@ -389,6 +468,11 @@ export function createRoomLiveStore(): RoomLiveStore {
           -BOX_STEPS_KEPT,
         ),
       });
+      learned = true;
+    }
+    // Written only when a box said something new, never on a tick.
+    if (learned && kept !== undefined) {
+      kept.write(JSON.stringify({ access: [...accessByBox], steps: [...stepsByBox] }));
     }
     boxes = next;
     byBox = nextByBox;

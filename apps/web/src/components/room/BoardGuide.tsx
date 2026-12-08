@@ -59,6 +59,7 @@ const STEP_TEXT: Readonly<
  */
 export function BoardGuide({
   hidden,
+  overMinimap = false,
   noteColor,
   onNote,
   onLine,
@@ -68,6 +69,8 @@ export function BoardGuide({
 }: Omit<BoardGuideInput, "done"> & {
   /** Out of the way for now, as in the Plan, and still to show when the board comes back. */
   readonly hidden: boolean;
+  /** The minimap shows in this corner: the guide stands above it, never over it. */
+  readonly overMinimap?: boolean;
   /** The colour of the Note tool's mark, so the step shows what to look for in the toolbar. */
   readonly noteColor: RoomBoardNoteColor | undefined;
   /** Each does its step, or shows where it is done; absent where the viewer cannot right now. */
@@ -147,7 +150,11 @@ export function BoardGuide({
   };
   const open = !state.collapsed && (!narrow || openedHere);
   // Clear of the toolbar until the board is wide enough for both on one row.
-  const corner = "absolute right-3 bottom-16 z-30 @7xl/board:bottom-3";
+  const corner = cn(
+    "absolute right-3 bottom-16 z-30",
+    // The minimap is 104px tall, above the toolbar until the board is wide enough for both.
+    overMinimap ? "@md/board:bottom-46 @4xl/board:bottom-32" : "@7xl/board:bottom-3",
+  );
   return (
     <>
       {/* Always there while the guide is not hidden: a selection docked over the open guide's

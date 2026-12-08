@@ -108,6 +108,7 @@ import {
   boardItemsInRect,
   boardItemsCentredIn,
   boardSectionSummaries,
+  boardSectionsUnderCards,
   boardTaskSections,
   boardDuplicates,
   boardCentreSpot,
@@ -3856,6 +3857,19 @@ describe("selecting several cards", () => {
     expect(summaries.has("empty")).toBe(false);
     // The Plan names the section each task sits in, and no other card's.
     expect([...boardTaskSections(notes, new Map())]).toEqual([["t", "Research"]]);
+    // A card over a section's top left corner hides its name; a pin there, or a card lower, does not.
+    const box = (x: number, y: number) => ({ x, y, width: 168, height: 136 });
+    expect([
+      ...boardSectionsUnderCards(
+        notes,
+        new Map([
+          ["note:a", box(20, 40)],
+          ["note:pin", box(0, 0)],
+          ["note:research", { x: 0, y: 0, width: 640, height: 380 }],
+          ["card:thread", box(-100, 990)],
+        ]),
+      ),
+    ]).toEqual(["empty"]);
   });
 
   it("carries what sits mostly inside a section, and frames cards in a new one", () => {

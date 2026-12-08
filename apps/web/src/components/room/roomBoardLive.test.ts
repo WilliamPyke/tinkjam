@@ -48,6 +48,29 @@ describe("createRoomLiveStore", () => {
     expect(live.hasProgress()).toBe(false);
   });
 
+  it("has a box's steps and what its agent may do again after a reload, from what this tab kept", () => {
+    let stored: string | null = null;
+    const kept = { read: () => stored, write: (value: string) => void (stored = value) };
+    const live = createRoomLiveStore(kept);
+    live.setBoxes([run("a", { access: "approval-required" })]);
+    live.setBoxes([run("a", { phase: "tool", detail: "Read 4 tasks" })]);
+    const written = stored;
+    // A tick that says nothing new writes nothing.
+    live.setBoxes([run("a", { phase: "tool", detail: "Read 4 tasks" })]);
+    expect(stored).toBe(written);
+
+    const reloaded = createRoomLiveStore(kept);
+    expect(reloaded.access("a")).toBe("approval-required");
+    expect(reloaded.steps("a").map((step) => [step.phase, step.detail])).toEqual([
+      ["thinking", undefined],
+      ["tool", "Read 4 tasks"],
+    ]);
+    // What another page wrote there, or nothing at all, starts it empty.
+    stored = "{";
+    expect(createRoomLiveStore(kept).access("a")).toBeUndefined();
+    expect(createRoomLiveStore().steps("a")).toEqual([]);
+  });
+
   it("keeps a box's run in flight in view when another prompt queues behind it", () => {
     const live = createRoomLiveStore();
     const asking = run("a", { phase: "approval", prompt: "Plan the launch" });

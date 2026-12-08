@@ -48,6 +48,7 @@ const FRAME_EDGES = [
 export function BoardSection({
   note,
   summary,
+  covered = false,
   canRename,
   canDelete,
   canMove,
@@ -63,6 +64,8 @@ export function BoardSection({
   readonly note: RoomBoardNote;
   /** What it holds, in words: "4 notes, 1 image". Absent while it holds nothing. */
   readonly summary: string | undefined;
+  /** A card lies over its name: the name shows on a plate above the card. */
+  readonly covered?: boolean;
   readonly canRename: boolean;
   readonly canDelete: boolean;
   /** Whether this person may move it; for whoever may not, a press on it pans the board. */
@@ -179,7 +182,13 @@ export function BoardSection({
           ))}
       <div className="pointer-events-auto contents">{handles}</div>
       {/* After the grips, so a press on the title is the title's where the two meet. */}
-      <div className="absolute top-2 left-2.5 flex max-w-[calc(100%-6rem)] min-w-0 items-baseline gap-1">
+      <div
+        className={cn(
+          "absolute top-2 left-2.5 flex max-w-[calc(100%-6rem)] min-w-0 items-baseline gap-1",
+          covered && "z-10 rounded-md bg-card/90 pe-1.5 shadow-xs ring-1 ring-board-hairline",
+        )}
+        data-board-section-name={covered ? "above" : undefined}
+      >
         <input
           aria-label="Section title"
           // Resting, it is the section's to grab; focused, it is typed in.
