@@ -11,6 +11,7 @@ import {
   roomPullRequestOf,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
+  SCRIBE_PROMPT_MEETINGS_MAX,
   ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
   ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
@@ -379,6 +380,13 @@ import {
   CardActionsMenu,
   type CardMenu,
 } from "./RoomBoardCardMenu";
+import {
+  type BoardMeetingsSource,
+  boardSectionMeeting,
+  rememberBoardSectionMeeting,
+  useBoardMeetings,
+} from "./BoardMeetings";
+import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { BoardMinimap, useBoardMinimap } from "./BoardMinimap";
 import { WhatItDoes, WhyNot } from "./RoomBoardWhy";
 import { BoardHistoryButtons } from "./RoomBoardHistory";
@@ -1355,6 +1363,7 @@ export function RoomBoard({
   ownerAssignable = true,
   formerPeople = NO_FORMER_PEOPLE,
   onPromptBox,
+  meetings,
   onAddThread,
   renderBoxModel,
   onOpenConversation,
@@ -1484,6 +1493,11 @@ export function RoomBoard({
    * no prompt boxes.
    */
   readonly onPromptBox?: ((boxId: string, prompt: BoardPrompt) => Promise<boolean>) | undefined;
+  /**
+   * The viewer's meetings in Scribe on their own computer, to put on the board or hand to their
+   * own agent. Absent: the board offers none.
+   */
+  readonly meetings?: BoardMeetingsSource | undefined;
   /**
    * Offers to put one of the viewer's own threads on the board as a thread box, at a free spot.
    * Absent: the Thread button adds only new thread boxes.
@@ -4825,6 +4839,14 @@ export function RoomBoard({
       (bounds, taken) =>
         boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
     );
+    // The board keeps no field for it, so this browser remembers which meeting the section is.
+    const section = added[0]?.note;
+    if (section !== undefined && meeting.meetingId !== "") {
+      rememberBoardSectionMeeting(viewKey ?? shareId ?? title, section.id, {
+        meetingId: meeting.meetingId,
+        title: plan.title,
+      });
+    }
     toastManager.add(boardScribeSaid(plan));
   });
   // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
@@ -5693,6 +5715,41 @@ export function RoomBoard({
     prompt: (boxId, prompt) => onPromptBox?.(boxId, prompt) ?? Promise.resolve(false),
     focusBox: (boxId) => focusItem(boardBoxRef(boxId)),
     chooseBox: (preferred, then) => void chooseDraftBox(preferred, then),
+  });
+  // Meetings waiting to go with the next prompt of one of the viewer's own boxes.
+  const [boxMeetings, setBoxMeetings] = useState<
+    Readonly<Record<string, ReadonlyArray<BoardPromptMeeting>>>
+  >({});
+  /** Attaches a meeting to the next prompt of one of the viewer's own boxes. It sends nothing. */
+  const askAboutMeeting = (meeting: BoardPromptMeeting) => {
+    const attach = (boxId: string) => {
+      setBoxMeetings((current) => ({
+        ...current,
+        [boxId]: [
+          ...(current[boxId] ?? []).filter((one) => one.meetingId !== meeting.meetingId),
+          meeting,
+        ].slice(-SCRIBE_PROMPT_MEETINGS_MAX),
+      }));
+      // Once it is drawn with its chip.
+      window.requestAnimationFrame(() => focusItem(boardBoxRef(boxId)));
+    };
+    if (chooseDraftBox(null, attach)) return;
+    const made =
+      cards === undefined && holds.agents && bringAgent === undefined && cannotAddThread === null
+        ? flushSync(() => addCard({ kind: "thread" }, freeSpot("thread", undefined, false)))
+        : null;
+    if (made !== null) return attach(made);
+    if (bringAgent !== undefined) return bringAgent();
+    toastManager.add({
+      type: "info",
+      title: "Add your agent box first",
+      description: "A meeting goes with a prompt to your own agent.",
+    });
+  };
+  const boardMeetings = useBoardMeetings({
+    source: cards === undefined && canEdit ? meetings : undefined,
+    onAdd: (note) => landScribe(note, null),
+    onAsk: onPromptBox === undefined || meetings?.canAsk !== true ? undefined : askAboutMeeting,
   });
   const fitAll = () => {
     const area = boardAreaOf(surfaceRef.current);
@@ -6611,6 +6668,14 @@ export function RoomBoard({
       ...exportActions(note.id),
     ];
   };
+  // A section made from a meeting in the viewer's own Scribe, as this browser remembers it.
+  const sectionMeetingActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
+    if (note.section !== true || onPromptBox === undefined || meetings?.canAsk !== true) return [];
+    const meeting = boardSectionMeeting(viewKey ?? shareId ?? title, note.id);
+    return meeting === null
+      ? []
+      : [{ label: "Ask your agent about this meeting", run: () => askAboutMeeting(meeting) }];
+  };
   const noteMenu = (note: RoomBoardNote): CardMenu => {
     const section = note.section === true;
     const plain = note.kind === undefined && note.pinnedTo === undefined;
@@ -6654,6 +6719,7 @@ export function RoomBoard({
         ...(section && runTargets.length > 0
           ? [{ label: "Run this section's tasks", run: () => runSection(note) }]
           : []),
+        ...sectionMeetingActions(note),
         ...(reactTo === undefined
           ? []
           : section
@@ -6794,6 +6860,7 @@ export function RoomBoard({
         canAddThread: cannotAddThread === null,
         canAddArtifact: cannotAddArtifact === null,
         canAddSlides: cannotAddDeck === null,
+        meetings: boardMeetings.open !== undefined,
         canPaste: contextMenu.canPaste,
         marksStart: canEdit && (marksStart ?? viewer === null),
       },
@@ -6873,6 +6940,10 @@ export function RoomBoard({
       "add-slides": {
         label: "Add slides",
         run: () => void addSlides(at),
+      },
+      "add-meeting": {
+        label: "Add from a meeting…",
+        run: () => boardMeetings.open?.(),
       },
       paste: {
         label: "Paste",
@@ -6976,6 +7047,7 @@ export function RoomBoard({
           "add-thread",
           "add-artifact",
           "add-slides",
+          "add-meeting",
         ),
         // The ask and the run open once the menu has closed, so it does not take their focus back.
         [
@@ -7226,9 +7298,22 @@ export function RoomBoard({
           label={box.title === "" ? "Prompt this agent box" : `Prompt ${box.title}`}
           placeholder={box.guestId === undefined ? "Ask your agent" : guestBoxPlaceholder}
           model={renderBoxModel?.(box.id)}
+          meetings={boxMeetings[box.id]}
+          onRemoveMeeting={(meetingId) =>
+            setBoxMeetings((current) => ({
+              ...current,
+              [box.id]: (current[box.id] ?? []).filter((one) => one.meetingId !== meetingId),
+            }))
+          }
           onPrompt={(prompt) => {
             rememberBoardAskTarget(askKey, box.id);
-            return onPromptBox(box.id, prompt);
+            return onPromptBox(box.id, prompt).then((sent) => {
+              // Gone with the prompt: the next one starts without it.
+              if (sent && (prompt.meetings?.length ?? 0) > 0) {
+                setBoxMeetings(({ [box.id]: _sent, ...rest }) => rest);
+              }
+              return sent;
+            });
           }}
           onPin={canEdit && onChange !== undefined ? pinPromptCard : undefined}
           summary={boardNotesSummary(connectedNotes([box.id]))}
@@ -7912,6 +7997,7 @@ export function RoomBoard({
         }
       : undefined,
     onBringAgent: cards === undefined && !viewOnly ? bringAgent : undefined,
+    onMeetings: boardMeetings.open,
     // Code shows a conversation itself, so none opens beside it.
     onToggleChat: codeShown ? undefined : onToggleChat,
   });
@@ -9777,6 +9863,8 @@ export function RoomBoard({
             ? null
             : slideExport.panel}
           {slideImport.panel}
+          {boardMeetings.dialog}
+          {boardMeetings.notice}
           <input
             ref={importInput}
             type="file"

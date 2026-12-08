@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseScribeMeetingNote } from "./scribeNote.ts";
+import { parseScribeMeetingNote, readScribeFileHead } from "./scribeNote.ts";
 
 const FULL = `---
 type: meeting-note
@@ -43,6 +43,7 @@ Raw notes the person typed, which stay in Scribe.
 describe("parseScribeMeetingNote", () => {
   it("reads a full enhanced note", () => {
     expect(parseScribeMeetingNote(FULL)).toEqual({
+      meetingId: "0192f3a1-0000-7000-8000-000000000000",
       title: "Pricing sync: Q3",
       date: "2026-08-12",
       participants: ["Rosa", "Marc (Morpho)", "Jane Doe"],
@@ -136,5 +137,43 @@ describe("parseScribeMeetingNote", () => {
 
   it("never throws on text that is not a string", () => {
     expect(parseScribeMeetingNote(undefined as unknown as string)).toBeNull();
+  });
+});
+
+describe("readScribeFileHead", () => {
+  it("reads the call a file is of from its frontmatter", () => {
+    expect(readScribeFileHead(FULL)).toEqual({
+      type: "meeting-note",
+      meetingId: "0192f3a1-0000-7000-8000-000000000000",
+      title: "Pricing sync: Q3",
+      date: "2026-08-12",
+      started: "2026-08-12T14:30:00-04:00",
+      participants: ["Rosa", "Marc (Morpho)", "Jane Doe"],
+      finished: true,
+    });
+  });
+
+  it.each([
+    ["a quoted whole number", 'duration_s: "1834"', true],
+    ["no value", 'duration_s: ""', false],
+    ["a fraction", "duration_s: 12.5", false],
+    ["a negative number", "duration_s: -3", false],
+    ["words", "duration_s: abc", false],
+    ["no key, while it records", "resumed_at: 2026-08-12T15:08:11-04:00", false],
+  ])("takes %s for finished or not", (_name, line, finished) => {
+    const head = readScribeFileHead(
+      `---\ntype: transcript\ncalendar_title: "Triage: Mezo"\ncalendar_attendees: [Kinga, Bartek]\n${line}\n---\n`,
+    );
+    expect(head).toMatchObject({
+      title: "Triage: Mezo",
+      participants: ["Kinga", "Bartek"],
+      finished,
+    });
+  });
+
+  it("reads none from a file with no frontmatter, or one that never closes", () => {
+    expect(readScribeFileHead("# Notes\n\nduration_s: 5\n")).toBeNull();
+    expect(readScribeFileHead(`---\n${"key: value\n".repeat(2_000)}`)).toBeNull();
+    expect(readScribeFileHead(undefined as unknown as string)).toBeNull();
   });
 });

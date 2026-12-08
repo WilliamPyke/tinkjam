@@ -9,6 +9,7 @@ import {
   RoomBoardNote,
 } from "./guestShare.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { SCRIBE_MEETING_GONE, SCRIBE_PROMPT_MEETINGS_MAX, ScribeMeetingId } from "./scribe.ts";
 
 /**
  * The owner prompts one of their thread boxes on the board of a thread they share. The box's own
@@ -33,6 +34,13 @@ export const RoomBoxPromptInput = Schema.Struct({
   commentId: Schema.optional(RoomBoardNote.fields.id),
   /** The slides of the deck, or the parts of the slide, the ask is about. */
   focus: Schema.optional(RoomAskFocus),
+  /**
+   * Meetings from the sender's own Scribe that go with the prompt, by id alone: this computer
+   * reads each from its own Scribe folder, so a meeting of another computer never reaches its agent.
+   */
+  meetings: Schema.optional(
+    Schema.Array(ScribeMeetingId).check(Schema.isMaxLength(SCRIBE_PROMPT_MEETINGS_MAX)),
+  ),
   /** Absent: the box thread's own model, or the room thread's for a box prompted first. */
   modelSelection: Schema.optional(ModelSelection),
 });
@@ -84,6 +92,7 @@ const ROOM_BOX_ERROR_MESSAGES = {
   board_full: "This board has as many thread boxes as it holds. Remove one first.",
   artifact_changed: "Someone changed the artifact the reply rewrites. Look at it again, then send.",
   deck_too_long: ROOM_DECK_TOO_LONG,
+  meeting_gone: SCRIBE_MEETING_GONE,
 } as const;
 
 export class RoomBoxError extends Schema.TaggedError<RoomBoxError>()("RoomBoxError", {
@@ -98,6 +107,7 @@ export class RoomBoxError extends Schema.TaggedError<RoomBoxError>()("RoomBoxErr
     "board_full",
     "artifact_changed",
     "deck_too_long",
+    "meeting_gone",
   ]),
 }) {
   override get message(): string {

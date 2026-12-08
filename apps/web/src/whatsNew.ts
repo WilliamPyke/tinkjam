@@ -12,6 +12,15 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-09",
+    title: "Your meetings from Scribe on a board, and as context for your own agent",
+    items: [
+      "With Tinkjam Sync running on the computer where Scribe runs, a board lists your recent meetings from Scribe: open the command menu and choose Meetings, or right-click the board and choose Add from a meeting. Pick one and its decisions, tasks and shout-outs go down as one section, as when you drop its note. A meeting Scribe has not enhanced yet says so. Needs the newest Tinkjam Sync on that computer.",
+      "When a call you recorded in Scribe ends while a board is open, and Scribe has enhanced it, the board asks once whether to put its decisions and tasks there. Nothing is added unless you press Add.",
+      "Ask your own agent about a meeting: choose Ask your agent in the list of meetings, or Ask your agent about this meeting in the menu of a section that came from one. The meeting shows as a chip on your agent's next prompt, and you can remove it before you send. When you press Send, your agent gets the meeting's note from Scribe on your computer and can read the transcript there. The transcript is never put on the board, and no one else's agent gets the meeting. The agent has to be on the computer where Scribe runs.",
+    ],
+  },
+  {
     date: "2026-12-08",
     title: "Code view, Scribe meeting notes, and everyone sees when an agent waits for its person",
     items: [

@@ -291,6 +291,10 @@
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"
     },
+    "./state/scribe": {
+      "types": "./src/state/scribe.ts",
+      "default": "./src/state/scribe.ts"
+    },
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"

@@ -38,6 +38,7 @@ import {
   formatComposerContextReference,
   roomArtifactContextRecord,
   roomCardsContextRecord,
+  scribeMeetingContextRecord,
   roomCommentContextRecord,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
@@ -79,6 +80,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { providerRuntimeMode } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { guestThreadModel } from "./guestView.ts";
@@ -295,6 +297,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const random = yield* SecureRandom.SecureRandom;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const scribe = yield* ScribeMeetings.ScribeMeetings;
   const scope = yield* Effect.scope;
   // One box gets one thread, however many prompts reach it at once.
   const boxThreads = yield* Semaphore.make(1);
@@ -531,8 +534,17 @@ const make = Effect.gen(function* () {
       (note) => note.id === input.commentId && note.kind === "comment",
     );
     const cards = yield* boardCards(share, input.cards ?? []);
+    // The owner's own meetings, read from Scribe on this computer; a guest's box never gets here.
+    const meetings = yield* Effect.forEach([...new Set(input.meetings ?? [])], (meetingId, index) =>
+      Effect.flatMap(scribe.context(meetingId), (found) =>
+        found === null
+          ? Effect.fail(fail("meeting_gone"))
+          : Effect.succeed(scribeMeetingContextRecord({ batch: `${batch}-${index}`, ...found })),
+      ),
+    );
     const shown: ReadonlyArray<ComposerContextRecord> = [
       ...(cards.length === 0 ? [] : [roomCardsContextRecord({ batch, cards })]),
+      ...meetings,
       ...(deck === undefined || input.artifactId === undefined
         ? []
         : [

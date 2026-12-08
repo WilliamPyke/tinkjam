@@ -71,6 +71,7 @@ import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderRepl
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -83,6 +84,7 @@ import * as RoomCodeDiffs from "./RoomCodeDiffs.ts";
 import * as RoomPullRequests from "./RoomPullRequests.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 
+const SCRIBE_MEETING_ID = "0192f3a1-0000-7000-8000-000000000000";
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
   instanceId,
@@ -361,7 +363,34 @@ const layerTest = GuestShareService.layer.pipe(
   Layer.provideMerge(
     RoomBoardAgent.layer.pipe(Layer.provide(Layer.mock(SharedRoomLink.SharedRoomLink)({}))),
   ),
-  Layer.provideMerge(RoomBoxes.layer.pipe(Layer.provide(layerLaunches))),
+  Layer.provideMerge(
+    RoomBoxes.layer.pipe(
+      Layer.provide(layerLaunches),
+      Layer.provide(
+        Layer.mock(ScribeMeetings.ScribeMeetings)({
+          context: (meetingId) =>
+            Effect.succeed(
+              meetingId === SCRIBE_MEETING_ID
+                ? {
+                    meeting: {
+                      meetingId,
+                      title: "Pricing sync",
+                      date: "2026-08-12",
+                      started: "",
+                      participants: [],
+                      enhanced: true,
+                      finished: true,
+                    },
+                    note: "**Decisions**\n\n- Keep the free plan",
+                    transcriptPath:
+                      "/home/me/Documents/Scribe/2026-08-12-pricing-sync/transcript.md",
+                  }
+                : null,
+            ),
+        }),
+      ),
+    ),
+  ),
   Layer.provideMerge(RoomCodeDiffs.layer.pipe(Layer.provide(layerDiffs))),
   Layer.provideMerge(RoomPullRequests.layer.pipe(Layer.provide(layerPullRequests))),
   Layer.provideMerge(
@@ -3331,6 +3360,34 @@ it.effect(
         current: "# Sam's hero",
         author: "guest",
         name: "Sam",
+      });
+
+      // The owner's own meeting goes by its id, read from Scribe on this computer; one this
+      // computer does not have sends nothing, and a guest's box never takes one.
+      const withMeeting = (boxId: string, meetingId: string) =>
+        boxes.prompt({
+          threadId: roomThreadId,
+          boxId,
+          text: "What did we decide?",
+          meetings: [meetingId],
+        });
+      assert.equal(
+        (yield* Effect.flip(withMeeting("box:1", "0192f3a1-0000-7000-8000-00000000beef"))).reason,
+        "meeting_gone",
+      );
+      assert.equal(
+        (yield* Effect.flip(withMeeting("box:sam", SCRIBE_MEETING_ID))).reason,
+        "not_yours",
+      );
+      yield* withMeeting("box:1", SCRIBE_MEETING_ID);
+      const decided = (yield* orchestrator.getThreadRecords(boxThreadId, ["messages"])).messages
+        .filter((message) => message.text.startsWith("What did we decide?"))
+        .map((message) => message.context?.records);
+      assert.lengthOf(decided, 1);
+      assert.deepInclude(decided[0]?.[0], {
+        kind: "scribe-meeting",
+        meetingId: SCRIBE_MEETING_ID,
+        note: "**Decisions**\n\n- Keep the free plan",
       });
 
       // Removing the box forgets its thread and leaves it.

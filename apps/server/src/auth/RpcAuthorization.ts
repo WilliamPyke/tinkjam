@@ -166,6 +166,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
   [WS_METHODS.filesystemGetMetadata]: AuthFilesystemReadScope,
+  // The person's meetings in Scribe are files of theirs on this computer.
+  [WS_METHODS.scribeListMeetings]: AuthFilesystemReadScope,
+  [WS_METHODS.scribeReadMeeting]: AuthFilesystemReadScope,
+  [WS_METHODS.subscribeScribeSession]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,
   [WS_METHODS.agentSessionsImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,

@@ -48,6 +48,7 @@ export * from "./roomBoardSummary.ts";
 export * from "./guestStream.ts";
 export * from "./sharedThread.ts";
 export * from "./roomBox.ts";
+export * from "./scribe.ts";
 export * from "./applicationEvent.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./peerLink.ts";
