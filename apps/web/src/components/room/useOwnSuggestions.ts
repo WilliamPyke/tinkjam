@@ -1,3 +1,5 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   type EnvironmentId,
   type GuestId,
@@ -43,6 +45,8 @@ export interface BoardSuggestions {
   readonly setOn: (on: boolean) => void;
   readonly status: SuggestionsStatus;
   readonly items: ReadonlyArray<OwnSuggestion>;
+  /** The conversation of the agent that makes them, by its key, when there is one. */
+  readonly threadKey: string | undefined;
   /** One was added to the board or dismissed: it goes, and is not suggested again. */
   readonly done: (id: string) => void;
   readonly clear: () => void;
@@ -151,6 +155,8 @@ export function useOwnSuggestions(input: {
           ? { kind: "unavailable" }
           : suggestionsStatus(offered && watch.error === null, watch.data),
       items: tray.items,
+      threadKey:
+        agent === null ? undefined : threadKey(scopeThreadRef(agent.environmentId, agent.threadId)),
       done: (id) => setTray((current) => trayWithout(current, id)),
       clear: () => setTray(trayCleared),
     },

@@ -1,7 +1,5 @@
 import type { OwnSuggestion } from "@t3tools/contracts";
 import { LightbulbIcon } from "lucide-react";
-import { useState } from "react";
-
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -17,7 +15,7 @@ const clock = (iso: string) =>
 /** The row in the Agents panel that turns a person's own suggestions on and off. */
 export function SuggestAsIWork({ suggestions }: { readonly suggestions: BoardSuggestions }) {
   return (
-    <label className="flex items-center justify-between gap-3 px-1.5 py-1">
+    <label className="flex items-center justify-between gap-3 border-t px-1.5 pt-2.5 pb-1">
       <span className="flex min-w-0 flex-col">
         <span className="text-ui-sm font-medium">Suggest as I work</span>
         <span className="text-xs text-muted-foreground">
@@ -36,11 +34,15 @@ export function SuggestAsIWork({ suggestions }: { readonly suggestions: BoardSug
  */
 export function BoardSuggestionsTray({
   suggestions,
+  open,
+  onOpenChange,
   canAdd,
   canRun,
   onAdd,
 }: {
   readonly suggestions: BoardSuggestions;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
   /** Whether this person can add a card now. */
   readonly canAdd: boolean;
   /** Whether they have an agent to hand a task to. */
@@ -48,13 +50,12 @@ export function BoardSuggestionsTray({
   /** Adds it to the board as their own card; with `run`, opens their prompt on that card. */
   readonly onAdd: (suggestion: OwnSuggestion, run: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   if (!suggestions.on) return null;
   const count = suggestions.items.length;
   const line = suggestionsStatusLine(suggestions.status, count, clock);
   const label = count === 0 ? "Suggestions" : `Suggestions, ${count} waiting`;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -92,7 +93,7 @@ export function BoardSuggestionsTray({
               {line}
             </p>
           )}
-          <ol className="flex min-h-0 flex-col gap-1 overflow-y-auto">
+          <ol className="flex min-h-0 flex-col gap-1 overflow-y-auto pb-0.5">
             {suggestions.items.map((suggestion) => (
               <li
                 key={suggestion.id}
@@ -127,7 +128,7 @@ export function BoardSuggestionsTray({
                       disabled={!canAdd}
                       onClick={() => {
                         suggestions.done(suggestion.id);
-                        setOpen(false);
+                        onOpenChange(false);
                         onAdd(suggestion, true);
                       }}
                     >
