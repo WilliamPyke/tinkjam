@@ -137,6 +137,11 @@ describe("boardKeyAction", () => {
   it.each([
     [{ key: "n" }, "note"],
     [{ key: "T" }, "task"],
+    [{ key: "k" }, "link"],
+    [{ key: "c" }, "comment"],
+    [{ key: "a" }, "agent"],
+    [{ key: "a", ctrlKey: true }, null],
+    [{ key: "c", metaKey: true }, null],
     [{ key: "!", code: "Digit1", shiftKey: true }, "fit"],
     [{ key: ")", code: "Digit0", shiftKey: true }, "zoom-100"],
     [{ key: "=", ctrlKey: true }, "zoom-in"],

@@ -73,7 +73,6 @@ import {
   PlayIcon,
   PlusIcon,
   PresentationIcon,
-  ScanIcon,
   SplineIcon,
   SquareDashedIcon,
   ThumbsUpIcon,
@@ -850,6 +849,14 @@ function withFlag(flag: { current: boolean }, run: () => void) {
   }
 }
 
+/** A tool on the bar: a 36px square that tints with the accent while it is the one in use. */
+const BOARD_TOOL_CLASS =
+  "relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none hover:bg-board-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent aria-pressed:bg-primary/12 aria-pressed:text-primary dark:aria-pressed:bg-primary/20 [&_svg]:size-4 @max-sm/board:size-8";
+
+/** The bar's last button: the one filled thing on it, since an agent is what a board is for. */
+const BOARD_AGENT_TOOL_CLASS =
+  "relative flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground ps-2.5 pe-2.25 text-xs font-semibold text-background outline-none hover:bg-foreground/88 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-45 [&_svg]:size-3.5 @max-sm/board:h-8 @max-sm/board:px-2";
+
 // In a row a finger's extra width would cover the next tool.
 const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
 
@@ -857,39 +864,42 @@ const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
 const ToolKey = ({ children }: { readonly children: string }) => (
   <kbd
     aria-hidden
-    className="pointer-events-none absolute end-0.5 bottom-0 font-mono text-3xs leading-3 font-normal opacity-55 pointer-coarse:hidden"
+    className="pointer-events-none absolute end-1 bottom-0.5 font-mono text-3xs leading-3 font-normal opacity-60 pointer-coarse:hidden"
   >
     {children}
   </kbd>
 );
 
-/** A tool on the board's bar: an icon, named on hover and to screen readers. */
+/**
+ * A tool on the board's bar: an icon with its key in the corner, named on hover and to screen
+ * readers. The one in use is tinted with the accent.
+ */
 function BoardTool({
   label,
   hint,
   shortcut,
   children,
-  className,
-  variant = "ghost-strong",
+  variant: _variant,
   ...props
-}: ComponentProps<typeof Button> & {
+}: ComponentProps<"button"> & {
   readonly label: string;
   readonly hint?: string;
   /** The single key that picks it, shown in its corner. */
   readonly shortcut?: string;
+  /** Kept for its callers; the tool in use is told by `aria-pressed`. */
+  readonly variant?: "default" | "ghost";
 }) {
-  const buttonVariant = variant === "ghost" ? "ghost-strong" : variant;
   return (
     <Tooltip>
       {/* A tool's name shows soon after the pointer rests on it: the tools are icons only. */}
       <TooltipTrigger
         delay={200}
         render={
-          <Button
-            size="icon"
-            variant={buttonVariant}
+          <button
+            type="button"
             aria-label={label}
-            className={className}
+            aria-keyshortcuts={shortcut}
+            className={BOARD_TOOL_CLASS}
             {...props}
           />
         }
@@ -901,6 +911,16 @@ function BoardTool({
     </Tooltip>
   );
 }
+
+/** The key that adds an agent box, inside the bar's last button. */
+const AgentToolKey = () => (
+  <kbd
+    aria-hidden
+    className="ms-0.5 font-mono text-3xs font-medium opacity-55 pointer-coarse:hidden"
+  >
+    A
+  </kbd>
+);
 
 type ArmedCardTool = "note" | "task" | "section";
 
@@ -7223,9 +7243,20 @@ export function RoomBoard({
         ) : null}
       </>
     );
+    // Nobody writes to another person's agent: their box says whose it is to send work to.
+    const sender =
+      box.guestId === undefined
+        ? (people.ownerName ?? "the owner")
+        : boardPersonName(people, box.guestId);
     return {
       body,
-      prompt,
+      prompt:
+        prompt ??
+        (own ? undefined : (
+          <p className="text-2xs text-faint" data-box-sender>
+            Only {sender} can send it work.
+          </p>
+        )),
       onOpen: onOpenConversation === undefined ? undefined : () => openBoxConversation(box),
     };
   };
@@ -7601,6 +7632,8 @@ export function RoomBoard({
             : undefined))
         : undefined,
     onLineTool: cannotAddLine === null && !viewOnly ? startLineTool : undefined,
+    onCommentTool:
+      cards === undefined && cannotAdd === null && !viewOnly ? startComment : undefined,
     onSelectTool: () => {
       stopLinking();
       setLineTool(false);
@@ -7809,7 +7842,7 @@ export function RoomBoard({
               // with the zoom corner: the first column keeps that corner's width free, so the bar
               // sits at the centre where there is room and just right of the corner where not.
               "pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center",
-              "@4xl/board:grid @4xl/board:grid-cols-[minmax(16rem,1fr)_auto_1fr] pointer-coarse:@4xl/board:grid-cols-[minmax(19.5rem,1fr)_auto_1fr]",
+              "@4xl/board:grid @4xl/board:grid-cols-[minmax(19rem,1fr)_auto_1fr] pointer-coarse:@4xl/board:grid-cols-[minmax(21rem,1fr)_auto_1fr]",
               planShown && "invisible",
             )}
           >
@@ -7822,6 +7855,22 @@ export function RoomBoard({
             >
               {linkDraft === null ? (
                 <>
+                  <BoardTool
+                    label="Select"
+                    shortcut="V"
+                    hint="Select and move: click a card, or drag a box around several"
+                    aria-pressed={armedTool === null && !lineTool && !placingComment}
+                    onClick={() =>
+                      thenBoard(() => {
+                        stopLinking();
+                        setLineTool(false);
+                        setPlacingComment(false);
+                        setArmedTool(null);
+                      })
+                    }
+                  >
+                    <MousePointer2Icon />
+                  </BoardTool>
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Note"
@@ -7871,10 +7920,24 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
+                  <WhyNot reason={cannotAddLine}>
+                    <BoardTool
+                      label="Line"
+                      shortcut="L"
+                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
+                      variant={lineTool ? "default" : "ghost"}
+                      aria-pressed={lineTool}
+                      disabled={cannotAddLine !== null}
+                      onClick={startLineTool}
+                    >
+                      <SplineIcon />
+                    </BoardTool>
+                  </WhyNot>
                   <span className="contents @max-xl/board:hidden">
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Link"
+                        shortcut="K"
                         hint="Link: a card for a web address"
                         disabled={cannotAdd !== null}
                         onClick={startLinkDraft}
@@ -7883,63 +7946,6 @@ export function RoomBoard({
                       </BoardTool>
                     </WhyNot>
                   </span>
-                  {cards !== undefined ? null : <BoardToolDivider />}
-                  {cards !== undefined || !holds.agents ? null : onAddThread === undefined ? (
-                    <WhyNot reason={cannotAddThread}>
-                      <BoardTool
-                        label="Agent box"
-                        hint="Agent box: write to your agent here, and everyone sees its replies"
-                        disabled={cannotAddThread !== null}
-                        onClick={
-                          bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
-                        }
-                      >
-                        <BotIcon />
-                      </BoardTool>
-                    </WhyNot>
-                  ) : (
-                    <Menu>
-                      <WhyNot reason={cannotAddThread}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <MenuTrigger
-                                disabled={cannotAddThread !== null}
-                                render={
-                                  <Button size="icon" variant="ghost" aria-label="Agent box" />
-                                }
-                              />
-                            }
-                          >
-                            <BotIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
-                          </TooltipTrigger>
-                          <TooltipPopup side="top">
-                            Agent box: write to your agent here, and everyone sees its replies
-                          </TooltipPopup>
-                        </Tooltip>
-                      </WhyNot>
-                      {/* The new box's name field keeps the caret it took. */}
-                      <MenuPopup
-                        align="start"
-                        finalFocus={() => isBoardKey(document.activeElement)}
-                      >
-                        <MenuItem onClick={() => addAndType(() => addCard({ kind: "thread" }))}>
-                          New agent box
-                        </MenuItem>
-                        <MenuItem
-                          onClick={() => {
-                            const at = freeSpot("thread");
-                            const size = boardNewNoteSize("thread");
-                            reveal({ ...at, width: size.w, height: size.h }, true);
-                            onAddThread(at);
-                          }}
-                        >
-                          Add one of your chats…
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  )}
                   {cards === undefined ? (
                     <WhyNot reason={cannotAddArtifact}>
                       <BoardTool
@@ -8023,24 +8029,11 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {cards !== undefined ? null : <BoardToolDivider />}
-                  <WhyNot reason={cannotAddLine}>
-                    <BoardTool
-                      label="Line"
-                      shortcut="L"
-                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
-                      variant={lineTool ? "default" : "ghost"}
-                      aria-pressed={lineTool}
-                      disabled={cannotAddLine !== null}
-                      onClick={startLineTool}
-                    >
-                      <SplineIcon />
-                    </BoardTool>
-                  </WhyNot>
                   {cards === undefined ? (
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Comment"
+                        shortcut="C"
                         hint="Comment: a pin where the room talks about something"
                         variant={placingComment ? "default" : "ghost"}
                         aria-pressed={placingComment}
@@ -8185,9 +8178,115 @@ export function RoomBoard({
                 onUndo={() => thenBoard(() => travelTold("undo"))}
                 onRedo={() => thenBoard(() => travelTold("redo"))}
               />
+              {linkDraft !== null || cards !== undefined || !holds.agents ? null : (
+                <>
+                  <BoardToolDivider />
+                  {onAddThread === undefined ? (
+                    <WhyNot reason={cannotAddThread}>
+                      <Tooltip>
+                        <TooltipTrigger
+                          delay={200}
+                          render={
+                            <button
+                              type="button"
+                              aria-label="Agent box"
+                              aria-keyshortcuts="A"
+                              className={BOARD_AGENT_TOOL_CLASS}
+                              disabled={cannotAddThread !== null}
+                              onClick={
+                                bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
+                              }
+                            />
+                          }
+                        >
+                          <BotIcon aria-hidden />
+                          <span className="@max-md/board:hidden">Agent</span>
+                          <AgentToolKey />
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">
+                          Agent box: write to your agent here, and everyone sees its replies
+                        </TooltipPopup>
+                      </Tooltip>
+                    </WhyNot>
+                  ) : (
+                    <Menu>
+                      <WhyNot reason={cannotAddThread}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <MenuTrigger
+                                disabled={cannotAddThread !== null}
+                                render={
+                                  <button
+                                    type="button"
+                                    aria-label="Agent box"
+                                    className={BOARD_AGENT_TOOL_CLASS}
+                                  />
+                                }
+                              />
+                            }
+                          >
+                            <BotIcon aria-hidden />
+                            <span className="@max-md/board:hidden">Agent</span>
+                            <ChevronDownIcon aria-hidden className="size-3 opacity-60" />
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">
+                            Agent box: write to your agent here, and everyone sees its replies
+                          </TooltipPopup>
+                        </Tooltip>
+                      </WhyNot>
+                      {/* The new box's name field keeps the caret it took. */}
+                      <MenuPopup
+                        align="start"
+                        finalFocus={() => isBoardKey(document.activeElement)}
+                      >
+                        <MenuItem onClick={() => addAndType(() => addCard({ kind: "thread" }))}>
+                          New agent box
+                        </MenuItem>
+                        <MenuItem
+                          onClick={() => {
+                            const at = freeSpot("thread");
+                            const size = boardNewNoteSize("thread");
+                            reveal({ ...at, width: size.w, height: size.h }, true);
+                            onAddThread(at);
+                          }}
+                        >
+                          Add one of your chats…
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  )}
+                </>
+              )}
             </BoardFloat>
           </div>
         )}
+        {minimapShown ? (
+          // In the corner across from the zoom bar; above the tool bar where a narrower board
+          // runs it to that corner, and under the first-run guide while that shows.
+          <div
+            data-board-minimap
+            // Counted with the zoom bar, so Fit leaves the cards clear of it.
+            data-board-chrome="bottom"
+            inert={planShown}
+            className={cn(
+              "absolute right-3.5 bottom-3.5 z-20 group-data-[selection-docked]/room:hidden @max-md/board:hidden",
+              !viewOnly && "@max-4xl/board:bottom-16",
+              planShown && "invisible",
+            )}
+          >
+            <BoardMinimap
+              board={shown}
+              cardIds={cardIds}
+              view={view}
+              surfaceRef={surfaceRef}
+              onView={(next) => {
+                setFollowing(null);
+                setView(next);
+              }}
+            />
+          </div>
+        ) : null}
         <div
           data-board-corner
           inert={planShown}
@@ -8208,23 +8307,7 @@ export function RoomBoard({
               onDismiss={catchUp.dismiss}
             />
           )}
-          {/* The minimap sits above the zoom bar, so neither reaches under the tool bar. */}
           <div className="flex flex-col items-start gap-2.5">
-            {minimapShown ? (
-              // A selection docked above the toolbar would sit under it.
-              <div className="group-data-[selection-docked]/room:hidden">
-                <BoardMinimap
-                  board={shown}
-                  cardIds={cardIds}
-                  view={view}
-                  surfaceRef={surfaceRef}
-                  onView={(next) => {
-                    setFollowing(null);
-                    setView(next);
-                  }}
-                />
-              </div>
-            ) : null}
             <BoardFloat
               data-board-chrome="bottom"
               className={cn(
@@ -8259,14 +8342,21 @@ export function RoomBoard({
                 <TooltipTrigger
                   render={
                     <Button
-                      size="icon-xs"
+                      size="xs"
                       variant="ghost"
                       aria-label="Fit"
+                      aria-keyshortcuts="Shift+1"
                       onClick={() => thenBoard(fitAll)}
                     />
                   }
                 >
-                  <ScanIcon />
+                  Fit
+                  <kbd
+                    aria-hidden
+                    className="font-mono text-3xs font-normal text-faint pointer-coarse:hidden"
+                  >
+                    {boardKeyLabel({ key: "1", shift: true }, isMacPlatform(navigator.platform))}
+                  </kbd>
                 </TooltipTrigger>
                 <TooltipPopup side="top">Fit everything in view</TooltipPopup>
               </Tooltip>
@@ -11927,7 +12017,7 @@ export function RoomCursors({
         <MousePointer2Icon
           aria-hidden
           strokeWidth={1.5}
-          className="size-4.5 shrink-0 fill-current stroke-white drop-shadow-sm"
+          className="size-4 shrink-0 fill-current stroke-board-canvas"
         />
         <Tooltip>
           <TooltipTrigger
@@ -11936,7 +12026,7 @@ export function RoomCursors({
                 type="button"
                 aria-pressed={following === person}
                 aria-label={following === person ? `Stop following ${name}` : `Follow ${name}`}
-                className="pointer-events-auto -ms-0.5 mt-3.5 max-w-36 cursor-pointer truncate rounded-md px-2 py-0.5 text-2xs leading-4 font-semibold text-white shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                className="pointer-events-auto -ms-0.5 mt-3 h-5 max-w-36 cursor-pointer truncate rounded-lg rounded-ss-sm px-1.75 text-2xs leading-5 font-semibold text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                 style={{ backgroundColor: color }}
                 onPointerDown={stopPointer}
                 onClick={() => onFollow(person)}
