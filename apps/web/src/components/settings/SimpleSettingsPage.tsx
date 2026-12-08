@@ -90,7 +90,7 @@ export function SimpleSettingsPage() {
   return (
     <div className="flex min-h-0 flex-1" data-simple-settings>
       <aside className="hidden w-56 shrink-0 flex-col gap-4 border-e bg-sidebar px-2 pt-5 pb-4 md:flex">
-        <h1 className="px-2 font-heading text-base font-semibold tracking-tight">Settings</h1>
+        <h1 className="px-2 font-heading text-ui-sm font-medium tracking-tight">Settings</h1>
         <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
           {nav.map((item) => (
             <button
@@ -117,7 +117,7 @@ export function SimpleSettingsPage() {
       </aside>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-3 ps-5 pe-2 max-md:border-b md:absolute md:end-2 md:top-2 md:z-10 md:h-auto md:p-0">
-          <h1 className="font-heading text-base font-semibold md:hidden">Settings</h1>
+          <h1 className="font-heading text-ui-sm font-medium md:hidden">Settings</h1>
           <div className="ms-auto flex shrink-0 items-center">
             <AppRouteModalClose />
           </div>
@@ -168,7 +168,7 @@ function Card({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id={`${sectionDomId(id)}-title`}
-          className="font-heading text-base leading-tight font-semibold tracking-tight"
+          className="font-heading text-ui-sm leading-tight font-medium tracking-tight"
         >
           {title}
         </h2>
@@ -570,7 +570,7 @@ function ComputersSection() {
       {list.loading && list.computers.length === 0 ? <ComputersLoading /> : null}
       {list.failed ? <ComputersNotLoaded onRetry={list.refresh} /> : null}
       {empty ? (
-        <p className="text-sm text-pretty text-muted-foreground" data-no-computers>
+        <p className="text-ui-sm text-pretty text-muted-foreground" data-no-computers>
           No computer connected yet. Connect one to use its agents, such as Claude Code or Codex, on
           your boards.
         </p>
@@ -590,7 +590,7 @@ function AccountSection() {
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
         <span
           aria-hidden
-          className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-base font-semibold text-primary-foreground"
+          className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-ui-sm font-medium text-primary-foreground"
         >
           {imageUrl ? (
             <img src={imageUrl} alt="" className="size-full object-cover" />

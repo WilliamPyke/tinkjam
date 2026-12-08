@@ -15,10 +15,10 @@ export function GuestNotice({
 }) {
   return (
     <div className="m-auto flex w-full max-w-sm flex-col items-center gap-2 rounded-dialog border bg-raised px-6 py-7 text-center text-card-foreground shadow-board">
-      <h1 className="font-heading text-xl leading-tight font-semibold tracking-brand text-balance">
+      <h1 className="font-heading text-base leading-tight font-medium tracking-tight text-balance">
         {title}
       </h1>
-      {detail ? <p className="text-sm text-pretty text-muted-foreground">{detail}</p> : null}
+      {detail ? <p className="text-ui-sm text-pretty text-muted-foreground">{detail}</p> : null}
       {children ? <div className="mt-3 flex justify-center">{children}</div> : null}
     </div>
   );

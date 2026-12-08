@@ -41,7 +41,7 @@ const buttonVariants = cva(
         "ui-sm":
           "h-7 px-[calc(--spacing(2)-1px)] text-ui-sm [&_svg:not([class*='size-'])]:size-3.5",
         // A full-page call to action, as on sign-in and connecting a computer.
-        pill: "h-11 gap-2 rounded-lg px-5 text-sm font-semibold before:rounded-[calc(var(--radius-lg)-1px)] sm:h-10 sm:text-sm",
+        pill: "h-11 gap-2 rounded-lg px-5 text-sm font-medium before:rounded-[calc(var(--radius-lg)-1px)] sm:h-10 sm:text-sm",
         sm: "h-8 px-[calc(--spacing(2.5)-1px)] sm:h-6.5 sm:px-[calc(--spacing(2)-1px)] sm:text-xs",
         "sm-pill": "h-8 rounded-full px-2.5 before:rounded-full sm:h-7",
         "sm-multiline":

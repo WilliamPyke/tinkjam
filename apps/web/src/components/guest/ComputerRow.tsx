@@ -54,7 +54,7 @@ export function ComputerRow({
   return (
     <li
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border px-3.5 py-3",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-tile border px-3.5 py-3",
         emphasis
           ? "border-primary bg-accent-tint ring-1 ring-primary ring-inset"
           : computer.status === "ready" || computer.status === "online"
@@ -118,9 +118,9 @@ export function ComputerRow({
           role="group"
           aria-label={`Remove ${computer.name}?`}
         >
-          <p className="text-sm">{removeQuestion}</p>
+          <p className="text-ui-sm">{removeQuestion}</p>
           {removal.error === null ? null : (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-ui-sm text-destructive">
               {removal.error}
             </p>
           )}
@@ -156,7 +156,7 @@ export function ComputersLoading({ framed = true }: { readonly framed?: boolean 
     <div
       className={cn(
         "flex items-center gap-3",
-        framed && "rounded-2xl border border-border px-3.5 py-3",
+        framed && "rounded-tile border border-border px-3.5 py-3",
       )}
       role="status"
       aria-label="Looking for your computers"

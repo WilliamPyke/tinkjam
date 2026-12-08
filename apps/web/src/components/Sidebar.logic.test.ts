@@ -1684,12 +1684,16 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
 });
 
 describe("sidebarUtilityRows", () => {
-  it("keeps workbench rows away from someone with boards only, except pull requests with a computer", () => {
+  it("keeps workbench rows away from someone with boards only, and pull requests out of Simple", () => {
     expect(sidebarUtilityRows({ advanced: true, boardsOnly: true, hasComputer: false })).toEqual({
       pullRequests: false,
       usage: false,
     });
     expect(sidebarUtilityRows({ advanced: false, boardsOnly: true, hasComputer: true })).toEqual({
+      pullRequests: false,
+      usage: false,
+    });
+    expect(sidebarUtilityRows({ advanced: true, boardsOnly: true, hasComputer: true })).toEqual({
       pullRequests: true,
       usage: false,
     });

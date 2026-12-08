@@ -111,7 +111,7 @@ function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Pr
   return (
     <AlertDialogPrimitive.Title
       className={cn(
-        "wrap-anywhere shrink-0 font-heading font-semibold text-title tracking-title",
+        "wrap-anywhere shrink-0 font-heading font-medium text-base tracking-tight",
         className,
       )}
       data-slot="alert-dialog-title"

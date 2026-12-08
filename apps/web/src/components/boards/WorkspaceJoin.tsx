@@ -176,7 +176,7 @@ function WorkspaceJoin({ code }: { readonly code: string }) {
           <form className="flex w-full max-w-xs flex-col gap-3" onSubmit={join}>
             {asksName ? (
               <label
-                className="flex flex-col gap-1.5 text-start text-sm font-medium"
+                className="flex flex-col gap-1.5 text-start text-ui-sm font-medium"
                 htmlFor="workspace-join-name"
               >
                 Your name

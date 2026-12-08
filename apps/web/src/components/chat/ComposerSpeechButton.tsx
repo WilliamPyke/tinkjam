@@ -95,7 +95,6 @@ function RecordingStatus(props: { level: number; recordingLimitSeconds?: number 
   return (
     <>
       <VoiceWaveform level={props.level} />
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
       <span className="shrink-0 text-secondary-label text-xs tabular-nums">
         {formatElapsed(elapsedSeconds)}
         {props.recordingLimitSeconds !== undefined

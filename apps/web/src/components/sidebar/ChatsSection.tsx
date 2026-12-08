@@ -7,6 +7,7 @@ import { memo, useState } from "react";
 import { useBoardAccount } from "~/guest/boardAccount";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useGuestOnly, useHasComputer } from "~/state/environments";
+import { shownChatTitle } from "~/shellMode.logic";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { openConnectComputer } from "../ConnectComputerDialog";
@@ -21,7 +22,7 @@ import { hasUnlistedChats, privateChats } from "./privateChats.logic";
 const RECENT_CHATS = 8;
 
 const quietRowClassName =
-  "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-ui-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /**
  * Simple's private chats with the person's own agent, below the boards: the newest few, the rest
@@ -133,10 +134,7 @@ export const ChatsSection = memo(function ChatsSection({
                 data-sidebar-chat={key}
               >
                 <MessageSquareIcon aria-hidden />
-                {/* The engine names an untitled one "New thread"; here it is a chat. */}
-                <span className="min-w-0 truncate">
-                  {chat.title === "New thread" ? "New chat" : chat.title}
-                </span>
+                <span className="min-w-0 truncate">{shownChatTitle(chat.title, "simple")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           );

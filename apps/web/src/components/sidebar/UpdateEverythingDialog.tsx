@@ -152,12 +152,12 @@ function UpdateEverythingDialogContent({
       <ScrollArea scrollFade>
         <div className="flex flex-col gap-3 px-6 pb-4">
           {notes.map((note) => (
-            <p key={note} className="text-muted-foreground text-sm">
+            <p key={note} className="text-muted-foreground text-ui-sm">
               {note}
             </p>
           ))}
           {/* Machine names truncate first. Provider lists wrap between names, never inside one. */}
-          <div className="grid grid-cols-[minmax(4rem,max-content)_max-content_minmax(min-content,1fr)_max-content] gap-x-4 text-sm">
+          <div className="grid grid-cols-[minmax(4rem,max-content)_max-content_minmax(min-content,1fr)_max-content] gap-x-4 text-ui-sm">
             <div className="col-span-full grid grid-cols-subgrid border-b pb-1.5 text-muted-foreground text-xs">
               <span>Machine</span>
               <span>Tinkjam</span>
@@ -221,11 +221,11 @@ function UpdateEverythingDialogContent({
       </ScrollArea>
       <AlertDialogFooter>
         {disabledReason !== null ? (
-          <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
+          <p className="self-center text-ui-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
             {disabledReason}
           </p>
         ) : running > 0 ? (
-          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
+          <p className="self-center text-muted-foreground text-ui-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
             {stopped === 0
               ? `${threads} will be interrupted and can resume after the restart.`
               : continuing === 0

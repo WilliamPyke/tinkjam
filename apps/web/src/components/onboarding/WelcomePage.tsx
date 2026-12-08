@@ -268,10 +268,10 @@ export function WelcomePage({
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            <h1 className="text-lg font-medium tracking-tight text-foreground">
               Welcome to Tinkjam
             </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-ui-sm text-muted-foreground">
               Setting up <span className="text-foreground">{label}</span>.
             </p>
             <div className="mt-10 border-t border-border/60">
@@ -350,7 +350,7 @@ function WelcomeSection({
 }) {
   return (
     <section className="grid gap-x-10 border-b border-border/60 py-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
-      <h2 className="text-sm leading-10 text-muted-foreground">{title}</h2>
+      <h2 className="text-ui-sm leading-10 text-muted-foreground">{title}</h2>
       <div className="min-w-0">{children}</div>
     </section>
   );
@@ -621,7 +621,7 @@ function AgentsSection({
         />
       ))}
       {checking && found.length === 0 ? (
-        <p className="text-sm leading-10 text-muted-foreground">Checking {label}…</p>
+        <p className="text-ui-sm leading-10 text-muted-foreground">Checking {label}…</p>
       ) : null}
       {notes.map((note) => (
         <p key={note} className="pl-8 text-xs text-muted-foreground">
@@ -635,7 +635,7 @@ function AgentsSection({
           </RowIcon>
           <span
             className={cn(
-              "text-sm group-hover:text-foreground",
+              "text-ui-sm group-hover:text-foreground",
               found.length > 0 ? "text-muted-foreground" : "text-foreground",
             )}
           >
@@ -661,7 +661,7 @@ function AgentsSection({
               <RowIcon>
                 <ACPRegistryIcon className="size-4" />
               </RowIcon>
-              <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+              <span className="min-w-0 flex-1 text-ui-sm text-muted-foreground">
                 More agents in the ACP Registry
               </span>
               <Button
@@ -765,7 +765,7 @@ function ProjectsSection({
   if (scan.isPending && candidates.length === 0) {
     return (
       <WelcomeSection title="Projects">
-        <p className="text-sm leading-10 text-muted-foreground">
+        <p className="text-ui-sm leading-10 text-muted-foreground">
           Looking for projects in your {IMPORT_SOURCES_LABEL} history…
         </p>
       </WelcomeSection>
@@ -781,7 +781,7 @@ function ProjectsSection({
       <WelcomeSection title="Projects">
         <div
           role="alert"
-          className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
+          className="flex min-h-10 items-center justify-between gap-3 text-ui-sm text-muted-foreground"
         >
           <span>Could not check projects. {scan.error}</span>
           {retry}
@@ -824,7 +824,7 @@ function ProjectsSection({
             />
           </RowIcon>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-foreground">
+            <span className="block text-ui-sm font-medium text-foreground">
               {canWrite && selected.length > 0
                 ? `Import ${selected.length} ${selected.length === 1 ? "project" : "projects"} and their threads`
                 : "Import projects and their threads"}
@@ -891,14 +891,14 @@ function ProjectsSection({
       {scan.error !== null ? (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 pl-8 text-sm text-muted-foreground"
+          className="flex items-center justify-between gap-3 pl-8 text-ui-sm text-muted-foreground"
         >
           <span>Could not check projects again. {scan.error}</span>
           {retry}
         </div>
       ) : null}
       {visibleImportError ? (
-        <p className="pt-1 pl-8 text-sm text-destructive">{visibleImportError}</p>
+        <p className="pt-1 pl-8 text-ui-sm text-destructive">{visibleImportError}</p>
       ) : null}
     </WelcomeSection>
   );
@@ -913,7 +913,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
           <RowIcon>
             <SmartphoneIcon className="size-4" />
           </RowIcon>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          <span className="min-w-0 flex-1 text-ui-sm font-medium text-foreground">
             Use Tinkjam on your phone
           </span>
           <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
@@ -958,19 +958,19 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     </Button>
   );
   if (isSignedIn && link === null && linkState.isPending) {
-    return <p className="text-sm text-muted-foreground">Checking Tinkjam Connect…</p>;
+    return <p className="text-ui-sm text-muted-foreground">Checking Tinkjam Connect…</p>;
   }
   if (isSignedIn && linkState.error !== null) {
     return (
       <>
-        <p className="text-sm text-foreground">Could not check Tinkjam Connect.</p>
+        <p className="text-ui-sm text-foreground">Could not check Tinkjam Connect.</p>
         {settingsLink("Check Tinkjam Connect")}
       </>
     );
   }
   if (isSignedIn && reachability === "reachable") {
     return (
-      <p className="flex gap-1.5 text-sm text-foreground">
+      <p className="flex gap-1.5 text-ui-sm text-foreground">
         <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
         Your phone can reach this computer. Sign in to the app with the same account.
       </p>
@@ -978,7 +978,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   }
   if (isSignedIn && shared && reachability === undefined) {
     return (
-      <p className="text-sm text-foreground">
+      <p className="text-ui-sm text-foreground">
         Tinkjam Connect is on for this computer. Sign in to the app with the same account.
       </p>
     );
@@ -987,7 +987,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     // Signing in alone does not share this computer, for example after "Not now".
     return (
       <>
-        <p className="text-sm text-foreground">
+        <p className="text-ui-sm text-foreground">
           {shared
             ? "Tinkjam Connect is on, but the app cannot reach this computer."
             : "Signed in. Share this computer so the app can reach it."}
@@ -998,7 +998,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   }
   return (
     <>
-      <p className="text-sm text-foreground">
+      <p className="text-ui-sm text-foreground">
         Sign in to Tinkjam Connect here, then in the app with the same account.
       </p>
       <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
@@ -1138,7 +1138,9 @@ function AgentRow({
         />
       </RowIcon>
       <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
+        <span
+          className={cn("block truncate text-ui-sm text-foreground", !compact && "font-medium")}
+        >
           {name}
         </span>
         {detail ? (
@@ -1638,7 +1640,7 @@ function ImportCandidateList({
             />
             <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
               <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-              <span className="truncate text-sm text-muted-foreground">Other folders</span>
+              <span className="truncate text-ui-sm text-muted-foreground">Other folders</span>
               <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                 {other.length} {other.length === 1 ? "folder" : "folders"}
               </span>
@@ -1696,7 +1698,7 @@ function ImportRepositoryGroup({
         />
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
           <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-          <span className="truncate text-sm font-medium">{group.label}</span>
+          <span className="truncate text-ui-sm font-medium">{group.label}</span>
           <ImportRowMeta
             sources={[...new Set(group.candidates.flatMap((c) => c.sources))]}
             threadCount={group.threadCount}
@@ -1764,7 +1766,7 @@ function ImportCandidateRow({
           render={<span className="flex min-w-0 flex-1 items-baseline gap-2 truncate" />}
         >
           {label !== undefined ? (
-            <span className="truncate text-sm font-medium">{label}</span>
+            <span className="truncate text-ui-sm font-medium">{label}</span>
           ) : null}
           {path !== undefined ? (
             <ProjectPathText
@@ -1835,7 +1837,7 @@ function CliPathSetup() {
       <RowIcon>
         <TerminalIcon className="size-4" />
       </RowIcon>
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+      <p className="min-w-0 flex-1 text-ui-sm text-muted-foreground">
         {setup.added ? (
           <>
             Added to {setup.file}. Open a new terminal to use <code className="font-mono">t3</code>.

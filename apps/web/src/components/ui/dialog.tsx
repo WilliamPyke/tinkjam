@@ -169,7 +169,7 @@ function DialogFooter({
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
-      className={cn("wrap-anywhere font-heading font-semibold text-base tracking-tight", className)}
+      className={cn("wrap-anywhere font-heading font-medium text-base tracking-tight", className)}
       data-slot="dialog-title"
       {...props}
     />

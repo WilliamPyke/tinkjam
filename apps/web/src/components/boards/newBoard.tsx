@@ -690,7 +690,7 @@ function NewBoardTemplatePicker() {
         </DialogPanel>
         {hasCloudBoards() && !cloudOnly ? (
           <DialogFooter>
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <label className="flex cursor-pointer items-center gap-2 text-ui-sm">
               <Switch
                 checked={onComputer}
                 aria-label="Make it on this computer"
@@ -741,7 +741,7 @@ function CloudBoardNameDialog({ template }: { readonly template: BoardTemplate }
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <label className="flex flex-col gap-1.5 text-ui-sm font-medium">
               Your name
               <Input
                 autoFocus
@@ -753,7 +753,7 @@ function CloudBoardNameDialog({ template }: { readonly template: BoardTemplate }
                 data-cloud-board-name
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <label className="flex flex-col gap-1.5 text-ui-sm font-medium">
               Board name
               <Input
                 maxLength={CLOUD_BOARD_TITLE_MAX_LENGTH}

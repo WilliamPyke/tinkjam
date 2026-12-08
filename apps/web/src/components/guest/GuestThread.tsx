@@ -214,7 +214,7 @@ export function GuestThread({
         {/* Beside the board its header already names the thread, so the panel shows it once. */}
         <h1
           className={cn(
-            "min-w-0 flex-1 truncate text-sm font-semibold",
+            "min-w-0 flex-1 truncate text-ui-sm font-medium",
             onClose !== undefined && "sr-only",
           )}
         >
@@ -250,7 +250,7 @@ export function GuestThread({
           <HostImageUrlContext value={hostImageUrl}>
             <Suspense
               fallback={
-                <p role="status" className={cn(LANE, "py-4 text-sm text-muted-foreground")}>
+                <p role="status" className={cn(LANE, "py-4 text-ui-sm text-muted-foreground")}>
                   Opening the conversation…
                 </p>
               }
@@ -548,7 +548,7 @@ function ExpiryLabel({ expiresAt }: { readonly expiresAt: string }) {
 }
 
 const BUBBLE =
-  "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]";
+  "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-tile p-3 text-ui-sm whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 /** Guests have no image viewer; the browser shows the picture in its own tab. */
 const openExpandedImage = (preview: ExpandedImagePreview) => {
@@ -753,7 +753,7 @@ function GuestComposer({
                   <StagedImage file={staged.file} />
                 </span>
               ) : (
-                <span className="flex min-w-0 items-center gap-2 ps-2 text-sm">
+                <span className="flex min-w-0 items-center gap-2 ps-2 text-ui-sm">
                   <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
                   <span className="max-w-40 truncate">{staged.file.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -786,7 +786,7 @@ function GuestComposer({
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"
+        className="max-h-60 min-h-12 w-full resize-none bg-transparent text-ui-sm outline-none field-sizing-content placeholder:text-placeholder"
       />
       <div className="flex items-center gap-3">
         <input

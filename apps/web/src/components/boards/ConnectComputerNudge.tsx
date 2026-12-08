@@ -26,7 +26,7 @@ export function ConnectComputerNudge() {
   if (hasComputer || dismissed) return null;
   return (
     <section
-      className="flex flex-col gap-3 rounded-tile border border-rule bg-raised p-4 text-sm sm:flex-row sm:items-center"
+      className="flex flex-col gap-3 rounded-tile border border-rule bg-raised p-4 text-ui-sm sm:flex-row sm:items-center"
       data-connect-computer-nudge
     >
       <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">

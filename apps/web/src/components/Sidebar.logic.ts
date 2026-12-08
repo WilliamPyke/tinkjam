@@ -1391,5 +1391,5 @@ export function sidebarUtilityRows(input: {
   readonly hasComputer: boolean;
 }): { readonly pullRequests: boolean; readonly usage: boolean } {
   const workbench = input.advanced && !input.boardsOnly;
-  return { pullRequests: workbench || input.hasComputer, usage: workbench };
+  return { pullRequests: workbench || (input.advanced && input.hasComputer), usage: workbench };
 }

@@ -79,7 +79,7 @@ import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
+import { ConnectionStatusIcon, connectionPhaseTone } from "../ConnectionStatusIcon";
 import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
@@ -597,8 +597,8 @@ function ScheduledTaskEnvironmentList({
                 <ScheduledTaskEnvironmentSubtitle environment={environment} secondary={secondary} />
               }
             >
-              <ConnectionStatusDot
-                dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
+              <ConnectionStatusIcon
+                tone={connectionPhaseTone(environment.connection.phase)}
                 tooltipText={connectionStatusTitle(environment.connection)}
               />
               <span className="text-xs text-muted-foreground">

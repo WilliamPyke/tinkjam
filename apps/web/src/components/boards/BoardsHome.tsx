@@ -227,25 +227,25 @@ export function BoardsHome() {
         )
       ) : (
         <div
-          className="@container flex w-full flex-col gap-6.5 px-4 pt-3 pb-8 sm:px-6 md:pt-7 lg:px-10"
+          className="@container flex w-full flex-col gap-5 px-4 pt-3 pb-8 sm:px-6 md:pt-5 lg:px-10"
           data-boards-home-content
         >
           <header
-            className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
             data-boards-home-header
           >
             {/* A basis, so the controls wrap under the title before they squeeze it. */}
-            <div className="flex min-w-0 flex-1 basis-60 flex-col">
+            <div className="flex min-w-0 flex-1 basis-60 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h1 className="line-clamp-2 font-heading text-base font-medium tracking-tight text-foreground wrap-anywhere">
+                {workspace?.name ?? (scope === "personal" ? "My boards" : "All boards")}
+              </h1>
               {workspace === null ? null : (
-                <p className="text-ui-sm text-quiet" data-boards-home-crumb>
+                <p className="font-mono text-2xs text-faint" data-boards-home-crumb>
                   Workspace · {peopleCount} {peopleCount === 1 ? "person" : "people"}
                 </p>
               )}
-              <h1 className="mt-0.5 line-clamp-2 font-heading text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
-                {workspace?.name ?? (scope === "personal" ? "My boards" : "All boards")}
-              </h1>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {workspace === null ? null : <WorkspacePeople workspace={workspace} />}
               <Group aria-label="New board">
                 <Button
@@ -341,7 +341,7 @@ export function BoardsHome() {
               </div>
             </div>
             {shown.length === 0 && searching ? (
-              <p className="text-sm text-muted-foreground" data-boards-no-match>
+              <p className="text-ui-sm text-muted-foreground" data-boards-no-match>
                 No boards match "{query.trim()}". Try another word.
               </p>
             ) : (
@@ -437,18 +437,15 @@ function BoardsUnavailable() {
 function BoardsHomeSkeleton() {
   return (
     <div
-      className="@container flex w-full flex-col gap-6.5 px-4 pt-3 pb-8 sm:px-6 md:pt-7 lg:px-10"
+      className="@container flex w-full flex-col gap-5 px-4 pt-3 pb-8 sm:px-6 md:pt-5 lg:px-10"
       aria-busy
       aria-label="Loading your boards"
       role="status"
       data-boards-home-skeleton
     >
-      <div className="flex items-end justify-between gap-6">
-        <div className="flex flex-col gap-2">
-          <span className="h-3.5 w-36 rounded-full bg-panel" />
-          <span className="h-8 w-56 rounded-lg bg-panel" />
-        </div>
-        <span className="h-9.5 w-36 rounded-full bg-panel" />
+      <div className="flex items-center justify-between gap-4">
+        <span className="h-5 w-40 rounded-md bg-panel" />
+        <span className="h-8 w-32 rounded-md bg-panel" />
       </div>
       <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @lg:gap-4.5 @3xl:grid-cols-3 @5xl:grid-cols-4">
         {SKELETON_TILES.map((key) => (
@@ -620,10 +617,7 @@ function BoardTile({
         <div className="flex min-w-0 flex-1 flex-col pe-8 @lg:px-3.5 @lg:pt-3 @lg:pb-3.5">
           <div className="flex min-w-0 items-center gap-2">
             <h3
-              className={cn(
-                "min-w-0 flex-1 truncate text-ui-sm text-foreground",
-                unread ? "font-semibold" : "font-medium",
-              )}
+              className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground"
               data-board-name
             >
               {board.title}

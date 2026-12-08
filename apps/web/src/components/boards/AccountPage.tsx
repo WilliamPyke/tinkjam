@@ -129,11 +129,11 @@ function SignedInAccount({
           className="size-16 shrink-0 rounded-full border border-rule"
         />
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl leading-tight font-semibold tracking-tight wrap-anywhere">
+          <h1 className="text-base leading-tight font-medium tracking-tight wrap-anywhere">
             {name ?? "Your account"}
           </h1>
           {email === null ? null : (
-            <p className="text-sm text-muted-foreground wrap-anywhere">Signed in as {email}</p>
+            <p className="text-ui-sm text-muted-foreground wrap-anywhere">Signed in as {email}</p>
           )}
         </div>
       </header>
@@ -171,7 +171,7 @@ function SignedInAccount({
         {made === null || joined === null ? (
           listed ? (
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm">Your boards could not be read.</p>
+              <p className="text-ui-sm">Your boards could not be read.</p>
               <Button
                 size="sm"
                 variant="outline"
@@ -184,18 +184,18 @@ function SignedInAccount({
               </Button>
             </div>
           ) : (
-            <p className="text-sm">Counting your boards…</p>
+            <p className="text-ui-sm">Counting your boards…</p>
           )
         ) : (
-          <p className="text-sm">
+          <p className="text-ui-sm">
             {`You made ${made} ${made === 1 ? "board" : "boards"} and joined ${joined}.`}
           </p>
         )}
-        <p className="text-sm text-muted-foreground">
+        <p className="text-ui-sm text-muted-foreground">
           Boards you made stay for everyone on them until you delete them. Signing out keeps them;
           sign in again on any device to get back to them.
         </p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-ui-sm text-muted-foreground">
           There is no one-step way to delete all your Tinkjam data yet. To remove it now, delete
           each board you made from its menu on the boards home. That deletes it for everyone. Then
           leave the boards other people made; your cards there keep your name.
@@ -218,7 +218,7 @@ function Section({
     <section className="flex flex-col gap-3 rounded-lg border border-rule bg-card p-4 text-card-foreground sm:p-5">
       <div className="flex flex-col gap-0.5">
         <h2 className="text-ui-sm font-medium">{title}</h2>
-        {detail === undefined ? null : <p className="text-sm text-muted-foreground">{detail}</p>}
+        {detail === undefined ? null : <p className="text-ui-sm text-muted-foreground">{detail}</p>}
       </div>
       {children}
     </section>

@@ -335,7 +335,7 @@ export function BringAgentDialog({
             {list.failed ? <ComputersNotLoaded onRetry={list.refresh} /> : null}
             {error === null ? null : (
               <div role="alert" className="flex flex-col items-start gap-2" data-bring-agent-error>
-                <p className="text-sm whitespace-pre-line text-destructive">{error.message}</p>
+                <p className="text-ui-sm whitespace-pre-line text-destructive">{error.message}</p>
                 {error.retry === null ? null : (
                   <Button
                     size="sm"
@@ -536,10 +536,10 @@ export function ConnectComputerRoutes({
   const steps = os === null ? [] : syncStepCopy(os, SYNC_INSTALLS[os]);
   return (
     <div className="flex flex-col gap-3" data-bring-agent-steps>
-      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-panel p-4">
+      <section className="flex flex-col gap-3 rounded-tile border border-border bg-panel p-4">
         <h3 className="text-ui-sm font-medium">Install Tinkjam Sync</h3>
         {os === null ? (
-          <div className="flex flex-col gap-3 text-sm" data-sync-other-device>
+          <div className="flex flex-col gap-3 text-ui-sm" data-sync-other-device>
             <p>
               Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC,
               sign in, and connect it from there. Your boards will be waiting.
@@ -549,7 +549,7 @@ export function ConnectComputerRoutes({
         ) : (
           <>
             <SyncInstallAction os={os} onChoose={setOs} size="default" />
-            <ol className="flex flex-col gap-2.5 text-sm">
+            <ol className="flex flex-col gap-2.5 text-ui-sm">
               {steps.map((step, index) => (
                 <Step number={index + 1} key={step.text}>
                   {step.text}
@@ -590,7 +590,7 @@ function CommandLine({ os }: { readonly os: SyncOs }) {
   if (install.method !== "command") return null;
   return (
     <code
-      className="mt-1.5 block rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-sm wrap-anywhere select-all"
+      className="mt-1.5 block rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-ui-sm wrap-anywhere select-all"
       data-sync-command
     >
       {install.command}

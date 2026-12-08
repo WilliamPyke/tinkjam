@@ -518,7 +518,7 @@ export function AddProviderInstanceDialog({
                         <div className="grid gap-4">
                           <div className="flex items-start justify-between gap-3">
                             <div>
-                              <h3 className="text-sm font-medium text-foreground">
+                              <h3 className="text-ui-sm font-medium text-foreground">
                                 {isLocalAcp ? "Local ACP command" : "Enter manually"}
                               </h3>
                               <p className="mt-0.5 text-xs text-muted-foreground">
