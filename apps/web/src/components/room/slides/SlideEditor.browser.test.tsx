@@ -920,13 +920,10 @@ describe("SlideEditor", () => {
       const shown = [...header.querySelectorAll<HTMLElement>("button, [role='status']")]
         .map((el) => {
           const rect = el.getBoundingClientRect();
-          const clip = el.parentElement!.closest("[data-slide-tools]")?.getBoundingClientRect();
-          const left = Math.max(rect.left, clip?.left ?? -Infinity);
-          const right = Math.min(rect.right, clip?.right ?? Infinity);
           return {
             name: el.ariaLabel ?? el.textContent,
-            left,
-            right,
+            left: rect.left,
+            right: rect.right,
             top: rect.top,
             bottom: rect.bottom,
           };
@@ -954,7 +951,7 @@ describe("SlideEditor", () => {
     }
   });
 
-  it("puts the tools that do not fit the top bar in More, in order, and overlaps nothing", async () => {
+  it("puts the tools that do not fit the bar under the slide in More, in order, and overlaps nothing", async () => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     await using _viewport = {
       [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -985,9 +982,16 @@ describe("SlideEditor", () => {
         }),
       );
       const header = document.querySelector<HTMLElement>("[data-slide-editor] header")!;
-      const strip = header.querySelector<HTMLElement>("[data-slide-tools]")!;
-      await vi.waitFor(() => expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth));
+      const strip = document.querySelector<HTMLElement>("[data-slide-editor] [data-slide-tools]")!;
+      const place = strip.parentElement!;
+      await vi.waitFor(() =>
+        expect(strip.getBoundingClientRect().width).toBeLessThanOrEqual(place.clientWidth),
+      );
       const box = strip.getBoundingClientRect();
+      // The bar stays clear of the zoom control beside it.
+      const zoom = document.querySelector("[data-slide-zoom-bar]")!.getBoundingClientRect();
+      expect(box.left, `${width}: bar on zoom`).toBeGreaterThanOrEqual(zoom.right);
+      expect(box.right, `${width}: bar in window`).toBeLessThanOrEqual(width);
       const inStrip = tools.filter(
         (name) => strip.querySelector(`[aria-label="${name}"]`) !== null,
       );
@@ -1009,11 +1013,8 @@ describe("SlideEditor", () => {
           expect(document.querySelector("[data-slide-tools-overflow]")).toBeNull(),
         );
       }
-      // The title gives way, down to a little, before tools go into More.
-      if (width >= 1440) expect(inStrip, `${width} ${title}`).toEqual(tools);
-      if (width >= 1100 && title === "Pitch") {
-        expect(inStrip, `${width} ${title}`).toEqual(expect.arrayContaining(tools.slice(0, 7)));
-      }
+      // The bar has its own room: the title's length takes no tool from it.
+      if (width >= 1100) expect(inStrip, `${width} ${title}`).toEqual(tools);
       expect(inStrip.length, `${width}`).toBeGreaterThan(0);
       for (const name of ["Back to board", "Present", "Done", "Download"]) {
         await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
@@ -1065,22 +1066,15 @@ describe("SlideEditor", () => {
         for (let width = 760; width <= 1600; width += 20) {
           await page.viewport(width, 900);
           await vi.waitFor(() => {
-            const strip = header.querySelector<HTMLElement>("[data-slide-tools]")!;
-            const box = strip.getBoundingClientRect();
             const shown = [...header.querySelectorAll<HTMLElement>("button, h2, [role='status']")]
               .map((el) => ({
                 name: `${width} ${title.length}: ${el.ariaLabel ?? el.textContent}`,
                 rect: el.getBoundingClientRect(),
-                inStrip: strip.contains(el),
               }))
               .filter(({ rect }) => rect.width > 1 && rect.height > 1);
             for (const a of shown) {
               expect(a.rect.left, a.name).toBeGreaterThanOrEqual(0);
               expect(a.rect.right, a.name).toBeLessThanOrEqual(width);
-              if (a.inStrip) {
-                expect(a.rect.left, a.name).toBeGreaterThanOrEqual(box.left - 0.5);
-                expect(a.rect.right, a.name).toBeLessThanOrEqual(box.right + 0.5);
-              }
               for (const b of shown) {
                 if (a === b) continue;
                 const over =
@@ -1122,7 +1116,7 @@ describe("SlideEditor", () => {
     await userEvent.dragAndDrop(
       page.getByRole("button", { name: "Slide 1", exact: true }),
       page.getByRole("button", { name: "Slide 2", exact: true }),
-      { targetPosition: { x: 40, y: 80 } },
+      { targetPosition: { x: 40, y: 60 } },
     );
     expect(onMove).toHaveBeenCalledWith("one", 1);
   });

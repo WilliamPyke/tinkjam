@@ -62,7 +62,7 @@ export function SlideAgentWaitingMark({ boxIds }: { readonly boxIds: ReadonlyArr
     <ShieldQuestionIcon
       role="img"
       aria-label="needs you"
-      className="ms-1 inline-block size-3 align-[-0.125em] text-board-wait-text"
+      className="size-3 shrink-0 text-wait-foreground"
     />
   ) : null;
 }

@@ -11,6 +11,7 @@ import {
   slideIconSearch,
   slideIconShapes,
 } from "./slideIcons.logic";
+import { SlideToolButton } from "./SlideTool";
 
 type Loaded = ReadonlyArray<SlideIconData> | "failed" | null;
 
@@ -44,12 +45,8 @@ export function SlideIconTool({ onInsert }: { readonly onInsert: (html: string) 
         if (next) load();
       }}
     >
-      <Tip label="Icon">
-        <PopoverTrigger
-          render={
-            <Button size="icon-sm" variant="ghost" aria-label="Icon" data-slide-insert="icon" />
-          }
-        >
+      <Tip label="Icon" side="top">
+        <PopoverTrigger render={<SlideToolButton aria-label="Icon" data-slide-insert="icon" />}>
           <SmileIcon />
         </PopoverTrigger>
       </Tip>

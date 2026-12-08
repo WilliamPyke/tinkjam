@@ -7,6 +7,7 @@ import { Button } from "../../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { toastManager } from "../../ui/toast";
 import type { SlideExportKind } from "./slideExport.logic";
+import { Tip } from "./SlideFields";
 
 /** "3", "3 and 7", "3, 7 and 9": slide numbers as people read them. */
 const slideNumbersText = (numbers: ReadonlyArray<number>): string =>
@@ -41,12 +42,15 @@ export function SlideExportMenu({
 }) {
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button size="sm" variant="ghost" aria-label="Download" data-slide-download />}
-      >
-        <DownloadIcon />
-        <span className="max-lg:hidden">Download</span>
-      </MenuTrigger>
+      <Tip label="Download">
+        <MenuTrigger
+          render={
+            <Button size="icon-sm" variant="ghost" aria-label="Download" data-slide-download />
+          }
+        >
+          <DownloadIcon />
+        </MenuTrigger>
+      </Tip>
       <MenuPopup align="end">
         <MenuGroup>
           <MenuGroupLabel>Download slides</MenuGroupLabel>

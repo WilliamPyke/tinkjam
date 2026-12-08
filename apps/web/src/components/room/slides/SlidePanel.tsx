@@ -49,43 +49,39 @@ export function SlidePanel(props: SlidePanelProps) {
   return (
     <aside
       aria-label="Slide settings"
-      className="flex w-70 shrink-0 flex-col border-s border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:max-w-[calc(100%-2rem)] max-md:shadow-lg"
+      className="flex w-90 shrink-0 flex-col border-s border-border bg-background max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:max-w-[calc(100%-2rem)] max-md:shadow-board"
       data-slide-panel
     >
-      <div
-        role="tablist"
-        aria-label="Settings"
-        className={cn(
-          "flex h-10 shrink-0 items-end border-b border-border px-3",
-          // Four tabs fit the panel's width only a little closer together.
-          tabs.length > 3 ? "gap-3" : "gap-4",
-        )}
-      >
-        {tabs.map((one) => (
-          <button
-            key={one.value}
-            type="button"
-            role="tab"
-            id={`slide-tab-${one.value}`}
-            aria-selected={shown === one.value}
-            aria-controls="slide-tab-panel"
-            className={cn(
-              "-mb-px h-9 cursor-pointer border-b-2 text-xs font-medium outline-none focus-visible:text-foreground focus-visible:underline",
-              shown === one.value
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-            onClick={() => onTab(one.value)}
-          >
-            {one.label}
-            {one.count === undefined || one.count === 0 ? null : (
-              <span className="ms-1 font-normal text-muted-foreground tabular-nums">
-                {one.count}
-              </span>
-            )}
-            {one.mark}
-          </button>
-        ))}
+      <div className="shrink-0 px-3 pt-2.5 pb-2">
+        <div
+          role="tablist"
+          aria-label="Settings"
+          className="flex gap-0.5 rounded-lg bg-sunken p-0.5 ring-1 ring-border ring-inset"
+        >
+          {tabs.map((one) => (
+            <button
+              key={one.value}
+              type="button"
+              role="tab"
+              id={`slide-tab-${one.value}`}
+              aria-selected={shown === one.value}
+              aria-controls="slide-tab-panel"
+              className={cn(
+                "flex h-6 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.25 rounded-md px-1 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                shown === one.value
+                  ? "bg-raised font-medium text-foreground ring-1 ring-board-ring-strong"
+                  : "text-faint hover:text-foreground",
+              )}
+              onClick={() => onTab(one.value)}
+            >
+              {one.label}
+              {one.count === undefined || one.count === 0 ? null : (
+                <span className="font-mono text-2xs font-normal tabular-nums">{one.count}</span>
+              )}
+              {one.mark}
+            </button>
+          ))}
+        </div>
       </div>
       <div
         id="slide-tab-panel"

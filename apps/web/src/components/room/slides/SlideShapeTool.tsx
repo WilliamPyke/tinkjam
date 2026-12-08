@@ -5,6 +5,7 @@ import { Button } from "../../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { Tip } from "./SlideFields";
 import { type SlideShapeKind, slideShapeKit } from "./slideShapes.logic";
+import { SlideToolButton } from "./SlideTool";
 
 const SHAPES = slideShapeKit();
 
@@ -39,17 +40,13 @@ function ShapePreview({ kind }: { readonly kind: SlideShapePick }) {
   );
 }
 
-/** The top bar's Shapes tool: rectangles, ellipses and the drawn shapes, in one menu. */
+/** The tool bar's Shapes tool: rectangles, ellipses and the drawn shapes, in one menu. */
 export function SlideShapeTool({ onPick }: { readonly onPick: (kind: SlideShapePick) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tip label="Shapes">
-        <PopoverTrigger
-          render={
-            <Button size="icon-sm" variant="ghost" aria-label="Shapes" data-slide-insert="shapes" />
-          }
-        >
+      <Tip label="Shapes" side="top">
+        <PopoverTrigger render={<SlideToolButton aria-label="Shapes" data-slide-insert="shapes" />}>
           <ShapesIcon />
         </PopoverTrigger>
       </Tip>

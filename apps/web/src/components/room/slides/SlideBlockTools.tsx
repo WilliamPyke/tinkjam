@@ -13,7 +13,8 @@ import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { slideChartInsertHtml, slideTableInsertHtml, slideTables } from "./slideBlocks.logic";
-import { FieldRow, NumberField } from "./SlideFields";
+import { FieldRow, NumberField, Tip } from "./SlideFields";
+import { SlideToolButton } from "./SlideTool";
 
 export const SLIDE_CHART_KINDS: ReadonlyArray<{
   readonly type: RoomChartType;
@@ -34,14 +35,11 @@ export function SlideTableTool({ onInsert }: { readonly onInsert: (html: string)
   const [cols, setCols] = useState(3);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button size="compact" variant="ghost" aria-label="Table" data-slide-insert="table" />
-        }
-      >
-        <TableIcon />
-        <span className="max-lg:hidden">Table</span>
-      </PopoverTrigger>
+      <Tip label="Table" side="top">
+        <PopoverTrigger render={<SlideToolButton aria-label="Table" data-slide-insert="table" />}>
+          <TableIcon />
+        </PopoverTrigger>
+      </Tip>
       <PopoverPopup padding="compact" width="sm">
         <form
           className="flex flex-col gap-2"
@@ -82,14 +80,11 @@ export function SlideTableTool({ onInsert }: { readonly onInsert: (html: string)
 export function SlideChartTool({ onInsert }: { readonly onInsert: (html: string) => void }) {
   return (
     <Menu>
-      <MenuTrigger
-        render={
-          <Button size="compact" variant="ghost" aria-label="Chart" data-slide-insert="chart" />
-        }
-      >
-        <ChartColumnIcon />
-        <span className="max-lg:hidden">Chart</span>
-      </MenuTrigger>
+      <Tip label="Chart" side="top">
+        <MenuTrigger render={<SlideToolButton aria-label="Chart" data-slide-insert="chart" />}>
+          <ChartColumnIcon />
+        </MenuTrigger>
+      </Tip>
       <MenuPopup align="start">
         {SLIDE_CHART_KINDS.map((kind) => (
           <MenuItem key={kind.type} onClick={() => onInsert(slideChartInsertHtml(kind.type))}>

@@ -6,9 +6,9 @@ import {
 import { MousePointerClickIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "../../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { Tip } from "./SlideFields";
+import { SlideToolButton } from "./SlideTool";
 
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
 
@@ -284,19 +284,11 @@ export function SlidePlayGallery({
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tip label="Interactive pieces for presenting">
+      <Tip label="Interactive pieces for presenting" side="top">
         <PopoverTrigger
-          render={
-            <Button
-              size="compact"
-              variant="ghost"
-              aria-label="Interactive"
-              data-slide-insert="interactive"
-            />
-          }
+          render={<SlideToolButton aria-label="Interactive" data-slide-insert="interactive" />}
         >
           <MousePointerClickIcon />
-          <span className="max-2xl:hidden">Interactive</span>
         </PopoverTrigger>
       </Tip>
       <PopoverPopup padding="compact" width="lg">
