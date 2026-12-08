@@ -378,7 +378,7 @@ function VersionViewer({
               <span className="max-md:sr-only">Back to history</span>
             </Button>
             <div className="flex min-w-0 flex-1 flex-col">
-              <DialogPrimitive.Title className="truncate text-sm font-semibold">
+              <DialogPrimitive.Title className="truncate text-ui-sm font-medium">
                 {viewing.version.name ?? `Version from ${when}`}
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="truncate text-xs text-muted-foreground">

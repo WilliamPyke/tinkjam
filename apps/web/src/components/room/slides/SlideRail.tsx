@@ -142,7 +142,7 @@ export function SlideRail({
               <span
                 className={cn(
                   "w-4 shrink-0 pt-1 text-end text-xs tabular-nums",
-                  open ? "font-semibold text-foreground" : "text-muted-foreground",
+                  open ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >
                 {index + 1}

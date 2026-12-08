@@ -58,7 +58,7 @@ export function BoardChatPanel({
     <div data-side-chat-pane className="flex h-full min-h-0 flex-col">
       <div className={cn(BOARD_TITLE_BAR_CLASS, "gap-1 pe-1")}>
         <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="ms-1 min-w-0 flex-1 truncate font-semibold">{title}</span>
+        <span className="ms-1 min-w-0 flex-1 truncate font-medium">{title}</span>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -111,7 +111,7 @@ export function BoardChatPanelNote({
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn(BOARD_TITLE_BAR_CLASS, "gap-1 pe-1")}>
         <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="ms-1 min-w-0 flex-1 truncate font-semibold">{title}</span>
+        <span className="ms-1 min-w-0 flex-1 truncate font-medium">{title}</span>
         <Button variant="ghost" size="icon-xs" aria-label="Close conversation" onClick={onClose}>
           <XIcon />
         </Button>

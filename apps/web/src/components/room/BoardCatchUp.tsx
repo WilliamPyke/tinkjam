@@ -1,6 +1,6 @@
 import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, HistoryIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
@@ -222,7 +222,7 @@ export function CatchUpPill({
         <MenuTrigger
           render={<Button size="sm" variant="ghost" aria-label={`${line}. Show what changed`} />}
         >
-          <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+          <HistoryIcon aria-hidden className="text-primary" />
           <span className="text-xs whitespace-nowrap tabular-nums">{line}</span>
         </MenuTrigger>
         <MenuPopup side="top" align="start">

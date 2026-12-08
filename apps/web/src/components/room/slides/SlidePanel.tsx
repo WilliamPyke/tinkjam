@@ -70,7 +70,7 @@ export function SlidePanel(props: SlidePanelProps) {
             aria-selected={shown === one.value}
             aria-controls="slide-tab-panel"
             className={cn(
-              "-mb-px h-9 cursor-pointer border-b-2 text-xs font-semibold outline-none focus-visible:text-foreground focus-visible:underline",
+              "-mb-px h-9 cursor-pointer border-b-2 text-xs font-medium outline-none focus-visible:text-foreground focus-visible:underline",
               shown === one.value
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

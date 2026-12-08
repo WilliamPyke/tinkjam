@@ -1,5 +1,5 @@
 import type { RoomTaskRun } from "@t3tools/contracts";
-import { PlayIcon, SquareIcon, XIcon } from "lucide-react";
+import { BotIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { randomUUID } from "~/lib/utils";
@@ -227,11 +227,7 @@ export function TaskRunChip({
         onPointerDown={stopPointer}
         onClick={onShowBox}
       >
-        <span
-          aria-hidden
-          className="size-1.5 shrink-0 rounded-full"
-          style={{ backgroundColor: color }}
-        />
+        <BotIcon aria-hidden style={{ color }} />
         <span className="max-w-28 truncate">{boxName}</span>
       </Button>
       <span aria-hidden className="px-0.5 text-2xs text-paint-ink-muted">

@@ -525,7 +525,7 @@ function HotspotFields({ settings, set, onUpload }: FieldsProps) {
         // oxlint-disable-next-line react/no-array-index-key -- dots are numbered by their place
         <div key={at} className="flex flex-col gap-1 rounded-md border border-border p-1.5">
           <div className="flex items-center gap-1">
-            <span className="w-4 text-center text-xs font-semibold">{at + 1}</span>
+            <span className="w-4 text-center text-xs font-medium">{at + 1}</span>
             <NumberField
               label={`Dot ${at + 1} across`}
               prefix="X"

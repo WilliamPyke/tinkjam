@@ -97,7 +97,7 @@ export function SlideLayers({
     >
       <button
         type="button"
-        className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-3 text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-3 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         aria-expanded={open}
         onClick={toggle}
       >

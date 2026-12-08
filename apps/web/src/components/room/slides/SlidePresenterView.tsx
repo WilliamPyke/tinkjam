@@ -153,7 +153,7 @@ export function SlidePresenterView({
       </header>
       <div className="flex min-h-0 flex-1 gap-5 p-5">
         <section aria-label="Current slide" className="flex min-w-0 flex-[1.7] flex-col gap-2">
-          <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Now</h2>
+          <h2 className="font-mono text-2xs text-white/55">Now</h2>
           <div className="relative min-h-0 flex-1" style={{ containerType: "size" }}>
             <SlideStage
               slides={slides}
@@ -201,9 +201,7 @@ export function SlidePresenterView({
         </section>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           <section aria-label={nextLabel} className="flex flex-col gap-2">
-            <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">
-              {nextLabel}
-            </h2>
+            <h2 className="font-mono text-2xs text-white/55">{nextLabel}</h2>
             {next === null ? (
               <div className="grid aspect-video place-items-center rounded-md text-sm text-white/45 ring-1 ring-white/10">
                 That was the last slide.
@@ -223,7 +221,7 @@ export function SlidePresenterView({
           {side}
           <section aria-label="Speaker notes" className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-1">
-              <h2 className="text-xs font-medium tracking-wide text-white/55 uppercase">Notes</h2>
+              <h2 className="font-mono text-2xs text-white/55">Notes</h2>
               <Button
                 size="icon-xs"
                 variant="overlay"

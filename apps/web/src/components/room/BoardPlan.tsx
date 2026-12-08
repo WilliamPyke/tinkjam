@@ -787,7 +787,7 @@ export function BoardPlan({
             </ol>
             {rows.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-                <p className="text-sm text-muted-foreground">No task matches these filters.</p>
+                <p className="text-ui-sm text-muted-foreground">No task matches these filters.</p>
                 <Button size="sm" variant="outline" onClick={() => setFilter(NO_PLAN_FILTER)}>
                   <XIcon />
                   Clear filters
@@ -839,7 +839,7 @@ export function BoardPlan({
             >
               <header className="flex items-center gap-2 px-3.5 pt-3 pb-2">
                 <PlanStatusMark status={status} />
-                <h2 className="text-ui-sm font-semibold text-foreground">{title}</h2>
+                <h2 className="text-ui-sm font-medium text-foreground">{title}</h2>
                 <span className="font-mono text-2xs text-muted-foreground tabular-nums">
                   {tasks.length === column.length
                     ? column.length
@@ -1018,7 +1018,8 @@ function PlanToolbar({
         ? "No one"
         : boardPersonName(people, value === OWNER ? undefined : value);
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-3 @3xl/board:gap-2.5 @3xl/board:px-7 @3xl/board:pt-5 @3xl/board:pb-4">
+    // The bar that says an agent waits floats over the top of the page: the filters move below it.
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-3 @3xl/board:gap-2.5 @3xl/board:px-7 @3xl/board:pt-5 @3xl/board:pb-4 [[data-agent-waiting-bar]_&]:pt-14">
       {picked.size > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span role="status" className="text-xs font-medium">
@@ -1549,7 +1550,7 @@ function PlanListRow({
       <span className="min-w-0 flex-1">
         <span
           className={cn(
-            "block truncate text-sm font-medium",
+            "block truncate text-ui-sm font-medium",
             done && "text-muted-foreground line-through",
             task.text.trim() === "" && "text-muted-foreground italic",
           )}

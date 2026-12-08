@@ -100,7 +100,7 @@ export function SlideNotes({
         <button
           type="button"
           aria-expanded={open}
-          className="flex cursor-pointer items-center gap-1.5 rounded-sm text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="flex cursor-pointer items-center gap-1.5 rounded-sm text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           onClick={toggle}
         >
           {open ? (

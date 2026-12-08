@@ -1,4 +1,4 @@
-import { ArrowUpIcon, MessagesSquareIcon } from "lucide-react";
+import { ArrowUpIcon, MessagesSquareIcon, ShieldQuestionIcon } from "lucide-react";
 import { type Ref, use, useSyncExternalStore } from "react";
 
 import { randomUUID } from "~/lib/utils";
@@ -59,10 +59,10 @@ export function SlideAgentWaitingMark({ boxIds }: { readonly boxIds: ReadonlyArr
     boxIds.some((boxId) => store.box(boxId)?.phase === "approval"),
   );
   return waiting ? (
-    <span
+    <ShieldQuestionIcon
       role="img"
       aria-label="needs you"
-      className="ms-1 inline-block size-1.5 rounded-full bg-board-wait align-middle"
+      className="ms-1 inline-block size-3 align-[-0.125em] text-board-wait-text"
     />
   ) : null;
 }

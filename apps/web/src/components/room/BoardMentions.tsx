@@ -15,6 +15,7 @@ import {
   mentionSegments,
   rankMentionPeople,
 } from "./boardMentions.logic";
+import { PersonFace } from "./BoardFaces";
 import { boardCursorColor } from "./roomBoard.logic";
 
 /**
@@ -246,14 +247,14 @@ export function useMentionPicker(onPick: (picked: MentionPick) => void) {
                   pick(person);
                 }}
               >
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full bg-muted-foreground"
-                  style={
+                <PersonFace
+                  name={person.name}
+                  color={
                     person.guestId === undefined || mentions === null
-                      ? undefined
-                      : { backgroundColor: mentions.colorOf(person.guestId) }
+                      ? "var(--color-muted-foreground)"
+                      : mentions.colorOf(person.guestId)
                   }
+                  className="size-4 text-3xs"
                 />
                 <span className="truncate">{person.name}</span>
                 {person.guestId === undefined ? (

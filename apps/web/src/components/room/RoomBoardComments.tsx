@@ -523,7 +523,7 @@ export function CommentThreadPanel({
       }}
     >
       <header className="flex shrink-0 items-center gap-1 border-b border-board-hairline py-1.5 ps-3 pe-1.5">
-        <h2 className="min-w-0 flex-1 truncate text-xs font-semibold">
+        <h2 className="min-w-0 flex-1 truncate text-xs font-medium">
           {draft ? "New comment" : resolved ? "Resolved" : "Comment"}
         </h2>
         {draft || !canEdit ? null : (

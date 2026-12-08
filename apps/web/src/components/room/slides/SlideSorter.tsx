@@ -101,7 +101,7 @@ export function SlideSorter({
       data-slide-sorter
     >
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2">
-        <h2 className="text-sm font-semibold">All slides</h2>
+        <h2 className="text-ui-sm font-medium">All slides</h2>
         <p className="text-xs text-muted-foreground" role="status">
           {count > 1 ? `${count} of ${slides.length} selected` : `${slides.length} slides`}
         </p>
@@ -240,7 +240,7 @@ export function SlideSorter({
                   <span
                     className={cn(
                       "tabular-nums",
-                      open ? "font-semibold text-foreground" : "text-muted-foreground",
+                      open ? "font-medium text-foreground" : "text-muted-foreground",
                     )}
                   >
                     {index + 1}

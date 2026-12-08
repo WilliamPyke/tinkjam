@@ -186,7 +186,7 @@ export function BoardSection({
         placeholder={canRename ? "Name this section" : "Untitled section"}
         className={cn(
           // In the frame's top corner, as wide as its title and no wider than the frame's bar.
-          "pointer-events-auto absolute top-1.5 left-3 field-sizing-content h-[1.6em] max-w-[calc(100%-6rem)] min-w-0 truncate rounded-sm bg-transparent px-1 font-semibold outline-none placeholder:font-semibold placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "pointer-events-auto absolute top-1.5 left-3 field-sizing-content h-[1.6em] max-w-[calc(100%-6rem)] min-w-0 truncate rounded-sm bg-transparent px-1 font-medium outline-none placeholder:font-medium placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
           sectionLabelClassName(note.color),
           grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
         )}

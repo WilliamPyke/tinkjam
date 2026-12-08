@@ -1780,7 +1780,7 @@ export function SlideEditor({
               </Button>
               <Tip label={title.trim() || "Slides"}>
                 <DialogPrimitive.Title
-                  className="w-30 max-w-fit grow truncate text-sm font-semibold"
+                  className="w-30 max-w-fit grow truncate text-ui-sm font-medium"
                   data-slide-title
                 >
                   {title.trim() || "Slides"}

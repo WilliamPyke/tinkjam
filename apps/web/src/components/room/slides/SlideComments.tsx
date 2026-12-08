@@ -445,7 +445,7 @@ export function SlideCommentsTab({
               <button
                 type="button"
                 aria-expanded={resolvedOpen}
-                className="-mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="-mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 onClick={() => setResolvedOpen(!resolvedOpen)}
               >
                 {resolvedOpen ? (
@@ -465,7 +465,7 @@ export function SlideCommentsTab({
           )}
           {marks.length === 0 ? null : (
             <section className="flex flex-col gap-1 border-t border-border pt-2">
-              <h3 className="text-xs font-semibold">Marks</h3>
+              <h3 className="text-xs font-medium">Marks</h3>
               <p className="text-2xs text-muted-foreground">
                 Made with Mark up on the board. Change them there.
               </p>
@@ -510,7 +510,7 @@ function DeckComments({
     <div className="flex flex-col gap-2">
       {groups.map(({ slide, index, open, numbers }) => (
         <section key={slide.id} className="flex flex-col">
-          <h3 className="text-xs font-semibold text-muted-foreground">Slide {index + 1}</h3>
+          <h3 className="text-xs font-medium text-muted-foreground">Slide {index + 1}</h3>
           <ol className="-mx-1.5 flex flex-col">{open.map((thread) => row(thread, numbers))}</ol>
         </section>
       ))}

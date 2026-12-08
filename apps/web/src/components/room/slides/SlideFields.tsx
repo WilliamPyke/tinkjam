@@ -46,7 +46,7 @@ export function PanelSection({
   return (
     <section className="flex flex-col gap-2 border-b border-border px-3 pt-2.5 pb-3 last:border-b-0">
       <header className="flex h-6 items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold">{title}</h3>
+        <h3 className="text-xs font-medium">{title}</h3>
         {action}
       </header>
       {children}

@@ -1,5 +1,5 @@
 import type { RoomBoardAgentTurn } from "@t3tools/contracts";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, BotIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 
 import { isMacPlatform, randomUUID } from "~/lib/utils";
@@ -389,7 +389,7 @@ export function AgentWorkMark({ name, color }: { readonly name: string; readonly
       style={{ borderColor: color }}
     >
       <span className="absolute -top-6 left-0 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground shadow-board">
-        <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+        <BotIcon className="size-3 shrink-0" style={{ color }} />
         <span className="truncate">{name}</span>
       </span>
     </span>
