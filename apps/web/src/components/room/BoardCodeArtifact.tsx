@@ -1,0 +1,189 @@
+import * as Schema from "effect/Schema";
+import { LocateFixedIcon, PanelRightCloseIcon } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
+import { cn } from "~/lib/utils";
+
+import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  BOARD_CODE_ARTIFACT_TABS,
+  type BoardCodeArtifact,
+  boardCodeArtifactName,
+} from "./boardCode.logic";
+
+const Picks = Schema.Record(Schema.String, Schema.String);
+const NO_PICKS: Readonly<Record<string, string>> = {};
+
+/** The artifact this person picked to see beside each agent, by its box, kept in this browser. */
+export function useBoardCodeArtifactPicks() {
+  const [picks, setPicks] = useLocalStorage("tinkjam:code-artifacts:v1", NO_PICKS, Picks);
+  const pick = (boxId: string, artifactId: string) =>
+    setPicks((current) => ({ ...current, [boxId]: artifactId }));
+  return [picks, pick] as const;
+}
+
+/** Whether this person put the artifact pane away, kept in this browser. */
+export const useBoardCodeArtifactHidden = () =>
+  useLocalStorage("tinkjam:code-artifact-hidden:v1", false, Schema.Boolean);
+
+/**
+ * The artifact an agent is connected to, beside its conversation: which one when it has several,
+ * what its replies rewrite, and the artifact itself as its card shows it. In a narrow window it
+ * takes the conversation's place.
+ */
+export function BoardCodeArtifactPane({
+  artifacts,
+  shown,
+  onPick,
+  line,
+  tools,
+  full,
+  onShowOnBoard,
+  onHide,
+  children,
+}: {
+  readonly artifacts: ReadonlyArray<BoardCodeArtifact>;
+  readonly shown: BoardCodeArtifact;
+  readonly onPick: (artifact: BoardCodeArtifact) => void;
+  /** What the agent's replies rewrite, in words; null where that is not this person's to know. */
+  readonly line: string | null;
+  /** The artifact has actions of its own, which sit over it. */
+  readonly tools: boolean;
+  /** A narrow window opened it over the conversation. */
+  readonly full: boolean;
+  readonly onShowOnBoard: () => void;
+  readonly onHide: () => void;
+  readonly children: ReactNode;
+}) {
+  const { width, handlers } = useResizableWidth({
+    storageKey: "tinkjam:code-artifact-width:v1",
+    defaultWidth: 520,
+    minWidth: 320,
+    maxWidth: 1200,
+    edge: "left",
+  });
+  const pickId = (id: string | null | undefined) => {
+    const next = artifacts.find((artifact) => artifact.id === id);
+    if (next !== undefined && next.id !== shown.id) onPick(next);
+  };
+  const tabs = artifacts.length <= BOARD_CODE_ARTIFACT_TABS;
+  return (
+    <aside
+      aria-label="Artifact"
+      data-code-artifact={shown.id}
+      className={cn(
+        "@container/artifact relative flex min-h-0 max-w-[65%] shrink-0 flex-col border-s border-board-hairline bg-card text-card-foreground",
+        "@max-xl/board:w-full! @max-xl/board:max-w-none @max-xl/board:border-s-0",
+        !full && "@max-xl/board:hidden",
+      )}
+      style={
+        {
+          [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
+          width: `var(${RESIZABLE_WIDTH_PROPERTY})`,
+        } as CSSProperties
+      }
+    >
+      <RightPanelResizeHandle
+        handlers={handlers}
+        label="Resize the artifact"
+        className="@max-xl/board:hidden"
+      />
+      <header className="flex min-h-11 shrink-0 items-center gap-1.5 border-b border-board-hairline px-3 py-1.5">
+        <div className="flex min-w-0 flex-1 items-center">
+          {artifacts.length === 1 ? (
+            <h3 className="truncate text-ui-sm font-semibold">{boardCodeArtifactName(shown)}</h3>
+          ) : (
+            <>
+              {/* Their names side by side while few and the pane has the room; else a menu. */}
+              {tabs ? (
+                <div className="flex min-w-0 @max-md/artifact:hidden">
+                  <ToggleGroup
+                    aria-label="Artifact shown"
+                    value={[shown.id]}
+                    onValueChange={(next) => pickId(next[0])}
+                  >
+                    {artifacts.map((artifact) => (
+                      <Toggle key={artifact.id} value={artifact.id}>
+                        <span className="max-w-24 truncate">{boardCodeArtifactName(artifact)}</span>
+                      </Toggle>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              ) : null}
+              <div className={cn("min-w-0 flex-1", tabs && "hidden @max-md/artifact:block")}>
+                <Select value={shown.id} onValueChange={pickId}>
+                  <SelectTrigger size="xs" aria-label="Artifact shown">
+                    <SelectValue>{boardCodeArtifactName(shown)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="start" alignItemWithTrigger={false}>
+                    {artifacts.map((artifact) => (
+                      <SelectItem key={artifact.id} value={artifact.id}>
+                        {boardCodeArtifactName(artifact)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            </>
+          )}
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Go to it on the board"
+                onClick={onShowOnBoard}
+              />
+            }
+          >
+            <LocateFixedIcon />
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">Go to it on the board</TooltipPopup>
+        </Tooltip>
+        <span className="flex @max-xl/board:hidden">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Hide the artifact"
+                  onClick={onHide}
+                />
+              }
+            >
+              <PanelRightCloseIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">Hide the artifact</TooltipPopup>
+          </Tooltip>
+        </span>
+      </header>
+      {line === null ? null : (
+        <p
+          data-code-artifact-line
+          className="shrink-0 truncate border-b border-board-hairline px-3 py-1.5 text-xs text-muted-foreground"
+        >
+          {line}
+        </p>
+      )}
+      {/* The artifact's own actions float over what holds it, as over its card: room for them. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", tools && "pt-11")}>
+        <div
+          key={shown.id}
+          data-board-selected=""
+          className="group/item relative flex min-h-0 flex-1 flex-col"
+        >
+          {children}
+        </div>
+      </div>
+    </aside>
+  );
+}

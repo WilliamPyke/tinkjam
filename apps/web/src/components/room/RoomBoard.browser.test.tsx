@@ -544,6 +544,66 @@ describe("RoomBoard view", () => {
       )
       .toHaveAttribute("aria-checked", "true");
   });
+
+  it("shows the artifact an agent is connected to beside it in Code, and another when picked", async () => {
+    using _page = visit(`${window.location.pathname}?view=code`);
+    await using _viewport = await boardSizedViewport(1400, 800);
+    const sam = GuestId.make("sam");
+    const at = "2026-12-08T10:00:00.000Z";
+    const written = (id: string, text: string, x: number): RoomBoardNote => ({
+      id,
+      text,
+      x,
+      y: 400,
+      kind: "artifact",
+      artifact: { body: `The ${text} words`, turnId: "t", updatedAt: at },
+    });
+    const board = renderBoard(
+      [
+        { id: "mine", text: "Review", x: 0, y: 0, kind: "thread" },
+        { id: "theirs", text: "Research", x: 600, y: 0, kind: "thread", guestId: sam },
+        { id: "alone", text: "Idle", x: 1200, y: 0, kind: "thread" },
+        written("web", "Web Landing", 0),
+        written("mobile", "Mobile Landing", 600),
+      ],
+      undefined,
+      {
+        guests: [{ id: sam, name: "Sam", joinedAt: at }],
+        onPromptBox: vi.fn(async () => true),
+        renderConversation: () => <p>A conversation</p>,
+        // Wide enough that the pane names its artifacts side by side.
+        containerSize: { width: 1400, height: 800 },
+        edges: [
+          { id: "e1", from: "note:mine", to: "note:web" },
+          { id: "e2", from: "note:mine", to: "note:mobile" },
+          { id: "e3", from: "note:theirs", to: "note:mobile" },
+        ],
+      },
+    );
+    await using screen = await board.screen;
+    const agents = screen.getByRole("navigation", { name: "Agents on this board" });
+    await userEvent.click(agents.getByRole("button", { name: /Review/ }));
+    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    // The one its replies rewrite, as its card shows it, and said in words.
+    await expect.element(pane.getByText("The Web Landing words")).toBeInTheDocument();
+    await expect.element(pane.getByText('Replies rewrite "Web Landing"')).toBeInTheDocument();
+
+    await userEvent.click(pane.getByRole("button", { name: "Mobile Landing" }));
+    await expect.element(pane.getByText("The Mobile Landing words")).toBeInTheDocument();
+    await expect.element(pane.getByText('Replies rewrite "Mobile Landing"')).toBeInTheDocument();
+    expect(pane.element().textContent).not.toContain("The Web Landing words");
+
+    // Someone else's agent: its artifact to look at, and nothing said or set about its replies.
+    await userEvent.click(agents.getByRole("button", { name: /Research/ }));
+    await expect.element(pane.getByText("The Mobile Landing words")).toBeInTheDocument();
+    expect(pane.element().querySelector("[data-code-artifact-line]")).toBeNull();
+    expect(pane.element().querySelector("[data-artifact-toolbar]")).toBeNull();
+
+    // An agent connected to none has no pane.
+    await userEvent.click(agents.getByRole("button", { name: /Idle/ }));
+    await expect.element(pane).not.toBeInTheDocument();
+    expect(board.onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("RoomBoard sections", () => {

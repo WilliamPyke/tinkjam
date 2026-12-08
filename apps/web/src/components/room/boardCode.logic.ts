@@ -1,3 +1,5 @@
+import type { RoomBoardNote } from "@t3tools/contracts";
+
 import { type BoardAgentStatus, sortBoardAgents } from "./boardAgents.logic";
 
 /** An agent as the Code view lists it. */
@@ -144,3 +146,61 @@ export function boardCodeOffer(input: {
   if (input.canBring) return !input.hasComputer ? "connect" : input.away ? "away" : "bring";
   return input.canAdd ? "add" : null;
 }
+
+/** An artifact an agent is connected to, as the Code view's pane offers it. */
+export interface BoardCodeArtifact {
+  readonly id: string;
+  /** Its title; "" for an untitled one. */
+  readonly title: string;
+  /** When its current version was written, in ms; 0 while it is empty. */
+  readonly changedAt: number;
+  /** The agent has a line to it, so a reply of its can rewrite it. */
+  readonly rewritable: boolean;
+}
+
+/**
+ * The artifacts an agent box is connected to: those it has a line to, which its replies can
+ * rewrite, then those that go with its prompts. Each once, as the artifact a live view shows.
+ */
+export function boardCodeArtifacts(input: {
+  /** The artifacts the box has a line to, in the order the lines were drawn. */
+  readonly rewritable: ReadonlyArray<RoomBoardNote>;
+  /** The cards that go with the box's prompts, each as the artifact it is or shows, if any. */
+  readonly carried: ReadonlyArray<RoomBoardNote | undefined>;
+}): ReadonlyArray<BoardCodeArtifact> {
+  const found = new Map<string, BoardCodeArtifact>();
+  const add = (note: RoomBoardNote | undefined, rewritable: boolean) => {
+    if (note === undefined || note.kind !== "artifact" || found.has(note.id)) return;
+    found.set(note.id, {
+      id: note.id,
+      title: note.text.trim(),
+      changedAt: note.artifact === undefined ? 0 : Date.parse(note.artifact.updatedAt) || 0,
+      rewritable,
+    });
+  };
+  for (const note of input.rewritable) add(note, true);
+  for (const note of input.carried) add(note, false);
+  return [...found.values()];
+}
+
+/**
+ * The artifact the pane shows: the one this person picked for the agent while it is still
+ * connected, else the one its replies rewrite, else the one changed last.
+ */
+export function boardCodeArtifactShown(
+  artifacts: ReadonlyArray<BoardCodeArtifact>,
+  picked: string | undefined,
+  rewrites: string | null,
+): BoardCodeArtifact | undefined {
+  return (
+    artifacts.find((artifact) => artifact.id === picked) ??
+    artifacts.find((artifact) => artifact.id === rewrites) ??
+    artifacts.toSorted((a, b) => b.changedAt - a.changedAt)[0]
+  );
+}
+
+export const boardCodeArtifactName = (artifact: Pick<BoardCodeArtifact, "title">): string =>
+  artifact.title === "" ? "Untitled artifact" : artifact.title;
+
+/** The most artifacts the pane names side by side; more are picked from a menu. */
+export const BOARD_CODE_ARTIFACT_TABS = 3;

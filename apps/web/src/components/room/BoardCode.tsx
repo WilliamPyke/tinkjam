@@ -8,12 +8,13 @@ import {
   HourglassIcon,
   LocateFixedIcon,
   type LucideIcon,
+  PanelRightOpenIcon,
   PlayIcon,
   PlusIcon,
   TriangleAlertIcon,
   UnplugIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
@@ -26,14 +27,18 @@ import { boardAgentIcon } from "./agentActivity.logic";
 import { type BoardAgentEntry, useAgentRuns } from "./BoardAgents";
 import { type BoardAgentStatus, boardAgentStatus } from "./boardAgents.logic";
 import {
+  type BoardCodeArtifact,
   type BoardCodeOffer,
   type BoardCodeTone,
+  boardCodeArtifactName,
+  boardCodeArtifactShown,
   boardCodeGroups,
   boardCodeShown,
   boardCodeStateLine,
   boardCodeStatus,
   boardCodeTone,
 } from "./boardCode.logic";
+import { BoardCodeArtifactPane, useBoardCodeArtifactHidden } from "./BoardCodeArtifact";
 import { AgentFace } from "./BoardFaces";
 
 const STATE_ICONS: Readonly<Record<BoardAgentStatus["kind"], LucideIcon>> = {
@@ -167,7 +172,8 @@ function Offer({
 /**
  * The board's agents as a place to work with them: a column listing every agent on the board, the
  * viewer's own first, and the one picked beside it. A narrow window shows the list, then the agent
- * picked, with a way back. What an agent shows is the host's: this lays it out.
+ * picked, with a way back. An agent connected to an artifact has it beside its conversation. What
+ * an agent and an artifact show is the host's: this lays it out.
  */
 export function BoardCode({
   entries,
@@ -179,6 +185,11 @@ export function BoardCode({
   onShowOnBoard,
   renderAgent,
   threadKeyOf,
+  artifactsOf,
+  artifactPicks,
+  onPickArtifact,
+  renderArtifact,
+  onShowArtifactOnBoard,
 }: {
   readonly entries: ReadonlyArray<BoardAgentEntry>;
   readonly viewer: string | null;
@@ -194,6 +205,21 @@ export function BoardCode({
   readonly renderAgent: (entry: BoardAgentEntry) => ReactNode;
   /** The conversation behind one of the viewer's own agents, by its key, where this client has it. */
   readonly threadKeyOf: ((boxId: string) => string | undefined) | undefined;
+  /** The artifacts an agent is connected to, and the one its replies rewrite, if any. */
+  readonly artifactsOf: (entry: BoardAgentEntry) => {
+    readonly artifacts: ReadonlyArray<BoardCodeArtifact>;
+    readonly rewrites: string | null;
+  };
+  /** The artifact this person picked to see beside each agent, by its box. */
+  readonly artifactPicks: Readonly<Record<string, string>>;
+  readonly onPickArtifact: (entry: BoardAgentEntry, artifact: BoardCodeArtifact) => void;
+  /** An artifact as its card shows it, and whether it has actions of its own over it. */
+  readonly renderArtifact: (
+    entry: BoardAgentEntry,
+    artifactId: string,
+  ) => { readonly node: ReactNode; readonly tools: boolean } | null;
+  /** Switches to the board and centres the artifact's card. */
+  readonly onShowArtifactOnBoard: (artifactId: string) => void;
 }) {
   const runOf = useAgentRuns(entries);
   const listFirst = useMediaQuery("max-sm");
@@ -238,6 +264,23 @@ export function BoardCode({
   const shown = boardCodeShown(groups, picked, listFirst);
   // A narrow window shows one of the two: the agent once one is picked, else the list.
   const opened = picked !== null && shown !== undefined;
+  const [artifactHidden, setArtifactHidden] = useBoardCodeArtifactHidden();
+  // In a narrow window: the agent whose artifact is open in place of its conversation.
+  const [artifactOpenFor, setArtifactOpenFor] = useState<string | null>(null);
+  const connected = shown === undefined ? undefined : artifactsOf(shown.entry);
+  const artifact =
+    shown === undefined || connected === undefined
+      ? undefined
+      : boardCodeArtifactShown(connected.artifacts, artifactPicks[shown.id], connected.rewrites);
+  const artifactFull = artifact !== undefined && artifactOpenFor === shown?.id;
+  // Only the artifact in view is drawn: none behind a hidden pane, or under a phone's conversation.
+  const drawn =
+    shown === undefined ||
+    artifact === undefined ||
+    !(artifactFull || (!listFirst && !artifactHidden))
+      ? null
+      : renderArtifact(shown.entry, artifact.id);
+  const rewrites = connected?.artifacts.find((one) => one.id === connected.rewrites);
 
   if (entries.length === 0) {
     return (
@@ -331,8 +374,8 @@ export function BoardCode({
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label="Back to the agents"
-                  onClick={() => onPick(null)}
+                  aria-label={artifactFull ? "Back to the conversation" : "Back to the agents"}
+                  onClick={() => (artifactFull ? setArtifactOpenFor(null) : onPick(null))}
                 >
                   <ArrowLeftIcon />
                 </Button>
@@ -362,12 +405,60 @@ export function BoardCode({
                 line={lineOf(shown)}
                 className="max-w-[40%] @max-xl/board:hidden"
               />
+              {artifact === undefined || artifactFull ? null : (
+                <span className={artifactHidden ? "flex" : "hidden @max-xl/board:flex"}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-code-artifact-show
+                    onClick={() => {
+                      setArtifactHidden(false);
+                      setArtifactOpenFor(shown.id);
+                    }}
+                  >
+                    <PanelRightOpenIcon />
+                    <span className="max-w-40 truncate @max-xl/board:max-w-28">
+                      Show {boardCodeArtifactName(artifact)}
+                    </span>
+                  </Button>
+                </span>
+              )}
               <Button size="sm" variant="outline" onClick={() => onShowOnBoard(shown.id)}>
                 <LocateFixedIcon />
                 <span className="@max-xl/board:sr-only">Go to it on the board</span>
               </Button>
             </header>
-            <div className="flex min-h-0 flex-1 flex-col">{renderAgent(shown.entry)}</div>
+            <div className="flex min-h-0 flex-1">
+              <div
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-1 flex-col",
+                  artifactFull && "@max-xl/board:hidden",
+                )}
+              >
+                {renderAgent(shown.entry)}
+              </div>
+              {artifact === undefined || connected === undefined || drawn === null ? null : (
+                <BoardCodeArtifactPane
+                  artifacts={connected.artifacts}
+                  shown={artifact}
+                  onPick={(next) => onPickArtifact(shown.entry, next)}
+                  line={
+                    shown.own && rewrites !== undefined
+                      ? `Replies rewrite "${boardCodeArtifactName(rewrites)}"`
+                      : null
+                  }
+                  tools={drawn.tools}
+                  full={artifactFull}
+                  onShowOnBoard={() => onShowArtifactOnBoard(artifact.id)}
+                  onHide={() => {
+                    setArtifactHidden(true);
+                    setArtifactOpenFor(null);
+                  }}
+                >
+                  {drawn.node}
+                </BoardCodeArtifactPane>
+              )}
+            </div>
           </>
         )}
       </section>
