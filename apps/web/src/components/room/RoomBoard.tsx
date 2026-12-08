@@ -128,6 +128,7 @@ import {
   ROOM_BOARD_FULL,
   type RoomBoardScope,
 } from "@t3tools/shared/roomBoard";
+import { parseScribeMeetingNote, type ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 
 import {
   readTextFromClipboard,
@@ -606,6 +607,13 @@ import {
   boardSlideTitle,
   isBoardSlide,
 } from "./boardSlide.logic";
+import {
+  type BoardScribePerson,
+  boardScribePlan,
+  boardScribeSaid,
+  draggingMarkdown,
+  markdownFileOf,
+} from "./boardScribe.logic";
 import { AgentListedInCode, RegisterAgentPlaces } from "./AgentWaiting";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
@@ -4758,6 +4766,12 @@ export function RoomBoard({
     const copy = cards === undefined ? boardClipOf(data) : null;
     if (copy === null) {
       const image = cards === undefined ? boardPastedImage(data) : null;
+      const meeting =
+        image === null && cards === undefined ? parseScribeMeetingNote(data.text) : null;
+      if (meeting !== null) {
+        landScribe(meeting, pointer);
+        return true;
+      }
       if (image === null) return pasteText(data.text, pointer);
       addImage(image, pointer);
       return true;
@@ -4844,6 +4858,44 @@ export function RoomBoard({
       reveal({ ...at, width: size.w, height: size.h }, true);
     },
   );
+  /**
+   * A Scribe meeting note pasted or dropped: one section of its decisions, action items and
+   * shout-outs, as this person's cards and one undo step. The rest of the note stays off the
+   * board, and no agent hears of it.
+   */
+  const landScribe = useStableCallback((meeting: ScribeMeetingNote, pointer: BoardPoint | null) => {
+    if (!canEdit || onChange === undefined) return;
+    const assignable: ReadonlyArray<BoardScribePerson> = [
+      ...(ownerAssignable && ownerName !== undefined ? [{ name: ownerName }] : []),
+      ...guests.map((guest) => ({ guestId: guest.id, name: guest.name })),
+    ];
+    const { cards: added, ...plan } = boardScribePlan({
+      note: meeting,
+      cardsLeft: ROOM_BOARD_MAX_NOTES - usage.cards,
+      viewer,
+      people: assignable,
+      // A board on someone's computer may be kept by an earlier Tinkjam.
+      older: cloud === undefined,
+      newId: randomUUID,
+    });
+    landPaste(
+      { cards: added, lines: [], wanted: added.length, why: null, linesLeftOut: 0 },
+      (bounds, taken) =>
+        boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
+    );
+    toastManager.add(boardScribeSaid(plan));
+  });
+  // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
+  const addMarkdownFile = (file: File, pointer: BoardPoint | null, otherwise: () => void) => {
+    void file.text().then(
+      (text) => {
+        const meeting = parseScribeMeetingNote(text);
+        if (meeting === null) otherwise();
+        else landScribe(meeting, pointer);
+      },
+      () => otherwise(),
+    );
+  };
   // Lands after any images were brought, so it reads the board as it is then.
   const pasteCopy = useStableCallback((copy: BoardCopy, pointer: BoardPoint | null) =>
     landPaste(
@@ -4911,8 +4963,15 @@ export function RoomBoard({
     Array.from(event.dataTransfer.items).some(
       (item) => item.kind === "file" && item.type.startsWith("image/"),
     );
+  // A markdown file may be a Scribe meeting note, which comes in as a section of what was decided.
+  const takesMarkdownDrop = (event: DragEvent<HTMLDivElement>) =>
+    cards === undefined &&
+    canEdit &&
+    isBoardKey(event.target) &&
+    draggingFiles(event.dataTransfer) &&
+    (draggingMarkdown(event.dataTransfer) || markdownFileOf(event.dataTransfer) !== null);
   const dragOverBoard = (event: DragEvent<HTMLDivElement>) => {
-    if (takesImageDrop(event) || takesDeckDrop(event)) {
+    if (takesImageDrop(event) || takesDeckDrop(event) || takesMarkdownDrop(event)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       return;
@@ -4928,7 +4987,20 @@ export function RoomBoard({
       addImage(image, pointerOnBoard(event), image.name);
       return;
     }
-    if (takesDeckDrop(event)) {
+    const deck = takesDeckDrop(event);
+    const markdown =
+      deckFileOf(event.dataTransfer) === null && takesMarkdownDrop(event)
+        ? markdownFileOf(event.dataTransfer)
+        : null;
+    if (markdown !== null) {
+      event.preventDefault();
+      const at = pointerOnBoard(event);
+      addMarkdownFile(markdown, at, () => {
+        if (deck) importDeck(markdown, at ?? undefined);
+      });
+      return;
+    }
+    if (deck) {
       event.preventDefault();
       // Anything else gets a word on what can come in.
       const file = deckFileOf(event.dataTransfer) ?? event.dataTransfer.files[0];
