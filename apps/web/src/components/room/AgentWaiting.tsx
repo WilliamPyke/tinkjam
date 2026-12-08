@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { setDocumentAttention } from "~/documentTitle";
+import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { getClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
@@ -262,6 +263,13 @@ export function AgentWaitingSignals() {
   return null;
 }
 
+/** How long an agent has waited, in mono: "2m". Changes only when the minute does. */
+function WaitingSince({ since }: { readonly since: string }) {
+  const relative = useRelativeTimeState(since);
+  if (relative.status !== "relative") return null;
+  return <span className="shrink-0 font-mono text-2xs text-faint">{relative.value}</span>;
+}
+
 const noticesAskable = () =>
   typeof Notification !== "undefined" &&
   Notification.permission === "default" &&
@@ -301,14 +309,31 @@ export function AgentWaitingBar() {
     <div
       className={cn(
         "pointer-events-none fixed inset-x-0 top-13 z-[46] flex justify-center px-4",
-        // A narrow window's top bars take two rows, and the slide editor's panel opens on the right.
-        "max-md:top-[5.25rem] max-md:justify-start",
+        // A narrow window's top bars take two rows; there it is a band across the page.
+        "max-md:top-[5.25rem] max-md:px-0",
       )}
       data-agent-waiting
     >
-      <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-board ring-1 ring-board-wait">
+      {/* On a phone the requests open as a sheet from the bottom, over a dimmed page. */}
+      {open ? (
+        <button
+          type="button"
+          aria-label="Close"
+          tabIndex={-1}
+          className="pointer-events-auto fixed inset-0 hidden cursor-default bg-background/70 max-md:block"
+          onClick={() => setOpen(false)}
+        />
+      ) : null}
+      <div
+        className={cn(
+          "pointer-events-auto relative flex w-[min(28rem,100%)] flex-col rounded-lg bg-popover text-popover-foreground shadow-board ring-1 ring-board-wait",
+          // The band: square, edge to edge, with the yellow line down its leading edge.
+          "max-md:w-full max-md:rounded-none max-md:border-b max-md:border-board-hairline max-md:shadow-none max-md:ring-0 max-md:before:absolute max-md:before:inset-y-0 max-md:before:start-0 max-md:before:w-0.5 max-md:before:bg-wait",
+        )}
+      >
         <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-ui-sm">
-          <Icon aria-hidden className="size-4 shrink-0 text-board-wait-text" />
+          <Icon aria-hidden className="size-4 shrink-0 text-wait-foreground" />
+          <span className="shrink-0 font-medium text-wait-foreground">Needs you</span>
           <p role="status" className="min-w-0 flex-1 truncate">
             <span className="font-medium">{nameOf(first, places)}</span>{" "}
             {agentWantText(first.wants)}
@@ -316,9 +341,10 @@ export function AgentWaitingBar() {
               <span className="text-muted-foreground"> and {shown.length - 1} more</span>
             ) : null}
           </p>
+          <WaitingSince since={first.since} />
           <Button
             size="compact"
-            variant={open ? "ghost" : "outline"}
+            variant={open ? "ghost" : "wait"}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
@@ -326,7 +352,17 @@ export function AgentWaitingBar() {
           </Button>
         </div>
         {open ? (
-          <div className="flex max-h-[min(28rem,60dvh)] flex-col gap-3 overflow-y-auto border-t border-border px-3 py-2.5">
+          <div
+            className={cn(
+              "flex max-h-[min(28rem,60dvh)] flex-col gap-3 overflow-y-auto scrollbar-gutter-both border-t border-border px-3 py-2.5",
+              "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[75dvh] max-md:rounded-t-2xl max-md:border-board-hairline max-md:bg-popover max-md:px-4 max-md:pt-2 max-md:pb-5 max-md:shadow-board",
+            )}
+            data-agent-waiting-sheet
+          >
+            <span
+              aria-hidden
+              className="mx-auto hidden h-1 w-9 shrink-0 rounded-full bg-board-ring-strong max-md:block"
+            />
             {shown.map((agent) => {
               const place = places.get(agent.key);
               const goable = place === undefined || place.open !== null;
@@ -337,7 +373,7 @@ export function AgentWaitingBar() {
                   className="flex flex-col gap-1.5"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <p className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]">
+                    <p className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] max-md:text-ui-sm">
                       <span className="font-medium">{nameOf(agent, places)}</span>{" "}
                       {agentWantText(agent.wants)}
                     </p>

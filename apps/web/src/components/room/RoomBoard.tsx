@@ -561,6 +561,7 @@ import {
   BoardAgentsMoreButton,
   BoardAgentsNeedsBadge,
 } from "./BoardAgents";
+import { BoardAgentPills } from "./BoardAgentPills";
 import {
   type BoardAgentEnd,
   boardAgentActivity,
@@ -7930,8 +7931,19 @@ export function RoomBoard({
             </div>
           </header>
           {sharingBanner}
+          {/* A phone's top bar has no room for the agents: they are pills across the top of the board. */}
+          {planShown || cards !== undefined || room === null || agentEntries.length === 0 ? null : (
+            <div className="pointer-events-none absolute inset-x-0 top-full flex @xl/board:hidden [[data-agent-waiting-bar]_&]:mt-10">
+              <BoardAgentPills entries={agentEntries} viewer={viewer} onShow={showBox} />
+            </div>
+          )}
           {/* Passing states sit under the header's right end (and any banner), never squeezing the title. */}
-          <div className="absolute end-3 top-full mt-3 flex flex-col items-end gap-2">
+          <div
+            className={cn(
+              "absolute end-3 top-full mt-3 flex flex-col items-end gap-2",
+              agentEntries.length > 0 && "@max-xl/board:mt-14",
+            )}
+          >
             {firstView === null || view !== firstView || planShown ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-first-view>
                 Showing where to start
