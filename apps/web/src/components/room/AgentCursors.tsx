@@ -20,7 +20,9 @@ import {
   boardAgentSteps,
 } from "./agentActivity.logic";
 import { type BoardPeople, type BoardThreadBox, boardCursorColor } from "./roomBoard.logic";
-import { RoomLiveContext, type RoomLiveStore } from "./roomBoardLive";
+import { cn } from "~/lib/utils";
+
+import { RoomLiveContext, type RoomLiveStore, useBoxProgress } from "./roomBoardLive";
 
 /** How long an agent's cursor stays at each thing it changed before going to the next. */
 export const AGENT_STEP_MS = 900;
@@ -770,9 +772,7 @@ export function AgentCursorsLayer({
               >
                 <AgentMark icon={agent.icon} />
                 <span className="truncate">{agent.name}</span>
-                {cursor.resting ? (
-                  <span className="shrink-0 font-normal text-muted-foreground">working</span>
-                ) : null}
+                {cursor.resting ? <AgentRestingWord boxId={cursor.boxId} /> : null}
               </TooltipTrigger>
               <TooltipPopup side="bottom">{followed ? "Stop following" : "Follow"}</TooltipPopup>
             </Tooltip>
@@ -780,6 +780,21 @@ export function AgentCursorsLayer({
         );
       })}
     </>
+  );
+}
+
+/** What an agent resting at its box does: working, or waiting on its person, in the one yellow. */
+function AgentRestingWord({ boxId }: { readonly boxId: string }) {
+  const waiting = useBoxProgress(boxId)?.phase === "approval";
+  return (
+    <span
+      className={cn(
+        "shrink-0 font-normal",
+        waiting ? "text-board-wait-text" : "text-muted-foreground",
+      )}
+    >
+      {waiting ? "waiting" : "working"}
+    </span>
   );
 }
 

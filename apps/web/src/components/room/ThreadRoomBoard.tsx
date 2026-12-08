@@ -624,11 +624,7 @@ export function ThreadRoomBoard({
               renderBoxApproval={(boxId) => {
                 const ref = boxThreadRef(boxId);
                 return ref === null ? null : (
-                  <BoxApproval
-                    threadRef={ref}
-                    onOpen={boxId === ROOM_BOARD_ROOM_BOX ? () => openPanel() : undefined}
-                    onAnswer={() => openPanel(boxId)}
-                  />
+                  <BoxApproval threadRef={ref} onAnswer={() => openPanel(boxId)} />
                 );
               }}
             />

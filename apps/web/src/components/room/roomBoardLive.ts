@@ -179,6 +179,12 @@ export const boardLiveStyle = (
 export interface RoomLiveStore {
   readonly setRunning: (running: ReadonlyArray<RoomAgentActivity>) => void;
   readonly setBoxes: (boxes: ReadonlyArray<RoomBoxProgress> | undefined) => void;
+  /**
+   * This person's own boxes whose agent waits on them now, as their computer's thread list says.
+   * That computer posts a run's phase at most every two seconds and drops the change to waiting
+   * when it falls inside that gap, so the run it reports would stay "Thinking".
+   */
+  readonly setOwnWaiting: (waiting: ReadonlyArray<BoardOwnWaiting>) => void;
   readonly subscribe: (listener: () => void) => () => void;
   readonly subscribeClock: (listener: () => void) => () => void;
   readonly running: () => ReadonlyArray<RoomAgentActivity>;
@@ -209,6 +215,39 @@ export interface RoomLiveStore {
 
 const NO_QUEUED: ReadonlyArray<RoomBoxProgress> = [];
 
+/** One of this person's own boxes whose agent waits on them, and since when. */
+export interface BoardOwnWaiting {
+  readonly boxId: string;
+  readonly since: string;
+}
+
+/**
+ * The runs as the board shows them: a run in flight whose agent waits on this person says so, and
+ * a waiting agent whose run was never reported gets one, so its box does not look at rest.
+ */
+function boardRunsShown(
+  reported: ReadonlyArray<RoomBoxProgress>,
+  ownWaiting: ReadonlyArray<BoardOwnWaiting>,
+): ReadonlyArray<RoomBoxProgress> {
+  if (ownWaiting.length === 0) return reported;
+  const inFlight = new Set<string>();
+  const shown = reported.map((run) => {
+    if (run.phase === "queued" || !ownWaiting.some((own) => own.boxId === run.boxId)) return run;
+    inFlight.add(run.boxId);
+    return run.phase === "approval" ? run : { ...run, phase: "approval" as const };
+  });
+  return [
+    ...shown,
+    ...ownWaiting
+      .filter((own) => !inFlight.has(own.boxId))
+      .map((own): RoomBoxProgress => ({
+        boxId: own.boxId,
+        phase: "approval",
+        startedAt: own.since,
+      })),
+  ];
+}
+
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function createRoomLiveStore(): RoomLiveStore {
@@ -216,6 +255,7 @@ export function createRoomLiveStore(): RoomLiveStore {
   const clockListeners = new Set<() => void>();
   let running = NO_RUNNING;
   let boxes: ReadonlyArray<RoomBoxProgress> | undefined;
+  let ownWaiting: ReadonlyArray<BoardOwnWaiting> = [];
   let byBox = new Map<string, RoomBoxProgress>();
   let queuedByBox = new Map<string, ReadonlyArray<RoomBoxProgress>>();
   let byArtifact = new Map<string, RoomBoxProgress>();
@@ -270,67 +310,73 @@ export function createRoomLiveStore(): RoomLiveStore {
       timer = null;
     }
   };
+  const showBoxes = (next: ReadonlyArray<RoomBoxProgress> | undefined) => {
+    // An entry that did not change keeps its identity, so only its own card renders again.
+    const nextByBox = new Map<string, RoomBoxProgress>();
+    const nextQueued = new Map<string, Array<RoomBoxProgress>>();
+    for (const entry of boardRunsShown(next ?? [], ownWaiting)) {
+      const held = nextByBox.get(entry.boxId);
+      // A prompt sent while the box's agent works waits behind it; the run in flight shows.
+      if (held !== undefined && (entry.phase === "queued" || held.phase !== "queued")) {
+        nextQueued.set(entry.boxId, [...(nextQueued.get(entry.boxId) ?? []), entry]);
+        continue;
+      }
+      if (held !== undefined)
+        nextQueued.set(entry.boxId, [held, ...(nextQueued.get(entry.boxId) ?? [])]);
+      const previous = byBox.get(entry.boxId);
+      nextByBox.set(
+        entry.boxId,
+        previous !== undefined && sameJson(previous, entry) ? previous : entry,
+      );
+    }
+    const nextQueuedByBox = new Map<string, ReadonlyArray<RoomBoxProgress>>();
+    for (const [boxId, entries] of nextQueued) {
+      const previous = queuedByBox.get(boxId);
+      nextQueuedByBox.set(
+        boxId,
+        previous !== undefined && sameJson(previous, entries) ? previous : entries,
+      );
+    }
+    const nextByArtifact = new Map<string, RoomBoxProgress>();
+    for (const entry of nextByBox.values()) {
+      if (entry.artifactId === undefined) continue;
+      const held = nextByArtifact.get(entry.artifactId);
+      // Several boxes may rewrite one artifact; the one whose draft has come shows.
+      if (held === undefined || ((held.draft ?? "") === "" && (entry.draft ?? "") !== "")) {
+        nextByArtifact.set(entry.artifactId, entry);
+      }
+    }
+    const nextByComment = new Map<string, RoomBoxProgress>();
+    for (const entry of nextByBox.values()) {
+      if (entry.commentId !== undefined && !nextByComment.has(entry.commentId)) {
+        nextByComment.set(entry.commentId, entry);
+      }
+    }
+    const changed =
+      (boxes === undefined) !== (next === undefined) ||
+      nextByBox.size !== byBox.size ||
+      [...nextByBox].some(([id, entry]) => byBox.get(id) !== entry) ||
+      nextQueuedByBox.size !== queuedByBox.size ||
+      [...nextQueuedByBox].some(([id, entries]) => queuedByBox.get(id) !== entries);
+    boxes = next;
+    byBox = nextByBox;
+    queuedByBox = nextQueuedByBox;
+    byArtifact = nextByArtifact;
+    byComment = nextByComment;
+    runClock(nextByBox.size > 0);
+    if (changed) notify();
+  };
   return {
     setRunning: (next) => {
       if (sameJson(next, running)) return;
       running = next.length === 0 ? NO_RUNNING : next;
       notify();
     },
-    setBoxes: (next) => {
-      // An entry that did not change keeps its identity, so only its own card renders again.
-      const nextByBox = new Map<string, RoomBoxProgress>();
-      const nextQueued = new Map<string, Array<RoomBoxProgress>>();
-      for (const entry of next ?? []) {
-        const held = nextByBox.get(entry.boxId);
-        // A prompt sent while the box's agent works waits behind it; the run in flight shows.
-        if (held !== undefined && (entry.phase === "queued" || held.phase !== "queued")) {
-          nextQueued.set(entry.boxId, [...(nextQueued.get(entry.boxId) ?? []), entry]);
-          continue;
-        }
-        if (held !== undefined)
-          nextQueued.set(entry.boxId, [held, ...(nextQueued.get(entry.boxId) ?? [])]);
-        const previous = byBox.get(entry.boxId);
-        nextByBox.set(
-          entry.boxId,
-          previous !== undefined && sameJson(previous, entry) ? previous : entry,
-        );
-      }
-      const nextQueuedByBox = new Map<string, ReadonlyArray<RoomBoxProgress>>();
-      for (const [boxId, entries] of nextQueued) {
-        const previous = queuedByBox.get(boxId);
-        nextQueuedByBox.set(
-          boxId,
-          previous !== undefined && sameJson(previous, entries) ? previous : entries,
-        );
-      }
-      const nextByArtifact = new Map<string, RoomBoxProgress>();
-      for (const entry of nextByBox.values()) {
-        if (entry.artifactId === undefined) continue;
-        const held = nextByArtifact.get(entry.artifactId);
-        // Several boxes may rewrite one artifact; the one whose draft has come shows.
-        if (held === undefined || ((held.draft ?? "") === "" && (entry.draft ?? "") !== "")) {
-          nextByArtifact.set(entry.artifactId, entry);
-        }
-      }
-      const nextByComment = new Map<string, RoomBoxProgress>();
-      for (const entry of nextByBox.values()) {
-        if (entry.commentId !== undefined && !nextByComment.has(entry.commentId)) {
-          nextByComment.set(entry.commentId, entry);
-        }
-      }
-      const changed =
-        (boxes === undefined) !== (next === undefined) ||
-        nextByBox.size !== byBox.size ||
-        [...nextByBox].some(([id, entry]) => byBox.get(id) !== entry) ||
-        nextQueuedByBox.size !== queuedByBox.size ||
-        [...nextQueuedByBox].some(([id, entries]) => queuedByBox.get(id) !== entries);
-      boxes = next;
-      byBox = nextByBox;
-      queuedByBox = nextQueuedByBox;
-      byArtifact = nextByArtifact;
-      byComment = nextByComment;
-      runClock(nextByBox.size > 0);
-      if (changed) notify();
+    setBoxes: showBoxes,
+    setOwnWaiting: (next) => {
+      if (sameJson(next, ownWaiting)) return;
+      ownWaiting = next;
+      showBoxes(boxes);
     },
     subscribe: (listener) => {
       listeners.add(listener);

@@ -64,6 +64,36 @@ describe("createRoomLiveStore", () => {
     expect(live.queued("a")).toEqual([]);
   });
 
+  it("shows a run in flight as waiting once its own agent waits on this person", () => {
+    const live = createRoomLiveStore();
+    const notified = vi.fn();
+    live.subscribe(notified);
+    const since = "2026-11-12T10:00:30.000Z";
+    live.setBoxes([run("a", { artifactId: "art" }), run("a", { phase: "queued" }), run("b")]);
+    const other = live.box("b");
+    notified.mockClear();
+    // The person's computer says the agent waits; the run it reported still says "thinking".
+    live.setOwnWaiting([{ boxId: "a", since }]);
+    expect(notified).toHaveBeenCalledTimes(1);
+    expect(live.box("a")?.phase).toBe("approval");
+    expect(live.artifact("art")?.phase).toBe("approval");
+    expect(live.queued("a").map((queued) => queued.phase)).toEqual(["queued"]);
+    expect(live.box("b")).toBe(other);
+    // A later report of the same run keeps saying so until the person has answered.
+    live.setBoxes([run("a", { artifactId: "art", phase: "tool" }), run("b")]);
+    expect(live.box("a")?.phase).toBe("approval");
+    live.setOwnWaiting([]);
+    expect(live.box("a")?.phase).toBe("tool");
+    // A waiting agent whose run was never reported still shows as waiting, ahead of its queue.
+    live.setBoxes([run("c", { phase: "queued" })]);
+    live.setOwnWaiting([{ boxId: "c", since }]);
+    expect(live.box("c")).toEqual({ boxId: "c", phase: "approval", startedAt: since });
+    expect(live.queued("c").map((queued) => queued.phase)).toEqual(["queued"]);
+    live.setBoxes(undefined);
+    expect(live.box("c")?.phase).toBe("approval");
+    expect(live.hasProgress()).toBe(false);
+  });
+
   it("ticks its clock once a second only while a run is in flight", () => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers();

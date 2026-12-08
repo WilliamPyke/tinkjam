@@ -1,7 +1,15 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  use,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { setDocumentAttention } from "~/documentTitle";
 import { getClientSettings } from "~/hooks/useSettings";
@@ -27,6 +35,7 @@ import {
 } from "./agentWaiting.logic";
 import { BoxApproval } from "./RoomBoardThreadBox";
 import { ROOM_BOARD_ROOM_BOX } from "@t3tools/contracts";
+import { RoomLiveContext } from "./roomBoardLive";
 import { roomBoardLocation } from "./roomBoardNavigation";
 
 /** The open board's own agents, so the bar can name them and go to them. */
@@ -70,6 +79,20 @@ export function RegisterAgentPlaces({
   }, [board, signature]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes this board's agents back out of the store when it closes
   useEffect(() => () => setAgentPlaces(board, null), [board]);
+  const waiting = useWaitingAgents();
+  const live = use(RoomLiveContext);
+  const waitingBoxes = JSON.stringify(
+    places.flatMap((place) => {
+      const agent = waiting.find((candidate) => candidate.key === place.key);
+      return agent === undefined ? [] : [{ boxId: place.boxId, since: agent.since }];
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the board's live store, which lives outside React, which of this person's boxes wait on them
+  useEffect(() => {
+    live.setOwnWaiting(JSON.parse(waitingBoxes));
+  }, [live, waitingBoxes]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears them from the store when the board closes
+  useEffect(() => () => live.setOwnWaiting([]), [live]);
   return null;
 }
 
@@ -234,6 +257,13 @@ export function AgentWaitingBar() {
     (agent) => agent.environmentId !== params.environmentId || agent.threadId !== params.threadId,
   );
   const first = shown[0];
+  const floating = top && first !== undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the document while the bar floats over the page, so a page with controls under it moves them clear
+  useLayoutEffect(() => {
+    if (!floating) return;
+    document.documentElement.setAttribute("data-agent-waiting-bar", "");
+    return () => document.documentElement.removeAttribute("data-agent-waiting-bar");
+  }, [floating]);
   if (!top || first === undefined) return null;
   const Icon = first.wants === "question" ? MessageCircleQuestionIcon : ShieldQuestionIcon;
   return (
@@ -246,7 +276,7 @@ export function AgentWaitingBar() {
       data-agent-waiting
     >
       <div className="pointer-events-auto flex w-[min(26rem,100%)] flex-col max-md:w-[min(22rem,100%)] rounded-lg bg-popover text-popover-foreground shadow-board ring-1 ring-board-wait">
-        <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-sm">
+        <div className="flex min-w-0 items-center gap-2 py-1.5 ps-3 pe-1.5 text-ui-sm">
           <Icon aria-hidden className="size-4 shrink-0 text-board-wait-text" />
           <p role="status" className="min-w-0 flex-1 truncate">
             <span className="font-medium">{nameOf(first, places)}</span>{" "}

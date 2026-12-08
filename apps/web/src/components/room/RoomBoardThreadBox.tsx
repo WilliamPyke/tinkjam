@@ -5,6 +5,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  type ProviderApprovalDecision,
+  type ProviderApprovalOption,
   ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH,
   type RoomBoard,
   type RoomBoardAgentTurn,
@@ -18,9 +20,11 @@ import {
   AppWindowIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  EllipsisIcon,
   MessagesSquareIcon,
   PlayIcon,
   SquareIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -39,9 +43,9 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { LazyChatMarkdown } from "../LazyChatMarkdown";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
 import { BoardProgressLine, SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
 import { BOARD_CARD_TOUCH_CLASS } from "./BoardChrome";
@@ -271,7 +275,9 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
   const store = use(RoomLiveContext);
   const state = useSyncExternalStore(store.subscribe, () => {
     const progress = store.box(boxId);
-    return progress === undefined ? null : progress.phase === "approval" ? "needs-you" : "working";
+    // A prompt still in the queue is neither: its box stays at rest until the run starts.
+    if (progress === undefined || progress.phase === "queued") return null;
+    return progress.phase === "approval" ? "needs-you" : "working";
   });
   if (state === null) return null;
   return (
@@ -541,6 +547,76 @@ export function BoxRequests({
   );
 }
 
+const APPROVAL_OPTIONS: ReadonlyArray<ProviderApprovalOption> = [
+  { decision: "cancel", label: "Cancel" },
+  { decision: "decline", label: "Decline" },
+  { decision: "acceptForSession", label: "Always allow this session" },
+  { decision: "accept", label: "Approve" },
+];
+
+/**
+ * A box's answers to its agent's approval: Approve in the one yellow, Decline beside it, and the
+ * rest in a menu. An answer that carries a warning says it.
+ */
+function BoxApprovalActions({
+  options = APPROVAL_OPTIONS,
+  disabled,
+  onRespond,
+}: {
+  readonly options?: ReadonlyArray<ProviderApprovalOption> | undefined;
+  readonly disabled: boolean;
+  readonly onRespond: (decision: ProviderApprovalDecision) => void;
+}) {
+  const main = options.filter(
+    (option) => option.decision === "accept" || option.decision === "decline",
+  );
+  const more = options.filter(
+    (option) => option.decision !== "accept" && option.decision !== "decline",
+  );
+  return (
+    <>
+      {main.map((option) => (
+        <Button
+          key={option.decision}
+          size="xs"
+          variant={option.decision === "accept" ? "wait" : "outline"}
+          disabled={disabled}
+          title={option.warning}
+          aria-description={option.warning}
+          onClick={() => onRespond(option.decision)}
+        >
+          {option.warning ? <TriangleAlertIcon aria-hidden /> : null}
+          <span className="max-w-40 truncate">{option.label}</span>
+        </Button>
+      ))}
+      {more.length === 0 ? null : (
+        <Menu>
+          <MenuTrigger
+            disabled={disabled}
+            render={<Button size="icon-xs" variant="outline" aria-label="More answers" />}
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup side="top" align="end" width="content">
+            {more.map((option) => (
+              <MenuItem
+                key={option.decision}
+                disabled={disabled}
+                title={option.warning}
+                aria-description={option.warning}
+                onClick={() => onRespond(option.decision)}
+              >
+                {option.warning ? <TriangleAlertIcon aria-hidden /> : null}
+                <span className="min-w-0 whitespace-normal wrap-break-word">{option.label}</span>
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      )}
+    </>
+  );
+}
+
 /**
  * Where a question is answered instead of the box's own way: the slide editor's Agent tab leaves
  * the editor for the conversation, since the board's panel is hidden behind it.
@@ -554,13 +630,10 @@ export const BoxAnswerContext = createContext<(() => void) | null>(null);
  */
 export function BoxApproval({
   threadRef,
-  onOpen,
   onAnswer,
   full = false,
 }: {
   readonly threadRef: ScopedThreadRef;
-  /** Opens the box's conversation, when the box has no button of its own for it. */
-  readonly onOpen?: (() => void) | undefined;
   /** Opens the box's conversation to answer its agent's question; absent where it cannot. */
   readonly onAnswer: (() => void) | undefined;
   /** Shows what it asks in full, as where it is answered away from its box. */
@@ -575,22 +648,11 @@ export function BoxApproval({
   const answer = answerHere ?? onAnswer;
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const open =
-    onOpen === undefined ? null : (
-      <Button size="micro" variant="outline" onPointerDown={stopPointer} onClick={onOpen}>
-        Open conversation
-      </Button>
-    );
   if (approval === undefined) {
     if (question === undefined) {
-      if (requests == null) return open;
+      if (requests == null) return null;
       // The agent waits on something only its conversation can answer, such as a link it asks for.
-      return (
-        <div className="flex flex-wrap items-center gap-1 text-2xs text-board-wait-text">
-          <span>Open the conversation to answer it.</span>
-          {open}
-        </div>
-      );
+      return <p className="text-2xs text-board-wait-text">Open the conversation to answer it.</p>;
     }
     return (
       <div
@@ -599,7 +661,7 @@ export function BoxApproval({
         className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
         onPointerDown={stopPointer}
       >
-        <p className="text-2xs font-semibold text-board-wait-text">Waiting for your answer</p>
+        <p className="text-2xs font-medium text-board-wait-text">Waiting for your answer</p>
         <p
           className={cn(
             "whitespace-pre-wrap [overflow-wrap:anywhere]",
@@ -614,7 +676,7 @@ export function BoxApproval({
           </p>
         ) : (
           <div>
-            <Button size="micro" variant="outline" onClick={answer}>
+            <Button size="xs" variant="wait" onClick={answer}>
               <MessagesSquareIcon />
               Answer in the conversation
             </Button>
@@ -630,7 +692,7 @@ export function BoxApproval({
       className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
       onPointerDown={stopPointer}
     >
-      <p className="text-2xs font-semibold text-board-wait-text">Waiting for you to approve</p>
+      <p className="text-2xs font-medium text-board-wait-text">Waiting for you to approve</p>
       <p
         className={cn(
           "font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]",
@@ -645,28 +707,23 @@ export function BoxApproval({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1">
-        <ComposerPendingApprovalActions
-          requestId={approval.requestId}
-          isResponding={responding}
-          canRespond={approval.responseCapability === "live"}
-          disabled={!canRespond}
+        <BoxApprovalActions
           options={approval.options}
-          onRespondToApproval={async (requestId, decision) => {
+          disabled={!canRespond || responding || approval.responseCapability !== "live"}
+          onRespond={async (decision) => {
             if (!canRespond || responding) return;
             setResponding(true);
             setError(null);
             const result = await respond({
               environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId, requestId, decision },
+              input: { threadId: threadRef.threadId, requestId: approval.requestId, decision },
             });
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               setError("Could not send your answer. Try again.");
             }
             setResponding(false);
-            return result;
           }}
         />
-        {open}
       </div>
       {error === null ? null : (
         <p role="alert" className="text-2xs text-board-danger">
