@@ -5,10 +5,11 @@ import {
   PanelRightCloseIcon,
   PresentationIcon,
 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
 import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
@@ -17,8 +18,10 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  BOARD_CODE_ARTIFACT_MIN_WIDTH,
   BOARD_CODE_ARTIFACT_TABS,
   type BoardCodeArtifact,
+  boardCodeArtifactMaxWidth,
   boardCodeArtifactName,
 } from "./boardCode.logic";
 
@@ -54,6 +57,8 @@ export function useBoardCodeArtifactPicks() {
 export const useBoardCodeArtifactHidden = () =>
   useLocalStorage("tinkjam:code-artifact-hidden:v1", false, Schema.Boolean);
 
+const ARTIFACT_DEFAULT_WIDTH = 520;
+
 /**
  * The artifact an agent is connected to, beside its conversation: which one when it has several,
  * what its replies rewrite, and the artifact itself as its card shows it. In a narrow window it
@@ -83,13 +88,22 @@ export function BoardCodeArtifactPane({
   readonly onHide: () => void;
   readonly children: ReactNode;
 }) {
-  const { width, handlers } = useResizableWidth({
+  // Only the cap is kept, so a window resized frame by frame redraws this pane, not the artifact.
+  const [maxWidth, setMaxWidth] = useState(1200);
+  const { width, setWidth, handlers } = useResizableWidth({
     storageKey: "tinkjam:code-artifact-width:v1",
-    defaultWidth: 520,
-    minWidth: 320,
-    maxWidth: 1200,
+    defaultWidth: ARTIFACT_DEFAULT_WIDTH,
+    minWidth: BOARD_CODE_ARTIFACT_MIN_WIDTH,
+    maxWidth,
     edge: "left",
   });
+  const observeRow = (pane: HTMLElement | null) => {
+    const row = pane?.parentElement;
+    if (row == null) return;
+    const measure = () => setMaxWidth(boardCodeArtifactMaxWidth(row.clientWidth));
+    measure();
+    return observeResize(row, measure);
+  };
   const pickId = (id: string | null | undefined) => {
     const next = artifacts.find((artifact) => artifact.id === id);
     if (next !== undefined && next.id !== shown.id) onPick(next);
@@ -97,10 +111,11 @@ export function BoardCodeArtifactPane({
   const tabs = artifacts.length <= BOARD_CODE_ARTIFACT_TABS;
   return (
     <aside
+      ref={observeRow}
       aria-label="Artifact"
       data-code-artifact={shown.id}
       className={cn(
-        "@container/artifact relative flex min-h-0 max-w-[65%] shrink-0 flex-col border-s border-board-hairline bg-card text-card-foreground",
+        "@container/artifact relative flex min-h-0 max-w-[max(50%,calc(100%-20rem))] shrink-0 flex-col border-s border-board-hairline bg-card text-card-foreground",
         "@max-xl/board:w-full! @max-xl/board:max-w-none @max-xl/board:border-s-0",
         !full && "@max-xl/board:hidden",
       )}
@@ -115,6 +130,7 @@ export function BoardCodeArtifactPane({
         handlers={handlers}
         label="Resize the artifact"
         className="@max-xl/board:hidden"
+        onDoubleClick={() => setWidth(ARTIFACT_DEFAULT_WIDTH)}
       />
       <header className="flex min-h-11 shrink-0 items-center gap-1.5 border-b border-board-hairline px-3 py-1.5">
         <div className="flex min-w-0 flex-1 items-center">

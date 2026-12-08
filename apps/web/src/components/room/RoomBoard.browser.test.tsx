@@ -482,6 +482,8 @@ describe("RoomBoard view", () => {
 
   it("lists the agents in Code, this person's first, and takes no words for someone else's", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
+    // Wide enough that the list shows each agent's name and state, not folded to faces.
+    await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
     const at = "2026-12-08T10:00:00.000Z";
     const onPromptBox = vi.fn(async () => true);
@@ -507,6 +509,7 @@ describe("RoomBoard view", () => {
         guests: [{ id: sam, name: "Sam", joinedAt: at }],
         onPromptBox,
         renderConversation: (boxId) => (boxId === "mine" ? <p>The Review conversation</p> : null),
+        containerSize: { width: 1400, height: 800 },
       },
     );
     await using screen = await board.screen;

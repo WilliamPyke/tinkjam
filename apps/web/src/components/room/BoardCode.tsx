@@ -8,21 +8,29 @@ import {
   HourglassIcon,
   LocateFixedIcon,
   type LucideIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PanelRightOpenIcon,
   PlayIcon,
   PlusIcon,
   TriangleAlertIcon,
   UnplugIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import * as Schema from "effect/Schema";
+import { type CSSProperties, type ReactNode, useState } from "react";
 
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
+import { observeResize } from "~/lib/observeResize";
 import { useWaitingAgents } from "~/state/agentWaiting";
 import { cn } from "~/lib/utils";
 
+import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardAgentIcon } from "./agentActivity.logic";
 import { type BoardAgentEntry, useAgentRuns } from "./BoardAgents";
 import { type BoardAgentStatus, boardAgentStatus } from "./boardAgents.logic";
@@ -33,6 +41,8 @@ import {
   boardCodeArtifactName,
   boardCodeArtifactShown,
   boardCodeGroups,
+  boardCodeLayout,
+  boardCodeListFolded,
   boardCodeRewritesLine,
   boardCodeShown,
   boardCodeStateLine,
@@ -99,6 +109,20 @@ function StateLine({
   );
 }
 
+/** What an agent is doing, as its icon alone, for the folded list. */
+function StateMark({ status }: { readonly status: BoardAgentStatus }) {
+  const Icon = STATE_ICONS[status.kind];
+  return <Icon aria-hidden className={cn("size-3 shrink-0", TONE_TEXT[boardCodeTone(status)])} />;
+}
+
+const LIST_DEFAULT_WIDTH = 288;
+
+const FoldChoice = Schema.NullOr(Schema.Boolean);
+
+/** Whether this person folded the agents list, kept in this browser; null until they choose. */
+const useBoardCodeListFoldChoice = () =>
+  useLocalStorage("tinkjam:code-agents-folded:v1", null, FoldChoice);
+
 /** "5 min ago": when an agent last did something, counting up while the view is open. */
 function LastActive({ at }: { readonly at: number }) {
   const relative = useRelativeTimeState(at === 0 ? null : new Date(at).toISOString());
@@ -149,12 +173,28 @@ function Offer({
   offer,
   onAct,
   centered = false,
+  folded = false,
 }: {
   readonly offer: BoardCodeOffer;
   readonly onAct: (() => void) | undefined;
   readonly centered?: boolean;
+  /** In the folded list: the action as its icon, and no words. */
+  readonly folded?: boolean;
 }) {
   const { text, action, icon: Icon } = OFFERS[offer];
+  if (folded) {
+    if (action === null || onAct === undefined || Icon === null) return null;
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={<Button size="icon-sm" variant="outline" aria-label={action} onClick={onAct} />}
+        >
+          <Icon />
+        </TooltipTrigger>
+        <TooltipPopup side="right">{action}</TooltipPopup>
+      </Tooltip>
+    );
+  }
   return (
     <div className={cn("flex flex-col gap-2", centered && "items-center text-center")}>
       {text === "" ? null : <p className="text-ui-sm text-muted-foreground">{text}</p>}
@@ -227,6 +267,27 @@ export function BoardCode({
 }) {
   const runOf = useAgentRuns(entries);
   const listFirst = useMediaQuery("max-sm");
+  // Only the layout is kept, so resizing the window redraws this when it crosses a step.
+  const [layout, setLayout] = useState<ReturnType<typeof boardCodeLayout>>("wide");
+  const observeView = (view: HTMLElement | null) => {
+    if (view === null) return;
+    const measure = () => setLayout(boardCodeLayout(view.clientWidth));
+    measure();
+    return observeResize(view, measure);
+  };
+  const [foldChoice, setFoldChoice] = useBoardCodeListFoldChoice();
+  const folded = boardCodeListFolded(layout, foldChoice);
+  const {
+    width: listWidth,
+    setWidth: setListWidth,
+    handlers: listHandlers,
+  } = useResizableWidth({
+    storageKey: "tinkjam:code-agents-width:v1",
+    defaultWidth: LIST_DEFAULT_WIDTH,
+    minWidth: 208,
+    maxWidth: 440,
+    edge: "right",
+  });
   // From this person's own computers: which of their agents are stopped until they answer.
   const waiting = useWaitingAgents();
   const groups = boardCodeGroups(
@@ -300,46 +361,141 @@ export function BoardCode({
   }
 
   return (
-    <div data-board-code className="relative z-10 flex min-h-0 flex-1">
+    <div ref={observeView} data-board-code className="relative z-10 flex min-h-0 flex-1">
       <nav
         aria-label="Agents on this board"
+        data-code-agents-folded={folded ? "" : undefined}
         className={cn(
-          "flex min-h-0 w-72 shrink-0 flex-col border-e border-board-hairline @max-xl/board:w-full @max-xl/board:border-e-0",
+          "relative flex min-h-0 shrink-0 flex-col border-e border-board-hairline @max-xl/board:w-full! @max-xl/board:max-w-none @max-xl/board:border-e-0",
+          folded ? "w-14" : "max-w-[40%]",
           opened && "@max-xl/board:hidden",
         )}
+        style={
+          folded
+            ? undefined
+            : ({
+                [RESIZABLE_WIDTH_PROPERTY]: `${listWidth}px`,
+                width: `var(${RESIZABLE_WIDTH_PROPERTY})`,
+              } as CSSProperties)
+        }
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2">
-          {groups.map((group) => (
-            <section key={group.rows[0]?.id} className="flex flex-col gap-0.5">
-              <h2 className="px-2 pt-1 text-2xs font-medium text-muted-foreground">
+        {folded ? null : (
+          <RightPanelResizeHandle
+            handlers={listHandlers}
+            label="Resize the agents list"
+            className="left-auto -right-1 @max-xl/board:hidden"
+            onDoubleClick={() => setListWidth(LIST_DEFAULT_WIDTH)}
+          />
+        )}
+        <div
+          className={cn(
+            "flex min-h-12 shrink-0 items-center border-b border-board-hairline @max-xl/board:hidden",
+            folded ? "justify-center" : "gap-2 ps-4 pe-2",
+          )}
+        >
+          {folded ? null : (
+            <h2 className="min-w-0 flex-1 truncate text-ui-sm font-semibold text-foreground">
+              Agents
+            </h2>
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={folded ? "Unfold the list" : "Fold the list"}
+                  aria-expanded={!folded}
+                  onClick={() => setFoldChoice(!folded)}
+                />
+              }
+            >
+              {folded ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+            </TooltipTrigger>
+            <TooltipPopup side={folded ? "right" : "bottom"}>
+              {folded ? "Unfold the list" : "Fold the list"}
+            </TooltipPopup>
+          </Tooltip>
+        </div>
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto",
+            folded ? "px-1.5 py-2" : "p-2",
+          )}
+        >
+          {groups.map((group, index) => (
+            <section key={group.rows[0]?.id} className="flex w-full flex-col gap-0.5">
+              <h2
+                className={cn(
+                  "px-2 pt-1 text-2xs font-medium text-muted-foreground",
+                  folded && "sr-only",
+                )}
+              >
                 {group.title === null ? "Your agents" : group.title}
               </h2>
+              {folded && index > 0 ? (
+                <span aria-hidden className="mx-2 mb-2 border-t border-board-hairline" />
+              ) : null}
               <ul className="flex flex-col gap-0.5">
                 {group.rows.map((row) => {
                   const current = shown?.id === row.id;
                   const model = row.run?.model ?? row.entry.model;
+                  const rowClass = cn(
+                    "flex w-full min-w-0 rounded-lg text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    folded
+                      ? "flex-col items-center gap-1 px-1 py-1.5"
+                      : "items-start gap-2.5 px-2 py-2",
+                    current && "bg-accent",
+                    row.status.kind === "needs-you" && "ring-1 ring-wait/60 ring-inset",
+                  );
+                  const face = (
+                    <AgentFace
+                      name={row.entry.personName}
+                      color={row.entry.color}
+                      imageUrl={row.entry.picture}
+                      icon={boardAgentIcon([model])}
+                      className="size-6 text-2xs"
+                    />
+                  );
+                  if (folded) {
+                    return (
+                      <li key={row.id}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                aria-current={current ? "true" : undefined}
+                                aria-label={`${row.entry.name}: ${lineOf(row)}`}
+                                data-code-agent={row.id}
+                                className={rowClass}
+                                onClick={() => onPick(row.id)}
+                              />
+                            }
+                          >
+                            {face}
+                            <StateMark status={row.status} />
+                          </TooltipTrigger>
+                          <TooltipPopup side="right">
+                            <span className="flex flex-col">
+                              <span className="font-medium">{row.entry.name}</span>
+                              <span>{lineOf(row)}</span>
+                            </span>
+                          </TooltipPopup>
+                        </Tooltip>
+                      </li>
+                    );
+                  }
                   return (
                     <li key={row.id}>
                       <button
                         type="button"
                         aria-current={current ? "true" : undefined}
                         data-code-agent={row.id}
-                        className={cn(
-                          "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-2 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                          current && "bg-accent",
-                          row.status.kind === "needs-you" && "ring-1 ring-wait/60 ring-inset",
-                        )}
+                        className={rowClass}
                         onClick={() => onPick(row.id)}
                       >
-                        <span className="pt-0.5">
-                          <AgentFace
-                            name={row.entry.personName}
-                            color={row.entry.color}
-                            imageUrl={row.entry.picture}
-                            icon={boardAgentIcon([model])}
-                            className="size-6 text-2xs"
-                          />
-                        </span>
+                        <span className="pt-0.5">{face}</span>
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className="flex min-w-0 items-baseline gap-2">
                             <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
@@ -361,8 +517,13 @@ export function BoardCode({
           ))}
         </div>
         {offer === null ? null : (
-          <div className="shrink-0 border-t border-board-hairline p-3">
-            <Offer offer={offer} onAct={onOffer} />
+          <div
+            className={cn(
+              "shrink-0 border-t border-board-hairline",
+              folded ? "flex justify-center py-2 empty:hidden" : "p-3",
+            )}
+          >
+            <Offer offer={offer} onAct={onOffer} folded={folded} />
           </div>
         )}
       </nav>
