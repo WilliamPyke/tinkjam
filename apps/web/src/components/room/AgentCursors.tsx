@@ -755,7 +755,7 @@ export function AgentCursorsLayer({
             <MousePointer2Icon
               aria-hidden
               strokeWidth={1.5}
-              className="size-4.5 shrink-0 fill-foreground stroke-background drop-shadow-sm"
+              className="size-4 shrink-0 fill-foreground stroke-board-canvas"
             />
             <Tooltip>
               <TooltipTrigger
@@ -764,7 +764,7 @@ export function AgentCursorsLayer({
                     type="button"
                     aria-pressed={followed}
                     aria-label={followed ? `Stop following ${agent.name}` : `Follow ${agent.name}`}
-                    className="pointer-events-auto -ms-0.5 mt-3.5 flex max-w-52 cursor-pointer items-center gap-1 rounded-md border border-board-ring-strong bg-popover py-0.5 ps-1 pe-2 text-2xs leading-4 font-medium text-popover-foreground shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                    className="pointer-events-auto -ms-0.5 mt-3 flex h-5 max-w-52 cursor-pointer items-center gap-1.25 rounded-lg rounded-ss-sm bg-card ps-1.25 pe-1.75 text-2xs leading-4 font-medium text-card-foreground shadow-board-card ring-1 ring-board-ring-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => onFollow(agent.key)}
                   />

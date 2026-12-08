@@ -4,6 +4,9 @@ type BoardKeyAction =
   | "task"
   | "line"
   | "section"
+  | "link"
+  | "comment"
+  | "agent"
   | "select"
   | "hand"
   | "fit"
@@ -29,6 +32,9 @@ const LETTERS: Readonly<Record<string, BoardKeyAction>> = {
   t: "task",
   l: "line",
   s: "section",
+  k: "link",
+  c: "comment",
+  a: "agent",
   v: "select",
   h: "hand",
 };
@@ -96,6 +102,9 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
       { label: "Task", keys: [{ key: "T" }] },
       { label: "Section", keys: [{ key: "S" }] },
       { label: "Line tool", keys: [{ key: "L" }] },
+      { label: "Link", keys: [{ key: "K" }] },
+      { label: "Comment", keys: [{ key: "C" }] },
+      { label: "Agent box", keys: [{ key: "A" }] },
       { label: "Select and move", keys: [{ key: "V" }] },
       { label: "Hand tool: drag to move around", keys: [{ key: "H" }] },
       { label: "Move around while held", keys: [{ key: "Space" }] },

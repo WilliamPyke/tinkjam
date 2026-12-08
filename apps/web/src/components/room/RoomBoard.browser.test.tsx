@@ -814,7 +814,7 @@ describe("RoomBoard selection", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     const surface = screen.getByRole("application", { name: "Room board" });
-    await userEvent.click(surface, { position: { x: 900, y: 600 } });
+    await userEvent.click(surface, { position: { x: 900, y: 480 } });
     await userEvent.keyboard("{Shift>}");
     for (const id of ["a", "b"]) {
       const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
@@ -885,7 +885,7 @@ describe("RoomBoard selection", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 900, y: 600 },
+      position: { x: 900, y: 480 },
     });
     await userEvent.keyboard("{Shift>}");
     for (const id of ["a", "b", "t"]) {
@@ -1004,7 +1004,7 @@ describe("RoomBoard selection", () => {
       return element;
     };
     const surface = screen.getByRole("application", { name: "Room board" });
-    await userEvent.click(surface, { position: { x: 900, y: 600 } });
+    await userEvent.click(surface, { position: { x: 900, y: 480 } });
     await userEvent.keyboard("{Shift>}");
     await userEvent.click(header("a"));
     await userEvent.click(header("b"));
@@ -1052,7 +1052,7 @@ describe("RoomBoard clicks", () => {
     await userEvent.click(headerIn(screen.container, "c"));
     await expect.element(screen.getByRole("status")).toHaveTextContent("1 selected");
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 900, y: 600 },
+      position: { x: 900, y: 480 },
     });
     await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   });
@@ -1065,9 +1065,9 @@ describe("RoomBoard clicks", () => {
     await expect.element(screen.getByRole("status")).toHaveTextContent("2 selected");
 
     await commands.mouse([
-      { type: "down", x: 900, y: 600 },
+      { type: "down", x: 900, y: 480 },
       { type: "keydown", key: "Shift" },
-      { type: "up", x: 900, y: 600 },
+      { type: "up", x: 900, y: 480 },
       { type: "keyup", key: "Shift" },
     ]);
     expect(screen.container.querySelector('[role="status"]')?.textContent).toBe("2 selected");
@@ -1173,7 +1173,7 @@ describe("RoomBoard undo", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 900, y: 600 },
+      position: { x: 900, y: 480 },
     });
     await userEvent.keyboard("{Control>}a{/Control}");
     await userEvent.keyboard("{Delete}");
@@ -1215,7 +1215,7 @@ describe("RoomBoard done tasks", () => {
       expect.objectContaining({ type: "note.put", noteId: "t", done: true }),
     );
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 900, y: 600 },
+      position: { x: 900, y: 480 },
     });
     await userEvent.keyboard("{Control>}z{/Control}");
     await vi.waitFor(() =>
@@ -1398,8 +1398,9 @@ describe("RoomBoard selection bar", () => {
     await using screen = await board.screen;
     const note = screen.container.querySelector('[data-board-item="note:b"]');
     if (note === null || note.firstElementChild === null) throw new Error("No note b");
-    // Its start: the header's middle holds the note's hover buttons at this board's fit zoom.
-    await userEvent.click(note.firstElementChild, { position: { x: 24, y: 11 } });
+    // Its start, near the top: the header's middle holds the note's hover buttons at this
+    // board's fit zoom, and the note's words begin under its lower edge.
+    await userEvent.click(note.firstElementChild, { position: { x: 24, y: 4 } });
     const status = screen.getByRole("status");
     await expect.element(status).toHaveTextContent("1 selected");
     const bar = status.element().closest<HTMLElement>("[data-board-overlay]");
@@ -1411,7 +1412,7 @@ describe("RoomBoard selection bar", () => {
     expect(placed.left < card.right && card.left < placed.right).toBe(true);
 
     const header = note.firstElementChild.getBoundingClientRect();
-    const from = { x: header.left + 20, y: header.top + header.height / 2 };
+    const from = { x: header.left + 20, y: header.top + header.height / 4 };
     await commands.mouse([
       { type: "down", ...from },
       { type: "move", x: from.x - 100, y: from.y - 100 },
@@ -1845,7 +1846,7 @@ describe("RoomBoard keys and pointer", () => {
     await expect.element(view("List")).toHaveFocus();
     await userEvent.click(view("Board"));
     const surface = screen.getByRole("application", { name: "Room board" });
-    await userEvent.click(surface, { position: { x: 900, y: 600 } });
+    await userEvent.click(surface, { position: { x: 900, y: 480 } });
     await userEvent.keyboard("?");
     await expect.element(shortcuts).toBeVisible();
     await userEvent.keyboard("{Escape}");
@@ -2137,7 +2138,7 @@ describe("RoomBoard keys and pointer", () => {
     ]);
     await using screen = await board.screen;
     await userEvent.click(screen.getByRole("application", { name: "Room board" }), {
-      position: { x: 900, y: 600 },
+      position: { x: 900, y: 480 },
     });
     await userEvent.keyboard("{Control>}a{/Control}");
     // The two notes and the thread's own card.
@@ -4037,7 +4038,7 @@ describe("RoomBoard copy and paste", () => {
       kind: "link",
       url: PICTURE,
       image: { w: 300, h: 150 },
-      size: { w: 300, h: 150 },
+      size: { w: 310, h: 182 },
     });
     await expect.element(screen.getByRole("group", { name: "Image by You" })).toBeVisible();
     await expect.element(screen.getByRole("img", { name: "Image by You" })).toBeInTheDocument();

@@ -20,10 +20,19 @@ import {
   AppWindowIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  ClockIcon,
   EllipsisIcon,
+  HandIcon,
+  LockIcon,
+  type LucideIcon,
   MessagesSquareIcon,
+  PauseIcon,
+  PenLineIcon,
   PlayIcon,
+  ShieldIcon,
+  SparkleIcon,
   SquareIcon,
+  TerminalIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
@@ -47,7 +56,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
-import { BoardProgressLine, SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
+import { SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
+import { BOARD_ACCESS_LABELS, BOARD_ACCESS_SHORT } from "./boardAccess.logic";
 import { BOARD_CARD_TOUCH_CLASS } from "./BoardChrome";
 import type { BoardAgentOutcome } from "./boardAgents.logic";
 import {
@@ -56,22 +66,44 @@ import {
   boardCardsLine,
   boardHtmlTitle,
   boardPersonName,
+  boardProgressPhase,
+  formatBoardElapsed,
   isBoardHtmlArtifact,
 } from "./roomBoard.logic";
-import { RoomLiveContext, useBoxProgress, useBoxQueued } from "./roomBoardLive";
+import {
+  type BoxStep,
+  RoomLiveContext,
+  useBoardNow,
+  useBoxAccess,
+  useBoxProgress,
+  useBoxQueued,
+  useBoxSteps,
+} from "./roomBoardLive";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
 type StopBoxAgent = () => Promise<AtomCommandResult<unknown, unknown>> | void;
 type ResumeBoxAgent = () => Promise<AtomCommandResult<unknown, unknown>>;
 
-const APPROVAL_FALLBACK = {
-  command: "Command approval",
-  "file-change": "File change approval",
-  "file-read": "File read approval",
-  permission: "App permission approval",
-  "mcp-elicitation": "App access approval",
+/** What an approval is for, in a few plain words, above the request itself. */
+const APPROVAL_TITLES = {
+  command: "Run a command",
+  "file-change": "Change files",
+  "file-read": "Read a file",
+  permission: "Use an app's permission",
+  "mcp-elicitation": "Use an app",
 } as const;
+
+/** A key that answers, shown in its button. A finger has no keys, so it sees none. */
+const KeyHint = ({ children }: { readonly children: string }) => (
+  <kbd
+    aria-hidden
+    className="-me-0.5 ms-0.5 grid h-4 min-w-4 place-items-center rounded-sm border border-current/35 px-0.5 font-mono text-3xs leading-none font-normal opacity-80 pointer-coarse:hidden"
+  >
+    {children}
+  </kbd>
+);
 
 /** An agent's reply on a box, as markdown from someone's machine, so without raw HTML. */
 export function BoxMarkdown({ text }: { readonly text: string }) {
@@ -159,21 +191,20 @@ export function BoxTurns({
 }) {
   const running = useBoxProgress(boxId);
   const queued = useBoxQueued(boxId);
-  if (turns.length === 0 && running === undefined) {
-    return <p className="text-sm text-muted-foreground">No prompts yet.</p>;
-  }
+  // A box nobody has asked yet shows only that it is ready, below.
+  if (turns.length === 0 && running === undefined) return null;
   const asked = [...(running === undefined ? [] : [running]), ...queued].filter(
     (run) => run.prompt !== undefined && run.prompt !== "",
   );
   return (
     <ol className="flex flex-col gap-2.5">
       {turns.map((turn, index) => (
-        <li key={turn.id} className="flex flex-col gap-1 text-sm">
-          <span className="text-2xs font-medium text-muted-foreground">
+        <li key={turn.id} className="flex flex-col gap-1 text-ui-sm">
+          <span className="text-2xs text-faint">
             {boardPersonName(people, turn.askedBy ?? turn.guestId)}
             {turn.model === undefined ? "" : ` · ${turn.model}`}
           </span>
-          <p className="line-clamp-2 border-s border-board-ring-strong ps-2 [overflow-wrap:anywhere]">
+          <p className="line-clamp-2 border-s border-board-ring-strong ps-2 text-muted-foreground [overflow-wrap:anywhere]">
             {turn.prompt}
           </p>
           {turn.cards === undefined || turn.cards.length === 0 ? null : (
@@ -193,8 +224,8 @@ export function BoxTurns({
         </li>
       ))}
       {asked.map((run) => (
-        <li key={run.startedAt} className="flex flex-col gap-1 text-sm">
-          <span className="text-2xs font-medium text-muted-foreground">
+        <li key={run.startedAt} className="flex flex-col gap-1 text-ui-sm">
+          <span className="text-2xs text-faint">
             {boardPersonName(people, run.askedBy ?? run.guestId)}
             {run.phase === "queued" ? (run.held === true ? " · Paused" : " · Queued") : ""}
           </span>
@@ -294,9 +325,104 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
   );
 }
 
+const STEP_ICONS: Readonly<Record<BoxStep["phase"], LucideIcon>> = {
+  thinking: SparkleIcon,
+  tool: TerminalIcon,
+  writing: PenLineIcon,
+  approval: HandIcon,
+};
+
+/** A step's length as a stopwatch reads: "0:12", "6:40". */
+const stepClock = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/** How long a run has gone, on the board's shared clock: only this renders on a tick. */
+function BoxElapsed({ since }: { readonly since: string }) {
+  const now = useBoardNow();
+  return <>{formatBoardElapsed(now - Date.parse(since))}</>;
+}
+
 /**
- * What a box's agent is doing now: its phase, model and how long it has run, and the start of
- * what it is writing. Reads only its own box's run, so another box's tick does not render it.
+ * What a box's run did before what it does now, as this page saw it: each step's mark, its few
+ * words, and how long it took. Nothing for a run that has only just begun.
+ */
+function BoxSteps({ boxId }: { readonly boxId: string }) {
+  const steps = useBoxSteps(boxId);
+  if (steps.length < 2) return null;
+  return (
+    <ol aria-label="What it did so far" className="flex flex-col">
+      {steps.slice(0, -1).map((step, index) => {
+        const Icon = STEP_ICONS[step.phase];
+        const next = steps[index + 1];
+        return (
+          <li key={step.at} className="flex h-5.5 items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex w-4.5 shrink-0 justify-center text-faint">
+              <Icon aria-hidden className="size-3" />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{boardProgressPhase(step)}</span>
+            {next === undefined ? null : (
+              <span className="shrink-0 font-mono text-3xs text-faint">
+                {stepClock(next.at - step.at)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A box's one line of state: a mark, the words, and a time or count in mono at its end. */
+function BoxStateLine({
+  icon: Icon,
+  tone = "plain",
+  meta,
+  children,
+  ...props
+}: {
+  readonly icon?: LucideIcon | undefined;
+  readonly tone?: "plain" | "quiet" | "working" | "wait" | "ok" | "danger";
+  /** What stands at the line's end, in mono. */
+  readonly meta?: ReactNode;
+  readonly children: ReactNode;
+  readonly role?: "status";
+}) {
+  return (
+    <p
+      {...props}
+      className={cn(
+        "flex min-w-0 items-center gap-2 text-ui-sm leading-snug font-medium",
+        tone === "quiet" ? "font-normal text-muted-foreground" : "text-foreground",
+        tone === "wait" && "text-board-wait-text",
+      )}
+    >
+      {Icon === undefined ? null : (
+        <span
+          className={cn(
+            "flex w-4.5 shrink-0 justify-center",
+            tone === "working" && "text-primary",
+            tone === "ok" && "text-board-ok",
+            tone === "danger" && "text-board-danger",
+            tone === "quiet" && "text-faint",
+          )}
+        >
+          <Icon aria-hidden className="size-3.5" />
+        </span>
+      )}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {meta == null ? null : (
+        <span className="shrink-0 font-mono text-3xs font-normal text-faint">{meta}</span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * What a box's agent is doing now: one line for its state with how long it has run, the steps
+ * before it, and the start of what it is writing. At rest it says it is ready, or how its last
+ * run ended. Reads only its own box's run, so another box's tick does not render it.
  */
 export function BoxProgress({
   boxId,
@@ -305,8 +431,11 @@ export function BoxProgress({
   onStop,
   onResume,
   ended,
+  ready = false,
 }: {
   readonly boxId: string;
+  /** Says "Ready" while nothing runs and no run has ended: an agent box's, not a chat's card. */
+  readonly ready?: boolean;
   /** What shows when the server reports no runs for boxes, or none for this one. */
   readonly fallback?: ReactNode;
   /** Mounted only while the run waits on approval, so it reads the box's requests only then. */
@@ -321,30 +450,24 @@ export function BoxProgress({
   const progress = useBoxProgress(boxId);
   if (progress === undefined) {
     if (fallback != null) return fallback;
-    if (ended === undefined || ended === "ended") return null;
+    if (ended === undefined || ended === "ended") {
+      return ready ? <BoxStateLine tone="quiet">Ready</BoxStateLine> : null;
+    }
     return (
-      <p
+      <BoxStateLine
         role="status"
-        className={cn(
-          "flex items-center gap-1.5 text-xs font-medium",
-          ended === "failed"
-            ? "text-board-danger"
-            : ended === "done"
-              ? "text-foreground"
-              : "text-muted-foreground",
-        )}
+        icon={
+          ended === "failed" ? CircleAlertIcon : ended === "done" ? CircleCheckIcon : SquareIcon
+        }
+        tone={ended === "failed" ? "danger" : ended === "done" ? "ok" : "quiet"}
       >
-        {ended === "failed" ? (
-          <CircleAlertIcon aria-hidden className="size-3.5" />
-        ) : ended === "done" ? (
-          <CircleCheckIcon aria-hidden className="size-3.5 text-board-ok" />
-        ) : null}
         {ended === "failed" ? "Failed" : ended === "done" ? "Done" : "Stopped"}
-      </p>
+      </BoxStateLine>
     );
   }
   const queued = progress.phase === "queued";
   const paused = queued && progress.held === true;
+  const waits = progress.phase === "approval";
   const preview =
     progress.phase === "writing" && progress.preview !== undefined
       ? roomBoxExcerpt(progress.preview, ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH)
@@ -353,39 +476,89 @@ export function BoxProgress({
           ? "Waiting to be resumed."
           : "Stopped. Resume to run this prompt, or remove it."
         : "";
+  const line = (
+    <div className="flex min-w-0 items-center gap-1">
+      <div className="min-w-0 flex-1">
+        <BoxStateLine
+          icon={paused ? PauseIcon : queued ? ClockIcon : STEP_ICONS[progress.phase]}
+          tone={waits ? "wait" : queued ? "quiet" : "working"}
+          meta={paused ? undefined : <BoxElapsed since={progress.startedAt} />}
+        >
+          {paused ? "Paused" : boardProgressPhase(progress)}
+        </BoxStateLine>
+      </div>
+      {paused && onResume !== undefined ? <BoxResumeButton onResume={onResume} /> : null}
+      {onStop === undefined ? null : <BoxStopButton onStop={onStop} queued={queued} />}
+    </div>
+  );
+  if (waits) {
+    // The one yellow on a box: its agent waits for a person. Whose it is gets the request below.
+    return (
+      <div role="status" className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft p-2.5">
+        {line}
+        {approval}
+      </div>
+    );
+  }
   return (
     <div role="status" className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1">
-        <span
-          className={cn(
-            "me-auto flex min-w-0 items-center gap-1 truncate text-xs font-medium",
-            progress.phase === "approval"
-              ? "text-board-wait-text"
-              : paused
-                ? "text-muted-foreground"
-                : "text-foreground",
-          )}
-        >
-          <BoardProgressLine progress={progress} />
-        </span>
-        {paused && onResume !== undefined ? <BoxResumeButton onResume={onResume} /> : null}
-        {onStop === undefined ? null : <BoxStopButton onStop={onStop} queued={queued} />}
-      </div>
-      {progress.phase === "approval" ? (
-        approval
-      ) : (
-        // Four lines from the start of the run, so the box keeps its size as the reply streams.
-        <p
-          aria-hidden={preview === "" ? true : undefined}
-          className={cn(
-            "line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-board-sunken px-2 py-1 text-xs text-muted-foreground whitespace-pre-wrap ring-1 ring-board-hairline ring-inset [overflow-wrap:anywhere]",
-            paused && "text-muted-foreground",
-          )}
-        >
+      {line}
+      {queued ? null : <BoxSteps boxId={boxId} />}
+      {preview === "" ? null : (
+        <p className="line-clamp-3 ps-6.5 text-ui-sm leading-snug whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
           {preview}
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * What a box's agent may do without asking, in two words on its head, once a run of it has said.
+ * Full access is the only one in red: that agent changes files and runs commands unasked.
+ */
+export function BoxAccessChip({ boxId }: { readonly boxId: string }) {
+  const access = useBoxAccess(boxId);
+  if (access === undefined) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            data-box-access={access}
+            className={cn(
+              "flex h-5 shrink-0 items-center gap-1 rounded-sm ps-1.25 pe-1.75 text-2xs whitespace-nowrap ring-1 ring-board-hairline ring-inset",
+              access === "full-access" ? "text-board-danger" : "text-muted-foreground",
+            )}
+          />
+        }
+      >
+        <ShieldIcon aria-hidden className="size-3" />
+        {BOARD_ACCESS_SHORT[access]}
+      </TooltipTrigger>
+      <TooltipPopup side="top">{BOARD_ACCESS_LABELS[access].description}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** The model a box's agent runs on, in mono under its name: the run's own while it runs. */
+export function BoxModelLine({
+  boxId,
+  model,
+  note,
+}: {
+  readonly boxId: string;
+  readonly model: string | undefined;
+  /** Why it cannot run now. */
+  readonly note: string | undefined;
+}) {
+  const live = useBoxProgress(boxId)?.model;
+  const parts = [live ?? model, note].filter((part) => part !== undefined && part !== "");
+  if (parts.length === 0) return null;
+  return (
+    <span className="truncate font-mono text-3xs leading-tight text-faint">
+      {parts.join(" · ")}
+    </span>
   );
 }
 
@@ -497,13 +670,13 @@ export function BoxRequests({
           <li
             key={message.id}
             className={cn(
-              "flex flex-col gap-1 rounded-md px-2 py-1.5 text-xs",
+              "flex flex-col gap-1.5 rounded-md p-2.5 text-ui-sm",
               onResolve === undefined
-                ? "border border-board-hairline"
-                : "border-s-2 border-primary bg-board-sunken ring-1 ring-board-hairline ring-inset",
+                ? "ring-1 ring-board-hairline ring-inset"
+                : "border-s-2 border-primary bg-card ring-1 ring-board-ring-strong ring-inset",
             )}
           >
-            <span className="text-2xs font-medium text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               {who === "You" ? "You asked" : `${who} asked`}
               {artifact === null ? "" : ` · rewrites "${artifact}"`}
             </span>
@@ -515,10 +688,17 @@ export function BoxRequests({
                 Waiting for {people.ownerName ?? "the owner"} to press Send
               </p>
             ) : (
-              <div className="flex items-center justify-end gap-1">
-                <div className="flex min-w-0 flex-1 items-center" onPointerDown={stopPointer}>
-                  {model}
-                </div>
+              // Send first, as the one thing that puts these words before the agent.
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="micro"
+                  disabled={busy}
+                  aria-label={`Send message from ${who}`}
+                  onPointerDown={stopPointer}
+                  onClick={() => onResolve(message, "send")}
+                >
+                  Send
+                </Button>
                 <Button
                   size="micro"
                   variant="ghost-muted"
@@ -529,15 +709,13 @@ export function BoxRequests({
                 >
                   Dismiss
                 </Button>
-                <Button
-                  size="micro"
-                  disabled={busy}
-                  aria-label={`Send message from ${who}`}
-                  onPointerDown={stopPointer}
-                  onClick={() => onResolve(message, "send")}
-                >
-                  Send
-                </Button>
+                <span className="flex min-w-0 items-center gap-1 font-mono text-3xs text-faint">
+                  <LockIcon aria-hidden className="size-3 shrink-0" />
+                  <span className="truncate">Your agent has not seen this</span>
+                </span>
+                <div className="ms-auto flex min-w-0 items-center" onPointerDown={stopPointer}>
+                  {model}
+                </div>
               </div>
             )}
           </li>
@@ -567,8 +745,9 @@ function BoxApprovalActions({
   readonly disabled: boolean;
   readonly onRespond: (decision: ProviderApprovalDecision) => void;
 }) {
-  const main = options.filter(
-    (option) => option.decision === "accept" || option.decision === "decline",
+  // Approve first, then Decline, whichever way the agent listed them.
+  const main = (["accept", "decline"] as const).flatMap((decision) =>
+    options.filter((option) => option.decision === decision),
   );
   const more = options.filter(
     (option) => option.decision !== "accept" && option.decision !== "decline",
@@ -583,10 +762,12 @@ function BoxApprovalActions({
           disabled={disabled}
           title={option.warning}
           aria-description={option.warning}
+          aria-keyshortcuts={option.decision === "accept" ? "A" : "D"}
           onClick={() => onRespond(option.decision)}
         >
           {option.warning ? <TriangleAlertIcon aria-hidden /> : null}
           <span className="max-w-40 truncate">{option.label}</span>
+          <KeyHint>{option.decision === "accept" ? "A" : "D"}</KeyHint>
         </Button>
       ))}
       {more.length === 0 ? null : (
@@ -652,78 +833,147 @@ export function BoxApproval({
     if (question === undefined) {
       if (requests == null) return null;
       // The agent waits on something only its conversation can answer, such as a link it asks for.
-      return <p className="text-2xs text-board-wait-text">Open the conversation to answer it.</p>;
+      return <p className="text-2xs text-board-wait-text">Open the chat to answer it.</p>;
     }
     return (
       <div
         role="group"
         aria-label="Question"
-        className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
+        className={cn("flex flex-col gap-1.5", full && "rounded-md bg-board-wait-soft p-2.5")}
         onPointerDown={stopPointer}
       >
-        <p className="text-2xs font-medium text-board-wait-text">Waiting for your answer</p>
         <p
           className={cn(
-            "whitespace-pre-wrap [overflow-wrap:anywhere]",
+            "text-ui-sm leading-snug font-medium whitespace-pre-wrap [overflow-wrap:anywhere]",
             full ? "max-h-40 overflow-y-auto" : "line-clamp-3",
           )}
         >
           {question.question}
         </p>
         {answer === undefined ? (
-          <p className="text-2xs text-muted-foreground">
-            Answer it in the conversation, from the board.
-          </p>
+          <p className="text-2xs text-muted-foreground">Answer it in the chat, from the board.</p>
         ) : (
-          <div>
+          <div className="pt-0.5">
             <Button size="xs" variant="wait" onClick={answer}>
               <MessagesSquareIcon />
-              Answer in the conversation
+              Answer in the chat
             </Button>
           </div>
         )}
       </div>
     );
   }
+  const live = canRespond && !responding && approval.responseCapability === "live";
+  const respondWith = async (decision: ProviderApprovalDecision) => {
+    if (!canRespond || responding) return;
+    setResponding(true);
+    setError(null);
+    const result = await respond({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, requestId: approval.requestId, decision },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError("Could not send your answer. Try again.");
+    }
+    setResponding(false);
+  };
+  return (
+    <BoxApprovalRequest
+      kind={approval.requestKind}
+      detail={approval.detail}
+      options={approval.options}
+      stopped={approval.responseCapability !== "live"}
+      live={live}
+      full={full}
+      error={error}
+      onRespond={(decision) => void respondWith(decision)}
+      onOpen={answer}
+    />
+  );
+}
+
+/**
+ * One approval a box's agent waits on: what it is for, the request itself in mono, and the
+ * answers. A and D answer it only while the keyboard is on the request, never from the board.
+ */
+function BoxApprovalRequest({
+  kind,
+  detail,
+  options,
+  stopped,
+  live,
+  full,
+  error,
+  onRespond,
+  onOpen,
+}: {
+  readonly kind: keyof typeof APPROVAL_TITLES;
+  readonly detail: string | undefined;
+  readonly options: ReadonlyArray<ProviderApprovalOption> | undefined;
+  /** Its agent stopped: only its chat can go on. */
+  readonly stopped: boolean;
+  /** Whether an answer can be sent now. */
+  readonly live: boolean;
+  readonly full: boolean;
+  readonly error: string | null;
+  readonly onRespond: (decision: ProviderApprovalDecision) => void;
+  /** Opens the chat, where what it wants to change can be read. */
+  readonly onOpen: (() => void) | undefined;
+}) {
+  const offers = (decision: ProviderApprovalDecision) =>
+    (options ?? APPROVAL_OPTIONS).some((option) => option.decision === decision);
   return (
     <div
       role="group"
       aria-label="Approval"
-      className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft px-2.5 py-2 text-xs"
-      onPointerDown={stopPointer}
-    >
-      <p className="text-2xs font-medium text-board-wait-text">Waiting for you to approve</p>
-      <p
-        className={cn(
-          "font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]",
-          full ? "max-h-48 overflow-y-auto" : "line-clamp-2",
-        )}
-      >
-        {approval.detail || APPROVAL_FALLBACK[approval.requestKind]}
-      </p>
-      {approval.responseCapability === "live" ? null : (
-        <p className="text-2xs text-board-wait-text">
-          The agent stopped. Open the conversation to go on.
-        </p>
+      tabIndex={0}
+      className={cn(
+        "flex flex-col gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-board-wait focus-visible:ring-inset",
+        full && "rounded-md bg-board-wait-soft p-2.5",
       )}
-      <div className="flex flex-wrap items-center gap-1">
-        <BoxApprovalActions
-          options={approval.options}
-          disabled={!canRespond || responding || approval.responseCapability !== "live"}
-          onRespond={async (decision) => {
-            if (!canRespond || responding) return;
-            setResponding(true);
-            setError(null);
-            const result = await respond({
-              environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId, requestId: approval.requestId, decision },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              setError("Could not send your answer. Try again.");
-            }
-            setResponding(false);
-          }}
-        />
+      onPointerDown={stopPointer}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget && !(event.target instanceof HTMLButtonElement)) {
+          return;
+        }
+        if (!live || event.ctrlKey || event.metaKey || event.altKey) return;
+        const decision =
+          event.key === "a" || event.key === "A"
+            ? "accept"
+            : event.key === "d" || event.key === "D"
+              ? "decline"
+              : null;
+        if (decision === null || !offers(decision)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onRespond(decision);
+      }}
+    >
+      <p className="text-ui-sm leading-snug font-medium">{APPROVAL_TITLES[kind]}</p>
+      {detail ? (
+        <p
+          className={cn(
+            "font-mono text-3xs leading-snug whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]",
+            full ? "max-h-48 overflow-y-auto" : "line-clamp-2",
+          )}
+        >
+          {detail}
+        </p>
+      ) : null}
+      {stopped ? (
+        <p className="text-2xs text-board-wait-text">The agent stopped. Open the chat to go on.</p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+        <BoxApprovalActions options={options} disabled={!live} onRespond={onRespond} />
+        {onOpen === undefined ? null : (
+          <button
+            type="button"
+            className="ms-auto rounded-sm text-2xs text-muted-foreground underline decoration-board-ring-strong underline-offset-3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={onOpen}
+          >
+            {kind === "file-change" ? "View changes" : "Open the chat"}
+          </button>
+        )}
       </div>
       {error === null ? null : (
         <p role="alert" className="text-2xs text-board-danger">

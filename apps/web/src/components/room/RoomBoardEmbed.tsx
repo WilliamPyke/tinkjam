@@ -12,6 +12,7 @@ import {
   FileTextIcon,
   GithubIcon,
   GlobeIcon,
+  LinkIcon,
   type LucideIcon,
   ListChecksIcon,
   NotebookTextIcon,
@@ -74,14 +75,23 @@ const SOURCE_ICONS: Record<
 /** The mark of the source a link card's address comes from; any other site's is a plain globe. */
 export function BoardEmbedIcon({ source }: { readonly source: RoomEmbedSource }) {
   const { icon: Icon, tile, ink = "#FFFFFF" } = SOURCE_ICONS[source];
-  if (tile === "") return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+  if (tile === "") {
+    return (
+      <span
+        aria-hidden
+        className="grid size-7 shrink-0 place-items-center rounded-md bg-board-sunken text-muted-foreground ring-1 ring-board-hairline ring-inset"
+      >
+        <LinkIcon className="size-3.5" />
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden
-      className="grid size-5.5 shrink-0 place-items-center rounded-md"
+      className="grid size-7 shrink-0 place-items-center rounded-md"
       style={{ backgroundColor: tile, color: ink }}
     >
-      <Icon className="size-3.5" strokeWidth={2.25} />
+      <Icon className="size-4" strokeWidth={2.25} />
     </span>
   );
 }
@@ -265,11 +275,8 @@ export function RoomEmbedBody({
   const bodyRef = useBoardPageRelease(active, onRelease);
   return (
     <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2">
-        {/* Its own width, up to a whole row: the buttons wrap under it rather than squeeze it. */}
-        <div className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">
-          {addedBy}
-        </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2">
+        {addedBy}
         {actions}
         {onFrame === undefined || !canFramePage ? null : (
           <Button
@@ -283,16 +290,18 @@ export function RoomEmbedBody({
             {framed ? "Hide page" : asking ? "Checking" : stays ? "Try anyway" : "Show page here"}
           </Button>
         )}
-        <Button
-          size="micro"
-          variant="outline"
-          title={embed.address}
-          onPointerDown={stopPointer}
-          render={<a href={url} target="_blank" rel="noreferrer noopener" />}
-        >
-          <ExternalLinkIcon />
-          Open
-        </Button>
+        <span className="ms-auto flex">
+          <Button
+            size="micro"
+            variant="ghost-muted"
+            title={embed.address}
+            onPointerDown={stopPointer}
+            render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+          >
+            <ExternalLinkIcon />
+            Open
+          </Button>
+        </span>
       </div>
       {frame === null ? null : refused ? (
         <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 border-t border-board-hairline bg-muted/40 p-4 text-center text-xs text-muted-foreground">

@@ -1,12 +1,5 @@
 import type { RoomBoardAssignee, RoomTaskPriority } from "@t3tools/contracts";
-import {
-  CalendarIcon,
-  FlameIcon,
-  type LucideIcon,
-  SignalHighIcon,
-  SignalLowIcon,
-  SignalMediumIcon,
-} from "lucide-react";
+import type { ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -14,29 +7,59 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { PersonFace } from "./BoardFaces";
 import { BOARD_PLAN_PRIORITIES, boardPlanDue } from "./boardPlan.logic";
 
-const PRIORITY_LOOK: Readonly<
-  Record<RoomTaskPriority, { readonly icon: LucideIcon; readonly urgent: boolean }>
-> = {
-  urgent: { icon: FlameIcon, urgent: true },
-  high: { icon: SignalHighIcon, urgent: false },
-  medium: { icon: SignalMediumIcon, urgent: false },
-  low: { icon: SignalLowIcon, urgent: false },
+/** How many of a priority's three bars are filled. Urgent fills all three, in red. */
+const PRIORITY_BARS: Readonly<Record<RoomTaskPriority, number>> = {
+  urgent: 3,
+  high: 3,
+  medium: 2,
+  low: 1,
 };
 
 const priorityTitle = (priority: RoomTaskPriority) =>
   BOARD_PLAN_PRIORITIES.find((one) => one.priority === priority)?.title ?? priority;
 
-/** A task's small marks: quiet words beside an icon, red only for what is urgent or late. */
-const MARK_CLASS = "inline-flex max-w-full shrink-0 items-center gap-1 truncate text-2xs leading-4";
+/** A task's small marks: quiet words beside a mark, red only for what is urgent or late. */
+const MARK_CLASS =
+  "inline-flex max-w-full shrink-0 items-center gap-1.5 truncate text-2xs leading-4";
 
 const markTone = (alarm: boolean, paper: boolean) =>
-  alarm
-    ? "font-medium text-board-danger"
-    : paper
-      ? "text-paint-ink-muted"
-      : "text-muted-foreground";
+  alarm ? "text-board-danger" : paper ? "text-paint-ink-muted" : "text-faint";
 
-/** A task's priority as a small marker: its icon, with its name unless `iconOnly`. */
+/** Three rising bars, filled up to the priority; the rest stay as faint as a hairline. */
+function PriorityBars({
+  priority,
+  className,
+  ...props
+}: ComponentProps<"svg"> & { readonly priority: RoomTaskPriority }) {
+  const filled = PRIORITY_BARS[priority];
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 12 10"
+      className={cn(
+        "h-2.5 w-3 shrink-0",
+        priority === "urgent" ? "text-board-danger" : "text-current",
+        className,
+      )}
+      {...props}
+    >
+      {[4, 7, 10].map((height, index) => (
+        <rect
+          key={height}
+          x={index * 4.5}
+          y={10 - height}
+          width={3}
+          height={height}
+          rx={1}
+          fill="currentColor"
+          opacity={index < filled ? 1 : 0.28}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/** A task's priority as a small marker: its bars, with its name unless `iconOnly`. */
 export function TaskPriorityMark({
   priority,
   iconOnly = false,
@@ -46,7 +69,6 @@ export function TaskPriorityMark({
   readonly iconOnly?: boolean;
   readonly paper?: boolean;
 }) {
-  const { icon: Icon, urgent } = PRIORITY_LOOK[priority];
   const title = priorityTitle(priority);
   return (
     <Tooltip>
@@ -54,11 +76,11 @@ export function TaskPriorityMark({
         render={
           <span
             aria-label={`Priority: ${title}`}
-            className={cn(MARK_CLASS, markTone(urgent, paper))}
+            className={cn(MARK_CLASS, markTone(priority === "urgent", paper))}
           />
         }
       >
-        <Icon aria-hidden className="size-3" />
+        <PriorityBars priority={priority} />
         {iconOnly ? null : title}
       </TooltipTrigger>
       <TooltipPopup side="top">Priority: {title}</TooltipPopup>
@@ -66,32 +88,127 @@ export function TaskPriorityMark({
   );
 }
 
-/** The icon a priority shows with, for menus and pickers. */
+/** The bars a priority shows with, for menus and pickers. */
 export function TaskPriorityIcon({ priority }: { readonly priority: RoomTaskPriority }) {
-  const { icon: Icon } = PRIORITY_LOOK[priority];
-  return <Icon aria-hidden />;
+  return <PriorityBars priority={priority} />;
 }
 
-/** A task's due day: when it is due, in red once it passed and the task is not done. */
+/** A task's due day in mono: when it is due, in red once it passed and the task is not done. */
 export function TaskDueChip({
   due,
   today,
   done,
   paper = false,
+  ruled = false,
 }: {
   readonly due: string;
   readonly today: string;
   readonly done: boolean;
   readonly paper?: boolean;
+  /** Stands after another mark, behind a hairline rule. */
+  readonly ruled?: boolean;
 }) {
   const { label, overdue } = boardPlanDue(due, today);
   const bareDay = !label.startsWith("Due") && !label.startsWith("Overdue");
   return (
-    <span className={cn(MARK_CLASS, "font-mono", markTone(overdue && !done, paper))}>
-      <CalendarIcon aria-hidden className="size-3" />
+    <span
+      className={cn(
+        MARK_CLASS,
+        "font-mono text-3xs",
+        markTone(overdue && !done, paper),
+        ruled && "border-s border-board-ring-strong ps-2",
+      )}
+    >
       {bareDay ? <span className="sr-only">{"Due "}</span> : null}
       {label}
     </span>
+  );
+}
+
+type TaskRingState = "todo" | "doing" | "done";
+
+const RING_NAMES: Readonly<Record<TaskRingState, string>> = {
+  todo: "Not started",
+  doing: "In progress",
+  done: "Done",
+};
+
+/** Where a task stands, drawn as a ring: empty, half filled in the accent, or a green tick. */
+export function TaskStatusGlyph({
+  state,
+  className,
+}: {
+  readonly state: TaskRingState;
+  readonly className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 14 14"
+      data-task-ring={state}
+      className={cn(
+        "size-3.5 shrink-0",
+        state === "done" ? "text-board-ok" : state === "doing" ? "text-primary" : "text-faint",
+        className,
+      )}
+    >
+      {state === "done" ? (
+        <>
+          <circle cx="7" cy="7" r="7" fill="currentColor" />
+          <path
+            d="M4.2 7.2 6.2 9.2 9.9 5.2"
+            fill="none"
+            className="stroke-card"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          {state === "doing" ? <path d="M7 3.5a3.5 3.5 0 0 1 0 7Z" fill="currentColor" /> : null}
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * A task's status ring as its tick box: a press marks it done, or not done again. Named for
+ * what a press does, so it reads as a checkbox; where it stands shows on hover.
+ */
+export function TaskStatusRing({
+  state,
+  label,
+  disabled,
+  onTick,
+}: {
+  readonly state: TaskRingState;
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly onTick: (done: boolean) => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={state === "done"}
+            aria-label={label}
+            disabled={disabled}
+            data-slot="checkbox"
+            className="relative grid size-3.5 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset enabled:cursor-pointer pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+            onClick={() => onTick(state !== "done")}
+          />
+        }
+      >
+        <TaskStatusGlyph state={state} />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{RING_NAMES[state]}</TooltipPopup>
+    </Tooltip>
   );
 }
 

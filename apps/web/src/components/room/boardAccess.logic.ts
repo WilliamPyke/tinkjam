@@ -45,6 +45,14 @@ export const BOARD_ACCESS_LABELS: Readonly<
   },
 };
 
+/** The same, in the two words a box's head has room for. */
+export const BOARD_ACCESS_SHORT: Readonly<Record<RuntimeMode, string>> = {
+  "approval-required": "Asks first",
+  "auto-accept-edits": "Edits files",
+  auto: "Asks sometimes",
+  "full-access": "Full access",
+};
+
 const BOARD_ACCESS_CHOICES: ReadonlyArray<RuntimeMode> = [
   "approval-required",
   "auto-accept-edits",

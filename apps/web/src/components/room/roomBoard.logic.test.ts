@@ -107,6 +107,7 @@ import {
   boardHistoryWith,
   boardItemsInRect,
   boardItemsCentredIn,
+  boardSectionSummaries,
   boardDuplicates,
   boardCentreSpot,
   BOARD_READABLE_ZOOM,
@@ -1035,18 +1036,19 @@ describe("resolveBoard", () => {
     expect(resizeBoardRect(card, { x: "start" }, -50_000, 0, ROOM_BOARD_MAX_SECTION_SIZE).x).toBe(
       400 - ROOM_BOARD_MAX_SECTION_SIZE,
     );
-    // An image card keeps its picture's shape: new, at most 480 across, a tiny one grown to a
-    // card's least; resized, by the side dragged.
+    // An image card keeps its picture's shape inside its edge and caption line (10 across, 32
+    // down): new, at most 480 across, a tiny one grown to a card's least; resized, by the side
+    // dragged.
     const photo = { w: 4000, h: 3000 };
-    expect(boardImageCardSize(photo)).toEqual({ w: 480, h: 360 });
-    expect(boardImageCardSize({ w: 2, h: 1 })).toEqual({ w: 240, h: 120 });
-    expect(boardImageCardSize(photo, { size: { w: 800, h: 100 }, byWidth: true })).toEqual({
-      w: 800,
-      h: 600,
+    expect(boardImageCardSize(photo)).toEqual({ w: 490, h: 392 });
+    expect(boardImageCardSize({ w: 2, h: 1 })).toEqual({ w: 250, h: 152 });
+    expect(boardImageCardSize(photo, { size: { w: 810, h: 100 }, byWidth: true })).toEqual({
+      w: 810,
+      h: 632,
     });
-    expect(boardImageCardSize(photo, { size: { w: 800, h: 300 }, byWidth: false })).toEqual({
-      w: 400,
-      h: 300,
+    expect(boardImageCardSize(photo, { size: { w: 800, h: 332 }, byWidth: false })).toEqual({
+      w: 410,
+      h: 332,
     });
     // A note's move and resize from its top-left corner are one value: one change, one undo step.
     const dragged = resizeBoardRect(card, { x: "start", y: "start" }, -40, -20);
@@ -3824,6 +3826,33 @@ describe("selecting several cards", () => {
     expect(boardItemsInRect(items, { x: -50, y: 300, width: 60, height: 120 })).toEqual([
       "card:thread",
     ]);
+  });
+
+  it("says what a section holds, counting the cards centred in it by kind", () => {
+    const notes: ReadonlyArray<RoomBoardNote> = [
+      { id: "research", text: "Research", x: 0, y: 0, section: true, size: { w: 640, h: 380 } },
+      { id: "empty", text: "Later", x: 0, y: 1000, section: true, size: { w: 300, h: 200 } },
+      { id: "a", text: "One", x: 20, y: 40 },
+      { id: "b", text: "Two", x: 220, y: 40 },
+      // Its centre is outside, though it overlaps the section's edge.
+      { id: "c", text: "Out", x: 560, y: 40 },
+      { id: "t", text: "Do it", x: 20, y: 200, kind: "task" },
+      { id: "l", text: "Site", x: 220, y: 200, kind: "link", url: "https://example.com" },
+      {
+        id: "i",
+        text: "Photo",
+        x: 20,
+        y: 280,
+        kind: "link",
+        url: "https://example.com/a.png",
+        image: { w: 40, h: 30 },
+        size: { w: 100, h: 80 },
+      },
+      { id: "pin", text: "Why?", x: 30, y: 50, kind: "comment" },
+    ];
+    const summaries = boardSectionSummaries(notes, new Map(), () => false);
+    expect(summaries.get("research")).toBe("2 notes, 1 task, 1 image, 1 link");
+    expect(summaries.has("empty")).toBe(false);
   });
 
   it("carries what sits mostly inside a section, and frames cards in a new one", () => {

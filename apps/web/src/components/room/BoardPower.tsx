@@ -112,6 +112,8 @@ export interface BoardPowerProps {
   /** Adds the viewer's own agent box, or says how to bring their agent. */
   readonly onAddAgentBox?: (() => void) | undefined;
   readonly onLineTool?: (() => void) | undefined;
+  /** Waits for a click to pin a comment. Absent where none can be added. */
+  readonly onCommentTool?: (() => void) | undefined;
   readonly onSelectTool: () => void;
   readonly onFit: () => void;
   readonly onZoomBy: (factor: number) => void;
@@ -762,6 +764,12 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(props.onAddSection);
       case "line":
         return run(props.onLineTool);
+      case "link":
+        return run(props.onAddLink === undefined ? undefined : () => props.onAddLink?.(null));
+      case "comment":
+        return run(props.onCommentTool);
+      case "agent":
+        return run(props.onAddAgentBox);
       case "select":
         return run(() => {
           setHand(false);

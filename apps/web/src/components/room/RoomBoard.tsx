@@ -59,7 +59,6 @@ import {
   FrameIcon,
   GitBranchIcon,
   LayoutGridIcon,
-  ImageIcon,
   LinkIcon,
   ListOrderedIcon,
   ListTodoIcon,
@@ -74,10 +73,12 @@ import {
   PlayIcon,
   PlusIcon,
   PresentationIcon,
-  ScanIcon,
+  Redo2Icon,
   SplineIcon,
+  Undo2Icon,
   SquareDashedIcon,
   SquareTerminalIcon,
+  StickyNoteIcon,
   ThumbsUpIcon,
   Trash2Icon,
   XIcon,
@@ -257,6 +258,7 @@ import {
   boardItemsInRect,
   boardItemsCentredIn,
   boardSectionAround,
+  boardSectionSummaries,
   boardSectionCardsToDelete,
   boardSectionFrameAt,
   boardSectionHolding,
@@ -492,7 +494,7 @@ import {
   rememberBoardLineShape,
   useBoardLineFocus,
 } from "./RoomBoardEdge";
-import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark } from "./BoardTaskMarks";
+import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark, TaskStatusRing } from "./BoardTaskMarks";
 import { MentionChips, useMentionPicker } from "./BoardMentions";
 import { type BoardFocus, useBoardFocusRequest } from "./boardFocus";
 import { boardStartRect } from "./boardFirstView";
@@ -524,6 +526,7 @@ import {
 import { BoardSnapGuides, createBoardSnapStore } from "./RoomBoardSnapGuides";
 import {
   AddedBy,
+  BOARD_CARD_CLASS,
   BOARD_HOVER_CHROME_CLASS,
   BOARD_CARD_TOUCH_CLASS,
   BOARD_ICON_BUTTON_CLASS,
@@ -542,6 +545,8 @@ import {
 import {
   BoxBoardWork,
   BoxMarkdown,
+  BoxAccessChip,
+  BoxModelLine,
   BoxProgress,
   BoxRequests,
   BoxStateEdge,
@@ -852,6 +857,14 @@ function withFlag(flag: { current: boolean }, run: () => void) {
   }
 }
 
+/** A tool on the bar: a 36px square that tints with the accent while it is the one in use. */
+const BOARD_TOOL_CLASS =
+  "relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none hover:bg-board-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent aria-pressed:bg-primary/12 aria-pressed:text-primary dark:aria-pressed:bg-primary/20 [&_svg]:size-4 @max-sm/board:size-8";
+
+/** The bar's last button: the one filled thing on it, since an agent is what a board is for. */
+const BOARD_AGENT_TOOL_CLASS =
+  "relative flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground ps-2.5 pe-2.25 text-xs font-semibold text-background outline-none hover:bg-foreground/88 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-45 [&_svg]:size-3.5 @max-sm/board:h-8 @max-sm/board:px-2";
+
 // In a row a finger's extra width would cover the next tool.
 const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
 
@@ -859,39 +872,42 @@ const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
 const ToolKey = ({ children }: { readonly children: string }) => (
   <kbd
     aria-hidden
-    className="pointer-events-none absolute end-0.5 bottom-0 font-mono text-3xs leading-3 font-normal opacity-55 pointer-coarse:hidden"
+    className="pointer-events-none absolute end-1 bottom-0.5 font-mono text-3xs leading-3 font-normal opacity-60 pointer-coarse:hidden"
   >
     {children}
   </kbd>
 );
 
-/** A tool on the board's bar: an icon, named on hover and to screen readers. */
+/**
+ * A tool on the board's bar: an icon with its key in the corner, named on hover and to screen
+ * readers. The one in use is tinted with the accent.
+ */
 function BoardTool({
   label,
   hint,
   shortcut,
   children,
-  className,
-  variant = "ghost-strong",
+  variant: _variant,
   ...props
-}: ComponentProps<typeof Button> & {
+}: ComponentProps<"button"> & {
   readonly label: string;
   readonly hint?: string;
   /** The single key that picks it, shown in its corner. */
   readonly shortcut?: string;
+  /** Kept for its callers; the tool in use is told by `aria-pressed`. */
+  readonly variant?: "default" | "ghost";
 }) {
-  const buttonVariant = variant === "ghost" ? "ghost-strong" : variant;
   return (
     <Tooltip>
       {/* A tool's name shows soon after the pointer rests on it: the tools are icons only. */}
       <TooltipTrigger
         delay={200}
         render={
-          <Button
-            size="icon"
-            variant={buttonVariant}
+          <button
+            type="button"
             aria-label={label}
-            className={className}
+            aria-keyshortcuts={shortcut}
+            className={BOARD_TOOL_CLASS}
             {...props}
           />
         }
@@ -904,7 +920,20 @@ function BoardTool({
   );
 }
 
+/** The key that adds an agent box, inside the bar's last button. */
+const AgentToolKey = () => (
+  <kbd
+    aria-hidden
+    className="ms-0.5 font-mono text-3xs font-medium opacity-55 pointer-coarse:hidden"
+  >
+    A
+  </kbd>
+);
+
 type ArmedCardTool = "note" | "task" | "section";
+
+const isBoardSlideNote = (note: RoomBoardNote) =>
+  note.artifact !== undefined && isBoardSlide(note.artifact.body);
 
 /**
  * What a picked tool waits for, above the toolbar and the zoom corner. A keyboard stops it with
@@ -2229,6 +2258,8 @@ export function RoomBoard({
           ] as const,
       ),
   ]);
+  // What each section holds, in words; worked out from the cards' places, never from the page.
+  const sectionSummaries = boardSectionSummaries(shown.notes, drawnHeights, isBoardSlideNote);
   const threadBoxes =
     cards === undefined && holds.agents ? boardThreadBoxes(shown, MAIN_BOX_TITLE, holds.room) : [];
   // Where an agent is working: the cards its turn just added or changed, in its box's colour.
@@ -7160,6 +7191,7 @@ export function RoomBoard({
         {tail}
         <BoxProgress
           boxId={box.id}
+          ready={box.id !== ROOM_BOARD_ROOM_BOX}
           fallback={fallback}
           approval={renderBoxApproval?.(box.id)}
           onStop={stopBox?.(box.id)}
@@ -7252,9 +7284,20 @@ export function RoomBoard({
         ) : null}
       </>
     );
+    // Nobody writes to another person's agent: their box says whose it is to send work to.
+    const sender =
+      box.guestId === undefined
+        ? (people.ownerName ?? "the owner")
+        : boardPersonName(people, box.guestId);
     return {
       body,
-      prompt,
+      prompt:
+        prompt ??
+        (own ? undefined : (
+          <p className="text-2xs text-faint" data-box-sender>
+            Only {sender} can send it work.
+          </p>
+        )),
       onOpen: onOpenConversation === undefined ? undefined : () => openBoxConversation(box),
     };
   };
@@ -7343,6 +7386,8 @@ export function RoomBoard({
     },
   );
 
+  // As narrow as a phone: the bar keeps five tools and Agent, and More holds the others.
+  const phoneBar = surfaceSize !== null && surfaceSize.width < 448;
   const edgeArea = drawingArea([...boxes.values()]);
   const scaleZoom = boardScaleZoom(view.zoom);
   const scales = boardScaleStyle(scaleZoom);
@@ -7712,6 +7757,8 @@ export function RoomBoard({
             : undefined))
         : undefined,
     onLineTool: cannotAddLine === null && !viewOnly ? startLineTool : undefined,
+    onCommentTool:
+      cards === undefined && cannotAdd === null && !viewOnly ? startComment : undefined,
     onSelectTool: () => {
       stopLinking();
       setLineTool(false);
@@ -7922,7 +7969,7 @@ export function RoomBoard({
               // with the zoom corner: the first column keeps that corner's width free, so the bar
               // sits at the centre where there is room and just right of the corner where not.
               "pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center",
-              "@4xl/board:grid @4xl/board:grid-cols-[minmax(16rem,1fr)_auto_1fr] pointer-coarse:@4xl/board:grid-cols-[minmax(19.5rem,1fr)_auto_1fr]",
+              "@4xl/board:grid @4xl/board:grid-cols-[minmax(19rem,1fr)_auto_1fr] pointer-coarse:@4xl/board:grid-cols-[minmax(21rem,1fr)_auto_1fr]",
               planShown && "invisible",
             )}
           >
@@ -7935,6 +7982,22 @@ export function RoomBoard({
             >
               {linkDraft === null ? (
                 <>
+                  <BoardTool
+                    label="Select"
+                    shortcut="V"
+                    hint="Select and move: click a card, or drag a box around several"
+                    aria-pressed={armedTool === null && !lineTool && !placingComment}
+                    onClick={() =>
+                      thenBoard(() => {
+                        stopLinking();
+                        setLineTool(false);
+                        setPlacingComment(false);
+                        setArmedTool(null);
+                      })
+                    }
+                  >
+                    <MousePointer2Icon />
+                  </BoardTool>
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Note"
@@ -7984,10 +8047,27 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
+                  {/* A phone's bar keeps Select, Note, Task, Comment and Agent; the rest is in More. */}
+                  <span className="contents @max-md/board:hidden">
+                    <WhyNot reason={cannotAddLine}>
+                      <BoardTool
+                        label="Line"
+                        shortcut="L"
+                        hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
+                        variant={lineTool ? "default" : "ghost"}
+                        aria-pressed={lineTool}
+                        disabled={cannotAddLine !== null}
+                        onClick={startLineTool}
+                      >
+                        <SplineIcon />
+                      </BoardTool>
+                    </WhyNot>
+                  </span>
                   <span className="contents @max-xl/board:hidden">
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Link"
+                        shortcut="K"
                         hint="Link: a card for a web address"
                         disabled={cannotAdd !== null}
                         onClick={startLinkDraft}
@@ -7996,118 +8076,69 @@ export function RoomBoard({
                       </BoardTool>
                     </WhyNot>
                   </span>
-                  {cards !== undefined ? null : <BoardToolDivider />}
-                  {cards !== undefined || !holds.agents ? null : onAddThread === undefined ? (
-                    <WhyNot reason={cannotAddThread}>
-                      <BoardTool
-                        label="Agent box"
-                        hint="Agent box: write to your agent here, and everyone sees its replies"
-                        disabled={cannotAddThread !== null}
-                        onClick={
-                          bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
-                        }
-                      >
-                        <BotIcon />
-                      </BoardTool>
-                    </WhyNot>
-                  ) : (
-                    <Menu>
-                      <WhyNot reason={cannotAddThread}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <MenuTrigger
-                                disabled={cannotAddThread !== null}
-                                render={
-                                  <Button size="icon" variant="ghost" aria-label="Agent box" />
-                                }
-                              />
-                            }
-                          >
-                            <BotIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
-                          </TooltipTrigger>
-                          <TooltipPopup side="top">
-                            Agent box: write to your agent here, and everyone sees its replies
-                          </TooltipPopup>
-                        </Tooltip>
-                      </WhyNot>
-                      {/* The new box's name field keeps the caret it took. */}
-                      <MenuPopup
-                        align="start"
-                        finalFocus={() => isBoardKey(document.activeElement)}
-                      >
-                        <MenuItem onClick={() => addAndType(() => addCard({ kind: "thread" }))}>
-                          New agent box
-                        </MenuItem>
-                        <MenuItem
-                          onClick={() => {
-                            const at = freeSpot("thread");
-                            const size = boardNewNoteSize("thread");
-                            reveal({ ...at, width: size.w, height: size.h }, true);
-                            onAddThread(at);
-                          }}
+                  <span className="contents @max-md/board:hidden">
+                    {cards === undefined ? (
+                      <WhyNot reason={cannotAddArtifact}>
+                        <BoardTool
+                          label="Artifact"
+                          hint="Artifact: a page an agent writes, or you write yourself, for everyone to see"
+                          disabled={cannotAddArtifact !== null}
+                          onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
                         >
-                          Add one of your chats…
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  )}
-                  {cards === undefined ? (
-                    <WhyNot reason={cannotAddArtifact}>
-                      <BoardTool
-                        label="Artifact"
-                        hint="Artifact: a page an agent writes, or you write yourself, for everyone to see"
-                        disabled={cannotAddArtifact !== null}
-                        onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
-                      >
-                        <AppWindowIcon />
-                      </BoardTool>
-                    </WhyNot>
-                  ) : null}
-                  {cards === undefined ? (
-                    <Menu>
-                      <WhyNot reason={cannotAddDeck}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            delay={200}
-                            render={
-                              <MenuTrigger
-                                disabled={cannotAddDeck !== null}
-                                render={
-                                  <Button size="icon" variant="ghost-strong" aria-label="Slides" />
-                                }
-                              />
-                            }
-                          >
-                            <PresentationIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
-                          </TooltipTrigger>
-                          <TooltipPopup side="top">
-                            Slides: a deck of slides in a section, to edit together and present
-                          </TooltipPopup>
-                        </Tooltip>
+                          <AppWindowIcon />
+                        </BoardTool>
                       </WhyNot>
-                      {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
-                      <MenuPopup align="start" finalFocus={false}>
-                        {SLIDE_STARTERS.map((starter) => (
-                          <SlideStarterItem
-                            key={starter.id}
-                            starter={starter}
-                            onPick={() => void addSlides(undefined, starter)}
-                          />
-                        ))}
-                        <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
-                          <span className="flex flex-col">
-                            Import a PowerPoint or PDF
-                            <span className="text-xs text-muted-foreground">
-                              Or drop the file on the board
+                    ) : null}
+                  </span>
+                  <span className="contents @max-md/board:hidden">
+                    {cards === undefined ? (
+                      <Menu>
+                        <WhyNot reason={cannotAddDeck}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              delay={200}
+                              render={
+                                <MenuTrigger
+                                  disabled={cannotAddDeck !== null}
+                                  render={
+                                    <Button
+                                      size="icon"
+                                      variant="ghost-strong"
+                                      aria-label="Slides"
+                                    />
+                                  }
+                                />
+                              }
+                            >
+                              <PresentationIcon />
+                              <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              Slides: a deck of slides in a section, to edit together and present
+                            </TooltipPopup>
+                          </Tooltip>
+                        </WhyNot>
+                        {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
+                        <MenuPopup align="start" finalFocus={false}>
+                          {SLIDE_STARTERS.map((starter) => (
+                            <SlideStarterItem
+                              key={starter.id}
+                              starter={starter}
+                              onPick={() => void addSlides(undefined, starter)}
+                            />
+                          ))}
+                          <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
+                            <span className="flex flex-col">
+                              Import a PowerPoint or PDF
+                              <span className="text-xs text-muted-foreground">
+                                Or drop the file on the board
+                              </span>
                             </span>
-                          </span>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  ) : null}
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
+                    ) : null}
+                  </span>
                   {machineToolsShown ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
@@ -8136,24 +8167,11 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {cards !== undefined ? null : <BoardToolDivider />}
-                  <WhyNot reason={cannotAddLine}>
-                    <BoardTool
-                      label="Line"
-                      shortcut="L"
-                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
-                      variant={lineTool ? "default" : "ghost"}
-                      aria-pressed={lineTool}
-                      disabled={cannotAddLine !== null}
-                      onClick={startLineTool}
-                    >
-                      <SplineIcon />
-                    </BoardTool>
-                  </WhyNot>
                   {cards === undefined ? (
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Comment"
+                        shortcut="C"
                         hint="Comment: a pin where the room talks about something"
                         variant={placingComment ? "default" : "ghost"}
                         aria-pressed={placingComment}
@@ -8186,6 +8204,32 @@ export function RoomBoard({
                         <EllipsisIcon />
                       </MenuTrigger>
                       <MenuPopup side="top" align="end">
+                        {phoneBar ? (
+                          <>
+                            <MenuItem disabled={cannotAddLine !== null} onClick={startLineTool}>
+                              <SplineIcon />
+                              Line
+                            </MenuItem>
+                            {cards === undefined ? (
+                              <MenuItem
+                                disabled={cannotAddArtifact !== null}
+                                onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                              >
+                                <AppWindowIcon />
+                                Artifact
+                              </MenuItem>
+                            ) : null}
+                            {cards === undefined ? (
+                              <MenuItem
+                                disabled={cannotAddDeck !== null}
+                                onClick={() => void addSlides()}
+                              >
+                                <PresentationIcon />
+                                Slides
+                              </MenuItem>
+                            ) : null}
+                          </>
+                        ) : null}
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAdd !== null}
@@ -8233,6 +8277,28 @@ export function RoomBoard({
                             Agents
                             <BoardAgentsNeedsBadge entries={agentEntries} viewer={viewer} />
                           </MenuItem>
+                        ) : null}
+                        {phoneBar ? (
+                          <>
+                            <MenuItem
+                              disabled={
+                                !canEdit ||
+                                (history.undo.length === 0 &&
+                                  boardAgentTurnToUndo(shown, viewer, undefined) === undefined)
+                              }
+                              onClick={() => thenBoard(() => travelTold("undo"))}
+                            >
+                              <Undo2Icon />
+                              Undo
+                            </MenuItem>
+                            <MenuItem
+                              disabled={!canEdit || history.redo.length === 0}
+                              onClick={() => thenBoard(() => travelTold("redo"))}
+                            >
+                              <Redo2Icon />
+                              Redo
+                            </MenuItem>
+                          </>
                         ) : null}
                       </MenuPopup>
                     </Menu>
@@ -8287,20 +8353,128 @@ export function RoomBoard({
                 </form>
               )}
               <BoardToolDivider />
-              <BoardHistoryButtons
-                side="top"
-                canUndo={
-                  canEdit &&
-                  (history.undo.length > 0 ||
-                    boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
-                }
-                canRedo={canEdit && history.redo.length > 0}
-                onUndo={() => thenBoard(() => travelTold("undo"))}
-                onRedo={() => thenBoard(() => travelTold("redo"))}
-              />
+              <span className="contents @max-md/board:hidden">
+                <BoardHistoryButtons
+                  side="top"
+                  canUndo={
+                    canEdit &&
+                    (history.undo.length > 0 ||
+                      boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
+                  }
+                  canRedo={canEdit && history.redo.length > 0}
+                  onUndo={() => thenBoard(() => travelTold("undo"))}
+                  onRedo={() => thenBoard(() => travelTold("redo"))}
+                />
+              </span>
+              {linkDraft !== null || cards !== undefined || !holds.agents ? null : (
+                <>
+                  <BoardToolDivider />
+                  {onAddThread === undefined ? (
+                    <WhyNot reason={cannotAddThread}>
+                      <Tooltip>
+                        <TooltipTrigger
+                          delay={200}
+                          render={
+                            <button
+                              type="button"
+                              aria-label="Agent box"
+                              aria-keyshortcuts="A"
+                              className={BOARD_AGENT_TOOL_CLASS}
+                              disabled={cannotAddThread !== null}
+                              onClick={
+                                bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
+                              }
+                            />
+                          }
+                        >
+                          <BotIcon aria-hidden />
+                          <span className="@max-sm/board:hidden">Agent</span>
+                          <AgentToolKey />
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">
+                          Agent box: write to your agent here, and everyone sees its replies
+                        </TooltipPopup>
+                      </Tooltip>
+                    </WhyNot>
+                  ) : (
+                    <Menu>
+                      <WhyNot reason={cannotAddThread}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <MenuTrigger
+                                disabled={cannotAddThread !== null}
+                                render={
+                                  <button
+                                    type="button"
+                                    aria-label="Agent box"
+                                    className={BOARD_AGENT_TOOL_CLASS}
+                                  />
+                                }
+                              />
+                            }
+                          >
+                            <BotIcon aria-hidden />
+                            <span className="@max-sm/board:hidden">Agent</span>
+                            <ChevronDownIcon aria-hidden className="size-3 opacity-60" />
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">
+                            Agent box: write to your agent here, and everyone sees its replies
+                          </TooltipPopup>
+                        </Tooltip>
+                      </WhyNot>
+                      {/* The new box's name field keeps the caret it took. */}
+                      <MenuPopup
+                        align="start"
+                        finalFocus={() => isBoardKey(document.activeElement)}
+                      >
+                        <MenuItem onClick={() => addAndType(() => addCard({ kind: "thread" }))}>
+                          New agent box
+                        </MenuItem>
+                        <MenuItem
+                          onClick={() => {
+                            const at = freeSpot("thread");
+                            const size = boardNewNoteSize("thread");
+                            reveal({ ...at, width: size.w, height: size.h }, true);
+                            onAddThread(at);
+                          }}
+                        >
+                          Add one of your chats…
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  )}
+                </>
+              )}
             </BoardFloat>
           </div>
         )}
+        {minimapShown ? (
+          // In the corner across from the zoom bar; above the tool bar where a narrower board
+          // runs it to that corner, and under the first-run guide while that shows.
+          <div
+            data-board-minimap
+            // Counted with the zoom bar, so Fit leaves the cards clear of it.
+            data-board-chrome="bottom"
+            inert={planShown}
+            className={cn(
+              "absolute right-3.5 bottom-3.5 z-20 group-data-[selection-docked]/room:hidden @max-md/board:hidden",
+              !viewOnly && "@max-4xl/board:bottom-16",
+              planShown && "invisible",
+            )}
+          >
+            <BoardMinimap
+              board={shown}
+              cardIds={cardIds}
+              view={view}
+              surfaceRef={surfaceRef}
+              onView={(next) => {
+                setFollowing(null);
+                setView(next);
+              }}
+            />
+          </div>
+        ) : null}
         <div
           data-board-corner
           inert={planShown}
@@ -8321,23 +8495,7 @@ export function RoomBoard({
               onDismiss={catchUp.dismiss}
             />
           )}
-          {/* The minimap sits above the zoom bar, so neither reaches under the tool bar. */}
           <div className="flex flex-col items-start gap-2.5">
-            {minimapShown ? (
-              // A selection docked above the toolbar would sit under it.
-              <div className="group-data-[selection-docked]/room:hidden">
-                <BoardMinimap
-                  board={shown}
-                  cardIds={cardIds}
-                  view={view}
-                  surfaceRef={surfaceRef}
-                  onView={(next) => {
-                    setFollowing(null);
-                    setView(next);
-                  }}
-                />
-              </div>
-            ) : null}
             <BoardFloat
               data-board-chrome="bottom"
               className={cn(
@@ -8372,14 +8530,21 @@ export function RoomBoard({
                 <TooltipTrigger
                   render={
                     <Button
-                      size="icon-xs"
+                      size="xs"
                       variant="ghost"
                       aria-label="Fit"
+                      aria-keyshortcuts="Shift+1"
                       onClick={() => thenBoard(fitAll)}
                     />
                   }
                 >
-                  <ScanIcon />
+                  Fit
+                  <kbd
+                    aria-hidden
+                    className="font-mono text-3xs font-normal text-faint pointer-coarse:hidden"
+                  >
+                    {boardKeyLabel({ key: "1", shift: true }, isMacPlatform(navigator.platform))}
+                  </kbd>
                 </TooltipTrigger>
                 <TooltipPopup side="top">Fit everything in view</TooltipPopup>
               </Tooltip>
@@ -8411,6 +8576,41 @@ export function RoomBoard({
             </BoardFloat>
           </div>
         </div>
+        {boxes.size === 0 && canEdit && !viewOnly && !planShown && cannotAdd === null ? (
+          // A board with nothing on it says how to start; it lets every press through to the board.
+          <div
+            data-board-empty
+            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center"
+          >
+            <span
+              aria-hidden
+              className="grid size-9 place-items-center rounded-lg bg-card text-muted-foreground shadow-board-card ring-1 ring-board-hairline"
+            >
+              <StickyNoteIcon className="size-4" />
+            </span>
+            <p className="text-ui-sm font-medium text-foreground">
+              {touchFirst()
+                ? "Pick Note below, then tap the board"
+                : "Double-click anywhere to add a note"}
+            </p>
+            {cards === undefined && holds.agents && cannotAddThread === null ? (
+              <span className="pointer-events-auto flex">
+                <Button
+                  size="sm"
+                  onClick={bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))}
+                >
+                  Add your agent
+                  <kbd
+                    aria-hidden
+                    className="font-mono text-3xs font-normal opacity-70 pointer-coarse:hidden"
+                  >
+                    A
+                  </kbd>
+                </Button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <BoardGuide
           canEdit={canEdit && !viewOnly}
           canInvite={sharing !== undefined && (marksStart ?? viewer === null)}
@@ -8872,6 +9072,7 @@ export function RoomBoard({
                     <BoardSection
                       key={note.id}
                       note={note}
+                      summary={sectionSummaries.get(note.id)}
                       canRename={own}
                       canDelete={own}
                       canMove={canEdit}
@@ -9346,7 +9547,9 @@ export function RoomBoard({
                         box === undefined
                           ? undefined
                           : {
-                              label: `${boardBoxAgentLabel(note, people, note.thread?.turns.at(-1))}${boxOffline(note) ? ` · ${boxOfflineNote(note)}` : ""}`,
+                              whose: boardBoxAgentLabel(note, people, note.thread?.turns.at(-1)),
+                              model: agentEntries.find((entry) => entry.id === note.id)?.model,
+                              offline: boxOfflineNote(note),
                               body: box.body,
                               footer: box.prompt,
                               onOpen: box.onOpen,
@@ -10512,10 +10715,24 @@ function RefusedTextBar({ refused }: { readonly refused: RefusedTextChoice }) {
  * An image card's picture, never stretched. It loads as it nears the view and decodes off the
  * page's work; the browser stops a GIF's frames while it is out of view, as for any image.
  */
-function BoardImageFill({ src, alt }: { readonly src: string; readonly alt: string }) {
+function BoardImageFill({
+  src,
+  alt,
+  captioned,
+}: {
+  readonly src: string;
+  readonly alt: string;
+  /** Its caption's line follows, so it keeps no edge of its own below. */
+  readonly captioned: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden rounded-xl">
+    <div
+      className={cn(
+        "pointer-events-none relative m-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md",
+        captioned && "mb-0",
+      )}
+    >
       {failed ? (
         <p className="px-3 text-center text-xs text-muted-foreground">This image could not load.</p>
       ) : (
@@ -10696,7 +10913,12 @@ function BoardNote({
   /** A thread box's agent, conversation and prompt box, and how a double-click opens it. */
   readonly box:
     | {
-        readonly label: string;
+        /** Whose agent it is: "Sam's agent". */
+        readonly whose: string;
+        /** The model it last ran on, or was given, as this page can name it. */
+        readonly model: string | undefined;
+        /** Why it cannot run now. */
+        readonly offline: string | undefined;
         readonly body: ReactNode;
         readonly footer: ReactNode;
         readonly onOpen: (() => void) | undefined;
@@ -10737,7 +10959,8 @@ function BoardNote({
       ? boardEmbedOf(note.url)
       : null;
   const titled = artifact || thread || code || pullRequest || linked !== null;
-  const titleLine = titled;
+  // One line that Enter leaves: a window's title, or a picture's caption.
+  const titleLine = titled || image !== null;
   const mine = isRoomCardOwnedBy(note, people.viewer);
   const canChange = canEdit && (!thread || mine);
   const canDelete = canEdit && mine;
@@ -10772,7 +10995,12 @@ function BoardNote({
   const paper = note.kind === undefined || note.kind === "task";
   // Paper keeps its size and its words shrink to fit it, as a sticky note's do.
   const fitRef = useBoardTextFit(text, paper);
-  const textRows = note.kind === "link" ? 2 : titleLine ? 1 : note.kind === "task" ? 3 : 4;
+  const task = note.kind === "task";
+  // Paper with nothing above its words: a sticky note or a task, not a note pinned to a reply.
+  const sheet = paper && note.pinnedTo === undefined;
+  // A card with no bar of its own: its buttons float in a corner while it is hovered or selected.
+  const floating = task || linked !== null || image !== null;
+  const textRows = titleLine ? 1 : task ? 2 : 5;
   const cardExcerpt = excerpt === "" ? boardCardExcerpt(linked?.title ?? "") : excerpt;
   const cardKind =
     note.kind === "task"
@@ -10805,7 +11033,7 @@ function BoardNote({
   const alone = useBoardSelectedAlone(noteRef(note.id));
   const typesAt = (on: EventTarget | null, x: number, y: number) => {
     if (
-      (paper || titled) &&
+      (paper || titleLine) &&
       on instanceof HTMLTextAreaElement &&
       on.hasAttribute("data-board-rest")
     ) {
@@ -10825,6 +11053,130 @@ function BoardNote({
       if (on instanceof Element && on.closest("[data-board-embed-cover]") !== null) embed?.onUse();
     },
   );
+  const markChip =
+    markNumber === undefined ? null : (
+      <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
+        {markNumber}
+      </BoardChip>
+    );
+  const field =
+    slideCard !== undefined ||
+    (image !== null && text === "" && !canChange) ||
+    (pullRequest && note.text === "") ? null : (
+      <textarea
+        aria-label={
+          note.kind === "task"
+            ? "Task"
+            : image !== null
+              ? "Caption"
+              : note.kind === "link"
+                ? "Title"
+                : artifact
+                  ? "Artifact title"
+                  : code
+                    ? "Code window title"
+                    : pullRequest
+                      ? "Pull request window title"
+                      : thread
+                        ? "Agent box name"
+                        : "Note"
+        }
+        ref={fitRef}
+        value={text}
+        readOnly={!canChange}
+        maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+        rows={textRows}
+        // Paper's rows at its own size, whatever size its words shrink to.
+        style={
+          paper && !task && size === undefined
+            ? { height: `calc(${textRows} * 1.375 * var(--text-ui-sm))` }
+            : undefined
+        }
+        placeholder={
+          note.kind === "task"
+            ? "Write a task"
+            : image !== null
+              ? "Add a caption"
+              : note.kind === "link"
+                ? (linked?.title ?? "Add a title")
+                : artifact
+                  ? "Name this artifact"
+                  : code
+                    ? "Name this code window"
+                    : pullRequest
+                      ? "Add a title"
+                      : thread
+                        ? (box?.whose ?? (canChange ? "Name this agent box" : "Untitled agent box"))
+                        : "Write a note, or paste a link"
+        }
+        className={cn(
+          "resize-none bg-transparent outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
+          paper
+            ? // Paper reads like the designs' sticky notes: medium-weight words at the board's
+              // size. Words that do not fit at the smallest size fade at the bottom.
+              "cursor-default text-ui-sm leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%"
+            : image !== null
+              ? "shrink-0 cursor-grab overflow-hidden px-2.5 pt-1.75 pb-1.25 text-2xs leading-tight whitespace-nowrap text-muted-foreground focus:cursor-text"
+              : linked !== null
+                ? // A link's title read from its address shows as its title until someone names it.
+                  "cursor-grab overflow-hidden p-0 text-xs leading-tight font-medium whitespace-nowrap placeholder:text-card-foreground focus:cursor-text focus:placeholder:text-placeholder"
+                : "px-3 pb-3 text-sm leading-snug",
+          task
+            ? cn("min-w-0 flex-1 p-0", size === undefined ? "field-sizing-content" : "self-stretch")
+            : paper && "px-3",
+          task &&
+            note.done === true &&
+            "text-paint-ink-muted line-through decoration-board-ring-strong",
+          // Finished with, so it reads quieter; its words stay as they were written.
+          agentDone === true && "text-paint-ink-muted",
+          titled &&
+            linked === null &&
+            (box === undefined
+              ? "shrink-0 cursor-grab pt-2.5 pb-2 font-medium focus:cursor-text"
+              : // A box with no name of its own is called by whose agent it is.
+                "cursor-grab overflow-hidden p-0 text-ui-sm leading-tight font-semibold whitespace-nowrap placeholder:text-card-foreground focus:cursor-text focus:placeholder:text-placeholder"),
+          !titleLine && !task && size !== undefined && "min-h-0 flex-1",
+          !canChange && "cursor-default",
+        )}
+        // A window's title, like a note's text, moves its card until a click on the card
+        // selected alone puts the caret in it.
+        data-board-rest={paper ? "" : titleLine ? "title" : undefined}
+        onPointerDown={paper || titleLine ? undefined : stopPointer}
+        onChange={(event) => {
+          setDrafting(true);
+          onText(note, event.target.value);
+          if (paper) mention.track(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          if (mention.keyDown(event)) return;
+          // A title goes back to what is stored on Escape; a note's text is kept, and saved.
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            if (titleLine) onRevert(target);
+            else onEscape?.(target);
+            leaveText(event.currentTarget);
+          }
+          if (titleLine && event.key === "Enter") {
+            event.preventDefault();
+            leaveText(event.currentTarget);
+          }
+        }}
+        onBlur={(event) => {
+          setDrafting(false);
+          mention.close();
+          // A long note rests at its first lines, not where typing left it scrolled.
+          event.currentTarget.scrollTop = 0;
+          onBlur(target);
+        }}
+        onPaste={(event) => {
+          if (!plain || note.text !== "" || onPasteLink === undefined) return;
+          const url = boardUrlIn(event.clipboardData.getData("text/plain"));
+          if (url === null) return;
+          event.preventDefault();
+          onPasteLink(note, url);
+        }}
+      />
+    );
   return (
     <div
       role="group"
@@ -10832,19 +11184,26 @@ function BoardNote({
       className={cn(
         "group/item absolute flex flex-col",
         size === undefined && live?.w === undefined && "w-48",
+        plain && size === undefined && "min-h-34",
         selected &&
           cn(
             "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
         paper
-          ? note.kind === "task" && note.color === undefined
+          ? task && note.color === undefined
             ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
-              "rounded-lg border border-board-hairline bg-card text-paint-ink shadow-paint [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)] hover:border-board-ring-strong"
-            : cn("rounded-lg text-paint-ink shadow-paint", noteColorClassName(note.color))
-          : titled
-            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-lg")
-            : "rounded-lg border border-board-hairline bg-card text-card-foreground shadow-paint hover:border-board-ring-strong",
+              cn(
+                BOARD_CARD_CLASS,
+                "text-paint-ink [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)]",
+              )
+            : cn(
+                "rounded-lg text-paint-ink shadow-board-note hover:outline-4 hover:outline-board-hover",
+                noteColorClassName(note.color),
+              )
+          : titled && linked === null
+            ? BOARD_WINDOW_CLASS
+            : cn(BOARD_CARD_CLASS, "text-card-foreground"),
       )}
       style={{
         left: note.x,
@@ -10875,7 +11234,9 @@ function BoardNote({
         slideCard?.onEdit?.();
       }}
     >
-      {image === null ? null : <BoardImageFill src={image} alt={text.trim() || cardKind} />}
+      {image === null ? null : (
+        <BoardImageFill src={image} alt={text.trim() || cardKind} captioned={field !== null} />
+      )}
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
       {liveDrag?.typing === undefined || liveDrag.landed ? null : (
         <TypingMark typing={liveDrag.typing} />
@@ -10938,38 +11299,29 @@ function BoardNote({
       ) : (
         <div
           className={cn(
-            "flex cursor-grab items-center gap-1 active:cursor-grabbing",
-            titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
-            image !== null &&
-              cn(
-                "absolute inset-x-0 top-0 z-10 h-7 rounded-t-xl bg-card/90 ps-2 pe-1",
-                !selected && BOARD_HOVER_CHROME_CLASS,
-              ),
+            "flex items-center gap-1",
+            floating
+              ? cn(
+                  "absolute z-10",
+                  // Beside a task's assignee, not over their face.
+                  task
+                    ? cn("top-2", note.assignee === undefined ? "end-1.5" : "end-8")
+                    : "end-1.5 top-1.5",
+                )
+              : cn(
+                  "cursor-grab active:cursor-grabbing",
+                  box !== undefined
+                    ? "gap-3 px-3 pt-3 pb-2.5"
+                    : titled
+                      ? BOARD_TITLE_BAR_CLASS
+                      : sheet
+                        ? // A slim row the words start under, so paper keeps its top for them.
+                          "mt-0.5 -mb-1.5 h-5 ps-3 pe-1"
+                        : "h-6 ps-3 pe-3",
+                ),
           )}
         >
-          {note.kind === "task" ? (
-            <span
-              // A finger gets more of the corner than the box itself.
-              className="flex items-center pointer-coarse:[&_[data-slot=checkbox]]:after:absolute pointer-coarse:[&_[data-slot=checkbox]]:after:-inset-2.5"
-              onPointerDown={stopPointer}
-            >
-              <Checkbox
-                aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
-                checked={note.done === true}
-                disabled={!canEdit}
-                onCheckedChange={(done) => onTick(note, done)}
-              />
-              {roomTaskStatus(note) === "doing" ? (
-                <BoardChip tone="progress" className="ms-1.5">
-                  In progress
-                </BoardChip>
-              ) : null}
-            </span>
-          ) : linked !== null ? (
-            <BoardEmbedIcon source={linked.source} />
-          ) : image !== null ? (
-            <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : note.kind === "link" ? (
+          {floating ? null : note.kind === "link" ? (
             <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : artifact ? (
             <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -10981,7 +11333,8 @@ function BoardNote({
                 color={authorColor}
                 imageUrl={authorPicture}
                 icon={boardAgentIcon([note.thread?.turns.at(-1)?.model])}
-                className="size-6 text-2xs"
+                label={box?.whose}
+                className={box === undefined ? "size-6 text-2xs" : "size-7 text-xs"}
               />
             </span>
           ) : code ? (
@@ -10991,45 +11344,65 @@ function BoardNote({
           ) : note.pinnedTo !== undefined ? (
             <MessageSquareTextIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : null}
-          {markNumber === undefined ? null : (
-            <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
-              {markNumber}
-            </BoardChip>
-          )}
+          {floating ? null : markChip}
           {/* A window's bar says what it is; its own title is below, and who added it beside. */}
+          {box === undefined ? null : (
+            // Its name, which its person types here, over the model its agent runs on.
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              {field}
+              <BoxModelLine boxId={note.id} model={box.model} note={box.offline} />
+            </div>
+          )}
+          {box === undefined ? null : <BoxAccessChip boxId={note.id} />}
           <span
+            hidden={floating || box !== undefined}
             className={cn(
               "min-w-0 flex-1 truncate",
-              box !== undefined
-                ? "font-medium"
-                : titled
-                  ? "font-medium text-muted-foreground"
-                  : "text-2xs opacity-60",
+              titled ? "font-medium text-muted-foreground" : "text-2xs opacity-60",
             )}
           >
-            {box !== undefined
-              ? box.label
-              : thread
-                ? "Agent box"
-                : artifact
-                  ? "Artifact"
-                  : code
-                    ? "Code window"
-                    : pullRequest
-                      ? "Pull request"
-                      : linked !== null
-                        ? linked.kind
-                        : note.pinnedTo === undefined
-                          ? paper
-                            ? null
-                            : author
-                          : `${author} on a reply`}
+            {thread
+              ? "Agent box"
+              : artifact
+                ? "Artifact"
+                : code
+                  ? "Code window"
+                  : pullRequest
+                    ? "Pull request"
+                    : linked !== null
+                      ? linked.kind
+                      : note.pinnedTo === undefined
+                        ? paper
+                          ? null
+                          : author
+                        : `${author} on a reply`}
           </span>
           {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
           {box === undefined && titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
-          <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              // Over the card's own ground, so they cover what is under them while they show; a
+              // finger, which cannot hover, gets them on the card it selected.
+              floating &&
+                cn(
+                  "gap-0.5 rounded-md p-0.5",
+                  !task
+                    ? "bg-card shadow-board-card ring-1 ring-board-hairline"
+                    : note.color === undefined
+                      ? "bg-card"
+                      : noteColorClassName(note.color),
+                  !selected && "pointer-coarse:hidden",
+                ),
+              sheet && !task && "gap-0.5 [&_button]:size-5",
+              // Over a box's access chip while they show: its name and model stay in view.
+              box !== undefined &&
+                "absolute end-2.5 top-3 gap-0.5 rounded-md bg-card p-0.5 shadow-board-card ring-1 ring-board-hairline",
+              !selected && BOARD_HOVER_CHROME_CLASS,
+            )}
+          >
             {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
             {folded || onUse === undefined ? null : (
               <Tooltip>
@@ -11088,7 +11461,12 @@ function BoardNote({
           </div>
         </div>
       )}
-      <div className={cn("flex flex-col", size !== undefined && "min-h-0 flex-1 overflow-hidden")}>
+      <div
+        className={cn(
+          "flex flex-col",
+          image !== null ? "shrink-0" : size !== undefined && "min-h-0 flex-1 overflow-hidden",
+        )}
+      >
         {quote === undefined ? null : (
           <div className="mx-3 mb-1.5 flex shrink-0 flex-col items-start gap-0.5">
             <blockquote
@@ -11114,141 +11492,83 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {slideCard !== undefined || image !== null || (pullRequest && note.text === "") ? null : (
-          <textarea
-            aria-label={
-              note.kind === "task"
-                ? "Task"
-                : note.kind === "link"
-                  ? "Title"
-                  : artifact
-                    ? "Artifact title"
-                    : code
-                      ? "Code window title"
-                      : pullRequest
-                        ? "Pull request window title"
-                        : thread
-                          ? "Agent box name"
-                          : "Note"
-            }
-            ref={fitRef}
-            value={text}
-            readOnly={!canChange}
-            maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-            rows={textRows}
-            // Paper's rows at its own size, whatever size its words shrink to.
-            style={
-              paper && size === undefined
-                ? { height: `calc(${textRows} * 1.375 * var(--text-ui-md) + 0.375rem)` }
-                : undefined
-            }
-            placeholder={
-              note.kind === "task"
-                ? "Write a task"
-                : note.kind === "link"
-                  ? (linked?.title ?? "Add a title")
-                  : artifact
-                    ? "Name this artifact"
-                    : code
-                      ? "Name this code window"
-                      : pullRequest
-                        ? "Add a title"
-                        : thread
-                          ? canChange
-                            ? "Name this agent box"
-                            : "Untitled agent box"
-                          : "Write a note, or paste a link"
-            }
+        {task ? (
+          <div
             className={cn(
-              "resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
-              // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
-              // that do not fit at the smallest size fade at the bottom while there is more.
-              paper &&
-                "px-4 pt-0.5 pb-1 text-ui-md leading-snug font-medium placeholder:text-paint-ink-muted data-[text-more]:mask-b-from-75%",
-              note.kind === "task" && note.done === true && "text-paint-ink-muted line-through",
-              // Finished with, so it reads quieter; its words stay as they were written.
-              agentDone === true && "text-paint-ink-muted",
-              titleLine
-                ? "shrink-0 pt-2.5 pb-2 font-medium"
-                : size !== undefined && "min-h-0 flex-1",
-              !canChange && "cursor-default",
-              paper && "cursor-default focus:cursor-text",
-              titled && "cursor-grab focus:cursor-text",
-              // A link's title read from its address shows as its title until someone names it.
-              linked !== null &&
-                "placeholder:text-card-foreground focus:placeholder:text-placeholder",
+              "flex items-start gap-2.25 ps-2.75 pe-2.5 pt-2.5",
+              size !== undefined && "min-h-0 flex-1",
             )}
-            // A window's title, like a note's text, moves its card until a click on the card
-            // selected alone puts the caret in it.
-            data-board-rest={paper ? "" : titled ? "title" : undefined}
-            onPointerDown={paper || titled ? undefined : stopPointer}
-            onChange={(event) => {
-              setDrafting(true);
-              onText(note, event.target.value);
-              if (paper) mention.track(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (mention.keyDown(event)) return;
-              // A title goes back to what is stored on Escape; a note's text is kept, and saved.
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                if (titleLine) onRevert(target);
-                else onEscape?.(target);
-                leaveText(event.currentTarget);
-              }
-              if (titleLine && event.key === "Enter") {
-                event.preventDefault();
-                leaveText(event.currentTarget);
-              }
-            }}
-            onBlur={(event) => {
-              setDrafting(false);
-              mention.close();
-              // A long note rests at its first lines, not where typing left it scrolled.
-              event.currentTarget.scrollTop = 0;
-              onBlur(target);
-            }}
-            onPaste={(event) => {
-              if (!plain || note.text !== "" || onPasteLink === undefined) return;
-              const url = boardUrlIn(event.clipboardData.getData("text/plain"));
-              if (url === null) return;
-              event.preventDefault();
-              onPasteLink(note, url);
-            }}
-          />
+          >
+            <span className="mt-0.5 flex shrink-0" onPointerDown={stopPointer}>
+              <TaskStatusRing
+                state={
+                  note.done === true ? "done" : roomTaskStatus(note) === "doing" ? "doing" : "todo"
+                }
+                label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
+                disabled={!canEdit}
+                onTick={(done) => onTick(note, done)}
+              />
+            </span>
+            {field}
+            {note.assignee === undefined ? null : (
+              <TaskAssigneeDot
+                assignee={note.assignee}
+                name={boardPersonName(people, note.assignee.guestId)}
+                color={boardCursorColor(guests, note.assignee.guestId)}
+                imageUrl={boardPersonPicture(people, note.assignee.guestId)}
+              />
+            )}
+          </div>
+        ) : linked !== null ? (
+          <div className="flex shrink-0 cursor-grab items-center gap-2.25 p-2 active:cursor-grabbing">
+            <BoardEmbedIcon source={linked.source} />
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              {field}
+              <span className="truncate font-mono text-3xs leading-tight text-faint">
+                {linked.address}
+              </span>
+            </div>
+          </div>
+        ) : box !== undefined ? null : (
+          field
         )}
         {mention.popup}
-        {paper ? <MentionChips mentions={note.mentions} /> : null}
-        {note.kind === "task" ? (
-          <TaskProgress note={note} people={people} worker={worker} boxName={boxName} />
+        {task ? (
+          // Under the title, clear of the ring: what it mentions, how it runs, and its marks.
+          <div className="flex min-h-2.5 shrink-0 flex-col ps-5.5 pt-1.5">
+            <MentionChips mentions={note.mentions} />
+            <TaskProgress note={note} people={people} worker={worker} boxName={boxName} />
+            {taskRun}
+            {note.priority !== undefined ||
+            note.due !== undefined ||
+            agentFace !== null ||
+            (agentStatus !== undefined && agentStatus !== null) ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 pb-2.5">
+                {note.priority === undefined ? null : (
+                  <TaskPriorityMark priority={note.priority} paper />
+                )}
+                {note.due === undefined ? null : (
+                  <TaskDueChip
+                    due={note.due}
+                    today={today}
+                    done={note.done === true}
+                    paper
+                    ruled={note.priority !== undefined}
+                  />
+                )}
+                {agentStatus}
+                {agentFace === null ? null : <span className="ms-auto flex">{agentFace}</span>}
+              </div>
+            ) : null}
+          </div>
+        ) : paper ? (
+          <MentionChips mentions={note.mentions} />
         ) : null}
-        {note.kind === "task" ? taskRun : null}
         {/* Paper says where it stands with its agent beside who wrote it, in its footer. */}
         {paper && note.pinnedTo === undefined ? null : agentStatus === undefined ||
           agentStatus === null ? null : (
           <div className="px-3 pb-1.5">{agentStatus}</div>
         )}
-        {note.kind === "task" &&
-        (note.priority !== undefined || note.due !== undefined || note.assignee !== undefined) ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1 px-3 pb-2">
-            {note.priority === undefined ? null : (
-              <TaskPriorityMark priority={note.priority} paper />
-            )}
-            {note.due === undefined ? null : (
-              <TaskDueChip due={note.due} today={today} done={note.done === true} paper />
-            )}
-            {note.assignee === undefined ? null : (
-              <span className="ms-auto">
-                <TaskAssigneeDot
-                  assignee={note.assignee}
-                  name={boardPersonName(people, note.assignee.guestId)}
-                  color={boardCursorColor(guests, note.assignee.guestId)}
-                  imageUrl={boardPersonPicture(people, note.assignee.guestId)}
-                />
-              </span>
-            )}
-          </div>
-        ) : null}
         {note.pinnedTo === undefined ? null : (
           <div className="flex px-2 pb-2">
             <Button
@@ -11261,19 +11581,21 @@ function BoardNote({
             </Button>
           </div>
         )}
-        {paper && note.pinnedTo === undefined ? (
-          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-1.5 pb-3">
-            {agentFace ?? (
-              <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-paint-ink-muted">
-                <PersonFace
-                  name={boardPersonOwnName(people, note.guestId)}
-                  color={authorColor}
-                  imageUrl={authorPicture}
-                  className="size-4 text-3xs"
-                />
-                <span className="truncate">{author}</span>
-              </p>
-            )}
+        {sheet && !task ? (
+          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+            <span className="flex min-w-0 items-center gap-1.5">
+              {agentFace ?? (
+                <p className="flex min-w-0 items-center gap-1.5 text-2xs leading-4 font-medium text-paint-ink-muted">
+                  <PersonFace
+                    name={boardPersonOwnName(people, note.guestId)}
+                    color={authorColor}
+                    imageUrl={authorPicture}
+                    className="size-4 text-3xs"
+                  />
+                  <span className="truncate">{author}</span>
+                </p>
+              )}
+            </span>
             {agentStatus}
           </div>
         ) : null}
@@ -11362,22 +11684,19 @@ function BoardNote({
             onUse={embed?.onUse}
             framed={note.framed === true}
             onFrame={onFramePage === undefined ? undefined : (framed) => onFramePage(note, framed)}
-            addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} named />}
+            addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} />}
             actions={bringIn}
           />
         )}
         {box === undefined ? null : (
           <>
             <BoardScrollTail
-              className={cn("px-3 pb-2", size === undefined ? "max-h-80" : "flex-1")}
+              className={cn("px-3 pb-2.5", size === undefined ? "max-h-80" : "flex-1")}
             >
               {box.body}
             </BoardScrollTail>
             {box.footer === undefined ? null : (
-              <div
-                data-board-controls
-                className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
-              >
+              <div data-board-controls className="shrink-0 px-3 pb-3">
                 {box.footer}
               </div>
             )}
@@ -11394,9 +11713,15 @@ function BoardNote({
         className={
           slideCard !== undefined
             ? "pointer-events-auto absolute start-3 -bottom-2.5 z-10"
-            : titled
-              ? "border-t border-board-hairline px-3 py-2"
-              : "px-4 pb-3"
+            : task
+              ? "ps-8.5 pe-2.5 pb-2.5"
+              : sheet
+                ? "px-3 pb-2.5"
+                : image !== null
+                  ? "px-2.5 pb-2"
+                  : titled
+                    ? "border-t border-board-hairline px-3 py-2"
+                    : "px-4 pb-3"
         }
       />
       {slideCard?.last === true && slideCard.onAddAfter !== undefined ? (
@@ -11956,7 +12281,7 @@ export function RoomCursors({
         <MousePointer2Icon
           aria-hidden
           strokeWidth={1.5}
-          className="size-4.5 shrink-0 fill-current stroke-white drop-shadow-sm"
+          className="size-4 shrink-0 fill-current stroke-board-canvas"
         />
         <Tooltip>
           <TooltipTrigger
@@ -11965,7 +12290,7 @@ export function RoomCursors({
                 type="button"
                 aria-pressed={following === person}
                 aria-label={following === person ? `Stop following ${name}` : `Follow ${name}`}
-                className="pointer-events-auto -ms-0.5 mt-3.5 max-w-36 cursor-pointer truncate rounded-md px-2 py-0.5 text-2xs leading-4 font-semibold text-white shadow-paint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                className="pointer-events-auto -ms-0.5 mt-3 h-5 max-w-36 cursor-pointer truncate rounded-lg rounded-ss-sm px-1.75 text-2xs leading-5 font-semibold text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                 style={{ backgroundColor: color }}
                 onPointerDown={stopPointer}
                 onClick={() => onFollow(person)}

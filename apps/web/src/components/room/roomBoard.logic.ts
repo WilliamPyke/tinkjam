@@ -264,6 +264,8 @@ export function placeBoardCards(
 
 const NOTE_WIDTH = ROOM_BOARD_NOTE_SIZE.w;
 const NOTE_HEIGHT = ROOM_BOARD_NOTE_SIZE.h;
+/** A task as the board draws it until it is measured: a title line over its marks. */
+const TASK_SIZE: RoomBoardSize = { w: ROOM_BOARD_TASK_SIZE.w, h: 60 };
 // Guesses for heights the browser decides, used only where nothing on screen can be measured.
 const COMMENT_HEIGHT = 200;
 const THREAD_CARD_HEIGHT = 420;
@@ -277,7 +279,7 @@ export interface BoardRect extends BoardPoint {
 /** How big a new card of this kind is, for finding it a spot. */
 export const boardNewNoteSize = (kind: RoomBoardNote["kind"], url?: string): RoomBoardSize =>
   boardNoteSize({ kind, ...(url === undefined ? {} : { url }) }) ??
-  (kind === "task" ? ROOM_BOARD_TASK_SIZE : ROOM_BOARD_NOTE_SIZE);
+  (kind === "task" ? TASK_SIZE : ROOM_BOARD_NOTE_SIZE);
 
 const PLACE_GAP = 16;
 const PLACE_REACH = 1_200;
@@ -793,7 +795,7 @@ export function boardNoteRect(note: RoomBoardNote): BoardRect {
       (note.pinnedTo !== undefined
         ? COMMENT_HEIGHT
         : note.kind === "task"
-          ? ROOM_BOARD_TASK_SIZE.h
+          ? TASK_SIZE.h
           : NOTE_HEIGHT),
   };
 }
@@ -875,7 +877,7 @@ const BOARD_CODE_WINDOW_SIZE: RoomBoardSize = { w: 560, h: 420 };
 const BOARD_PULL_REQUEST_SIZE: RoomBoardSize = { w: 360, h: 300 };
 /** A link card whose source frames its page, and one that shows only its title and address. */
 const BOARD_EMBED_SIZE: RoomBoardSize = { w: 480, h: 360 };
-const BOARD_LINK_SIZE: RoomBoardSize = { w: 288, h: 132 };
+const BOARD_LINK_SIZE: RoomBoardSize = { w: 288, h: 84 };
 /** A link card someone chose to show its page in: wide enough for a site's own layout. */
 const BOARD_PAGE_SIZE: RoomBoardSize = { w: 640, h: 480 };
 
@@ -939,18 +941,26 @@ const BOARD_IMAGE_CARD_SIDE = 480;
  * dragged to, whose width rules when `byWidth`, else a new card's, which a small image grows to
  * so its shorter side is a card's least.
  */
+/** What an image card draws around its picture: its border and a 4px edge, and its caption's line below. */
+const BOARD_IMAGE_CARD_FRAME = { w: 10, h: 32 } as const;
+
 export function boardImageCardSize(
   image: { readonly w: number; readonly h: number },
   wanted?: { readonly size: RoomBoardSize; readonly byWidth: boolean },
 ): RoomBoardSize {
   const ratio = image.w / image.h;
+  const frame = BOARD_IMAGE_CARD_FRAME;
   if (wanted === undefined) {
     const fit = Math.min(1, BOARD_IMAGE_CARD_SIDE / Math.max(image.w, image.h));
     const scale = Math.max(fit, ROOM_BOARD_MIN_CARD_SIZE / Math.min(image.w, image.h));
-    return clampBoardSize({ w: image.w * scale, h: image.h * scale });
+    return clampBoardSize({ w: image.w * scale + frame.w, h: image.h * scale + frame.h });
   }
   const { w, h } = wanted.size;
-  return clampBoardSize(wanted.byWidth ? { w, h: w / ratio } : { w: h * ratio, h });
+  return clampBoardSize(
+    wanted.byWidth
+      ? { w, h: (w - frame.w) / ratio + frame.h }
+      : { w: (h - frame.h) * ratio + frame.w, h },
+  );
 }
 
 /** Which edge a resize moves on each axis: one axis for a side, both for a corner. */
@@ -1049,7 +1059,7 @@ export function boardNoteBox(
     x: note.x,
     y: note.y,
     width: size?.w ?? NOTE_WIDTH,
-    height: size?.h ?? drawnHeight ?? (note.kind === "task" ? ROOM_BOARD_TASK_SIZE.h : NOTE_HEIGHT),
+    height: size?.h ?? drawnHeight ?? (note.kind === "task" ? TASK_SIZE.h : NOTE_HEIGHT),
   };
 }
 
@@ -3913,6 +3923,82 @@ export const boardItemsCentredIn = (
       );
     })
     .map(({ ref }) => ref);
+
+const SECTION_KINDS = [
+  ["note", "notes"],
+  ["task", "tasks"],
+  ["image", "images"],
+  ["link", "links"],
+  ["slide", "slides"],
+  ["artifact", "artifacts"],
+  ["agent box", "agent boxes"],
+  ["code window", "code windows"],
+  ["pull request", "pull requests"],
+] as const;
+
+const sectionKindOf = (note: RoomBoardNote, slide: (note: RoomBoardNote) => boolean): number =>
+  note.kind === undefined
+    ? 0
+    : note.kind === "task"
+      ? 1
+      : note.kind === "link"
+        ? note.image !== undefined
+          ? 2
+          : 3
+        : note.kind === "artifact"
+          ? slide(note)
+            ? 4
+            : 5
+          : note.kind === "thread"
+            ? 6
+            : note.kind === "code"
+              ? 7
+              : note.kind === "pull-request"
+                ? 8
+                : -1;
+
+/**
+ * What each section holds, in words, by its id: "4 notes, 1 image, 1 link". It counts the cards
+ * whose centre is inside it, as a drag of the section carries them, from where the board has
+ * them and not from the page, so panning and zooming never measure anything. A section that
+ * holds nothing has no entry.
+ */
+export function boardSectionSummaries(
+  notes: ReadonlyArray<RoomBoardNote>,
+  drawnHeights: ReadonlyMap<string, number>,
+  slide: (note: RoomBoardNote) => boolean,
+): ReadonlyMap<string, string> {
+  const sections = notes.filter((note) => note.section === true);
+  const summaries = new Map<string, string>();
+  if (sections.length === 0) return summaries;
+  const cards = notes.flatMap((note) => {
+    if (note.section === true) return [];
+    const kind = sectionKindOf(note, slide);
+    if (kind < 0) return [];
+    const box = boardNoteBox(note, 1, drawnHeights.get(roomBoardNoteRef(note.id)));
+    return [{ kind, x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+  });
+  for (const section of sections) {
+    const area = boardNoteBox(section);
+    const counts = SECTION_KINDS.map(() => 0);
+    for (const card of cards) {
+      if (
+        card.x >= area.x &&
+        card.x <= area.x + area.width &&
+        card.y >= area.y &&
+        card.y <= area.y + area.height
+      ) {
+        counts[card.kind] = (counts[card.kind] ?? 0) + 1;
+      }
+    }
+    const words = SECTION_KINDS.flatMap(([one, many], index) => {
+      const count = counts[index] ?? 0;
+      return count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
+    });
+    if (words.length > 0) summaries.set(section.id, words.join(", "));
+  }
+  return summaries;
+}
 
 /**
  * The first section whose rect holds every one of `points`: the one a selection centred inside it

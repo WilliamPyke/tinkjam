@@ -31,7 +31,7 @@ const SECTION_COLOR_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
   blue: "border-board-hairline bg-paint-blue/35 dark:bg-paint-blue/8",
   pink: "border-board-hairline bg-paint-pink/35 dark:bg-paint-pink/8",
   purple: "border-board-hairline bg-paint-purple/35 dark:bg-paint-purple/8",
-  grey: "border-board-hairline bg-foreground/3",
+  grey: "border-board-hairline bg-board-hover",
 };
 
 /** A section's backgrounds as its menu lists them: none first, which a section starts with. */
@@ -44,7 +44,8 @@ export const sectionColorClassName = (color: RoomBoardNoteColor | undefined) =>
   SECTION_COLOR_CLASSES[color ?? "grey"];
 
 /** A section's title in its top corner: the theme's text, which every wash keeps readable. */
-export const sectionLabelClassName = (_color: RoomBoardNoteColor | undefined) => "text-foreground";
+export const sectionLabelClassName = (_color: RoomBoardNoteColor | undefined) =>
+  "text-muted-foreground focus:text-foreground";
 
 const SWATCH_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
   yellow: "bg-paint-yellow",

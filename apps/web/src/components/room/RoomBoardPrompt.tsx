@@ -4,7 +4,6 @@ import { type PointerEvent, type ReactNode, useState } from "react";
 import { boardTimeLabel } from "../boards/boardsHome.logic";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   BOARD_PROMPT_MAX_CARDS,
@@ -380,25 +379,37 @@ export function BoardPromptBox({
           )}
         </div>
       )}
-      <Textarea
-        size="sm"
-        rows={draft === undefined ? 2 : 6}
-        aria-label={label}
-        placeholder={placeholder}
-        value={text}
-        data-box-prompt
-        // Read-only rather than disabled while it sends, so the box keeps focus.
-        readOnly={sending}
-        aria-busy={sending}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          // As in the app composer: Enter sends, Shift+Enter adds a line.
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void send();
-          }
-        }}
-      />
+      {/* One sunken field with its Send inside it; it grows with what is typed, up to a few lines. */}
+      <div className="flex items-end gap-2 rounded-md bg-board-sunken py-1 ps-2.5 pe-1 ring-1 ring-board-hairline ring-inset focus-within:ring-board-ring-strong">
+        <textarea
+          rows={draft === undefined ? 1 : 6}
+          aria-label={label}
+          placeholder={placeholder}
+          value={text}
+          data-box-prompt
+          className="field-sizing-content max-h-32 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-ui-sm leading-snug outline-none placeholder:text-faint"
+          // Read-only rather than disabled while it sends, so the box keeps focus.
+          readOnly={sending}
+          aria-busy={sending}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // As in the app composer: Enter sends, Shift+Enter adds a line.
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <button
+          type="button"
+          aria-label={sending ? "Sending..." : "Send"}
+          disabled={sending || text.trim() === ""}
+          className="grid size-6 shrink-0 place-items-center rounded-sm bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:bg-board-hover disabled:text-faint"
+          onClick={() => void send()}
+        >
+          <ArrowUpIcon aria-hidden className="size-3.5" />
+        </button>
+      </div>
       {draft !== undefined ? (
         <p className="truncate text-2xs text-muted-foreground">{draft.fills}</p>
       ) : artifact === null ? null : artifacts.length < 2 || onPickArtifact === undefined ? (
@@ -435,17 +446,7 @@ export function BoardPromptBox({
           </div>
         </div>
       )}
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center">{model}</div>
-        <Button
-          size="icon-xs"
-          aria-label={sending ? "Sending..." : "Send"}
-          disabled={sending || text.trim() === ""}
-          onClick={() => void send()}
-        >
-          <ArrowUpIcon />
-        </Button>
-      </div>
+      {model == null ? null : <div className="flex min-w-0 items-center">{model}</div>}
     </div>
   );
 }
