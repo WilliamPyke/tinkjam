@@ -1045,28 +1045,34 @@ const RESIZE_GRIPS: ReadonlyArray<{
   readonly edges: BoardResizeEdges;
   readonly className: string;
   readonly mark?: string;
+  /** Where a corner's square handle sits once its card is selected: on the selection ring. */
+  readonly handle?: string;
 }> = [
   {
     name: "sw",
     edges: { x: "start", y: "end" },
     className: cn(GRIP_CORNER, "-bottom-(--co) -left-(--co) cursor-nesw-resize"),
     mark: "bottom-(--co) left-(--co) rounded-bl-xs border-s-2",
+    handle: "bottom-[calc(var(--co)_-_9px)] left-[calc(var(--co)_-_9px)]",
   },
   {
     name: "se",
     edges: { x: "end", y: "end" },
     className: cn(GRIP_CORNER, "-right-(--co) -bottom-(--co) cursor-nwse-resize"),
     mark: "right-(--co) bottom-(--co) rounded-br-xs border-e-2",
+    handle: "right-[calc(var(--co)_-_9px)] bottom-[calc(var(--co)_-_9px)]",
   },
   {
     name: "nw",
     edges: { x: "start", y: "start" },
     className: cn(GRIP_CORNER, GRIP_SELECTED_TOUCH, "-top-(--co) -left-(--co) cursor-nwse-resize"),
+    handle: "top-[calc(var(--co)_-_9px)] left-[calc(var(--co)_-_9px)]",
   },
   {
     name: "ne",
     edges: { x: "end", y: "start" },
     className: cn(GRIP_CORNER, GRIP_SELECTED_TOUCH, "-top-(--co) -right-(--co) cursor-nesw-resize"),
+    handle: "top-[calc(var(--co)_-_9px)] right-[calc(var(--co)_-_9px)]",
   },
   { name: "n", edges: { y: "start" }, className: cn(GRIP_ROW, GRIP_SELECTED_TOUCH, "-top-(--o)") },
   {
@@ -1094,12 +1100,15 @@ const RESIZE_GRIPS: ReadonlyArray<{
 function ResizeHandle({
   className,
   mark,
+  handle,
   onResize,
   onEnd,
 }: {
   readonly className: string;
   /** The small corner drawn on a bottom corner's grip, placed on the card's own corner. */
   readonly mark: string | undefined;
+  /** A corner's square handle, drawn on the selection ring while the card is selected. */
+  readonly handle: string | undefined;
   readonly onResize: (from: BoardRect, dx: number, dy: number) => void;
   readonly onEnd: () => void;
 }) {
@@ -1143,7 +1152,21 @@ function ResizeHandle({
       onPointerCancel={release}
     >
       {mark === undefined ? null : (
-        <span className={cn("absolute size-2 border-b-2 border-muted-foreground", mark)} />
+        <span
+          className={cn(
+            "absolute size-2 border-b-2 border-muted-foreground group-data-[board-selected]/item:hidden",
+            mark,
+          )}
+        />
+      )}
+      {handle === undefined ? null : (
+        <span
+          data-board-handle
+          className={cn(
+            "absolute hidden size-2 rounded-xs border-2 border-primary bg-board-canvas group-data-[board-selected]/item:block",
+            handle,
+          )}
+        />
       )}
     </div>
   );
@@ -10619,6 +10642,7 @@ function ItemHandles({
                 grip.className,
               )}
               mark={grip.mark}
+              handle={grip.handle}
               onResize={(rect, dx, dy) => onResize(grip.edges, rect, dx, dy)}
               onEnd={() => onEnd(grip.edges)}
             />
@@ -11215,7 +11239,7 @@ function BoardNote({
         plain && size === undefined && "min-h-34",
         selected &&
           cn(
-            "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
+            "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
         paper

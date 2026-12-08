@@ -109,7 +109,7 @@ export function BoardSection({
         sectionColorClassName(note.color),
         selected &&
           cn(
-            "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
+            "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
       )}

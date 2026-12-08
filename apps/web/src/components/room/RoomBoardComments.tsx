@@ -9,14 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { isRoomCardOwnedBy, roomMentionsIn } from "@t3tools/shared/roomBoard";
-import {
-  ArrowUpIcon,
-  BotIcon,
-  CircleCheckIcon,
-  RotateCcwIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { ArrowUpIcon, BotIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
   type CSSProperties,
   type PointerEvent,
@@ -284,13 +277,13 @@ function CommentEntry({
     <li ref={scrollIntoViewOnMount} className="group/comment flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1.5">
         <Avatar people={people} guestId={guestId} agent={agent} />
-        <span className="min-w-0 truncate text-xs font-medium">
+        <span className="min-w-0 truncate text-ui-sm font-medium">
           {agent === undefined
             ? boardPersonName(people, guestId)
             : boardCommentAgentAuthor({ guestId, agent }, people)}
         </span>
         {at === undefined ? null : (
-          <time dateTime={at} className="shrink-0 text-2xs text-muted-foreground">
+          <time dateTime={at} className="shrink-0 font-mono text-2xs text-faint">
             {boardTimeLabel(at, now) ?? ""}
           </time>
         )}
@@ -314,12 +307,12 @@ function CommentEntry({
         </div>
       </div>
       {agent === undefined ? (
-        <p className="ps-6.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <p className="ps-6.5 text-ui-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
           <MentionText text={text} mentions={mentions} />
         </p>
       ) : (
         // An agent's answer is markdown from someone's machine, so without raw HTML.
-        <div className="min-w-0 ps-6.5 text-sm [overflow-wrap:anywhere]">
+        <div className="min-w-0 ps-6.5 text-ui-sm [overflow-wrap:anywhere]">
           <LazyChatMarkdown
             text={text}
             cwd={undefined}
@@ -523,12 +516,17 @@ export function CommentThreadPanel({
       }}
     >
       <header className="flex shrink-0 items-center gap-1 border-b border-board-hairline py-1.5 ps-3 pe-1.5">
-        <h2 className="min-w-0 flex-1 truncate text-xs font-medium">
-          {draft ? "New comment" : resolved ? "Resolved" : "Comment"}
+        <h2 className="min-w-0 flex-1 truncate font-mono text-2xs font-normal text-faint">
+          {draft
+            ? "New comment"
+            : resolved
+              ? "Resolved"
+              : replies.length === 0
+                ? "1 comment"
+                : `${replies.length + 1} comments`}
         </h2>
         {draft || !canEdit ? null : (
-          <Button size="compact" variant="outline" onClick={() => onResolve(!resolved)}>
-            {resolved ? <RotateCcwIcon /> : <CircleCheckIcon />}
+          <Button size="compact" variant="ghost" onClick={() => onResolve(!resolved)}>
             {resolved ? "Reopen" : "Resolve"}
           </Button>
         )}
