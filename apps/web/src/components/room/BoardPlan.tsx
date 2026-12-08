@@ -1961,7 +1961,9 @@ function PlanTaskPanel({
       data-plan-panel
       className="absolute inset-0 z-20 flex min-h-0 flex-col gap-4 overflow-y-auto bg-sidebar px-4.5 py-4 outline-none @4xl/board:static @4xl/board:w-97 @4xl/board:shrink-0 @4xl/board:border-s @4xl/board:border-board-hairline"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A menu opened from the panel is drawn elsewhere on the page, and closes itself.
+        const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+        if (event.key !== "Escape" || event.defaultPrevented || !inside) return;
         event.preventDefault();
         close();
       }}
