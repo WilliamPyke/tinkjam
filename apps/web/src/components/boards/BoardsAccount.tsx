@@ -20,12 +20,12 @@ import { SidebarMenuButton } from "../ui/sidebar";
 export function BoardsAccount({
   presentation = "button",
 }: {
-  /** A toolbar button, or the account row at the foot of the sidebar. */
-  readonly presentation?: "button" | "sidebar";
+  /** A toolbar button, the account row at the foot of the sidebar, or its picture in the folded sidebar. */
+  readonly presentation?: "button" | "sidebar" | "rail";
 } = {}) {
   // The desktop app's sign-in is for Tinkjam Connect; its boards stay on this computer for now.
   if (!boardAccountsEnabled()) return null;
-  return <ConfiguredBoardsAccount sidebar={presentation === "sidebar"} />;
+  return <ConfiguredBoardsAccount presentation={presentation} />;
 }
 
 /**
@@ -47,9 +47,37 @@ function ConfiguredAccountCorner() {
   );
 }
 
-function ConfiguredBoardsAccount({ sidebar }: { readonly sidebar: boolean }) {
+const railTileClassName =
+  "grid h-8 w-8.5 cursor-pointer place-items-center rounded-md text-quiet outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&>svg]:size-4";
+
+function ConfiguredBoardsAccount({
+  presentation,
+}: {
+  readonly presentation: "button" | "sidebar" | "rail";
+}) {
   const account = useBoardAccount();
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  const sidebar = presentation === "sidebar";
+  if (account.status === "signed-out" && presentation === "rail") {
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className={railTileClassName}
+              aria-label="Sign in"
+              onClick={openAuthPrompt}
+              data-boards-sign-in
+            />
+          }
+        >
+          <LogInIcon aria-hidden />
+        </TooltipTrigger>
+        <TooltipPopup side="right">Sign in</TooltipPopup>
+      </Tooltip>
+    );
+  }
   if (account.status === "signed-out" && sidebar) {
     return (
       <SidebarMenuButton size="nav" variant="nav" onClick={openAuthPrompt} data-boards-sign-in>
@@ -72,7 +100,7 @@ function ConfiguredBoardsAccount({ sidebar }: { readonly sidebar: boolean }) {
     );
   }
   if (account.status !== "signed-in") return null;
-  return <AccountMenu name={account.name} sidebar={sidebar} />;
+  return <AccountMenu name={account.name} sidebar={sidebar} rail={presentation === "rail"} />;
 }
 
 /**
@@ -82,9 +110,11 @@ function ConfiguredBoardsAccount({ sidebar }: { readonly sidebar: boolean }) {
 function AccountMenu({
   name,
   sidebar = false,
+  rail = false,
 }: {
   readonly name: string | null;
   readonly sidebar?: boolean;
+  readonly rail?: boolean;
 }) {
   const navigate = useNavigate();
   const clerk = useClerk();
@@ -96,7 +126,14 @@ function AccountMenu({
     <Menu>
       <MenuTrigger
         render={
-          sidebar ? (
+          rail ? (
+            <button
+              type="button"
+              className={railTileClassName}
+              aria-label="Your account"
+              data-boards-account
+            />
+          ) : sidebar ? (
             <SidebarMenuButton
               size="nav"
               variant="nav"
@@ -108,6 +145,13 @@ function AccountMenu({
           )
         }
       >
+        {rail ? (
+          user?.hasImage === true ? (
+            <AccountPicture src={user.imageUrl} className="size-5 shrink-0 rounded-full" />
+          ) : (
+            <Avatar name={name ?? email ?? "?"} size="xs" tone="claude" aria-hidden />
+          )
+        ) : null}
         {sidebar ? (
           <>
             {user?.hasImage === true ? (
@@ -118,8 +162,10 @@ function AccountMenu({
             <span className="min-w-0 flex-1 truncate">{name ?? email ?? "Your account"}</span>
           </>
         ) : null}
-        {sidebar || name === null ? null : <span className="max-w-40 truncate">{name}</span>}
-        {sidebar ? null : user?.hasImage === true ? (
+        {sidebar || rail || name === null ? null : (
+          <span className="max-w-40 truncate">{name}</span>
+        )}
+        {sidebar || rail ? null : user?.hasImage === true ? (
           <AccountPicture src={user.imageUrl} className="size-6 shrink-0 rounded-full" />
         ) : (
           <span
@@ -130,7 +176,10 @@ function AccountMenu({
           </span>
         )}
       </MenuTrigger>
-      <MenuPopup align={sidebar ? "start" : "end"} side={sidebar ? "top" : "bottom"}>
+      <MenuPopup
+        align={sidebar || rail ? "start" : "end"}
+        side={rail ? "right" : sidebar ? "top" : "bottom"}
+      >
         <div className="flex max-w-64 flex-col px-2 py-1.5" data-account-identity>
           <span className="text-ui-sm font-medium wrap-anywhere">{name ?? "No name yet"}</span>
           {email === null ? null : (

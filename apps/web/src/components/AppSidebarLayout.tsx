@@ -64,6 +64,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+import { useShellMode } from "../shellMode";
 import { resolveThreadRouteRef } from "../threadRoutes";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
@@ -116,6 +117,21 @@ function readWindowFullscreen(): boolean {
 
 // Not loaded where the sidebar is hidden: a new account's first screen and the Welcome page.
 const ThreadSidebar = lazy(() => import("./Sidebar"));
+const SidebarFoldedRail = lazy(() => import("./sidebar/SidebarFoldedRail"));
+
+// The Mac desktop app keeps its window buttons where the rail's top would be.
+const foldedRailAvailable = !(isElectron && isMacPlatform(navigator.platform));
+
+/** The strip of icons a folded sidebar leaves on a desktop window. */
+function FoldedRail() {
+  const { isMobile, state } = useSidebar();
+  if (isMobile || state !== "collapsed") return null;
+  return (
+    <Suspense fallback={<div className="hidden w-13 shrink-0 md:block" />}>
+      <SidebarFoldedRail />
+    </Suspense>
+  );
+}
 
 function readInitialThreadSidebarWidth(): number {
   try {
@@ -319,7 +335,14 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  railShown,
+}: {
+  readonly showSidebar: boolean;
+  /** The folded rail carries its own way to open the sidebar on a desktop window. */
+  readonly railShown: boolean;
+}) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -386,6 +409,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         isMobile && mobileSheetMounted && "hidden",
+        railShown && !isMobile && !isSidebarVisible && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -419,7 +443,9 @@ export function AppSidebarLayout({
   children: ReactNode;
   showSidebar?: boolean;
 }) {
-  const sidebarArea = workspaceAreaProps("sidebar", 0, "Threads");
+  // Simple never says "thread": its sidebar holds boards and chats.
+  const sidebarLabel = useShellMode() === "simple" ? "Boards and chats" : "Threads";
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -465,6 +491,7 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
+        data-sidebar-rail={showSidebar && foldedRailAvailable ? "" : undefined}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
@@ -476,7 +503,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label="Threads"
+              aria-label={sidebarLabel}
               resizable={{
                 maxWidth: sidebarMaximumWidth,
                 minWidth: sidebarMinimumWidth,
@@ -493,11 +520,12 @@ export function AppSidebarLayout({
               </Suspense>
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
+            {foldedRailAvailable ? <FoldedRail /> : null}
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} railShown={showSidebar && foldedRailAvailable} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

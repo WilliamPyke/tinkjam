@@ -65,6 +65,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HandIcon,
   LaptopIcon,
   LayoutGridIcon,
   LayoutTemplateIcon,
@@ -87,6 +88,7 @@ import {
   UsersRoundIcon,
   WrenchIcon,
 } from "lucide-react";
+import { agentWaitOf, waitingAgents } from "./boards/waitingAgents.logic";
 import { openThreadFind } from "./chat/threadFindStore";
 import {
   useDeferredValue,
@@ -146,6 +148,7 @@ import {
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
   useProjects,
+  useQuietThreadShells,
   useServerConfigs,
   useVisibleThreadShells,
   waitForProject,
@@ -190,6 +193,7 @@ import {
   browseInputEndPaddingClass,
   buildBrowseGroups,
   buildRootGroups,
+  buildSimpleRootGroups,
   buildBoardActionItems,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
@@ -265,7 +269,7 @@ import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialogHost";
 import { openNewTeamDialog } from "./teams/NewTeamDialog";
 import { openConnectComputer } from "./ConnectComputerDialog";
 import { setShellMode, useShellMode } from "../shellMode";
-import { paletteActionShows } from "../shellMode.logic";
+import { paletteActionShows, shownChatTitle } from "../shellMode.logic";
 import { useTeams } from "../teams/teams";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { settingsForThisPlatform, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
@@ -890,6 +894,7 @@ function OpenCommandPaletteDialog(props: {
     (item) => projectJumpItems.get(item.value) ?? item,
   );
   const boardEntries = useBoardPaletteEntries(deferredQuery);
+  const quietThreadShells = useQuietThreadShells();
   const homeBoardSources = useHomeBoardSources();
   const boardListItems =
     deferredQuery.trim() === ""
@@ -1927,14 +1932,40 @@ function OpenCommandPaletteDialog(props: {
   const shownActionItems = actionItems.filter((item) =>
     paletteActionShows(item.value, shellMode, hasComputer),
   );
-  const rootGroups = [
-    // The board on screen leads: its own commands are what someone on it wants first.
-    ...(boardEntries.group === null ? [] : [boardEntries.group]),
-    ...buildRootGroups({
-      actionItems: shownActionItems,
-      recentThreadItems: simpleShell ? [] : recentThreadItems,
+  const needsYouItems: CommandPaletteActionItem[] = waitingAgents(quietThreadShells).map(
+    (thread) => ({
+      kind: "action",
+      value: `needs-you:${thread.environmentId}:${thread.id}`,
+      searchTerms: [thread.title, "needs you", "waiting", "approve", "answer"],
+      title: shownChatTitle(thread.title, "simple"),
+      description:
+        agentWaitOf(thread) === "approval"
+          ? "Waiting for you to approve"
+          : "Waiting for your answer",
+      icon: <HandIcon className={cn(ITEM_ICON_CLASS, "text-wait-foreground")} />,
+      run: async () => {
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+        });
+      },
     }),
-  ];
+  );
+  const rootGroups =
+    simpleShell && deferredQuery.trim() === ""
+      ? buildSimpleRootGroups({
+          needsYouItems,
+          boardItems: boardEntries.group?.items ?? [],
+          actionItems: shownActionItems,
+        })
+      : [
+          // The board on screen leads: its own commands are what someone on it wants first.
+          ...(boardEntries.group === null ? [] : [boardEntries.group]),
+          ...buildRootGroups({
+            actionItems: shownActionItems,
+            recentThreadItems: simpleShell ? [] : recentThreadItems,
+          }),
+        ];
   // Every setting goes to the palette's own matcher, so settings get the same
   // word starts and typo tolerance as threads.
   const settingsSearchItems: CommandPaletteActionItem[] = settingsForThisPlatform(

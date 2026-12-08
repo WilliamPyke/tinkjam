@@ -849,6 +849,56 @@ export function buildRootGroups(input: {
   return groups;
 }
 
+// Simple's "Go to": the commands that only take the person somewhere.
+const SIMPLE_GO_TO_ACTIONS = new Set([
+  "action:go-to-boards",
+  "action:new-chat",
+  "action:settings",
+  "action:whats-new",
+]);
+
+type RootItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
+
+/**
+ * Simple's command menu before anything is typed: what waits for the person, what the board on
+ * screen can take, where to go, then the rest. Only regroups commands the menu already has.
+ */
+export function buildSimpleRootGroups(input: {
+  /** The person's own agents that stopped to ask them something. */
+  needsYouItems: ReadonlyArray<CommandPaletteActionItem>;
+  /** The commands of the board on screen, or none off a board. */
+  boardItems: ReadonlyArray<RootItem>;
+  actionItems: ReadonlyArray<RootItem>;
+}): CommandPaletteGroup[] {
+  // A group's name already says "Add" or "Go to": "Add note" reads "Note" under it.
+  const without = (lead: RegExp) => (item: RootItem) => {
+    if (typeof item.title !== "string") return item;
+    const rest = item.title.replace(lead, "");
+    return { ...item, title: rest.charAt(0).toUpperCase() + rest.slice(1) };
+  };
+  const adds = input.boardItems
+    .filter((item) => item.value.startsWith("board:add-"))
+    .map(without(/^Add /));
+  const views = input.boardItems.filter((item) => item.value.startsWith("board:view-"));
+  const boardRest = input.boardItems.filter(
+    (item) => !item.value.startsWith("board:add-") && !item.value.startsWith("board:view-"),
+  );
+  const goTo = [
+    ...views,
+    ...input.actionItems
+      .filter((item) => SIMPLE_GO_TO_ACTIONS.has(item.value))
+      .map(without(/^(Go to|Open) /)),
+  ];
+  const rest = input.actionItems.filter((item) => !SIMPLE_GO_TO_ACTIONS.has(item.value));
+  return [
+    { value: "needs-you", label: "Needs you", items: input.needsYouItems },
+    { value: "board-add", label: "Add to this board", items: adds },
+    { value: "go-to", label: "Go to", items: goTo },
+    { value: "board", label: "This board", items: boardRest },
+    { value: "actions", label: "Actions", items: rest },
+  ].filter((group) => group.items.length > 0);
+}
+
 export function getCommandPaletteInputPlaceholder(mode: CommandPaletteMode): string {
   switch (mode) {
     case "root":

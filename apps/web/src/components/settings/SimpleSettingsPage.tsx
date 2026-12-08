@@ -1,4 +1,4 @@
-import type { BoardToolsPlacement, ClientSettings, EnvironmentId } from "@t3tools/contracts";
+import type { ClientSettings, EnvironmentId } from "@t3tools/contracts";
 import { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME } from "@t3tools/shared/themePalettes";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -331,7 +331,6 @@ function AppearanceSection() {
 
       <div className="flex flex-col border-t border-rule">
         <TextSizeRow />
-        <BoardToolsRow />
       </div>
     </Section>
   );
@@ -343,37 +342,6 @@ const selectFontSizes = (settings: ClientSettings) => ({
   fontSizeCode: settings.fontSizeCode,
   fontSizeTerminal: settings.fontSizeTerminal,
 });
-
-const BOARD_TOOLS: ReadonlyArray<{ readonly value: BoardToolsPlacement; readonly label: string }> =
-  [
-    { value: "left", label: "Left" },
-    { value: "bottom", label: "Bottom" },
-  ];
-
-function BoardToolsRow() {
-  const placement = useClientSettings((settings) => settings.boardToolsPlacement);
-  return (
-    <Row label="Tools on a board">
-      <ToggleGroup
-        aria-label="Where a board's tools sit"
-        value={[placement]}
-        onValueChange={(next) => {
-          const picked = BOARD_TOOLS.find((option) => option.value === next[0]);
-          if (picked !== undefined) {
-            void updateClientSettings({ boardToolsPlacement: picked.value });
-          }
-        }}
-        data-board-tools-placement
-      >
-        {BOARD_TOOLS.map((option) => (
-          <Toggle key={option.value} value={option.value}>
-            {option.label}
-          </Toggle>
-        ))}
-      </ToggleGroup>
-    </Row>
-  );
-}
 
 function TextSizeRow() {
   const preset = textSizePresetOf(useClientSettings(selectFontSizes));
@@ -571,7 +539,7 @@ function AdvancedSection() {
   const navigate = useNavigate();
   return (
     <Section id="advanced" title="Advanced">
-      <div className="flex flex-col border-t border-rule">
+      <div className="flex flex-col">
         <Row
           label="Advanced mode"
           hint="For developers. Adds projects and code changes beside your boards and chats."

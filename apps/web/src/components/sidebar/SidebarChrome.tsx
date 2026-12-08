@@ -382,16 +382,12 @@ const computerRowClassName =
  * The person's computer and whether Tinkjam Sync on it is reaching this page, said in words;
  * until they have one, the way to connect it.
  */
-function SidebarConnectComputer() {
-  const { isMobile, setOpenMobile } = useSidebar();
+/** The person's computer as the sidebar says it: its Sync state in a word, and where pressing it goes. */
+export function useSidebarComputer() {
   const navigate = useNavigate();
   const hasComputer = useHasComputer();
   const computer = useOwnComputer();
   const shellMode = useShellMode();
-  const closeMobile = () => {
-    if (isMobile) setOpenMobile(false);
-  };
-  if (hasComputer && computer === null) return null;
   const phase = computer?.connection.phase ?? null;
   const status =
     computer === null
@@ -401,37 +397,52 @@ function SidebarConnectComputer() {
         : phase === "connecting" || phase === "reconnecting"
           ? "Connecting"
           : "Sync off";
+  return {
+    hidden: hasComputer && computer === null,
+    known: computer !== null,
+    connected: phase === "connected",
+    status,
+    open: () => {
+      if (computer === null) {
+        openConnectComputer();
+        return;
+      }
+      void navigate({ to: shellMode === "simple" ? "/settings" : "/settings/connections" });
+    },
+  };
+}
+
+function SidebarConnectComputer() {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const computer = useSidebarComputer();
+  if (computer.hidden) return null;
   return (
     <button
       type="button"
       className={computerRowClassName}
       onClick={() => {
-        closeMobile();
-        if (computer === null) {
-          openConnectComputer();
-          return;
-        }
-        void navigate({ to: shellMode === "simple" ? "/settings" : "/settings/connections" });
+        if (isMobile) setOpenMobile(false);
+        computer.open();
       }}
-      {...(computer === null
-        ? { "data-sidebar-connect-computer": "" }
-        : { "data-sidebar-computer": "" })}
+      {...(computer.known
+        ? { "data-sidebar-computer": "" }
+        : { "data-sidebar-connect-computer": "" })}
     >
       <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
       <span className="min-w-0 flex-1 truncate text-start">
-        {computer === null ? "No computer yet" : "This computer"}
+        {computer.known ? "This computer" : "No computer yet"}
       </span>
       <span
         className={cn(
           "shrink-0 font-mono text-3xs",
-          phase === "connected"
+          computer.connected
             ? "text-success-foreground"
-            : computer === null
-              ? "text-accent-text"
-              : "text-faint",
+            : computer.known
+              ? "text-faint"
+              : "text-accent-text",
         )}
       >
-        {status}
+        {computer.status}
       </span>
     </button>
   );

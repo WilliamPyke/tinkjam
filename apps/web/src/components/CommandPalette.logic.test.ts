@@ -11,6 +11,7 @@ import {
   buildThreadActionItems,
   buildLinkedThreadActionItems,
   buildBoardActionItems,
+  buildSimpleRootGroups,
   filterPinnedBrowseEntries,
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
@@ -1050,5 +1051,49 @@ describe("commandPaletteEnterItem", () => {
     expect(commandPaletteEnterItem(groups, ["fit"], "add-task", true)?.value).toBe("fit");
     expect(commandPaletteEnterItem(groups, rows, null, false)).toBeNull();
     expect(commandPaletteEnterItem(groups, [], null, true)).toBeNull();
+  });
+});
+
+describe("buildSimpleRootGroups", () => {
+  const item = (value: string, title: string) => ({
+    kind: "action" as const,
+    value,
+    searchTerms: [title],
+    title,
+    icon: null,
+    run: async () => {},
+  });
+
+  it("leads with what waits, then what the board takes, where to go, and the rest", () => {
+    const groups = buildSimpleRootGroups({
+      needsYouItems: [item("needs-you:e:t", "Shorter checkout copy")],
+      boardItems: [
+        item("board:zoom-fit", "Zoom to fit"),
+        item("board:add-note", "Add note"),
+        item("board:view-plan", "Show the Plan"),
+        item("board:add-agent-box", "Add my agent box"),
+      ],
+      actionItems: [
+        item("action:go-to-boards", "Go to Boards"),
+        item("action:new-board", "New board"),
+        item("action:settings", "Open settings"),
+      ],
+    });
+    expect(groups.map((group) => [group.label, group.items.map((entry) => entry.title)])).toEqual([
+      ["Needs you", ["Shorter checkout copy"]],
+      ["Add to this board", ["Note", "My agent box"]],
+      ["Go to", ["Show the Plan", "Boards", "Settings"]],
+      ["This board", ["Zoom to fit"]],
+      ["Actions", ["New board"]],
+    ]);
+  });
+
+  it("leaves out a group with nothing in it", () => {
+    const groups = buildSimpleRootGroups({
+      needsYouItems: [],
+      boardItems: [],
+      actionItems: [item("action:new-board", "New board")],
+    });
+    expect(groups.map((group) => group.value)).toEqual(["actions"]);
   });
 });
