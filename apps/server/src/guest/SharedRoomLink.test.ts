@@ -1244,11 +1244,12 @@ it.effect(
       const shareId = GuestShareId.make("share:room");
       const boxThread = ThreadId.make("thread:box:1");
       let boxItems: ReadonlyArray<OrchestrationV2TurnItem> = [];
-      const { link, posts, layer, boxLinks, launched, sent } = yield* world(
-        [{ status: 200, body: { title: "Plan", body: "# Light" } }, 204, 204, 404],
-        undefined,
-        () => boxItems,
-      );
+      const { link, posts, layer, boxLinks, launched, sent, joinedEvents, postsSent } =
+        yield* world(
+          [{ status: 200, body: { title: "Plan", body: "# Light" } }, 204, 204, 204, 404],
+          undefined,
+          () => boxItems,
+        );
       yield* Effect.gen(function* () {
         const rooms = yield* SharedRoomLink.SharedRoomLink;
         const prompt = (text: string, artifactId?: string) =>
@@ -1318,8 +1319,21 @@ it.effect(
         ];
         const run = RunId.make("run:box");
         yield* rooms.publishActivity(boxThread, run, "running");
+        // A wait for the user right after is told too: nothing else follows it until answered.
+        yield* Queue.takeAll(postsSent);
+        yield* PubSub.publish(joinedEvents, {
+          type: "runtime-request.updated",
+          threadId: boxThread,
+          payload: { id: "request:1", kind: "approval", status: "pending" },
+        } as never);
+        assert.deepInclude(((yield* Queue.take(postsSent)) as { turn: object }).turn, {
+          id: "run:box",
+          phase: "approval",
+        });
         yield* rooms.publishRun(boxThread, run);
-        const [, started, finished] = (yield* Ref.get(posts)) as ReadonlyArray<{ turn: unknown }>;
+        const [, started, , finished] = (yield* Ref.get(posts)) as ReadonlyArray<{
+          turn: unknown;
+        }>;
         assert.deepEqual(started?.turn, {
           id: "run:box",
           state: "running",
