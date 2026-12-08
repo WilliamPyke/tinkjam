@@ -3,14 +3,12 @@ import { useNavigate, type AnyRouter } from "@tanstack/react-router";
 import { GUEST_PAGE_PATH, isGuestEntryPath } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 
-/** Settings, Usage and What's new open as modals over the last main-app view. */
+/**
+ * Advanced settings, Usage and What's new open as modals over the last main-app view. Simple's
+ * settings, at the bare `/settings`, are a page of their own beside the sidebar.
+ */
 export function isAppModalPage(pathname: string) {
-  return (
-    pathname === "/settings" ||
-    pathname.startsWith("/settings/") ||
-    pathname === "/usage" ||
-    pathname === "/whats-new"
-  );
+  return pathname.startsWith("/settings/") || pathname === "/usage" || pathname === "/whats-new";
 }
 
 export function isSidebarUtilityPage(pathname: string) {

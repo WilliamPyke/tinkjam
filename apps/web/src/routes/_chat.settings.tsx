@@ -130,11 +130,7 @@ function SettingsContentLayout() {
 
   // Only Simple mode lands on the bare path; Advanced is redirected to its first page.
   if (location.pathname === "/settings") {
-    return (
-      <AppRouteModal label="Settings">
-        <SimpleSettingsPage />
-      </AppRouteModal>
-    );
+    return <SimpleSettingsPage />;
   }
 
   return (

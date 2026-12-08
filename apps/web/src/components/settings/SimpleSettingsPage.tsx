@@ -2,14 +2,11 @@ import type { BoardToolsPlacement, ClientSettings, EnvironmentId } from "@t3tool
 import { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME } from "@t3tools/shared/themePalettes";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  CheckIcon,
   ChevronRightIcon,
   LaptopIcon,
-  PanelBottomIcon,
   MonitorIcon,
   MoonIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
   SunIcon,
   UserRoundIcon,
   type LucideIcon,
@@ -27,6 +24,7 @@ import { useEnvironmentThemeDefinitions } from "~/hooks/useEnvironmentTheme";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { setShellMode } from "~/shellMode";
 import {
   getThemeDefinition,
@@ -36,7 +34,6 @@ import {
   type ThemePreferenceMode,
 } from "~/themePalette";
 
-import { AppRouteModalClose } from "../AppRouteModal";
 import { notifyThemeSaveFailure } from "../CommandPaletteThemeItems";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { openConnectComputer } from "../ConnectComputerDialog";
@@ -49,7 +46,10 @@ import {
   useRemoveComputer,
   useYourComputers,
 } from "../guest/yourComputers";
+import { useClerk } from "../clerk/clerkHooks";
+import { PageTopBar } from "../PageTopBar";
 import { Button } from "../ui/button";
+import { SidebarInset } from "../ui/sidebar";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -59,96 +59,50 @@ import { useThemeEditorStore } from "./themeEditorStore";
 import {
   STANDARD_THEME_CARDS,
   type ThemeCardDefinition,
-  type ThemeCardPreviewColors,
   getThemeCardDefinition,
   previewColorsOf,
 } from "./ThemePreviewCircles";
 import { ThemeWireframe } from "./ThemeWireframe";
 
-type SectionId = "appearance" | "board" | "computers" | "account" | "advanced";
-
-const NAV: ReadonlyArray<{ readonly id: SectionId; readonly label: string; icon: LucideIcon }> = [
-  { id: "appearance", label: "Appearance", icon: SunIcon },
-  { id: "board", label: "Boards", icon: PanelBottomIcon },
-  { id: "computers", label: "Your computers", icon: LaptopIcon },
-  { id: "account", label: "Account", icon: UserRoundIcon },
-  { id: "advanced", label: "Advanced", icon: SlidersHorizontalIcon },
-];
+type SectionId = "appearance" | "computers" | "account" | "advanced";
 
 const sectionDomId = (id: SectionId) => `simple-settings-${id}`;
 
 /**
- * Settings in Simple mode: how Tinkjam looks, the computers your agents run on, who you are,
- * and the way to everything else. The full set stays one click away under Advanced settings.
+ * Settings in Simple mode, as a page beside the sidebar: who you are and how Tinkjam looks on
+ * one side, the computers your agents run on and the way to everything else on the other.
  */
 export function SimpleSettingsPage() {
   const accounts = boardAccountsEnabled();
-  const [current, setCurrent] = useState<SectionId>("appearance");
-  const nav = NAV.filter((item) => accounts || item.id !== "account");
-  // Beside the tabs one section shows at a time; without them (a narrow window) all are listed.
-  const shown = (id: SectionId) => (current === id ? undefined : "md:hidden");
   return (
-    <div className="flex min-h-0 flex-1" data-simple-settings>
-      <aside className="hidden w-56 shrink-0 flex-col gap-4 border-e bg-sidebar px-2 pt-5 pb-4 md:flex">
-        <h1 className="px-2 font-heading text-ui-sm font-medium tracking-tight">Settings</h1>
-        <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
-          {nav.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={current === item.id ? "true" : undefined}
-              onClick={() => setCurrent(item.id)}
-              className={cn(
-                "flex h-7 items-center gap-2 rounded-md border border-transparent px-2 text-start text-ui-sm text-foreground outline-none hover:bg-sidebar-row-hover pointer-coarse:h-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                current === item.id && "border-sidebar-border bg-sidebar-row-selected font-medium",
-              )}
-            >
-              <item.icon
-                aria-hidden
-                className={cn(
-                  "size-4 shrink-0",
-                  current === item.id ? "text-foreground" : "text-muted-foreground",
-                )}
-              />
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      </aside>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 ps-5 pe-2 max-md:border-b md:absolute md:end-2 md:top-2 md:z-10 md:h-auto md:p-0">
-          <h1 className="font-heading text-ui-sm font-medium md:hidden">Settings</h1>
-          <div className="ms-auto flex shrink-0 items-center">
-            <AppRouteModalClose />
-          </div>
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 pb-safe sm:px-6 md:py-9 lg:px-10">
-            <div className={shown("appearance")}>
+    <SidebarInset
+      {...workspaceAreaProps("settings", 1, "Settings")}
+      role="main"
+      className="flex h-dvh min-h-0 flex-col overflow-hidden"
+      data-simple-settings
+    >
+      <PageTopBar title="Settings" meta="Saved as you change them" />
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+        <div className="@container mx-auto w-full max-w-300 px-4 pt-6 pb-10 pb-safe sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-x-16 gap-y-9 @4xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-9">
+              {accounts ? <AccountSection /> : null}
               <AppearanceSection />
             </div>
-            <div className={shown("board")}>
-              <BoardSection />
-            </div>
-            <div className={shown("computers")}>
+            <div className="flex min-w-0 flex-col gap-9">
               <ComputersSection />
-            </div>
-            {accounts ? (
-              <div className={shown("account")}>
-                <AccountSection />
-              </div>
-            ) : null}
-            <div className={shown("advanced")}>
               <AdvancedSection />
+              <SettingsFoot />
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </SidebarInset>
   );
 }
 
-function Card({
+/** A group of settings under a quiet heading, with an optional action beside it. */
+function Section({
   id,
   title,
   action,
@@ -163,13 +117,10 @@ function Card({
     <section
       id={sectionDomId(id)}
       aria-labelledby={`${sectionDomId(id)}-title`}
-      className="flex scroll-mt-6 flex-col gap-4 rounded-xl border bg-raised p-4 text-card-foreground sm:p-5"
+      className="flex scroll-mt-6 flex-col gap-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
-          id={`${sectionDomId(id)}-title`}
-          className="font-heading text-ui-sm leading-tight font-medium tracking-tight"
-        >
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-3">
+        <h2 id={`${sectionDomId(id)}-title`} className="text-xs font-medium text-body">
           {title}
         </h2>
         {action}
@@ -179,8 +130,48 @@ function Card({
   );
 }
 
+/** One setting on a line: what it is, and its control at the end, over a hairline. */
+function Row({
+  label,
+  hint,
+  children,
+}: {
+  readonly label: string;
+  readonly hint?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule py-3.5">
+      <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
+        <h3 className="text-ui-sm font-medium text-foreground">{label}</h3>
+        {hint === undefined ? null : <p className="text-xs text-pretty text-quiet">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function FieldLabel({ children }: { readonly children: ReactNode }) {
-  return <h3 className="text-ui-sm font-medium">{children}</h3>;
+  return <h3 className="text-ui-sm font-medium text-foreground">{children}</h3>;
+}
+
+/** Under everything else: which Tinkjam this is, its news, and the way out. */
+function SettingsFoot() {
+  const account = useBoardAccount();
+  const clerk = useClerk();
+  return (
+    <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+      <p className="me-auto font-mono text-2xs text-faint">Tinkjam</p>
+      <Button size="xs" variant="ghost" render={<Link to="/whats-new" />} data-settings-whats-new>
+        What's new
+      </Button>
+      {account.status === "signed-in" ? (
+        <Button size="xs" variant="ghost" onClick={() => void clerk?.signOut()}>
+          Sign out
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 const APPEARANCE: ReadonlyArray<{
@@ -230,11 +221,6 @@ function AppearanceSection() {
   const choices = useThemeChoices();
   const baseId = getThemeDefinition(theme)?.id ?? null;
   const ownerOf = (appearance: ThemeAppearance) => themeHalves?.[appearance] ?? baseId;
-  const colorsFor = (appearance: ThemeAppearance): ThemeCardPreviewColors => {
-    const owner = ownerOf(appearance);
-    const card = choices.find((choice) => choice.id === owner)?.card ?? STANDARD_THEME_CARDS[0]!;
-    return previewColorsOf(card, appearance) ?? card.previews[0]!.colors;
-  };
   const current = ownerOf(resolvedTheme);
 
   const pick = (id: string | null) => {
@@ -249,48 +235,27 @@ function AppearanceSection() {
   };
 
   return (
-    <Card id="appearance" title="Appearance">
-      <div className="flex flex-col gap-3">
-        <FieldLabel>Light or dark</FieldLabel>
-        <div role="group" aria-label="Light or dark" className="grid grid-cols-3 gap-2.5 sm:gap-3">
-          {APPEARANCE.map((option) => {
-            const active = appearanceMode === option.mode;
-            return (
-              <button
-                key={option.mode}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  if (!setAppearanceMode(option.mode)) notifyThemeSaveFailure();
-                }}
-                className="group flex cursor-pointer flex-col gap-2 rounded-lg text-start outline-none"
-              >
-                <span
-                  className={cn(
-                    "block rounded-lg p-0.5 transition-colors group-focus-visible:outline-2 group-focus-visible:outline-ring group-focus-visible:-outline-offset-2",
-                    active ? "bg-primary" : "bg-transparent group-hover:bg-border",
-                  )}
-                >
-                  <ThemeWireframe
-                    className="h-16 rounded-board sm:h-20"
-                    panes={
-                      option.mode === "system"
-                        ? [
-                            { clip: "left", colors: colorsFor("light") },
-                            { clip: "right", colors: colorsFor("dark") },
-                          ]
-                        : [{ colors: colorsFor(option.mode) }]
-                    }
-                  />
-                </span>
-                <span className="flex items-center gap-1.5 text-ui-sm font-medium">
-                  <option.icon aria-hidden className="size-4 text-muted-foreground" />
-                  {option.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+    <Section id="appearance" title="Appearance">
+      <div className="flex flex-col">
+        <Row label="Light or dark">
+          <ToggleGroup
+            aria-label="Light or dark"
+            value={[appearanceMode]}
+            onValueChange={(next) => {
+              const picked = APPEARANCE.find((option) => option.mode === next[0]);
+              if (picked !== undefined && !setAppearanceMode(picked.mode)) {
+                notifyThemeSaveFailure();
+              }
+            }}
+            data-simple-appearance
+          >
+            {APPEARANCE.map((option) => (
+              <Toggle key={option.mode} value={option.mode}>
+                {option.label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        </Row>
       </div>
 
       <div className="flex flex-col gap-3">
@@ -298,7 +263,7 @@ function AppearanceSection() {
         <div
           role="radiogroup"
           aria-label="Theme"
-          className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2.5"
+          className="grid grid-cols-2 gap-2.5 @md:grid-cols-3"
           data-simple-theme-picker
         >
           {choices.map(({ id, card }) => {
@@ -313,22 +278,19 @@ function AppearanceSection() {
                 aria-checked={active}
                 onClick={() => pick(id)}
                 className={cn(
-                  "flex h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border bg-raised px-2.5 py-2 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                  active && "border-primary ring-1 ring-primary ring-inset",
+                  "flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg bg-card p-2 text-start ring-1 ring-inset outline-none transition-[box-shadow,background-color] hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring",
+                  active ? "ring-2 ring-primary" : "ring-rule hover:ring-input",
                 )}
               >
-                <ThemeSwatch colors={colors} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-ui-sm font-medium">{card.label}</span>
+                <ThemeWireframe className="h-16 rounded-md" panes={[{ colors }]} />
+                <span className="flex min-w-0 items-baseline gap-1.5 px-0.5">
+                  <span className="truncate text-xs font-medium text-foreground">{card.label}</span>
                   {only === null ? null : (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="shrink-0 font-mono text-3xs text-faint">
                       {only === "light" ? "Light only" : "Dark only"}
                     </span>
                   )}
                 </span>
-                {active ? (
-                  <CheckIcon aria-hidden className="size-4 shrink-0 text-accent-text" />
-                ) : null}
               </button>
             );
           })}
@@ -342,16 +304,16 @@ function AppearanceSection() {
                 initialAppearance: resolvedTheme,
               })
             }
-            className="flex h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border bg-raised px-2.5 py-2 text-start text-ui-sm font-medium outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex min-h-24 min-w-0 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg text-xs font-medium text-body ring-1 ring-inset ring-rule outline-none transition-[box-shadow,background-color] hover:bg-card hover:text-foreground hover:ring-input focus-visible:ring-2 focus-visible:ring-ring"
             data-simple-theme-create
           >
             <span
               aria-hidden
-              className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel text-muted-foreground"
+              className="grid size-7 shrink-0 place-items-center rounded-md bg-card ring-1 ring-inset ring-rule"
             >
-              <PlusIcon className="size-4" />
+              <PlusIcon className="size-3.5" />
             </span>
-            <span className="min-w-0 whitespace-nowrap">Make your own</span>
+            Make your own
           </button>
         </div>
         <div>
@@ -367,27 +329,11 @@ function AppearanceSection() {
         </div>
       </div>
 
-      <TextSizeRow />
-    </Card>
-  );
-}
-
-/** A theme as the design shows it: its accent, with a corner of its page colour. */
-function ThemeSwatch({ colors }: { readonly colors: ThemeCardPreviewColors }) {
-  return (
-    <span
-      aria-hidden
-      className="relative block size-7 shrink-0 overflow-hidden rounded-lg"
-      style={{ backgroundColor: colors.accent }}
-    >
-      <span
-        className="absolute end-0.5 bottom-0.5 size-3 rounded-sm"
-        style={{
-          backgroundColor: colors.messageSurface,
-          boxShadow: `0 0 0 1.5px ${colors.accent}`,
-        }}
-      />
-    </span>
+      <div className="flex flex-col border-t border-rule">
+        <TextSizeRow />
+        <BoardToolsRow />
+      </div>
+    </Section>
   );
 }
 
@@ -404,63 +350,57 @@ const BOARD_TOOLS: ReadonlyArray<{ readonly value: BoardToolsPlacement; readonly
     { value: "bottom", label: "Bottom" },
   ];
 
-function BoardSection() {
+function BoardToolsRow() {
   const placement = useClientSettings((settings) => settings.boardToolsPlacement);
   return (
-    <Card id="board" title="Boards">
-      <div className="flex flex-col gap-3">
-        <FieldLabel>Tools</FieldLabel>
-        <div>
-          <ToggleGroup
-            aria-label="Where a board's tools sit"
-            value={[placement]}
-            onValueChange={(next) => {
-              const picked = BOARD_TOOLS.find((option) => option.value === next[0]);
-              if (picked !== undefined) {
-                void updateClientSettings({ boardToolsPlacement: picked.value });
-              }
-            }}
-            data-board-tools-placement
-          >
-            {BOARD_TOOLS.map((option) => (
-              <Toggle key={option.value} value={option.value}>
-                {option.label}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-        </div>
-      </div>
-    </Card>
+    <Row label="Tools on a board">
+      <ToggleGroup
+        aria-label="Where a board's tools sit"
+        value={[placement]}
+        onValueChange={(next) => {
+          const picked = BOARD_TOOLS.find((option) => option.value === next[0]);
+          if (picked !== undefined) {
+            void updateClientSettings({ boardToolsPlacement: picked.value });
+          }
+        }}
+        data-board-tools-placement
+      >
+        {BOARD_TOOLS.map((option) => (
+          <Toggle key={option.value} value={option.value}>
+            {option.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </Row>
   );
 }
 
 function TextSizeRow() {
   const preset = textSizePresetOf(useClientSettings(selectFontSizes));
   return (
-    <div className="flex flex-col gap-3">
-      <FieldLabel>Text size</FieldLabel>
-      <div>
-        <ToggleGroup
-          aria-label="Text size"
-          value={preset === null ? [] : [preset]}
-          onValueChange={(next) => {
-            const picked = TEXT_SIZE_OPTIONS.find((option) => option.preset === next[0]);
-            if (picked !== undefined) void updateClientSettings(TEXT_SIZE_PRESETS[picked.preset]);
-          }}
-        >
-          {TEXT_SIZE_OPTIONS.map((option) => (
-            <Toggle key={option.preset} value={option.preset}>
-              {option.label}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      </div>
-      {preset === null ? (
-        <p className="text-xs text-pretty text-muted-foreground">
-          Using custom sizes from Advanced settings. Pick one to replace them.
-        </p>
-      ) : null}
-    </div>
+    <Row
+      label="Text size"
+      hint={
+        preset === null
+          ? "Using custom sizes from Advanced settings. Pick one to replace them."
+          : undefined
+      }
+    >
+      <ToggleGroup
+        aria-label="Text size"
+        value={preset === null ? [] : [preset]}
+        onValueChange={(next) => {
+          const picked = TEXT_SIZE_OPTIONS.find((option) => option.preset === next[0]);
+          if (picked !== undefined) void updateClientSettings(TEXT_SIZE_PRESETS[picked.preset]);
+        }}
+      >
+        {TEXT_SIZE_OPTIONS.map((option) => (
+          <Toggle key={option.preset} value={option.preset}>
+            {option.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </Row>
   );
 }
 
@@ -494,32 +434,27 @@ function ComputersSection() {
   };
   const empty = list.computers.length === 0 && !list.loading && !list.failed;
   return (
-    <Card
+    <Section
       id="computers"
       title="Your computers"
       action={
-        <Button size="sm" variant="outline" onClick={openConnectComputer}>
+        <Button size="ui-sm" variant="outline" onClick={openConnectComputer}>
           Connect a computer
         </Button>
       }
     >
       {list.computers.length > 0 ? (
-        <ul className="-mt-1 flex flex-col">
+        <ul className="flex flex-col divide-y divide-rule overflow-hidden rounded-xl bg-card ring-1 ring-inset ring-rule">
           {list.computers.map((computer) => {
             const thisComputer = list.primaryIds.has(computer.environmentId);
             const status = computerStatusLine(computer);
             return (
               <li
                 key={computer.environmentId}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5"
                 data-computer={computer.status}
               >
-                <span
-                  aria-hidden
-                  className="grid size-9 shrink-0 place-items-center rounded-lg bg-panel text-muted-foreground"
-                >
-                  <LaptopIcon className="size-4.5" />
-                </span>
+                <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
                 <span className="min-w-40 flex-1">
                   <span className="block text-ui-sm font-medium wrap-anywhere">
                     {computer.name}
@@ -575,7 +510,10 @@ function ComputersSection() {
           your boards.
         </p>
       ) : null}
-    </Card>
+      {list.computers.length > 0 ? (
+        <p className="text-xs text-quiet">Your agents run on these. Nobody else can start them.</p>
+      ) : null}
+    </Section>
   );
 }
 
@@ -586,39 +524,44 @@ function AccountSection() {
   const name = signedIn ? (account.name ?? "No name yet") : "Not signed in";
   const imageUrl = signedIn ? readBoardAccountProfile()?.imageUrl : undefined;
   return (
-    <Card id="account" title="Account">
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
+    <Section id="account" title="Account">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3 rounded-xl bg-card p-3 ring-1 ring-inset ring-rule">
         <span
           aria-hidden
-          className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary text-ui-sm font-medium text-primary-foreground"
+          className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-panel text-xs font-medium text-body"
         >
           {imageUrl ? (
             <img src={imageUrl} alt="" className="size-full object-cover" />
           ) : signedIn ? (
             initialOf(name)
           ) : (
-            <UserRoundIcon className="size-5" />
+            <UserRoundIcon className="size-4" />
           )}
         </span>
-        <span className="min-w-40 flex-1">
-          <span className="block text-ui-sm font-medium wrap-anywhere">{name}</span>
-          <span className="block text-xs text-muted-foreground">
+        <span className="flex min-w-40 flex-1 flex-col gap-0.5">
+          <span className="text-ui-sm font-medium wrap-anywhere text-foreground">{name}</span>
+          <span
+            className={cn(
+              "wrap-anywhere text-faint",
+              signedIn && account.email ? "font-mono text-2xs" : "text-xs",
+            )}
+          >
             {signedIn
-              ? "Your name, picture and sign-in"
+              ? account.email || "Your name, picture and sign-in"
               : "Sign in to see your boards on every device."}
           </span>
         </span>
         {signedIn ? (
-          <Button size="sm" variant="outline" render={<Link to="/account" />}>
-            Your account
+          <Button size="ui-sm" variant="outline" render={<Link to="/account" />}>
+            Name, picture and sign-in
           </Button>
         ) : (
-          <Button size="sm" onClick={openAuthPrompt} disabled={account.status === "loading"}>
+          <Button size="ui-sm" onClick={openAuthPrompt} disabled={account.status === "loading"}>
             Sign in
           </Button>
         )}
       </div>
-    </Card>
+    </Section>
   );
 }
 
@@ -627,38 +570,33 @@ const initialOf = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ??
 function AdvancedSection() {
   const navigate = useNavigate();
   return (
-    <Card id="advanced" title="Advanced">
-      <label className="-mt-1 flex items-center gap-4">
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-ui-sm font-medium">Advanced mode</span>
-          <span className="text-xs text-pretty text-muted-foreground">
-            For developers. Adds projects and code changes beside your boards and chats. You can
-            switch back from Settings or the menu with your name.
-          </span>
-        </span>
-        <Switch
-          aria-label="Advanced mode"
-          checked={false}
-          onCheckedChange={(checked) => {
-            if (!checked) return;
-            setShellMode("advanced");
-            void navigate({ to: "/settings/general", replace: true });
-          }}
-        />
-      </label>
-      <Link
-        to="/settings/general"
-        className="-mx-2 -mb-2 flex min-h-12 items-center gap-2 rounded-lg border-t px-2 pt-3 pb-2 text-ui-sm font-medium outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        data-advanced-settings
-      >
-        <span className="flex flex-1 flex-col">
-          Advanced settings
-          <span className="text-xs font-normal text-muted-foreground">
-            Every setting, without switching modes
-          </span>
-        </span>
-        <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
-      </Link>
-    </Card>
+    <Section id="advanced" title="Advanced">
+      <div className="flex flex-col border-t border-rule">
+        <Row
+          label="Advanced mode"
+          hint="For developers. Adds projects and code changes beside your boards and chats."
+        >
+          <Switch
+            aria-label="Advanced mode"
+            checked={false}
+            onCheckedChange={(checked) => {
+              if (!checked) return;
+              setShellMode("advanced");
+              void navigate({ to: "/settings/general", replace: true });
+            }}
+          />
+        </Row>
+        <Row label="Advanced settings" hint="Every setting, without switching modes.">
+          <Button
+            size="ui-sm"
+            variant="ghost"
+            render={<Link to="/settings/general" />}
+            data-advanced-settings
+          >
+            Open
+          </Button>
+        </Row>
+      </div>
+    </Section>
   );
 }
