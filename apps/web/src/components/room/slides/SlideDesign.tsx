@@ -180,7 +180,13 @@ export interface SlideDesignProps {
   /** Goes up each time the slide asks for the link field (Ctrl+K). */
   readonly linkAsked: number;
   /** `name` is one someone typed, or empty; `heading` names the slide without one. */
-  readonly slide: { readonly name: string; readonly heading: string; readonly skipped: boolean };
+  readonly slide: {
+    readonly name: string;
+    readonly heading: string;
+    readonly skipped: boolean;
+    /** Where it is in the deck: "3 of 8". */
+    readonly at?: string | undefined;
+  };
   readonly onStyle: (change: SlideStyleChange, tag?: string | null) => void;
   readonly onArrange: (how: SlideArrangeHow, against: "slide" | "selection") => void;
   readonly onOrder: (to: "forward" | "backward" | "front" | "back") => void;
@@ -285,7 +291,7 @@ function SlideSettings({
     setDraft(null);
   };
   return (
-    <PanelSection title="Slide">
+    <PanelSection title="Slide" meta={slide.at}>
       <LabelledField label="Name">
         <Input
           nativeInput
@@ -301,8 +307,8 @@ function SlideSettings({
           }}
         />
       </LabelledField>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Background</span>
+      <div className="flex flex-col gap-2">
+        <span className="text-ui-sm text-muted-foreground">Background</span>
         <SlideBackdropField
           backdrop={selection?.backdrop ?? { color: "", gradient: null, image: null }}
           solid={selection?.background ?? ""}
@@ -311,7 +317,7 @@ function SlideSettings({
           onToAll={onBackgroundToAll}
         />
       </div>
-      <label className="flex items-center justify-between gap-2 pt-1 text-xs">
+      <label className="flex min-h-7 items-center justify-between gap-2 text-ui-sm text-muted-foreground">
         Skip this slide when presenting
         <Switch size="sm" checked={slide.skipped} onCheckedChange={onSkip} />
       </label>
@@ -829,76 +835,136 @@ function TextSettings({
   return (
     <div className="contents" onFocus={(event) => textControlFocus.add(event.nativeEvent)}>
       <PanelSection title="Text">
-        <FontField font={text.font} themeFonts={themeFonts} onStyle={onStyle} />
-        <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
-          <NumberField
-            label="Text size"
-            prefix="Size"
-            value={text.size}
-            least={4}
-            most={800}
-            onCommit={(size, tag) => onStyle({ size }, tag)}
-          />
-          <ChoiceField
-            label="Text weight"
-            value={String(weight?.value ?? 400)}
-            choices={weights.map((choice) => ({
-              value: String(choice.value),
-              label: choice.label,
-            }))}
-            onPick={(value) => {
-              const picked = SLIDE_WEIGHTS.find((choice) => String(choice.value) === value);
-              if (picked !== undefined) onStyle({ weight: picked.value });
-            }}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <ColorField
-            label="Text colour"
-            value={text.color}
-            onPick={(color, tag) => onStyle({ color }, tag)}
-          />
-          <div className="flex items-center gap-0.5">
-            <Tip label="Italic  Ctrl+I">
-              <Toggle
-                size="xs"
-                variant="ghost"
-                aria-label="Italic"
-                pressed={text.italic}
-                onPressedChange={(italic) => onStyle({ italic })}
-              >
-                <ItalicIcon />
-              </Toggle>
-            </Tip>
-            <Tip label="Underline  Ctrl+U">
-              <Toggle
-                size="xs"
-                variant="ghost"
-                aria-label="Underline"
-                pressed={text.underline}
-                onPressedChange={(underline) => onStyle({ underline })}
-              >
-                <UnderlineIcon />
-              </Toggle>
-            </Tip>
-            <Tip label="Strikethrough  Ctrl+Shift+X">
-              <Toggle
-                size="xs"
-                variant="ghost"
-                aria-label="Strikethrough"
-                pressed={text.strike}
-                onPressedChange={(strike) => onStyle({ strike })}
-              >
-                <StrikethroughIcon />
-              </Toggle>
-            </Tip>
-            <LinkField link={text.link} linkAsked={linkAsked} onStyle={onStyle} />
+        <LabelledField label="Font">
+          <FontField font={text.font} themeFonts={themeFonts} onStyle={onStyle} />
+        </LabelledField>
+        <LabelledField label="Style">
+          <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-center gap-2">
+            <ChoiceField
+              label="Text weight"
+              value={String(weight?.value ?? 400)}
+              choices={weights.map((choice) => ({
+                value: String(choice.value),
+                label: choice.label,
+              }))}
+              onPick={(value) => {
+                const picked = SLIDE_WEIGHTS.find((choice) => String(choice.value) === value);
+                if (picked !== undefined) onStyle({ weight: picked.value });
+              }}
+            />
+            <NumberField
+              label="Text size"
+              value={text.size}
+              least={4}
+              most={800}
+              onCommit={(size, tag) => onStyle({ size }, tag)}
+            />
           </div>
-        </div>
-        <FieldRow>
+        </LabelledField>
+        <LabelledField label="Colour">
+          <div className="flex items-center justify-between gap-2">
+            <ColorField
+              label="Text colour"
+              value={text.color}
+              onPick={(color, tag) => onStyle({ color }, tag)}
+            />
+            <div className="flex items-center gap-0.5">
+              <Tip label="Italic  Ctrl+I">
+                <Toggle
+                  size="xs"
+                  variant="ghost"
+                  aria-label="Italic"
+                  pressed={text.italic}
+                  onPressedChange={(italic) => onStyle({ italic })}
+                >
+                  <ItalicIcon />
+                </Toggle>
+              </Tip>
+              <Tip label="Underline  Ctrl+U">
+                <Toggle
+                  size="xs"
+                  variant="ghost"
+                  aria-label="Underline"
+                  pressed={text.underline}
+                  onPressedChange={(underline) => onStyle({ underline })}
+                >
+                  <UnderlineIcon />
+                </Toggle>
+              </Tip>
+              <Tip label="Strikethrough  Ctrl+Shift+X">
+                <Toggle
+                  size="xs"
+                  variant="ghost"
+                  aria-label="Strikethrough"
+                  pressed={text.strike}
+                  onPressedChange={(strike) => onStyle({ strike })}
+                >
+                  <StrikethroughIcon />
+                </Toggle>
+              </Tip>
+              <LinkField link={text.link} linkAsked={linkAsked} onStyle={onStyle} />
+            </div>
+          </div>
+        </LabelledField>
+        <LabelledField label="Align">
+          <div className="flex items-center justify-between gap-2">
+            <ToggleGroup
+              variant="default"
+              size="xs"
+              aria-label="Alignment"
+              value={[text.align]}
+              onValueChange={(value) => {
+                const align = value[0];
+                if (
+                  align === "left" ||
+                  align === "center" ||
+                  align === "right" ||
+                  align === "justify"
+                ) {
+                  onStyle({ align });
+                }
+              }}
+            >
+              <ToggleGroupItem value="left" aria-label="Align text left">
+                <AlignLeftIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="center" aria-label="Align text centre">
+                <AlignCenterIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="right" aria-label="Align text right">
+                <AlignRightIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="justify" aria-label="Justify text">
+                <AlignJustifyIcon />
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <ToggleGroup
+              variant="default"
+              size="xs"
+              aria-label="Position in the box"
+              value={[text.valign]}
+              onValueChange={(value) => {
+                const valign = value[0];
+                if (valign === "top" || valign === "middle" || valign === "bottom") {
+                  onStyle({ valign });
+                }
+              }}
+            >
+              <ToggleGroupItem value="top" aria-label="Text at the top">
+                <AlignVerticalJustifyStartIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="middle" aria-label="Text in the middle">
+                <AlignVerticalJustifyCenterIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="bottom" aria-label="Text at the bottom">
+                <AlignVerticalJustifyEndIcon />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        </LabelledField>
+        <LabelledField label="Line height">
           <NumberField
             label="Line height"
-            prefix="Line"
             value={text.lineHeight}
             least={0.5}
             most={4}
@@ -906,9 +972,10 @@ function TextSettings({
             decimals={2}
             onCommit={(lineHeight, tag) => onStyle({ lineHeight }, tag)}
           />
+        </LabelledField>
+        <LabelledField label="Letters">
           <NumberField
             label="Letter spacing"
-            prefix="Letter"
             value={text.letterSpacing}
             least={-50}
             most={200}
@@ -916,126 +983,69 @@ function TextSettings({
             decimals={1}
             onCommit={(letterSpacing, tag) => onStyle({ letterSpacing }, tag)}
           />
-        </FieldRow>
-      </PanelSection>
-      <PanelSection title="Paragraph">
-        <div className="flex items-center justify-between gap-2">
-          <ToggleGroup
-            variant="default"
-            size="xs"
-            aria-label="Alignment"
-            value={[text.align]}
-            onValueChange={(value) => {
-              const align = value[0];
-              if (
-                align === "left" ||
-                align === "center" ||
-                align === "right" ||
-                align === "justify"
-              ) {
-                onStyle({ align });
-              }
-            }}
-          >
-            <ToggleGroupItem value="left" aria-label="Align text left">
-              <AlignLeftIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="center" aria-label="Align text centre">
-              <AlignCenterIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="right" aria-label="Align text right">
-              <AlignRightIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="justify" aria-label="Justify text">
-              <AlignJustifyIcon />
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            variant="default"
-            size="xs"
-            aria-label="Position in the box"
-            value={[text.valign]}
-            onValueChange={(value) => {
-              const valign = value[0];
-              if (valign === "top" || valign === "middle" || valign === "bottom") {
-                onStyle({ valign });
-              }
-            }}
-          >
-            <ToggleGroupItem value="top" aria-label="Text at the top">
-              <AlignVerticalJustifyStartIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="middle" aria-label="Text in the middle">
-              <AlignVerticalJustifyCenterIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="bottom" aria-label="Text at the bottom">
-              <AlignVerticalJustifyEndIcon />
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <ToggleGroup
-            variant="default"
-            size="xs"
-            aria-label="List"
-            disabled={text.list === null}
-            value={[text.list ?? "none"]}
-            onValueChange={(value) => {
-              const list = value[0] ?? "none";
-              if (list === "none" || list === "bullets" || list === "numbers") onStyle({ list });
-            }}
-          >
-            <Tip label="Bullets">
-              <ToggleGroupItem value="bullets" aria-label="Bullets">
-                <ListIcon />
-              </ToggleGroupItem>
-            </Tip>
-            <Tip label="Numbers">
-              <ToggleGroupItem value="numbers" aria-label="Numbers">
-                <ListOrderedIcon />
-              </ToggleGroupItem>
-            </Tip>
-          </ToggleGroup>
-          <div className="flex items-center gap-0.5">
-            <Tip label="Step out  Shift+Tab">
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Step out"
-                disabled={!lists || !editing}
-                onClick={() => onStyle({ indent: -1 })}
-              >
-                <ListIndentDecreaseIcon />
-              </Button>
-            </Tip>
-            <Tip label="Step in  Tab">
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Step in"
-                disabled={!lists || !editing}
-                onClick={() => onStyle({ indent: 1 })}
-              >
-                <ListIndentIncreaseIcon />
-              </Button>
-            </Tip>
+        </LabelledField>
+        <LabelledField label="List">
+          <div className="flex items-center justify-between gap-2">
+            <ToggleGroup
+              variant="default"
+              size="xs"
+              aria-label="List"
+              disabled={text.list === null}
+              value={[text.list ?? "none"]}
+              onValueChange={(value) => {
+                const list = value[0] ?? "none";
+                if (list === "none" || list === "bullets" || list === "numbers") onStyle({ list });
+              }}
+            >
+              <Tip label="Bullets">
+                <ToggleGroupItem value="bullets" aria-label="Bullets">
+                  <ListIcon />
+                </ToggleGroupItem>
+              </Tip>
+              <Tip label="Numbers">
+                <ToggleGroupItem value="numbers" aria-label="Numbers">
+                  <ListOrderedIcon />
+                </ToggleGroupItem>
+              </Tip>
+            </ToggleGroup>
+            <div className="flex items-center gap-0.5">
+              <Tip label="Step out  Shift+Tab">
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Step out"
+                  disabled={!lists || !editing}
+                  onClick={() => onStyle({ indent: -1 })}
+                >
+                  <ListIndentDecreaseIcon />
+                </Button>
+              </Tip>
+              <Tip label="Step in  Tab">
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Step in"
+                  disabled={!lists || !editing}
+                  onClick={() => onStyle({ indent: 1 })}
+                >
+                  <ListIndentIncreaseIcon />
+                </Button>
+              </Tip>
+            </div>
           </div>
-        </div>
-        {text.paragraph === null ? (
-          sizing
-        ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)_9rem] gap-2">
+        </LabelledField>
+        {text.paragraph === null ? null : (
+          <LabelledField label="Paragraphs">
             <NumberField
               label="Space between paragraphs"
-              prefix="Space"
               value={text.paragraph}
               least={0}
               most={400}
               onCommit={(paragraph, tag) => onStyle({ paragraph }, tag)}
             />
-            {sizing}
-          </div>
+          </LabelledField>
         )}
+        <LabelledField label="Text box">{sizing}</LabelledField>
       </PanelSection>
     </div>
   );

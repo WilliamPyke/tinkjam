@@ -2431,7 +2431,9 @@ export function SlideEditor({
                     name: slideNameOf(body),
                     heading: boardSlideTitle(body),
                     skipped: slideSkipped(body),
+                    at: `${Math.max(1, slides.findIndex((slide) => slide.id === slideId) + 1)} of ${slides.length}`,
                   }}
+                  onAskAgent={ask === undefined ? undefined : () => openAgent()}
                   motion={motion}
                   layers={layers}
                   onStyle={style}

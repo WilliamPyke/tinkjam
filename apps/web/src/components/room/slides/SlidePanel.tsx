@@ -1,3 +1,4 @@
+import { ArrowUpIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -28,6 +29,8 @@ type SlidePanelProps = SlideDesignProps &
     readonly onRestack: (from: number, to: number) => void;
     /** The Comments tab, with the deck's open comments counted on its label. */
     readonly comments?: { readonly open: number; readonly content: ReactNode } | undefined;
+    /** Opens the Agent tab ready to write in, from the foot of Design. */
+    readonly onAskAgent?: (() => void) | undefined;
     /** The Agent tab, marked on its label while one of this person's agents waits on them. */
     readonly agent?: { readonly mark: ReactNode; readonly content: ReactNode } | undefined;
   };
@@ -108,6 +111,24 @@ export function SlidePanel(props: SlidePanelProps) {
           onRestack={props.onRestack}
           onFlag={props.onLayerFlag}
         />
+      )}
+      {shown !== "design" || props.onAskAgent === undefined ? null : (
+        <div className="shrink-0 border-t border-border px-4 pt-3 pb-4">
+          <button
+            type="button"
+            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-sunken ps-2.5 pe-1 text-start text-ui-sm text-faint ring-1 ring-border outline-none ring-inset hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={props.onAskAgent}
+            data-slide-ask-look
+          >
+            <span className="min-w-0 flex-1 truncate">Ask your agent to change the look</span>
+            <span
+              aria-hidden
+              className="grid size-6 shrink-0 place-items-center rounded-md bg-board-hover"
+            >
+              <ArrowUpIcon className="size-3.5" />
+            </span>
+          </button>
+        </div>
       )}
     </aside>
   );
