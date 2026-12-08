@@ -16,6 +16,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     title:
       "Code view, your Scribe meetings, a new Tinkjam Sync, and everyone sees when an agent waits",
     items: [
+      "Chats in the sidebar lists your agents' conversations on boards again, beside your own chats, newest first. One on a board has a robot icon instead of a speech bubble. Click one to open the whole conversation.",
       "With Tinkjam Sync running on the computer where Scribe runs, a board lists your recent meetings from Scribe: open the command menu and choose Meetings, or right-click the board and choose Add from a meeting. Pick one and its decisions, tasks and shout-outs go down as one section. When a call you recorded ends while a board is open and Scribe has enhanced it, the board asks once whether to add it. Nothing is added unless you press Add.",
       "Choose Ask your agent in the list of meetings, or Ask your agent about this meeting in the menu of a section that came from one. The meeting shows as a chip on your agent's next prompt, and you can remove it before you send. When you press Send, your agent gets the meeting's note from Scribe on your computer and can read the transcript there. The transcript is never put on the board, and no one else's agent gets the meeting.",
       "The new Tinkjam Sync is out. With it on your computer, the Chats list shows the chats on that computer, others see when your agent waits for you, and a board kept on your computer takes notes past 280 characters and 100 cards.",
