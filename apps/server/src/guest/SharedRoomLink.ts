@@ -1131,6 +1131,8 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("Could not post a turn to its room", { cause })),
   );
 
+  // Set once the worker exists: the worker runs `publishActivity`, which queues its own follow-up.
+  let tellAgain: (threadId: ThreadId, runId: RunId) => Effect.Effect<void> = () => Effect.void;
   const publishActivity = Effect.fn("SharedRoomLink.publishActivity")(
     function* (threadId: ThreadId, runId: RunId, state: GuestAgentActivityRequest["state"]) {
       // Only a run the room was told about is cleared.
@@ -1207,7 +1209,7 @@ const make = Effect.gen(function* () {
               tracked.telling = tracked.again;
               if (!tracked.again) return Effect.void;
               tracked.again = false;
-              return worker.enqueue({ kind: "running", threadId, runId });
+              return tellAgain(threadId, runId);
             }),
           ),
           Effect.tapError(() => (pastEnd ? disconnect(threadId) : Effect.void)),
@@ -1470,6 +1472,7 @@ const make = Effect.gen(function* () {
             ? showChanges(threadId, runId)
             : publishActivity(threadId, runId, kind),
   );
+  tellAgain = (threadId, runId) => worker.enqueue({ kind: "running", threadId, runId });
   const linkBox = Effect.fn("SharedRoomLink.linkBox")(function* (input: SharedThreadLinkBoxInput) {
     const joined = yield* findJoined(input.host, input.shareId);
     if (joined === null) return yield* fail("room_ended");
