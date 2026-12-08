@@ -3966,7 +3966,7 @@ describe("RoomBoard copy and paste", () => {
       kind: "link",
       url: PICTURE,
       image: { w: 300, h: 150 },
-      size: { w: 300, h: 150 },
+      size: { w: 310, h: 182 },
     });
     await expect.element(screen.getByRole("group", { name: "Image by You" })).toBeVisible();
     await expect.element(screen.getByRole("img", { name: "Image by You" })).toBeInTheDocument();

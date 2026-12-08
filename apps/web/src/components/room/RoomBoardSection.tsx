@@ -22,7 +22,8 @@ import { NoteColorPicker, sectionColorClassName, sectionLabelClassName } from ".
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
-const SECTION_TITLE_SIZE = "calc(13px * min(var(--board-line-scale, 1), 2.5))";
+const SECTION_TITLE_SIZE = "calc(12px * min(var(--board-line-scale, 1), 2.5))";
+const SECTION_SUMMARY_SIZE = "calc(10.5px * min(var(--board-line-scale, 1), 2.5))";
 
 /** A section's first words, short enough to be part of a control's accessible name. */
 const sectionExcerpt = (text: string) => {
@@ -46,6 +47,7 @@ const FRAME_EDGES = [
  */
 export function BoardSection({
   note,
+  summary,
   canRename,
   canDelete,
   canMove,
@@ -59,6 +61,8 @@ export function BoardSection({
   onPickColor,
 }: {
   readonly note: RoomBoardNote;
+  /** What it holds, in words: "4 notes, 1 image". Absent while it holds nothing. */
+  readonly summary: string | undefined;
   readonly canRename: boolean;
   readonly canDelete: boolean;
   /** Whether this person may move it; for whoever may not, a press on it pans the board. */
@@ -101,7 +105,7 @@ export function BoardSection({
       aria-label={sectionName}
       className={cn(
         // Its title, edges and grips take the pointer; pressing inside pans or selects the board.
-        "group/item pointer-events-none absolute flex flex-col rounded-xl border",
+        "group/item pointer-events-none absolute flex flex-col rounded-2xl border",
         sectionColorClassName(note.color),
         selected &&
           cn(
@@ -175,40 +179,51 @@ export function BoardSection({
           ))}
       <div className="pointer-events-auto contents">{handles}</div>
       {/* After the grips, so a press on the title is the title's where the two meet. */}
-      <input
-        aria-label="Section title"
-        // Resting, it is the section's to grab; focused, it is typed in.
-        data-board-rest="title"
-        data-board-selected={marked}
-        value={text}
-        readOnly={!canRename}
-        maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-        placeholder={canRename ? "Name this section" : "Untitled section"}
-        className={cn(
-          // In the frame's top corner, as wide as its title and no wider than the frame's bar.
-          "pointer-events-auto absolute top-1.5 left-3 field-sizing-content h-[1.6em] max-w-[calc(100%-6rem)] min-w-0 truncate rounded-sm bg-transparent px-1 font-medium outline-none placeholder:font-medium placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          sectionLabelClassName(note.color),
-          grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
+      <div className="absolute top-2 left-2.5 flex max-w-[calc(100%-6rem)] min-w-0 items-baseline gap-1">
+        <input
+          aria-label="Section title"
+          // Resting, it is the section's to grab; focused, it is typed in.
+          data-board-rest="title"
+          data-board-selected={marked}
+          value={text}
+          readOnly={!canRename}
+          maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+          placeholder={canRename ? "Name this section" : "Untitled section"}
+          className={cn(
+            // In the frame's top corner, as wide as its title and no wider than the frame's bar.
+            "pointer-events-auto field-sizing-content h-[1.6em] min-w-0 truncate rounded-sm bg-transparent px-1 font-semibold outline-none placeholder:font-medium placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            sectionLabelClassName(note.color),
+            grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
+          )}
+          // The board's heading: large, and larger as the board zooms out, up to 2.5 times.
+          style={{ fontSize: SECTION_TITLE_SIZE }}
+          {...grab}
+          onChange={(event) => {
+            setDrafting(true);
+            onText(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              onRevert();
+            }
+            if (event.key === "Enter" || event.key === "Escape") leaveText(event.currentTarget);
+          }}
+          onBlur={() => {
+            setDrafting(false);
+            onBlur();
+          }}
+        />
+        {summary === undefined ? null : (
+          <span
+            data-board-section-summary
+            className="shrink-0 font-mono whitespace-nowrap text-faint"
+            style={{ fontSize: SECTION_SUMMARY_SIZE }}
+          >
+            {summary}
+          </span>
         )}
-        // The board's heading: large, and larger as the board zooms out, up to 2.5 times.
-        style={{ fontSize: SECTION_TITLE_SIZE }}
-        {...grab}
-        onChange={(event) => {
-          setDrafting(true);
-          onText(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onRevert();
-          }
-          if (event.key === "Enter" || event.key === "Escape") leaveText(event.currentTarget);
-        }}
-        onBlur={() => {
-          setDrafting(false);
-          onBlur();
-        }}
-      />
+      </div>
     </div>
   );
 }

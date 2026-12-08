@@ -59,7 +59,6 @@ import {
   FrameIcon,
   GitBranchIcon,
   LayoutGridIcon,
-  ImageIcon,
   LinkIcon,
   ListOrderedIcon,
   ListTodoIcon,
@@ -254,6 +253,7 @@ import {
   boardItemsInRect,
   boardItemsCentredIn,
   boardSectionAround,
+  boardSectionSummaries,
   boardSectionCardsToDelete,
   boardSectionFrameAt,
   boardSectionHolding,
@@ -487,7 +487,7 @@ import {
   rememberBoardLineShape,
   useBoardLineFocus,
 } from "./RoomBoardEdge";
-import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark } from "./BoardTaskMarks";
+import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark, TaskStatusRing } from "./BoardTaskMarks";
 import { MentionChips, useMentionPicker } from "./BoardMentions";
 import { type BoardFocus, useBoardFocusRequest } from "./boardFocus";
 import { boardStartRect } from "./boardFirstView";
@@ -519,6 +519,7 @@ import {
 import { BoardSnapGuides, createBoardSnapStore } from "./RoomBoardSnapGuides";
 import {
   AddedBy,
+  BOARD_CARD_CLASS,
   BOARD_HOVER_CHROME_CLASS,
   BOARD_CARD_TOUCH_CLASS,
   BOARD_ICON_BUTTON_CLASS,
@@ -900,6 +901,9 @@ function BoardTool({
 }
 
 type ArmedCardTool = "note" | "task" | "section";
+
+const isBoardSlideNote = (note: RoomBoardNote) =>
+  note.artifact !== undefined && isBoardSlide(note.artifact.body);
 
 /**
  * What a picked tool waits for, above the toolbar and the zoom corner. A keyboard stops it with
@@ -2215,6 +2219,8 @@ export function RoomBoard({
           ] as const,
       ),
   ]);
+  // What each section holds, in words; worked out from the cards' places, never from the page.
+  const sectionSummaries = boardSectionSummaries(shown.notes, drawnHeights, isBoardSlideNote);
   const threadBoxes =
     cards === undefined && holds.agents ? boardThreadBoxes(shown, MAIN_BOX_TITLE, holds.room) : [];
   // Where an agent is working: the cards its turn just added or changed, in its box's colour.
@@ -8750,6 +8756,7 @@ export function RoomBoard({
                     <BoardSection
                       key={note.id}
                       note={note}
+                      summary={sectionSummaries.get(note.id)}
                       canRename={own}
                       canDelete={own}
                       canMove={canEdit}
@@ -10352,10 +10359,24 @@ function RefusedTextBar({ refused }: { readonly refused: RefusedTextChoice }) {
  * An image card's picture, never stretched. It loads as it nears the view and decodes off the
  * page's work; the browser stops a GIF's frames while it is out of view, as for any image.
  */
-function BoardImageFill({ src, alt }: { readonly src: string; readonly alt: string }) {
+function BoardImageFill({
+  src,
+  alt,
+  captioned,
+}: {
+  readonly src: string;
+  readonly alt: string;
+  /** Its caption's line follows, so it keeps no edge of its own below. */
+  readonly captioned: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden rounded-xl">
+    <div
+      className={cn(
+        "pointer-events-none relative m-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md",
+        captioned && "mb-0",
+      )}
+    >
       {failed ? (
         <p className="px-3 text-center text-xs text-muted-foreground">This image could not load.</p>
       ) : (
@@ -10577,7 +10598,8 @@ function BoardNote({
       ? boardEmbedOf(note.url)
       : null;
   const titled = artifact || thread || code || pullRequest || linked !== null;
-  const titleLine = titled;
+  // One line that Enter leaves: a window's title, or a picture's caption.
+  const titleLine = titled || image !== null;
   const mine = isRoomCardOwnedBy(note, people.viewer);
   const canChange = canEdit && (!thread || mine);
   const canDelete = canEdit && mine;
@@ -10612,7 +10634,12 @@ function BoardNote({
   const paper = note.kind === undefined || note.kind === "task";
   // Paper keeps its size and its words shrink to fit it, as a sticky note's do.
   const fitRef = useBoardTextFit(text, paper);
-  const textRows = note.kind === "link" ? 2 : titleLine ? 1 : note.kind === "task" ? 3 : 4;
+  const task = note.kind === "task";
+  // Paper with nothing above its words: a sticky note or a task, not a note pinned to a reply.
+  const sheet = paper && note.pinnedTo === undefined;
+  // A card with no bar of its own: its buttons float in a corner while it is hovered or selected.
+  const floating = task || linked !== null || image !== null;
+  const textRows = titleLine ? 1 : task ? 2 : 5;
   const cardExcerpt = excerpt === "" ? boardCardExcerpt(linked?.title ?? "") : excerpt;
   const cardKind =
     note.kind === "task"
@@ -10645,7 +10672,7 @@ function BoardNote({
   const alone = useBoardSelectedAlone(noteRef(note.id));
   const typesAt = (on: EventTarget | null, x: number, y: number) => {
     if (
-      (paper || titled) &&
+      (paper || titleLine) &&
       on instanceof HTMLTextAreaElement &&
       on.hasAttribute("data-board-rest")
     ) {
@@ -10665,6 +10692,129 @@ function BoardNote({
       if (on instanceof Element && on.closest("[data-board-embed-cover]") !== null) embed?.onUse();
     },
   );
+  const markChip =
+    markNumber === undefined ? null : (
+      <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
+        {markNumber}
+      </BoardChip>
+    );
+  const field =
+    slideCard !== undefined ||
+    (image !== null && text === "" && !canChange) ||
+    (pullRequest && note.text === "") ? null : (
+      <textarea
+        aria-label={
+          note.kind === "task"
+            ? "Task"
+            : image !== null
+              ? "Caption"
+              : note.kind === "link"
+                ? "Title"
+                : artifact
+                  ? "Artifact title"
+                  : code
+                    ? "Code window title"
+                    : pullRequest
+                      ? "Pull request window title"
+                      : thread
+                        ? "Agent box name"
+                        : "Note"
+        }
+        ref={fitRef}
+        value={text}
+        readOnly={!canChange}
+        maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+        rows={textRows}
+        // Paper's rows at its own size, whatever size its words shrink to.
+        style={
+          paper && !task && size === undefined
+            ? { height: `calc(${textRows} * 1.375 * var(--text-ui-sm))` }
+            : undefined
+        }
+        placeholder={
+          note.kind === "task"
+            ? "Write a task"
+            : image !== null
+              ? "Add a caption"
+              : note.kind === "link"
+                ? (linked?.title ?? "Add a title")
+                : artifact
+                  ? "Name this artifact"
+                  : code
+                    ? "Name this code window"
+                    : pullRequest
+                      ? "Add a title"
+                      : thread
+                        ? canChange
+                          ? "Name this agent box"
+                          : "Untitled agent box"
+                        : "Write a note, or paste a link"
+        }
+        className={cn(
+          "resize-none bg-transparent outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
+          paper
+            ? // Paper reads like the designs' sticky notes: medium-weight words at the board's
+              // size. Words that do not fit at the smallest size fade at the bottom.
+              "cursor-default text-ui-sm leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%"
+            : image !== null
+              ? "shrink-0 cursor-grab overflow-hidden px-2.5 pt-1.75 pb-1.25 text-2xs leading-tight whitespace-nowrap text-muted-foreground focus:cursor-text"
+              : linked !== null
+                ? // A link's title read from its address shows as its title until someone names it.
+                  "cursor-grab overflow-hidden p-0 text-xs leading-tight font-medium whitespace-nowrap placeholder:text-card-foreground focus:cursor-text focus:placeholder:text-placeholder"
+                : "px-3 pb-3 text-sm leading-snug",
+          task
+            ? cn("min-w-0 flex-1 p-0", size === undefined ? "field-sizing-content" : "self-stretch")
+            : paper && "px-3",
+          task &&
+            note.done === true &&
+            "text-paint-ink-muted line-through decoration-board-ring-strong",
+          // Finished with, so it reads quieter; its words stay as they were written.
+          agentDone === true && "text-paint-ink-muted",
+          titled &&
+            linked === null &&
+            "shrink-0 cursor-grab pt-2.5 pb-2 font-medium focus:cursor-text",
+          !titleLine && !task && size !== undefined && "min-h-0 flex-1",
+          !canChange && "cursor-default",
+        )}
+        // A window's title, like a note's text, moves its card until a click on the card
+        // selected alone puts the caret in it.
+        data-board-rest={paper ? "" : titleLine ? "title" : undefined}
+        onPointerDown={paper || titleLine ? undefined : stopPointer}
+        onChange={(event) => {
+          setDrafting(true);
+          onText(note, event.target.value);
+          if (paper) mention.track(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          if (mention.keyDown(event)) return;
+          // A title goes back to what is stored on Escape; a note's text is kept, and saved.
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            if (titleLine) onRevert(target);
+            else onEscape?.(target);
+            leaveText(event.currentTarget);
+          }
+          if (titleLine && event.key === "Enter") {
+            event.preventDefault();
+            leaveText(event.currentTarget);
+          }
+        }}
+        onBlur={(event) => {
+          setDrafting(false);
+          mention.close();
+          // A long note rests at its first lines, not where typing left it scrolled.
+          event.currentTarget.scrollTop = 0;
+          onBlur(target);
+        }}
+        onPaste={(event) => {
+          if (!plain || note.text !== "" || onPasteLink === undefined) return;
+          const url = boardUrlIn(event.clipboardData.getData("text/plain"));
+          if (url === null) return;
+          event.preventDefault();
+          onPasteLink(note, url);
+        }}
+      />
+    );
   return (
     <div
       role="group"
@@ -10672,19 +10822,23 @@ function BoardNote({
       className={cn(
         "group/item absolute flex flex-col",
         size === undefined && live?.w === undefined && "w-48",
+        plain && size === undefined && "min-h-34",
         selected &&
           cn(
             "ring-2 ring-primary ring-offset-3 ring-offset-board-canvas",
             BOARD_SELECTED_CHROME_CLASS,
           ),
         paper
-          ? note.kind === "task" && note.color === undefined
+          ? task && note.color === undefined
             ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
-              "rounded-lg border border-board-hairline bg-card text-paint-ink shadow-paint [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)] hover:border-board-ring-strong"
-            : cn("rounded-lg text-paint-ink shadow-paint", noteColorClassName(note.color))
-          : titled
-            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-lg")
-            : "rounded-lg border border-board-hairline bg-card text-card-foreground shadow-paint hover:border-board-ring-strong",
+              cn(
+                BOARD_CARD_CLASS,
+                "text-paint-ink [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)]",
+              )
+            : cn("rounded-lg text-paint-ink shadow-board-note", noteColorClassName(note.color))
+          : titled && linked === null
+            ? BOARD_WINDOW_CLASS
+            : cn(BOARD_CARD_CLASS, "text-card-foreground"),
       )}
       style={{
         left: note.x,
@@ -10715,7 +10869,9 @@ function BoardNote({
         slideCard?.onEdit?.();
       }}
     >
-      {image === null ? null : <BoardImageFill src={image} alt={text.trim() || cardKind} />}
+      {image === null ? null : (
+        <BoardImageFill src={image} alt={text.trim() || cardKind} captioned={field !== null} />
+      )}
       {changedLabel === undefined ? null : <CatchUpMark label={changedLabel} />}
       {liveDrag?.typing === undefined || liveDrag.landed ? null : (
         <TypingMark typing={liveDrag.typing} />
@@ -10778,38 +10934,27 @@ function BoardNote({
       ) : (
         <div
           className={cn(
-            "flex cursor-grab items-center gap-1 active:cursor-grabbing",
-            titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
-            image !== null &&
-              cn(
-                "absolute inset-x-0 top-0 z-10 h-7 rounded-t-xl bg-card/90 ps-2 pe-1",
-                !selected && BOARD_HOVER_CHROME_CLASS,
-              ),
+            "flex items-center gap-1",
+            floating
+              ? cn(
+                  "absolute z-10",
+                  // Beside a task's assignee, not over their face.
+                  task
+                    ? cn("top-2", note.assignee === undefined ? "end-1.5" : "end-8")
+                    : "end-1.5 top-1.5",
+                )
+              : cn(
+                  "cursor-grab active:cursor-grabbing",
+                  titled
+                    ? BOARD_TITLE_BAR_CLASS
+                    : sheet
+                      ? // A slim row the words start under, so paper keeps its top for them.
+                        "mt-0.5 -mb-1.5 h-5 ps-3 pe-1"
+                      : "h-6 ps-3 pe-3",
+                ),
           )}
         >
-          {note.kind === "task" ? (
-            <span
-              // A finger gets more of the corner than the box itself.
-              className="flex items-center pointer-coarse:[&_[data-slot=checkbox]]:after:absolute pointer-coarse:[&_[data-slot=checkbox]]:after:-inset-2.5"
-              onPointerDown={stopPointer}
-            >
-              <Checkbox
-                aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
-                checked={note.done === true}
-                disabled={!canEdit}
-                onCheckedChange={(done) => onTick(note, done)}
-              />
-              {roomTaskStatus(note) === "doing" ? (
-                <BoardChip tone="progress" className="ms-1.5">
-                  In progress
-                </BoardChip>
-              ) : null}
-            </span>
-          ) : linked !== null ? (
-            <BoardEmbedIcon source={linked.source} />
-          ) : image !== null ? (
-            <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : note.kind === "link" ? (
+          {floating ? null : note.kind === "link" ? (
             <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : artifact ? (
             <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -10831,13 +10976,10 @@ function BoardNote({
           ) : note.pinnedTo !== undefined ? (
             <MessageSquareTextIcon aria-hidden className="size-3 shrink-0 opacity-60" />
           ) : null}
-          {markNumber === undefined ? null : (
-            <BoardChip tone="primary" aria-label={`Mark ${markNumber} on the page`} data-board-mark>
-              {markNumber}
-            </BoardChip>
-          )}
+          {floating ? null : markChip}
           {/* A window's bar says what it is; its own title is below, and who added it beside. */}
           <span
+            hidden={floating}
             className={cn(
               "min-w-0 flex-1 truncate",
               box !== undefined
@@ -10869,7 +11011,25 @@ function BoardNote({
           {box === undefined && titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
-          <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              // Over the card's own ground, so they cover what is under them while they show; a
+              // finger, which cannot hover, gets them on the card it selected.
+              floating &&
+                cn(
+                  "gap-0.5 rounded-md p-0.5",
+                  !task
+                    ? "bg-card shadow-board-card ring-1 ring-board-hairline"
+                    : note.color === undefined
+                      ? "bg-card"
+                      : noteColorClassName(note.color),
+                  !selected && "pointer-coarse:hidden",
+                ),
+              sheet && !task && "gap-0.5 [&_button]:size-5",
+              !selected && BOARD_HOVER_CHROME_CLASS,
+            )}
+          >
             {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
             {folded || onUse === undefined ? null : (
               <Tooltip>
@@ -10928,7 +11088,12 @@ function BoardNote({
           </div>
         </div>
       )}
-      <div className={cn("flex flex-col", size !== undefined && "min-h-0 flex-1 overflow-hidden")}>
+      <div
+        className={cn(
+          "flex flex-col",
+          image !== null ? "shrink-0" : size !== undefined && "min-h-0 flex-1 overflow-hidden",
+        )}
+      >
         {quote === undefined ? null : (
           <div className="mx-3 mb-1.5 flex shrink-0 flex-col items-start gap-0.5">
             <blockquote
@@ -10954,141 +11119,83 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {slideCard !== undefined || image !== null || (pullRequest && note.text === "") ? null : (
-          <textarea
-            aria-label={
-              note.kind === "task"
-                ? "Task"
-                : note.kind === "link"
-                  ? "Title"
-                  : artifact
-                    ? "Artifact title"
-                    : code
-                      ? "Code window title"
-                      : pullRequest
-                        ? "Pull request window title"
-                        : thread
-                          ? "Agent box name"
-                          : "Note"
-            }
-            ref={fitRef}
-            value={text}
-            readOnly={!canChange}
-            maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-            rows={textRows}
-            // Paper's rows at its own size, whatever size its words shrink to.
-            style={
-              paper && size === undefined
-                ? { height: `calc(${textRows} * 1.375 * var(--text-ui-md) + 0.375rem)` }
-                : undefined
-            }
-            placeholder={
-              note.kind === "task"
-                ? "Write a task"
-                : note.kind === "link"
-                  ? (linked?.title ?? "Add a title")
-                  : artifact
-                    ? "Name this artifact"
-                    : code
-                      ? "Name this code window"
-                      : pullRequest
-                        ? "Add a title"
-                        : thread
-                          ? canChange
-                            ? "Name this agent box"
-                            : "Untitled agent box"
-                          : "Write a note, or paste a link"
-            }
+        {task ? (
+          <div
             className={cn(
-              "resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
-              // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
-              // that do not fit at the smallest size fade at the bottom while there is more.
-              paper &&
-                "px-4 pt-0.5 pb-1 text-ui-md leading-snug font-medium placeholder:text-paint-ink-muted data-[text-more]:mask-b-from-75%",
-              note.kind === "task" && note.done === true && "text-paint-ink-muted line-through",
-              // Finished with, so it reads quieter; its words stay as they were written.
-              agentDone === true && "text-paint-ink-muted",
-              titleLine
-                ? "shrink-0 pt-2.5 pb-2 font-medium"
-                : size !== undefined && "min-h-0 flex-1",
-              !canChange && "cursor-default",
-              paper && "cursor-default focus:cursor-text",
-              titled && "cursor-grab focus:cursor-text",
-              // A link's title read from its address shows as its title until someone names it.
-              linked !== null &&
-                "placeholder:text-card-foreground focus:placeholder:text-placeholder",
+              "flex items-start gap-2.25 ps-2.75 pe-2.5 pt-2.5",
+              size !== undefined && "min-h-0 flex-1",
             )}
-            // A window's title, like a note's text, moves its card until a click on the card
-            // selected alone puts the caret in it.
-            data-board-rest={paper ? "" : titled ? "title" : undefined}
-            onPointerDown={paper || titled ? undefined : stopPointer}
-            onChange={(event) => {
-              setDrafting(true);
-              onText(note, event.target.value);
-              if (paper) mention.track(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (mention.keyDown(event)) return;
-              // A title goes back to what is stored on Escape; a note's text is kept, and saved.
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                if (titleLine) onRevert(target);
-                else onEscape?.(target);
-                leaveText(event.currentTarget);
-              }
-              if (titleLine && event.key === "Enter") {
-                event.preventDefault();
-                leaveText(event.currentTarget);
-              }
-            }}
-            onBlur={(event) => {
-              setDrafting(false);
-              mention.close();
-              // A long note rests at its first lines, not where typing left it scrolled.
-              event.currentTarget.scrollTop = 0;
-              onBlur(target);
-            }}
-            onPaste={(event) => {
-              if (!plain || note.text !== "" || onPasteLink === undefined) return;
-              const url = boardUrlIn(event.clipboardData.getData("text/plain"));
-              if (url === null) return;
-              event.preventDefault();
-              onPasteLink(note, url);
-            }}
-          />
+          >
+            <span className="mt-0.5 flex shrink-0" onPointerDown={stopPointer}>
+              <TaskStatusRing
+                state={
+                  note.done === true ? "done" : roomTaskStatus(note) === "doing" ? "doing" : "todo"
+                }
+                label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
+                disabled={!canEdit}
+                onTick={(done) => onTick(note, done)}
+              />
+            </span>
+            {field}
+            {note.assignee === undefined ? null : (
+              <TaskAssigneeDot
+                assignee={note.assignee}
+                name={boardPersonName(people, note.assignee.guestId)}
+                color={boardCursorColor(guests, note.assignee.guestId)}
+                imageUrl={boardPersonPicture(people, note.assignee.guestId)}
+              />
+            )}
+          </div>
+        ) : linked !== null ? (
+          <div className="flex shrink-0 cursor-grab items-center gap-2.25 p-2 active:cursor-grabbing">
+            <BoardEmbedIcon source={linked.source} />
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              {field}
+              <span className="truncate font-mono text-3xs leading-tight text-faint">
+                {linked.address}
+              </span>
+            </div>
+          </div>
+        ) : (
+          field
         )}
         {mention.popup}
-        {paper ? <MentionChips mentions={note.mentions} /> : null}
-        {note.kind === "task" ? (
-          <TaskProgress note={note} people={people} worker={worker} boxName={boxName} />
+        {task ? (
+          // Under the title, clear of the ring: what it mentions, how it runs, and its marks.
+          <div className="flex min-h-2.5 shrink-0 flex-col ps-5.5 pt-1.5">
+            <MentionChips mentions={note.mentions} />
+            <TaskProgress note={note} people={people} worker={worker} boxName={boxName} />
+            {taskRun}
+            {note.priority !== undefined ||
+            note.due !== undefined ||
+            agentFace !== null ||
+            (agentStatus !== undefined && agentStatus !== null) ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 pb-2.5">
+                {note.priority === undefined ? null : (
+                  <TaskPriorityMark priority={note.priority} paper />
+                )}
+                {note.due === undefined ? null : (
+                  <TaskDueChip
+                    due={note.due}
+                    today={today}
+                    done={note.done === true}
+                    paper
+                    ruled={note.priority !== undefined}
+                  />
+                )}
+                {agentStatus}
+                {agentFace === null ? null : <span className="ms-auto flex">{agentFace}</span>}
+              </div>
+            ) : null}
+          </div>
+        ) : paper ? (
+          <MentionChips mentions={note.mentions} />
         ) : null}
-        {note.kind === "task" ? taskRun : null}
         {/* Paper says where it stands with its agent beside who wrote it, in its footer. */}
         {paper && note.pinnedTo === undefined ? null : agentStatus === undefined ||
           agentStatus === null ? null : (
           <div className="px-3 pb-1.5">{agentStatus}</div>
         )}
-        {note.kind === "task" &&
-        (note.priority !== undefined || note.due !== undefined || note.assignee !== undefined) ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1 px-3 pb-2">
-            {note.priority === undefined ? null : (
-              <TaskPriorityMark priority={note.priority} paper />
-            )}
-            {note.due === undefined ? null : (
-              <TaskDueChip due={note.due} today={today} done={note.done === true} paper />
-            )}
-            {note.assignee === undefined ? null : (
-              <span className="ms-auto">
-                <TaskAssigneeDot
-                  assignee={note.assignee}
-                  name={boardPersonName(people, note.assignee.guestId)}
-                  color={boardCursorColor(guests, note.assignee.guestId)}
-                  imageUrl={boardPersonPicture(people, note.assignee.guestId)}
-                />
-              </span>
-            )}
-          </div>
-        ) : null}
         {note.pinnedTo === undefined ? null : (
           <div className="flex px-2 pb-2">
             <Button
@@ -11101,19 +11208,21 @@ function BoardNote({
             </Button>
           </div>
         )}
-        {paper && note.pinnedTo === undefined ? (
-          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-1.5 pb-3">
-            {agentFace ?? (
-              <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-paint-ink-muted">
-                <PersonFace
-                  name={boardPersonOwnName(people, note.guestId)}
-                  color={authorColor}
-                  imageUrl={authorPicture}
-                  className="size-4 text-3xs"
-                />
-                <span className="truncate">{author}</span>
-              </p>
-            )}
+        {sheet && !task ? (
+          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+            <span className="flex min-w-0 items-center gap-1.5">
+              {agentFace ?? (
+                <p className="flex min-w-0 items-center gap-1.5 text-2xs leading-4 font-medium text-paint-ink-muted">
+                  <PersonFace
+                    name={boardPersonOwnName(people, note.guestId)}
+                    color={authorColor}
+                    imageUrl={authorPicture}
+                    className="size-4 text-3xs"
+                  />
+                  <span className="truncate">{author}</span>
+                </p>
+              )}
+            </span>
             {agentStatus}
           </div>
         ) : null}
@@ -11202,7 +11311,7 @@ function BoardNote({
             onUse={embed?.onUse}
             framed={note.framed === true}
             onFrame={onFramePage === undefined ? undefined : (framed) => onFramePage(note, framed)}
-            addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} named />}
+            addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} />}
             actions={bringIn}
           />
         )}
@@ -11234,9 +11343,15 @@ function BoardNote({
         className={
           slideCard !== undefined
             ? "pointer-events-auto absolute start-3 -bottom-2.5 z-10"
-            : titled
-              ? "border-t border-board-hairline px-3 py-2"
-              : "px-4 pb-3"
+            : task
+              ? "ps-8.5 pe-2.5 pb-2.5"
+              : sheet
+                ? "px-3 pb-2.5"
+                : image !== null
+                  ? "px-2.5 pb-2"
+                  : titled
+                    ? "border-t border-board-hairline px-3 py-2"
+                    : "px-4 pb-3"
         }
       />
       {slideCard?.last === true && slideCard.onAddAfter !== undefined ? (
