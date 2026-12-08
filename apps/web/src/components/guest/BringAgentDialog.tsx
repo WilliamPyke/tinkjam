@@ -8,7 +8,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { TINKJAM_AGENT_PROMPT } from "~/branding";
 import { openCommandPalette } from "~/commandPaletteBus";
@@ -21,11 +21,10 @@ import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useProjectClone } from "~/state/projectClones";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { SYNC_INSTALLS, detectSyncOs, type SyncOs } from "~/syncDownloads";
+import { detectSyncOs, type SyncOs } from "~/syncDownloads";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { SyncInstallAction } from "../connect/GetSync";
-import { syncStepCopy } from "../connect/syncSteps";
+import { SetupStep, SyncSetup } from "../connect/GetSync";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -533,11 +532,10 @@ export function ConnectComputerRoutes({
 }) {
   const [os, setOs] = useState<SyncOs | null>(detectSyncOs);
   const signIn = withAccount && !signedIn;
-  const steps = os === null ? [] : syncStepCopy(os, SYNC_INSTALLS[os]);
   return (
     <div className="flex flex-col gap-3" data-bring-agent-steps>
-      <section className="flex flex-col gap-3 rounded-tile border border-border bg-panel p-4">
-        <h3 className="text-ui-sm font-medium">Install Tinkjam Sync</h3>
+      <section className="flex flex-col gap-4 rounded-lg bg-sunken p-4 ring-1 ring-inset ring-rule">
+        <h3 className="text-xs font-medium text-body">Install Tinkjam Sync</h3>
         {os === null ? (
           <div className="flex flex-col gap-3 text-ui-sm" data-sync-other-device>
             <p>
@@ -548,21 +546,13 @@ export function ConnectComputerRoutes({
           </div>
         ) : (
           <>
-            <SyncInstallAction os={os} onChoose={setOs} size="default" />
-            <ol className="flex flex-col gap-2.5 text-ui-sm">
-              {steps.map((step, index) => (
-                <Step number={index + 1} key={step.text}>
-                  {step.text}
-                  {step.note === undefined ? null : <StepNote>{step.note}</StepNote>}
-                  {index === 0 ? <CommandLine os={os} /> : null}
-                </Step>
-              ))}
+            <SyncSetup os={os} onChoose={setOs}>
               {signIn ? (
-                <Step number={steps.length + 1}>
+                <SetupStep number={3}>
                   <SignInHere />
-                </Step>
+                </SetupStep>
               ) : null}
-            </ol>
+            </SyncSetup>
             <AgentRoute />
           </>
         )}
@@ -583,24 +573,6 @@ export function ConnectComputerRoutes({
     </div>
   );
 }
-
-/** An OS's install command, whole and selectable; the button above copies it. */
-function CommandLine({ os }: { readonly os: SyncOs }) {
-  const install = SYNC_INSTALLS[os];
-  if (install.method !== "command") return null;
-  return (
-    <code
-      className="mt-1.5 block rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-ui-sm wrap-anywhere select-all"
-      data-sync-command
-    >
-      {install.command}
-    </code>
-  );
-}
-
-const StepNote = ({ children }: { readonly children: ReactNode }) => (
-  <span className="mt-1 block text-xs text-muted-foreground">{children}</span>
-);
 
 /** Two labels in one cell, so the button is as wide copied as not. */
 function CopyLabel({ copied, children }: { readonly copied: boolean; readonly children: string }) {
@@ -731,19 +703,5 @@ function SignInHere() {
         Sign in
       </Button>
     </span>
-  );
-}
-
-function Step({ number, children }: { readonly number: number; readonly children: ReactNode }) {
-  return (
-    <li className="flex gap-2.5">
-      <span
-        aria-hidden
-        className="grid size-5 shrink-0 place-items-center rounded-sm bg-muted font-mono text-2xs font-medium"
-      >
-        {number}
-      </span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </li>
   );
 }

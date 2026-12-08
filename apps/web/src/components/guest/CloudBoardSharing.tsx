@@ -10,9 +10,9 @@ import {
   ChevronDownIcon,
   CopyIcon,
   EyeIcon,
-  GlobeIcon,
   LinkIcon,
   LogOutIcon,
+  PencilIcon,
   RefreshCwIcon,
   Trash2Icon,
   UsersIcon,
@@ -378,7 +378,7 @@ export function CloudBoardSharing({
         onChange={changeSharing}
       />
       {linkSharing === "off" ? null : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col divide-y divide-rule rounded-lg bg-sunken ring-1 ring-inset ring-rule">
           {linkSharing === "edit" && links.edit !== undefined ? (
             <BoardLinkRow
               kind="edit"
@@ -397,8 +397,22 @@ export function CloudBoardSharing({
           />
         </div>
       )}
+      <div className="flex flex-col gap-3">
+        <p className="text-xs font-medium text-body" data-cloud-board-people-count>
+          {boardPeopleSummary({ joined: guests.length, here: here.length, viewing })}
+        </p>
+        <BoardPeople
+          guests={guests}
+          viewer={viewer}
+          maker={maker}
+          online={online}
+          viewers={viewers}
+          sharing={linkSharing}
+          manage={controls.changePeople && !busy ? { remove, setRole } : undefined}
+        />
+      </div>
       {controls.allowCopies ? (
-        <label className="flex items-center justify-between gap-3">
+        <label className="flex items-center justify-between gap-3 border-t border-rule pt-4">
           <span className="flex min-w-0 flex-col">
             <span className="text-ui-sm font-medium">Allow copies</span>
             <span className="text-xs text-muted-foreground">
@@ -418,20 +432,6 @@ export function CloudBoardSharing({
           />
         </label>
       ) : null}
-      <div className="flex flex-col gap-3 border-t pt-4">
-        <p className="text-ui-sm font-medium" data-cloud-board-people-count>
-          {boardPeopleSummary({ joined: guests.length, here: here.length, viewing })}
-        </p>
-        <BoardPeople
-          guests={guests}
-          viewer={viewer}
-          maker={maker}
-          online={online}
-          viewers={viewers}
-          sharing={linkSharing}
-          manage={controls.changePeople && !busy ? { remove, setRole } : undefined}
-        />
-      </div>
     </div>
   );
   const shareTitle = (
@@ -579,37 +579,30 @@ function LinkSharingSetting({
   const words = SHARING_WORDS[sharing];
   return (
     <section className="flex flex-col gap-2" data-cloud-board-sharing={sharing}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-ui-sm font-medium">Link sharing</h3>
-        {manage ? null : (
-          <span className="shrink-0 text-ui-sm text-muted-foreground">{words.short}</span>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-medium text-body">Anyone with a link</h3>
+        {manage ? (
+          <ToggleGroup
+            aria-label="Link sharing"
+            disabled={busy}
+            value={[sharing]}
+            onValueChange={(value) => {
+              const next = SHARINGS.find((candidate) => candidate === value[0]);
+              if (next !== undefined && next !== sharing) onChange(next);
+            }}
+            data-cloud-board-sharing-menu
+          >
+            {SHARINGS.map((option) => (
+              <Toggle key={option} value={option} aria-label={SHARING_WORDS[option].title}>
+                {SHARING_WORDS[option].short}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        ) : (
+          <span className="shrink-0 text-ui-sm text-quiet">{words.short}</span>
         )}
       </div>
-      {manage ? (
-        <ToggleGroup
-          aria-label="Link sharing"
-          className="w-full"
-          disabled={busy}
-          value={[sharing]}
-          onValueChange={(value) => {
-            const next = SHARINGS.find((candidate) => candidate === value[0]);
-            if (next !== undefined && next !== sharing) onChange(next);
-          }}
-          data-cloud-board-sharing-menu
-        >
-          {SHARINGS.map((option) => (
-            <Toggle
-              key={option}
-              value={option}
-              className="flex-1"
-              aria-label={SHARING_WORDS[option].title}
-            >
-              {SHARING_WORDS[option].short}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      ) : null}
-      <p className="text-ui-sm text-pretty text-muted-foreground">
+      <p className="text-xs text-pretty text-quiet">
         <span className="text-foreground">{words.done}.</span> {words.hint}
       </p>
     </section>
@@ -645,9 +638,31 @@ function BoardLinkRow({
       }),
   });
   return (
-    <section className="flex flex-col gap-2" data-cloud-board-link={kind}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-ui-sm font-medium">{words.title}</h3>
+    <section className="flex flex-col gap-1.5 px-3 py-2.5" data-cloud-board-link={kind}>
+      <div className="flex min-w-0 items-center gap-2.5">
+        {kind === "edit" ? (
+          <PencilIcon aria-hidden className="size-3.5 shrink-0 text-quiet" />
+        ) : (
+          <EyeIcon aria-hidden className="size-3.5 shrink-0 text-quiet" />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 className="text-ui-sm font-medium">{words.title}</h3>
+          {link === null ? (
+            <p className="font-mono text-2xs text-faint">No {words.title.toLowerCase()} yet</p>
+          ) : (
+            <input
+              readOnly
+              value={link}
+              aria-label={words.title}
+              className="h-4.5 min-w-0 truncate rounded-xs bg-transparent font-mono text-2xs text-faint outline-none focus-visible:text-foreground"
+              // Selected for a keyboard to copy; a finger would get the phone's selection handles.
+              onFocus={(event) => {
+                if (!window.matchMedia("(pointer: coarse)").matches) event.currentTarget.select();
+              }}
+              data-cloud-board-invite-link={kind === "edit" ? "" : undefined}
+            />
+          )}
+        </div>
         {manage && link !== null ? (
           <Button
             size="xs"
@@ -661,13 +676,10 @@ function BoardLinkRow({
             New link
           </Button>
         ) : null}
-      </div>
-      {link === null ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-ui-sm text-muted-foreground">No {words.title.toLowerCase()} yet.</p>
-          {manage ? (
+        {link === null ? (
+          manage ? (
             <Button
-              size="sm"
+              size="xs"
               variant="outline"
               disabled={busy}
               onClick={onNew}
@@ -675,35 +687,19 @@ function BoardLinkRow({
             >
               Make link
             </Button>
-          ) : null}
-        </div>
-      ) : (
-        <>
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border bg-background py-1.5 ps-3.5 pe-1.5 focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset">
-            <GlobeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              readOnly
-              value={link}
-              aria-label={words.title}
-              className="h-8 min-w-0 flex-1 truncate bg-transparent text-ui-sm text-foreground outline-none"
-              // Selected for a keyboard to copy; a finger would get the phone's selection handles.
-              onFocus={(event) => {
-                if (!window.matchMedia("(pointer: coarse)").matches) event.currentTarget.select();
-              }}
-              data-cloud-board-invite-link={kind === "edit" ? "" : undefined}
-            />
-            <Button
-              size="sm"
-              variant={kind === "edit" ? "default" : "outline"}
-              onClick={() => copyToClipboard(link)}
-            >
-              {isCopied ? <CheckIcon /> : <CopyIcon />}
-              {isCopied ? "Copied" : "Copy link"}
-            </Button>
-          </div>
-          <p className="text-xs text-pretty text-muted-foreground">{words.hint}</p>
-        </>
-      )}
+          ) : null
+        ) : (
+          <Button
+            size="xs"
+            variant={kind === "edit" ? "default" : "outline"}
+            onClick={() => copyToClipboard(link)}
+          >
+            {isCopied ? <CheckIcon /> : <CopyIcon />}
+            {isCopied ? "Copied" : "Copy link"}
+          </Button>
+        )}
+      </div>
+      {link === null ? null : <p className="ps-6 text-xs text-pretty text-quiet">{words.hint}</p>}
     </section>
   );
 }
@@ -827,7 +823,7 @@ function BoardPeople({
   );
   const sameName = sharedNameIds(guests);
   return (
-    <ul className="flex flex-col gap-3" data-cloud-board-people-list>
+    <ul className="flex flex-col gap-2" data-cloud-board-people-list>
       {people.map((guest) => {
         const isHere = online.includes(guest.id);
         const role: CloudBoardRole = viewers.includes(guest.id) ? "view" : "edit";
@@ -835,20 +831,12 @@ function BoardPeople({
         const note = linkAccessNote(role, sharing);
         return (
           <li key={guest.id} className="flex min-w-0 items-center gap-3 text-ui-sm">
-            <span className="relative shrink-0">
-              <PersonFace
-                name={guest.name}
-                color={boardCursorColor(guests, guest.id)}
-                imageUrl={guest.imageUrl}
-                className={cn("size-8 text-ui-sm", !isHere && "opacity-50")}
-              />
-              {isHere ? (
-                <span
-                  aria-hidden
-                  className="absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-popover bg-success"
-                />
-              ) : null}
-            </span>
+            <PersonFace
+              name={guest.name}
+              color={boardCursorColor(guests, guest.id)}
+              imageUrl={guest.imageUrl}
+              className={cn("size-6 shrink-0 text-2xs", !isHere && "opacity-50")}
+            />
             <span className="min-w-0 flex-1">
               <span className="block truncate">
                 <span className="font-medium">{guest.name}</span>
@@ -862,7 +850,9 @@ function BoardPeople({
                     · joined {joinedOn(guest.joinedAt)}
                   </span>
                 ) : null}
-                {!isHere ? <span className="text-muted-foreground"> · away</span> : null}
+                <span className="ps-2 font-mono text-2xs text-faint">
+                  {isHere ? "Here now" : "Away"}
+                </span>
               </span>
               {note === null ? null : (
                 <span className="block text-xs text-muted-foreground" data-cloud-board-link-access>

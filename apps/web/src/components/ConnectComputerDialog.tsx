@@ -12,20 +12,13 @@ import { environmentCatalog } from "~/connection/catalog";
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
-import {
-  SYNC_INSTALLS,
-  SYNC_OS_NAMES,
-  SYNC_OSES,
-  type SyncOs,
-  detectSyncOs,
-} from "~/syncDownloads";
+import { detectSyncOs } from "~/syncDownloads";
 
 import { artAgentFor, type ArtAgent } from "./brand/agentArt";
 import { ArtCard, ArtConnector, BrandArtPanel, LaptopGlyph } from "./brand/BrandArtPanel";
 import { Copyright, SplitHeading, SplitScreen, splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
-import { SyncInstallAction, SyncSteps, WaitingForSync } from "./connect/GetSync";
-import { syncStepCopy } from "./connect/syncSteps";
+import { SyncInstallAction, SyncSetup, SyncSteps, WaitingForSync } from "./connect/GetSync";
 import {
   type AgentState,
   type BringAgentComputer,
@@ -50,7 +43,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "./ui/dialog";
-import { Toggle, ToggleGroup } from "./ui/toggle-group";
 
 const DISCOVERY_REFRESH_MS = 4_000;
 
@@ -104,21 +96,6 @@ function ConnectComputerDialogBody() {
   return <GetSyncDialog list={list} onSkip={closeConnectComputer} />;
 }
 
-/** The numbered circle of a step: the one to do now is ringed in the accent. */
-function StepNumber({ index, now }: { readonly index: number; readonly now: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-5.5 shrink-0 place-items-center rounded-full font-mono text-2xs ring-1 ring-inset",
-        now ? "text-foreground ring-primary" : "text-faint ring-board-ring-strong",
-      )}
-    >
-      {index + 1}
-    </span>
-  );
-}
-
 /** Getting Tinkjam Sync, in the dialog: the computer's kind, the two steps, and what it waits for. */
 function GetSyncDialog({
   list,
@@ -131,7 +108,6 @@ function GetSyncDialog({
   const removeComputer = useRemoveComputer();
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const { computers, withAccount, signedIn } = list;
-  const steps = os === null ? [] : syncStepCopy(os, SYNC_INSTALLS[os]);
   return (
     <>
       <DialogHeader>
@@ -151,47 +127,7 @@ function GetSyncDialog({
           </div>
         ) : (
           <>
-            <div className="flex">
-              <ToggleGroup
-                aria-label="Your computer"
-                value={[os]}
-                onValueChange={(value) => {
-                  const next = SYNC_OSES.find((candidate) => candidate === value[0]);
-                  if (next !== undefined) setOs(next);
-                }}
-              >
-                {SYNC_DIALOG_OSES.map((option) => (
-                  <Toggle key={option} value={option} data-sync-os={option}>
-                    {SYNC_OS_NAMES[option]}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            </div>
-            <ol className="flex flex-col gap-4">
-              {steps.map((step, index) => (
-                <li key={step.text} className="flex gap-3">
-                  <StepNumber index={index} now={index === 0} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1 pt-px">
-                    <p
-                      className={cn(
-                        "text-ui-sm font-medium",
-                        index === 0 ? "text-foreground" : "text-quiet",
-                      )}
-                    >
-                      {step.text}
-                    </p>
-                    {step.note === undefined ? null : (
-                      <p className="text-xs text-pretty text-quiet">{step.note}</p>
-                    )}
-                    {index === 0 ? (
-                      <div className="mt-2">
-                        <SyncInstallAction os={os} size="default" />
-                      </div>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <SyncSetup os={os} onChoose={setOs} />
             {!withAccount ? (
               <div>
                 <Button
@@ -256,9 +192,6 @@ function GetSyncDialog({
     </>
   );
 }
-
-// Windows first, as most people who see this are on it; the order a row of three reads best in.
-const SYNC_DIALOG_OSES: ReadonlyArray<SyncOs> = ["windows", "mac", "linux"];
 
 /** Opens this browser's connection to each of the person's computers that comes online. */
 function useAddComputersComingOnline(computers: ReadonlyArray<BringAgentComputer>) {

@@ -1,4 +1,5 @@
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
@@ -7,6 +8,7 @@ import { SYNC_INSTALLS, SYNC_OS_NAMES, SYNC_OSES, type SyncOs } from "~/syncDown
 import { splitLinkClassName } from "../brand/SplitScreen";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { syncStepCopy } from "./syncSteps";
 
 /**
@@ -107,6 +109,95 @@ export function SyncInstallAction({
         </button>
       ))}
     </div>
+  );
+}
+
+// Windows first, as most people who see this are on it; the order a row of three reads best in.
+const SETUP_OSES: ReadonlyArray<SyncOs> = ["windows", "mac", "linux"];
+
+/**
+ * Getting Tinkjam Sync inside a dialog: the computer's kind as one control, then the steps
+ * numbered, with the download or the command to copy under the first. `children` are steps the
+ * caller adds after them.
+ */
+export function SyncSetup({
+  os,
+  onChoose,
+  children,
+}: {
+  readonly os: SyncOs;
+  readonly onChoose: (os: SyncOs) => void;
+  readonly children?: ReactNode;
+}) {
+  const steps = syncStepCopy(os, SYNC_INSTALLS[os]);
+  return (
+    <div className="flex flex-col gap-4" data-sync-setup>
+      <div className="flex">
+        <ToggleGroup
+          aria-label="Your computer"
+          value={[os]}
+          onValueChange={(value) => {
+            const next = SYNC_OSES.find((candidate) => candidate === value[0]);
+            if (next !== undefined) onChoose(next);
+          }}
+        >
+          {SETUP_OSES.map((option) => (
+            <Toggle key={option} value={option} data-sync-os={option}>
+              {SYNC_OS_NAMES[option]}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
+      <ol className="flex flex-col gap-4">
+        {steps.map((step, index) => (
+          <SetupStep key={step.text} number={index + 1} now={index === 0}>
+            <p
+              className={cn(
+                "text-ui-sm font-medium",
+                index === 0 ? "text-foreground" : "text-quiet",
+              )}
+            >
+              {step.text}
+            </p>
+            {step.note === undefined ? null : (
+              <p className="text-xs text-pretty text-quiet">{step.note}</p>
+            )}
+            {index === 0 ? (
+              <div className="mt-2">
+                <SyncInstallAction os={os} size="default" />
+              </div>
+            ) : null}
+          </SetupStep>
+        ))}
+        {children}
+      </ol>
+    </div>
+  );
+}
+
+/** One numbered step of a setup: the one to do now is ringed in the accent. */
+export function SetupStep({
+  number,
+  now = false,
+  children,
+}: {
+  readonly number: number;
+  readonly now?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <li className="flex gap-3">
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-5.5 shrink-0 place-items-center rounded-full font-mono text-2xs ring-1 ring-inset",
+          now ? "text-foreground ring-primary" : "text-faint ring-board-ring-strong",
+        )}
+      >
+        {number}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-px text-ui-sm">{children}</div>
+    </li>
   );
 }
 
