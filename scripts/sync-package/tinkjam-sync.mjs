@@ -92,6 +92,7 @@ const serverEnv = {
   // Its own home, apart from any other copy of this server on the computer.
   T3CODE_HOME: baseDir,
   T3CODE_HOSTED_APP_URL: hostedAppUrl,
+  TINKJAM_SYNC_VERSION: SYNC_VERSION,
   TINKJAM_SYNC_URL: SYNC_URL,
 };
 const exitCodeOf = (code, signal) =>
@@ -264,7 +265,7 @@ if (parsed.action === "install") {
   const startedAt = Date.now();
   let location;
   try {
-    location = service.start({ hostedAppUrl, syncUrl: SYNC_URL });
+    location = service.start({ hostedAppUrl, syncUrl: SYNC_URL, syncVersion: SYNC_VERSION });
   } catch (error) {
     console.error(`Tinkjam Sync could not start in the background: ${error.message}`);
     process.exit(1);

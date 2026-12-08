@@ -455,7 +455,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           Effect.map((config): ShellOriginIdentity => {
             const omitIdleSubagents = config.shellThreadFamilies === true;
             return {
-              serverVersion: config.environment.serverVersion,
+              // A packaged release can change what rows carry without changing the version.
+              serverVersion: config.environment.serverBuild ?? config.environment.serverVersion,
               // Migrations rewrite projections without events, so a migrated server reloads.
               databaseMigration: config.environment.databaseMigration ?? null,
               omitIdleSubagents,
