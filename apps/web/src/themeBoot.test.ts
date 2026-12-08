@@ -22,9 +22,13 @@ const THEME_STORAGE_KEY = "t3code:theme";
 const DEFAULT_DARK_CHROME = getDefaultThemeColors("dark").chrome;
 
 const bootScript = (() => {
-  const match = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
-  if (!match?.[1]) throw new Error("Could not find the inline boot script in index.html");
-  return match[1];
+  // index.html has other inline scripts; the theme boot is the one holding the splash colours.
+  const script = Array.from(
+    indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
+    (match) => match[1],
+  ).find((body) => body?.includes("SPLASH_COLORS"));
+  if (!script) throw new Error("Could not find the inline boot script in index.html");
+  return script;
 })();
 
 type BootResult = {
