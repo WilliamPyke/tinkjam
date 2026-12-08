@@ -227,6 +227,10 @@
       "types": "./src/roomUpdates.ts",
       "import": "./src/roomUpdates.ts"
     },
+    "./scribeNote": {
+      "types": "./src/scribeNote.ts",
+      "import": "./src/scribeNote.ts"
+    },
     "./roomBoardAgent": {
       "types": "./src/roomBoardAgent.ts",
       "import": "./src/roomBoardAgent.ts"

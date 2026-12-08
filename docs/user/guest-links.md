@@ -811,6 +811,26 @@ are saved, as a new section named after the file, and Undo takes the whole deck 
 - When a deck has more slides than the board has room for, the first ones come in and Tinkjam
   says how many did not. A file with a password can't be read: save a copy without it first.
 
+### Bring in a Scribe meeting note
+
+Scribe writes an enhanced note for a call: the `enhanced.md` file in the call's folder. Drop that
+file on a board, or paste its text, and it becomes one section named after the meeting and its
+date, where your pointer is. Each decision is a note. Each action item is a task, ticked if it
+was ticked in Scribe. The shout-outs are one note. Undo takes all of it back in one step.
+
+A task is given to the person on the board whose full name or first name matches the action
+item's owner. When nobody matches, or more than one person does, the task is given to no one and
+the owner's name stays at the start of its text.
+
+Only decisions, action items and shout-outs come onto the board. The rest of the note and the
+transcript stay in Scribe on your computer, and dropping a transcript does nothing. No agent is
+started and nothing is sent to an agent.
+
+A board holds 100 cards. When a meeting does not fit, decisions and action items go down first
+and the board says how many were left out. A line longer than a note holds is cut and ends in
+"…". On a board kept on someone's computer, lines are cut at 280 characters and the section is
+kept small enough for an older Tinkjam there, so a very long meeting may not fit whole.
+
 ### Bring documents in with your agent
 
 Many sources (Linear, GitHub, Notion, Jira, Superhuman, private Google Docs) do not show inside a
