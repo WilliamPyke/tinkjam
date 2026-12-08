@@ -1,4 +1,5 @@
 import type {
+  OwnSuggestionItem,
   BranchNamingOptions,
   ChatAttachment,
   ModelSelection,
@@ -107,7 +108,35 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface SuggestionsGenerationInput {
+  /** An empty directory: the run reads nothing but its prompt. */
+  cwd: string;
+  /** One person's own writing, and nothing else. */
+  items: ReadonlyArray<OwnSuggestionItem>;
+  /** Suggestions that person already added or dismissed. */
+  handled: ReadonlyArray<string>;
+  modelSelection: ModelSelection;
+}
+
+/** As the model wrote it. `ownSuggestionsOfReply` decides what of it may be shown. */
+export interface SuggestionsGenerationResult {
+  suggestions: ReadonlyArray<{
+    readonly kind: string;
+    readonly text: string;
+    readonly why: string;
+    readonly about: ReadonlyArray<string>;
+  }>;
+}
+
 export interface ProviderTextGeneration {
+  /**
+   * Suggests what one person could do next from their own writing. It must change nothing, so
+   * only a driver whose run starts with every tool off has it; on any other it is absent.
+   */
+  readonly generateSuggestions?: (
+    input: SuggestionsGenerationInput,
+  ) => Effect.Effect<SuggestionsGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

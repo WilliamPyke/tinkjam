@@ -18,6 +18,7 @@ import {
   ROOM_BOARD_ROOM_BOX,
   ROOM_BOARD_THREAD_CARD,
   ROOM_BOX_REPLY_MAX_LENGTH,
+  type OwnSuggestion,
   type RoomAgentActivity,
   type RoomBoardAgentTurn,
   type RoomBoardAssignee,
@@ -614,6 +615,9 @@ import {
   markdownFileOf,
 } from "./boardScribe.logic";
 import { AgentListedInCode, RegisterAgentPlaces } from "./AgentWaiting";
+import { BoardSuggestionsTray, SuggestAsIWork } from "./BoardSuggestions";
+import { suggestionCard } from "./boardSuggestions.logic";
+import type { BoardSuggestions } from "./useOwnSuggestions";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
 import { SlideCommentCount } from "./slides/SlideComments";
@@ -1364,6 +1368,7 @@ export function RoomBoard({
   onPromptBox,
   onAddThread,
   renderBoxModel,
+  suggestions,
   onOpenConversation,
   conversationBoxIds,
   guestBoxPlaceholder = "Ask the owner's agent",
@@ -1498,6 +1503,8 @@ export function RoomBoard({
   readonly onAddThread?: ((at: BoardPoint) => void) | undefined;
   /** Which model the viewer's own box runs, and the way to change it. */
   readonly renderBoxModel?: ((boxId: string) => ReactNode) | undefined;
+  /** This person's own suggestions, where they have an agent of their own to make them. */
+  readonly suggestions?: BoardSuggestions | undefined;
   /** Opens a box's conversation: beside the board for the owner, their own thread for a guest. */
   readonly onOpenConversation?: ((boxId: string) => void) | undefined;
   /** The boxes whose conversation the viewer can open. Absent: every box's, as for the owner. */
@@ -5360,6 +5367,31 @@ export function RoomBoard({
     lastCard.current = ref;
     setAsking(newBoardAsking(refs));
   };
+  // A suggestion becomes this person's own card beside the note it is about, as one undo step.
+  // With `run` their prompt opens on that card: nothing is sent until they press Send.
+  const addSuggestion = (suggestion: OwnSuggestion, run: boolean) => {
+    if (!canEdit || full) return;
+    const card = suggestionCard(suggestion);
+    const size = boardNewNoteSize(card.kind);
+    const about = suggestion.about
+      .map((id) => drawnItem(noteRef(id.split("/")[0] ?? id)))
+      .find((item) => item !== null);
+    const beside = about == null ? null : drawnRect(about);
+    const id = newNote(
+      card,
+      beside === null
+        ? freeSpot(card.kind, size)
+        : placeBoardItem(
+            size,
+            { x: beside.x + beside.width + 24 + size.w / 2, y: beside.y + size.h / 2 },
+            takenRects(),
+          ),
+    );
+    if (!run) return;
+    const ref = noteRef(id);
+    setSelection(new Set([ref]));
+    setAsking(newBoardAsking([ref]));
+  };
   // It closes at once; a failure opens it again on the same cards, with what was typed.
   const sendAsk = (ask: BoardAsking, target: string, text: string) => {
     setAsking(null);
@@ -8033,8 +8065,19 @@ export function RoomBoard({
               </div>
             ) : null}
             <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
+              {cards !== undefined || room === null || suggestions === undefined ? null : (
+                <BoardSuggestionsTray
+                  suggestions={suggestions}
+                  canAdd={canEdit && !full}
+                  canRun={askTargets.length > 0}
+                  onAdd={addSuggestion}
+                />
+              )}
               {cards !== undefined || room === null ? null : (
                 <BoardAgents
+                  suggest={
+                    suggestions === undefined ? null : <SuggestAsIWork suggestions={suggestions} />
+                  }
                   entries={agentEntries}
                   viewer={viewer}
                   open={agentsOpen}

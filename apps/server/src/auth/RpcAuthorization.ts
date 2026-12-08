@@ -63,6 +63,8 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
   [WS_METHODS.guestShareSubscribePresence]: AuthOrchestrationReadScope,
+  // While it is open, the thread's agent may be asked for suggestions.
+  [WS_METHODS.ownSuggestionsWatch]: AuthOrchestrationOperateScope,
   [WS_METHODS.guestShareSubscribeRoomAgents]: AuthOrchestrationReadScope,
   [WS_METHODS.guestShareSubscribeRoomCursors]: AuthOrchestrationReadScope,
   // A file's diff of a thread, as getFullThreadDiff reads one.

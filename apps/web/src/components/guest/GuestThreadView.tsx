@@ -105,6 +105,7 @@ import { GoToTinkjam, GuestNotice } from "./GuestNotice";
 import { BoardAgentAccess } from "../room/BoardAgentAccess";
 import { composerDraftPick } from "../room/BoardModelPicker";
 import { boardAgentEndOf } from "../room/boardAgents.logic";
+import { useOwnSuggestions } from "../room/useOwnSuggestions";
 import {
   type BoardLocalModelPick,
   boardBoxModelPick,
@@ -690,6 +691,31 @@ function GuestThreadSession({
   const [boxPicks, setBoxPicks] = useState<Readonly<Record<string, BoardLocalModelPick>>>({});
   // The guest's own machine's threads, whose records say how their boxes' runs ended.
   const ownShells = useQuietThreadShells();
+  // This person's own writing, read by their own agent on their own computer. Someone who only
+  // looks, or has no computer of theirs on this board, has no agent to read it. Only on a cloud
+  // board: a board kept on someone else's computer could mark that person's words as this one's.
+  const ownAgentThread = ownShells.find(
+    (candidate) =>
+      candidate.environmentId === machine?.environmentId && candidate.id === machine?.threadId,
+  );
+  const ownSuggestions = useOwnSuggestions({
+    shareId: share.shareId,
+    viewer: view?.viewOnly === true || !isCloudShare(share) ? undefined : view?.guestId,
+    board: view?.board,
+    agent:
+      machine == null
+        ? null
+        : {
+            environmentId: machine.environmentId,
+            threadId: machine.threadId,
+            driver: ownProviders
+              .get(machine.environmentId)
+              ?.find(
+                (provider) => provider.instanceId === ownAgentThread?.modelSelection.instanceId,
+              )?.driver,
+            instanceId: ownAgentThread?.modelSelection.instanceId,
+          },
+  });
   const [awaitingRowIds, setAwaitingRowIds] = useState(readAwaitingRowIds);
   const awaiting = nextAwaitingRowIds(awaitingRowIds, view, projection?.visibleTurnItems ?? []);
   if (awaiting !== awaitingRowIds) setAwaitingRowIds(awaiting);
@@ -1306,8 +1332,12 @@ function GuestThreadSession({
               onChange={
                 viewOnly
                   ? undefined
-                  : (change, retry, restored) => postBoardChange(endpoint, change, retry, restored)
+                  : (change, retry, restored) => {
+                      ownSuggestions.ownChange(change);
+                      return postBoardChange(endpoint, change, retry, restored);
+                    }
               }
+              suggestions={ownSuggestions.suggestions}
               onChangeAsPageCloses={
                 viewOnly
                   ? undefined

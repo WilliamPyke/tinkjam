@@ -132,6 +132,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as RoomBoxes from "./guest/RoomBoxes.ts";
 import * as SharedRoomLink from "./guest/SharedRoomLink.ts";
+import * as OwnSuggestions from "./suggestions/OwnSuggestions.ts";
 import * as SharedThreadJoin from "./guest/SharedThreadJoin.ts";
 import {
   bufferShellLiveStream,
@@ -1457,6 +1458,7 @@ export const layerWsRpc = (
       const guestShares = yield* GuestShareService.GuestShareService;
       const sharedThreads = yield* SharedThreadJoin.SharedThreadJoin;
       const sharedRooms = yield* SharedRoomLink.SharedRoomLink;
+      const ownSuggestions = yield* OwnSuggestions.OwnSuggestions;
       const roomBoxes = yield* RoomBoxes.RoomBoxes;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -2439,6 +2441,9 @@ export const layerWsRpc = (
         [WS_METHODS.sharedThreadTakeArtifact]: (input) =>
           sharedRooms.takeArtifact(input.host, input.shareId, input.artifactId),
         [WS_METHODS.sharedThreadPromptBox]: (input) => sharedRooms.promptBox(input),
+        [WS_METHODS.ownSuggestionsWatch]: (input) => ownSuggestions.watch(input.threadId),
+        [WS_METHODS.ownSuggestionsObserve]: (input) =>
+          ownSuggestions.observe({ ...input, source: "board" }),
         [WS_METHODS.sharedThreadLinkBox]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(sharedRooms.linkBox(input)),

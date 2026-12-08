@@ -223,6 +223,10 @@
       "types": "./src/guestRoom.ts",
       "import": "./src/guestRoom.ts"
     },
+    "./ownSuggestions": {
+      "types": "./src/ownSuggestions.ts",
+      "import": "./src/ownSuggestions.ts"
+    },
     "./roomUpdates": {
       "types": "./src/roomUpdates.ts",
       "import": "./src/roomUpdates.ts"
