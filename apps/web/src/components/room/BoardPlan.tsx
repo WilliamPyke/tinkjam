@@ -14,7 +14,6 @@ import {
   ArrowDownWideNarrowIcon,
   ArrowUpIcon,
   BotIcon,
-  CircleCheckIcon,
   EllipsisIcon,
   LinkIcon,
   ListIcon,
@@ -92,7 +91,13 @@ import {
   boardViewModeOf,
   isPlanFiltered,
 } from "./boardPlan.logic";
-import { TaskAssigneeDot, TaskDueChip, TaskPriorityIcon, TaskPriorityMark } from "./BoardTaskMarks";
+import {
+  TaskAssigneeDot,
+  TaskDueChip,
+  TaskPriorityIcon,
+  TaskPriorityMark,
+  TaskStatusGlyph,
+} from "./BoardTaskMarks";
 import { BoardProgressLine } from "./RoomBoardArtifact";
 import { WhyNot } from "./RoomBoardWhy";
 import {
@@ -1213,25 +1218,10 @@ function SortMenu({
 
 const DropLine = () => <div aria-hidden className="mx-1 h-0.5 shrink-0 rounded-full bg-primary" />;
 
-const STATUS_TONE: Readonly<Record<RoomTaskStatus, string>> = {
-  todo: "border-muted-foreground/60",
-  doing: "border-primary border-e-transparent",
-  done: "",
-};
-
-function PlanStatusMark({ status }: { readonly status: RoomTaskStatus }) {
-  return (
-    // Done is a tick, so it reads as done without its colour.
-    status === "done" ? (
-      <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-board-ok" />
-    ) : (
-      <span
-        aria-hidden
-        className={cn("size-3 shrink-0 rounded-full border-2", STATUS_TONE[status])}
-      />
-    )
-  );
-}
+/** The ring a task's card on the board wears: empty, half filled, or a green tick. */
+const PlanStatusMark = ({ status }: { readonly status: RoomTaskStatus }) => (
+  <TaskStatusGlyph state={status} />
+);
 
 function PlanAdd({
   status,

@@ -73,7 +73,9 @@ import {
   PlayIcon,
   PlusIcon,
   PresentationIcon,
+  Redo2Icon,
   SplineIcon,
+  Undo2Icon,
   SquareDashedIcon,
   ThumbsUpIcon,
   Trash2Icon,
@@ -7341,6 +7343,8 @@ export function RoomBoard({
     },
   );
 
+  // As narrow as a phone: the bar keeps five tools and Agent, and More holds the others.
+  const phoneBar = surfaceSize !== null && surfaceSize.width < 448;
   const edgeArea = drawingArea([...boxes.values()]);
   const scaleZoom = boardScaleZoom(view.zoom);
   const scales = boardScaleStyle(scaleZoom);
@@ -7920,19 +7924,22 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  <WhyNot reason={cannotAddLine}>
-                    <BoardTool
-                      label="Line"
-                      shortcut="L"
-                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
-                      variant={lineTool ? "default" : "ghost"}
-                      aria-pressed={lineTool}
-                      disabled={cannotAddLine !== null}
-                      onClick={startLineTool}
-                    >
-                      <SplineIcon />
-                    </BoardTool>
-                  </WhyNot>
+                  {/* A phone's bar keeps Select, Note, Task, Comment and Agent; the rest is in More. */}
+                  <span className="contents @max-md/board:hidden">
+                    <WhyNot reason={cannotAddLine}>
+                      <BoardTool
+                        label="Line"
+                        shortcut="L"
+                        hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
+                        variant={lineTool ? "default" : "ghost"}
+                        aria-pressed={lineTool}
+                        disabled={cannotAddLine !== null}
+                        onClick={startLineTool}
+                      >
+                        <SplineIcon />
+                      </BoardTool>
+                    </WhyNot>
+                  </span>
                   <span className="contents @max-xl/board:hidden">
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
@@ -7946,61 +7953,69 @@ export function RoomBoard({
                       </BoardTool>
                     </WhyNot>
                   </span>
-                  {cards === undefined ? (
-                    <WhyNot reason={cannotAddArtifact}>
-                      <BoardTool
-                        label="Artifact"
-                        hint="Artifact: a page an agent writes, or you write yourself, for everyone to see"
-                        disabled={cannotAddArtifact !== null}
-                        onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
-                      >
-                        <AppWindowIcon />
-                      </BoardTool>
-                    </WhyNot>
-                  ) : null}
-                  {cards === undefined ? (
-                    <Menu>
-                      <WhyNot reason={cannotAddDeck}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            delay={200}
-                            render={
-                              <MenuTrigger
-                                disabled={cannotAddDeck !== null}
-                                render={
-                                  <Button size="icon" variant="ghost-strong" aria-label="Slides" />
-                                }
-                              />
-                            }
-                          >
-                            <PresentationIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
-                          </TooltipTrigger>
-                          <TooltipPopup side="top">
-                            Slides: a deck of slides in a section, to edit together and present
-                          </TooltipPopup>
-                        </Tooltip>
+                  <span className="contents @max-md/board:hidden">
+                    {cards === undefined ? (
+                      <WhyNot reason={cannotAddArtifact}>
+                        <BoardTool
+                          label="Artifact"
+                          hint="Artifact: a page an agent writes, or you write yourself, for everyone to see"
+                          disabled={cannotAddArtifact !== null}
+                          onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                        >
+                          <AppWindowIcon />
+                        </BoardTool>
                       </WhyNot>
-                      {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
-                      <MenuPopup align="start" finalFocus={false}>
-                        {SLIDE_STARTERS.map((starter) => (
-                          <SlideStarterItem
-                            key={starter.id}
-                            starter={starter}
-                            onPick={() => void addSlides(undefined, starter)}
-                          />
-                        ))}
-                        <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
-                          <span className="flex flex-col">
-                            Import a PowerPoint or PDF
-                            <span className="text-xs text-muted-foreground">
-                              Or drop the file on the board
+                    ) : null}
+                  </span>
+                  <span className="contents @max-md/board:hidden">
+                    {cards === undefined ? (
+                      <Menu>
+                        <WhyNot reason={cannotAddDeck}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              delay={200}
+                              render={
+                                <MenuTrigger
+                                  disabled={cannotAddDeck !== null}
+                                  render={
+                                    <Button
+                                      size="icon"
+                                      variant="ghost-strong"
+                                      aria-label="Slides"
+                                    />
+                                  }
+                                />
+                              }
+                            >
+                              <PresentationIcon />
+                              <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              Slides: a deck of slides in a section, to edit together and present
+                            </TooltipPopup>
+                          </Tooltip>
+                        </WhyNot>
+                        {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
+                        <MenuPopup align="start" finalFocus={false}>
+                          {SLIDE_STARTERS.map((starter) => (
+                            <SlideStarterItem
+                              key={starter.id}
+                              starter={starter}
+                              onPick={() => void addSlides(undefined, starter)}
+                            />
+                          ))}
+                          <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
+                            <span className="flex flex-col">
+                              Import a PowerPoint or PDF
+                              <span className="text-xs text-muted-foreground">
+                                Or drop the file on the board
+                              </span>
                             </span>
-                          </span>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  ) : null}
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
+                    ) : null}
+                  </span>
                   {machineToolsShown ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
@@ -8066,6 +8081,32 @@ export function RoomBoard({
                         <EllipsisIcon />
                       </MenuTrigger>
                       <MenuPopup side="top" align="end">
+                        {phoneBar ? (
+                          <>
+                            <MenuItem disabled={cannotAddLine !== null} onClick={startLineTool}>
+                              <SplineIcon />
+                              Line
+                            </MenuItem>
+                            {cards === undefined ? (
+                              <MenuItem
+                                disabled={cannotAddArtifact !== null}
+                                onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                              >
+                                <AppWindowIcon />
+                                Artifact
+                              </MenuItem>
+                            ) : null}
+                            {cards === undefined ? (
+                              <MenuItem
+                                disabled={cannotAddDeck !== null}
+                                onClick={() => void addSlides()}
+                              >
+                                <PresentationIcon />
+                                Slides
+                              </MenuItem>
+                            ) : null}
+                          </>
+                        ) : null}
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAdd !== null}
@@ -8113,6 +8154,28 @@ export function RoomBoard({
                             Agents
                             <BoardAgentsNeedsBadge entries={agentEntries} viewer={viewer} />
                           </MenuItem>
+                        ) : null}
+                        {phoneBar ? (
+                          <>
+                            <MenuItem
+                              disabled={
+                                !canEdit ||
+                                (history.undo.length === 0 &&
+                                  boardAgentTurnToUndo(shown, viewer, undefined) === undefined)
+                              }
+                              onClick={() => thenBoard(() => travelTold("undo"))}
+                            >
+                              <Undo2Icon />
+                              Undo
+                            </MenuItem>
+                            <MenuItem
+                              disabled={!canEdit || history.redo.length === 0}
+                              onClick={() => thenBoard(() => travelTold("redo"))}
+                            >
+                              <Redo2Icon />
+                              Redo
+                            </MenuItem>
+                          </>
                         ) : null}
                       </MenuPopup>
                     </Menu>
@@ -8167,17 +8230,19 @@ export function RoomBoard({
                 </form>
               )}
               <BoardToolDivider />
-              <BoardHistoryButtons
-                side="top"
-                canUndo={
-                  canEdit &&
-                  (history.undo.length > 0 ||
-                    boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
-                }
-                canRedo={canEdit && history.redo.length > 0}
-                onUndo={() => thenBoard(() => travelTold("undo"))}
-                onRedo={() => thenBoard(() => travelTold("redo"))}
-              />
+              <span className="contents @max-md/board:hidden">
+                <BoardHistoryButtons
+                  side="top"
+                  canUndo={
+                    canEdit &&
+                    (history.undo.length > 0 ||
+                      boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
+                  }
+                  canRedo={canEdit && history.redo.length > 0}
+                  onUndo={() => thenBoard(() => travelTold("undo"))}
+                  onRedo={() => thenBoard(() => travelTold("redo"))}
+                />
+              </span>
               {linkDraft !== null || cards !== undefined || !holds.agents ? null : (
                 <>
                   <BoardToolDivider />
@@ -8200,7 +8265,7 @@ export function RoomBoard({
                           }
                         >
                           <BotIcon aria-hidden />
-                          <span className="@max-md/board:hidden">Agent</span>
+                          <span className="@max-sm/board:hidden">Agent</span>
                           <AgentToolKey />
                         </TooltipTrigger>
                         <TooltipPopup side="top">
@@ -8227,7 +8292,7 @@ export function RoomBoard({
                             }
                           >
                             <BotIcon aria-hidden />
-                            <span className="@max-md/board:hidden">Agent</span>
+                            <span className="@max-sm/board:hidden">Agent</span>
                             <ChevronDownIcon aria-hidden className="size-3 opacity-60" />
                           </TooltipTrigger>
                           <TooltipPopup side="top">
@@ -10936,7 +11001,10 @@ function BoardNote({
                 BOARD_CARD_CLASS,
                 "text-paint-ink [--paint-ink-muted:var(--muted-foreground)] [--paint-ink:var(--card-foreground)]",
               )
-            : cn("rounded-lg text-paint-ink shadow-board-note", noteColorClassName(note.color))
+            : cn(
+                "rounded-lg text-paint-ink shadow-board-note hover:outline-4 hover:outline-board-hover",
+                noteColorClassName(note.color),
+              )
           : titled && linked === null
             ? BOARD_WINDOW_CLASS
             : cn(BOARD_CARD_CLASS, "text-card-foreground"),

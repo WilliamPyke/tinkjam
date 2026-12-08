@@ -28,7 +28,7 @@ export const BOARD_WINDOW_CLASS =
 
 /** A card on the canvas: a task, a picture, a link. Smaller and flatter than a window. */
 export const BOARD_CARD_CLASS =
-  "rounded-lg border border-board-hairline bg-card shadow-board-card hover:border-board-ring-strong";
+  "rounded-lg border border-board-hairline bg-card shadow-board-card hover:border-board-ring-strong hover:outline-4 hover:outline-board-hover";
 
 /** A window's title bar: a leading mark, a semibold title, muted meta on the right. */
 export const BOARD_TITLE_BAR_CLASS =

@@ -134,7 +134,7 @@ const RING_NAMES: Readonly<Record<TaskRingState, string>> = {
 };
 
 /** Where a task stands, drawn as a ring: empty, half filled in the accent, or a green tick. */
-function TaskStatusGlyph({
+export function TaskStatusGlyph({
   state,
   className,
 }: {
