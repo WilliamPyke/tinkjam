@@ -1065,7 +1065,7 @@ function GuestThreadSession({
   const conversation = (
     <Suspense
       fallback={
-        <p role="status" className="chat-content-lane px-4 py-4 text-sm text-muted-foreground">
+        <p role="status" className="chat-content-lane px-4 py-4 text-ui-sm text-muted-foreground">
           Opening the conversation…
         </p>
       }

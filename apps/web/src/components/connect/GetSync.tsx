@@ -39,7 +39,7 @@ export function SyncInstallAction({
     <div
       className={cn(
         "flex flex-wrap items-center gap-y-3",
-        size === "pill" ? "gap-x-4.5" : "gap-x-3.5 text-sm",
+        size === "pill" ? "gap-x-4.5" : "gap-x-3.5 text-ui-sm",
       )}
       data-sync-downloads
     >
@@ -114,7 +114,7 @@ export function SyncSteps({ os }: { readonly os: SyncOs }) {
             {index + 1}
           </span>
           <span className="flex min-w-0 flex-col gap-1.5 pt-0.5">
-            <span className="text-sm font-medium">{step.text}</span>
+            <span className="text-ui-sm font-medium">{step.text}</span>
             {step.note === undefined ? null : (
               <span className="text-ui-sm text-muted-foreground">{step.note}</span>
             )}

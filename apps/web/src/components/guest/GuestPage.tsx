@@ -477,12 +477,12 @@ function NameForm({
       <TinkjamWordmark />
       <div className="flex flex-col gap-2">
         <h1
-          className="font-heading text-2xl leading-tight font-semibold tracking-brand wrap-break-word"
+          className="font-heading text-lg leading-tight font-medium tracking-tight wrap-break-word"
           data-guest-invite
         >
           {inviteHeading(invite)}
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-ui-sm text-muted-foreground">
           {cloud ? (
             <>
               {invite.title !== undefined && invite.maker !== undefined
@@ -497,11 +497,11 @@ function NameForm({
             </>
           )}
         </p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-ui-sm text-muted-foreground">
           Tinkjam is a shared whiteboard. No account needed.
         </p>
       </div>
-      <label className="flex flex-col gap-2 text-sm font-semibold" htmlFor="guest-name">
+      <label className="flex flex-col gap-2 text-ui-sm font-medium" htmlFor="guest-name">
         Your name
         <Input
           id="guest-name"
@@ -513,7 +513,7 @@ function NameForm({
         />
       </label>
       {error !== null ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-ui-sm text-destructive">
           {error}
         </p>
       ) : null}
@@ -544,7 +544,7 @@ function SignInInstead() {
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   if (account.status !== "signed-out") return null;
   return (
-    <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-sm text-muted-foreground">
+    <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ui-sm text-muted-foreground">
       <InlineButton
         tone="accent"
         touchTarget="padded"

@@ -61,7 +61,7 @@ export function SplitHeading({
   return (
     <h1
       className={cn(
-        "font-heading text-heading-sm font-semibold tracking-heading text-balance text-foreground",
+        "font-heading text-title font-medium tracking-title text-balance text-foreground",
         className,
       )}
     >

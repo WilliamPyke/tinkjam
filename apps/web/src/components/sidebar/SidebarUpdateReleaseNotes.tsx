@@ -76,7 +76,7 @@ export function SidebarUpdateReleaseNotes({
       <div className="shrink-0 px-1">
         {state.status === "available" ? (
           <div>
-            <div className="whitespace-nowrap text-sm leading-5 font-medium">
+            <div className="whitespace-nowrap text-ui-sm leading-5 font-medium">
               Update ready to download
             </div>
             {state.availableVersion ? (
@@ -88,7 +88,7 @@ export function SidebarUpdateReleaseNotes({
             ) : null}
           </div>
         ) : (
-          <div className="text-sm leading-5 font-medium">{tooltip}</div>
+          <div className="text-ui-sm leading-5 font-medium">{tooltip}</div>
         )}
       </div>
       <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
@@ -113,7 +113,7 @@ export function SidebarUpdateReleaseNotes({
                   </h3>
                 )
               ) : (
-                <h3 className="mb-2 text-foreground text-xs leading-4 font-semibold">
+                <h3 className="mb-2 text-foreground text-xs leading-4 font-medium">
                   {index === 0 ? "What's changed" : `Changes in ${releaseNote.version}`}
                 </h3>
               )}
@@ -140,7 +140,7 @@ export function SidebarUpdateReleaseNotes({
                 </ul>
               ) : null}
               {releaseNote.footer && (
-                <p className="mt-2 text-xs leading-5 font-semibold">{releaseNote.footer}</p>
+                <p className="mt-2 text-xs leading-5 font-medium">{releaseNote.footer}</p>
               )}
               {releaseUrl && (
                 <ReleaseLink releaseUrl={releaseUrl} shell={shell}>

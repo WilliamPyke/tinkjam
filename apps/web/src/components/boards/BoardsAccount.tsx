@@ -124,7 +124,7 @@ function AccountMenu({
         ) : (
           <span
             aria-hidden
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-2xs font-semibold"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-2xs font-medium"
           >
             {initial}
           </span>
@@ -132,7 +132,7 @@ function AccountMenu({
       </MenuTrigger>
       <MenuPopup align={sidebar ? "start" : "end"} side={sidebar ? "top" : "bottom"}>
         <div className="flex max-w-64 flex-col px-2 py-1.5" data-account-identity>
-          <span className="text-sm font-medium wrap-anywhere">{name ?? "No name yet"}</span>
+          <span className="text-ui-sm font-medium wrap-anywhere">{name ?? "No name yet"}</span>
           {email === null ? null : (
             <span className="text-xs text-muted-foreground wrap-anywhere">{email}</span>
           )}

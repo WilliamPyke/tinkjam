@@ -173,7 +173,7 @@ function RenameJoinedBoardDialog({
             <DialogDescription>Everyone on the board sees the new name.</DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <label className="flex flex-col gap-1.5 text-ui-sm font-medium">
               Name
               <Input
                 autoFocus

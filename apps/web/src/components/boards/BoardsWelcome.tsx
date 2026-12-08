@@ -63,7 +63,7 @@ export function BoardsWelcome() {
         <StartBoardForm
           className="flex w-full flex-col gap-5 rounded-dialog border border-rule bg-raised p-6 text-card-foreground shadow-modal sm:p-8"
           heading={
-            <h1 className="font-heading text-xl font-semibold tracking-tight text-balance text-foreground">
+            <h1 className="font-heading text-base font-medium tracking-tight text-balance text-foreground">
               Your team and your agents, on one board
             </h1>
           }
@@ -238,7 +238,7 @@ export function StartBoardForm({
           <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
             Your name
             <span
-              className="flex h-10 items-center truncate text-sm font-normal sm:h-9"
+              className="flex h-10 items-center truncate text-ui-sm font-normal sm:h-9"
               data-welcome-account-name
             >
               {accountName}

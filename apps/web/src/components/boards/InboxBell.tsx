@@ -209,11 +209,11 @@ function SignedInBell({
                   className="flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-start hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
                   onClick={() => void openItem(item)}
                 >
-                  <span className="flex items-center gap-1.5 text-sm">
+                  <span className="flex items-center gap-1.5 text-ui-sm">
                     <span
                       className={cn(
                         "min-w-0 truncate",
-                        item.read === true ? "text-body" : "font-semibold text-foreground",
+                        item.read === true ? "text-body" : "font-medium text-foreground",
                       )}
                     >
                       {inboxItemHeadline(item)}

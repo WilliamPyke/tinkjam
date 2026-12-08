@@ -69,7 +69,7 @@ export function WorkspaceMark({
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center rounded-md font-semibold text-foreground ring-1 ring-foreground/10",
+        "grid shrink-0 place-items-center rounded-md font-medium text-foreground ring-1 ring-foreground/10",
         size === "sm" ? "size-5 text-2xs" : "size-9 text-base",
         paintSwatchClassName(color),
       )}
@@ -213,7 +213,7 @@ function NewWorkspaceDialog({ onClose }: { readonly onClose: () => void }) {
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <label className="flex flex-col gap-1.5 text-ui-sm font-medium">
               Name
               <Input
                 autoFocus
@@ -224,7 +224,7 @@ function NewWorkspaceDialog({ onClose }: { readonly onClose: () => void }) {
                 data-new-workspace-name
               />
             </label>
-            <div className="flex flex-col gap-1.5 text-sm font-medium">
+            <div className="flex flex-col gap-1.5 text-ui-sm font-medium">
               Colour
               <ColorPicker value={color} onChange={setColor} />
             </div>
@@ -285,7 +285,7 @@ export function WorkspaceInvite({ workspace }: { readonly workspace: CloudWorksp
           <p className="wrap-anywhere text-ui-sm font-medium text-foreground">
             {alone ? `Invite your team to ${workspace.name}` : `No boards in ${workspace.name} yet`}
           </p>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-ui-sm text-muted-foreground">
             {alone
               ? "Everyone you invite sees this workspace's boards and opens them as themselves. Tinkjam does not send emails yet: copy the link and send it."
               : "Press New board to start one, and everyone in the workspace sees it. A board you already made can move here from its menu."}
@@ -427,9 +427,9 @@ function WorkspacePeopleDialog({
         </DialogHeader>
         <DialogPanel>
           <section className="flex flex-col gap-2" aria-label="Invite link">
-            <p className="text-sm font-medium">Invite link</p>
+            <p className="text-ui-sm font-medium">Invite link</p>
             {link === null ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-ui-sm text-muted-foreground">
                 The invite link is off. {owner ? "Switch it on to invite people." : null}
               </p>
             ) : (
@@ -472,7 +472,7 @@ function WorkspacePeopleDialog({
             ) : null}
           </section>
           <section className="flex flex-col gap-1" aria-label="People">
-            <p className="text-sm font-medium">People</p>
+            <p className="text-ui-sm font-medium">People</p>
             <ul className="flex flex-col" data-workspace-members>
               {workspace.members.map((member) => (
                 <MemberRow
@@ -487,7 +487,7 @@ function WorkspacePeopleDialog({
           </section>
           {owner ? (
             <section className="flex flex-col gap-2" aria-label="Name and colour">
-              <p className="text-sm font-medium">Name and colour</p>
+              <p className="text-ui-sm font-medium">Name and colour</p>
               <div className="flex gap-2">
                 <Input
                   maxLength={CLOUD_WORKSPACE_NAME_MAX_LENGTH}
@@ -519,7 +519,7 @@ function WorkspacePeopleDialog({
             </Button>
           ) : null}
           {lastOwner ? (
-            <p className="text-sm text-muted-foreground sm:self-center">
+            <p className="text-ui-sm text-muted-foreground sm:self-center">
               To leave, make someone else an owner first, or delete the workspace.
             </p>
           ) : (
@@ -567,7 +567,7 @@ function MemberRow({
         <span
           aria-hidden
           className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-full text-2xs font-semibold",
+            "grid size-7 shrink-0 place-items-center rounded-full text-2xs font-medium",
             sameName ? paintSwatchClassName(memberColor(member.memberId)) : "bg-muted",
           )}
         >
@@ -576,7 +576,7 @@ function MemberRow({
       ) : (
         <AccountPicture src={member.imageUrl} className="size-7 shrink-0 rounded-full" />
       )}
-      <span className="min-w-0 flex-1 truncate text-sm">
+      <span className="min-w-0 flex-1 truncate text-ui-sm">
         {member.name}
         {member.you === true ? <span className="text-muted-foreground"> (you)</span> : null}
         {sameName ? (

@@ -23,7 +23,7 @@ export function ViewedBoards() {
   if (viewed.length === 0) return null;
   return (
     <section className="flex flex-col gap-2" aria-label="Viewed" data-boards-viewed>
-      <h2 className="text-sm font-medium text-muted-foreground">Viewed</h2>
+      <h2 className="text-ui-sm font-medium text-muted-foreground">Viewed</h2>
       <ul className="flex flex-col gap-1">
         {viewed.map((share) => (
           <li key={share.shareId} className="flex min-w-0 items-center gap-1">

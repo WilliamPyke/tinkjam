@@ -142,7 +142,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   return (
     <SheetPrimitive.Title
-      className={cn("font-semibold text-base leading-snug", className)}
+      className={cn("font-medium text-base leading-snug", className)}
       data-slot="sheet-title"
       {...props}
     />
