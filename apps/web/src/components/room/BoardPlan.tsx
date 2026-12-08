@@ -1692,8 +1692,8 @@ function PlanCardBody({
       )}
       <p
         className={cn(
+          // Clear of the card's actions button even when a priority row sits above it.
           "line-clamp-3 pe-6 text-ui-md leading-snug font-medium [overflow-wrap:anywhere]",
-          task.priority !== undefined && "pe-0",
           done && "text-muted-foreground line-through",
           task.text.trim() === "" && "text-muted-foreground italic",
         )}
