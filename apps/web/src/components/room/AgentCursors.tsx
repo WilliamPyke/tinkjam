@@ -10,9 +10,9 @@ import { artAgentFor } from "../brand/agentArt";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  AGENT_STEPS_MAX,
   type AgentStep,
-  agentStepsQueued,
+  agentStepAfter,
+  agentStepSlots,
   boardAgentCursorName,
   boardAgentDriver,
   boardAgentKey,
@@ -30,8 +30,11 @@ const AGENT_FADE_MS = 300;
 const AGENT_GLIDE_MS = 450;
 /** A new cursor's wait on its box, so it is drawn there before it glides off. */
 const AGENT_ENTER_MS = 60;
-/** Card animations running at once at most, across every agent; past it, changes just show. */
-export const AGENT_EFFECTS_MAX = 5;
+/**
+ * Card animations waiting or running at once at most, across every agent; past it, changes just
+ * show. Enough for the most cards one agent call arranges, each a short one-off.
+ */
+export const AGENT_EFFECTS_MAX = 60;
 /** How long a slide an agent changed shows that in the slide editor. */
 const AGENT_SLIDE_MARK_MS = 6_000;
 
@@ -81,6 +84,8 @@ export interface AgentFill {
 interface Planned {
   readonly step: AgentStep;
   readonly at: number;
+  /** Whether the agent's cursor goes there: in a burst it goes to a few of its changes. */
+  readonly visit: boolean;
   readonly animations: Array<Animation>;
 }
 
@@ -164,6 +169,17 @@ export function createAgentActivityStore(): AgentActivityStore {
   let fills: ReadonlyArray<AgentFill> = [];
   let fillCount = 0;
   let fillTimer: ReturnType<typeof setTimeout> | null = null;
+  // What an effect drew over the board, taken away with it.
+  const drawn = new WeakMap<Animation, Element>();
+
+  /** Takes a change's effect back at once: an animation says it was cancelled a frame later. */
+  const cancel = (planned: Planned) => {
+    for (const animation of planned.animations) {
+      running.delete(animation);
+      drawn.get(animation)?.remove();
+      animation.cancel();
+    }
+  };
 
   const notify = () => {
     const next = [...agents.values()].map((agent) => agent.cursor);
@@ -203,6 +219,7 @@ export function createAgentActivityStore(): AgentActivityStore {
     const animation = element.animate(keyframes, { ...options, fill: "backwards" });
     track(animation, into);
     if (removes !== undefined) {
+      drawn.set(animation, removes);
       const remove = () => removes.remove();
       animation.addEventListener("finish", remove);
       animation.addEventListener("cancel", remove);
@@ -366,8 +383,7 @@ export function createAgentActivityStore(): AgentActivityStore {
 
   const remove = (agent: Agent) => {
     if (agent.timer !== null) clearTimeout(agent.timer);
-    for (const planned of agent.planned)
-      for (const animation of planned.animations) animation.cancel();
+    for (const planned of agent.planned) cancel(planned);
     agents.delete(agent.boxId);
   };
 
@@ -393,19 +409,22 @@ export function createAgentActivityStore(): AgentActivityStore {
   };
 
   const advance = (agent: Agent) => {
-    const [next, ...rest] = agent.planned;
+    const index = agent.planned.findIndex((planned) => planned.visit);
+    const next = agent.planned[index];
     if (next === undefined) {
+      agent.planned = [];
       idle(agent);
       return;
     }
-    agent.planned = rest;
+    // The changes before it played on their own as the cursor came here.
+    agent.planned = agent.planned.slice(index + 1);
     agent.lastAt = next.at;
     const point = pointOf(agent, next.step);
     if (point !== null) {
       agent.cursor = { ...agent.cursor, ...point, resting: false, leaving: false };
       visit?.(agent.boxId, point.x, point.y);
     }
-    const following = rest[0];
+    const following = agent.planned.find((planned) => planned.visit);
     if (following === undefined) schedule(agent, Date.now() + AGENT_LINGER_MS, () => idle(agent));
     else schedule(agent, following.at, () => advance(agent));
     notify();
@@ -466,36 +485,38 @@ export function createAgentActivityStore(): AgentActivityStore {
         const agent = agentFor(boxId);
         if (agent === null) continue;
         // A hidden tab draws nothing, so its cursor goes straight to the last change.
-        const fresh = (document.hidden ? boxSteps.slice(-1) : boxSteps).map((step): Planned => ({
-          step,
-          at: 0,
-          animations: [],
-        }));
-        const waiting = agent.planned;
-        const queued = agentStepsQueued(waiting, fresh, AGENT_STEPS_MAX);
-        for (const dropped of waiting) {
-          if (queued.includes(dropped)) continue;
-          for (const animation of dropped.animations) animation.cancel();
-        }
+        const fresh = document.hidden ? boxSteps.slice(-1) : [...boxSteps];
+        // What still waits to play; the cursor's next stop may be a moment late.
+        const queue = agent.planned
+          .filter((planned) => planned.at > now || planned.visit)
+          .map((planned): { step: AgentStep; was: Planned | null; at: number | null } => {
+            const again = fresh.findIndex((step) => step.ref === planned.step.ref);
+            const later = again === -1 ? undefined : fresh.splice(again, 1)[0];
+            const step = later === undefined ? planned.step : agentStepAfter(planned.step, later);
+            if (step === planned.step) return { step, was: planned, at: planned.at };
+            cancel(planned);
+            return { step, was: null, at: planned.at };
+          });
+        for (const step of fresh) queue.push({ step, was: null, at: null });
         // A new cursor is drawn on its box first, so it glides from there to the first change.
-        let previous = agent.lastAt ?? now - AGENT_STEP_MS + (known ? 0 : AGENT_ENTER_MS);
-        agent.planned = queued.map((planned) => {
-          if (planned.at !== 0) {
-            previous = planned.at;
-            return planned;
-          }
-          const at = Math.max(now, previous + AGENT_STEP_MS);
-          previous = at;
-          const timed = { ...planned, at };
-          effect(timed, at - now);
-          return timed;
+        const start =
+          queue[0]?.at ??
+          Math.max(now, (agent.lastAt ?? now - AGENT_STEP_MS) + AGENT_STEP_MS) +
+            (known ? 0 : AGENT_ENTER_MS);
+        const slots = agentStepSlots(queue.length, start, AGENT_STEP_MS);
+        agent.planned = queue.flatMap(({ step, was }, index) => {
+          const slot = slots[index];
+          if (slot === undefined) return [];
+          if (was !== null && was.at === slot.at) return [{ ...was, visit: slot.visit }];
+          // A burst plays sooner than a step apart, so what waited plays again at its new time.
+          if (was !== null) cancel(was);
+          const timed: Planned = { step, ...slot, animations: [] };
+          effect(timed, slot.at - now);
+          return [timed];
         });
         agent.cursor = { ...agent.cursor, leaving: false };
-        // A queue already waiting keeps its first change, and the timer that goes to it.
-        const first = agent.planned[0];
-        if (waiting.length === 0 && first !== undefined) {
-          schedule(agent, first.at, () => advance(agent));
-        }
+        const next = agent.planned.find((planned) => planned.visit);
+        if (next !== undefined) schedule(agent, next.at, () => advance(agent));
       }
       notify();
     },
