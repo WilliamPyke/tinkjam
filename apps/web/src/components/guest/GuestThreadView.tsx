@@ -112,7 +112,8 @@ import {
   boardNewBoxModel,
 } from "../room/boardBoxModel.logic";
 import { markBoardGuideStep } from "../room/boardGuideState";
-import { BoardChatPanel, BoardChatPanelNote } from "../room/BoardChatPanel";
+import { BoardChatPanel, BoardChatPanelNote, BoardConversation } from "../room/BoardChatPanel";
+import { useBoardViewMode } from "../room/BoardPlan";
 import { BoardMentionsProvider } from "../room/BoardMentions";
 import { type LivePresentLink, presentSender, reactionLimiter } from "../room/slides/livePresent";
 import { editingSender, type LiveEditLink } from "../room/slides/liveEditing";
@@ -569,6 +570,8 @@ function GuestThreadSession({
   const [panelOpen, setPanelOpen] = useState(true);
   // One of this person's own thread boxes, whose conversation shows beside the board instead.
   const [sideBox, setSideBox] = useState<string | null>(null);
+  // Read here too: Code shows a conversation itself, so none is open beside the board meanwhile.
+  const [boardView, pickBoardView] = useBoardViewMode(undefined, undefined);
   const [live] = useState(createRoomLiveStore);
   // Here, not in the composer, so a note from the board can land in it.
   const [draft, setDraft] = useState("");
@@ -1160,8 +1163,9 @@ function GuestThreadSession({
   // Their computers answer a moment after the board opens: until then the panel waits.
   const stranded = sideBox === null ? null : boxOn(sideBox).stranded;
   const sidePanel =
-    sideBox === null || (sideRef === undefined && machine === undefined) ? null : sideRef ===
-      undefined ? (
+    sideBox === null ||
+    boardView === "code" ||
+    (sideRef === undefined && machine === undefined) ? null : sideRef === undefined ? (
       <BoardChatPanelNote title={sideTitle} onClose={closeSide}>
         {stranded === null
           ? "This agent has no conversation yet. Ask it something from its box to start one."
@@ -1186,7 +1190,7 @@ function GuestThreadSession({
       <BoardSyncNote live={thread.status === "live"} shareId={share.shareId} />
       <GuestBoardLive shareId={share.shareId} running={running} live={live} />
       <BoardSplit
-        open={sidePanel !== null || (!cloud && panelOpen)}
+        open={sidePanel !== null || (!cloud && panelOpen && boardView !== "code")}
         panel={
           sidePanel ??
           (cloud ? null : <div className="flex h-full min-h-0 flex-col">{conversation}</div>)
@@ -1202,6 +1206,8 @@ function GuestThreadSession({
               room={view}
               shareId={share.shareId}
               viewKey={`guest:${share.shareId}`}
+              view={boardView}
+              onViewChange={pickBoardView}
               online={online}
               messages={boardMessages(
                 projection.visibleTurnItems.map((row) => row.item),
@@ -1400,6 +1406,17 @@ function GuestThreadSession({
                       clearDraft: () => useComposerDraftStore.getState().setPrompt(sideRef, ""),
                     }
               }
+              renderConversation={(boxId) => {
+                const ref = boxThread(boxId);
+                return ref === undefined ? null : (
+                  <BoardConversation
+                    key={threadKey(ref)}
+                    environmentId={ref.environmentId}
+                    threadId={ref.threadId}
+                    onPopOut={() => void navigate({ to: "/$environmentId/$threadId", params: ref })}
+                  />
+                );
+              }}
               boxThreadKey={(boxId) => {
                 const ref = boxThread(boxId);
                 return ref === undefined ? undefined : threadKey(ref);

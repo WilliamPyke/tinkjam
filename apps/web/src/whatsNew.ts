@@ -13,8 +13,9 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-08",
-    title: "Everyone sees when an agent waits for its person",
+    title: "Code view, and everyone sees when an agent waits for its person",
     items: [
+      "Next to Board, Plan and List, a board now has Code. It lists every agent on the board, yours first and then each other person's under their name, with its model, what it is doing now and when it last did something. An agent of yours that waits for you is marked. Pick one of yours to work in its whole conversation, with approvals, changes and Stop; pick someone else's to read what the board shows everyone about it. Go to it on the board takes you back to its box, and Open in Code on an agent box or in the Agents list brings you here. On a phone it is the list first, then the conversation.",
       "When an agent stopped to ask its person to approve something, other people on the board could keep seeing Thinking on its box. Its box now says it is waiting. This comes with the next Tinkjam Sync update on that person's computer.",
     ],
   },

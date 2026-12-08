@@ -1,0 +1,376 @@
+import {
+  ArrowLeftIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleStopIcon,
+  ClockIcon,
+  DownloadIcon,
+  HourglassIcon,
+  LocateFixedIcon,
+  type LucideIcon,
+  PlayIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  UnplugIcon,
+} from "lucide-react";
+import type { ReactNode } from "react";
+
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { useWaitingAgents } from "~/state/agentWaiting";
+import { cn } from "~/lib/utils";
+
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { boardAgentIcon } from "./agentActivity.logic";
+import { type BoardAgentEntry, useAgentRuns } from "./BoardAgents";
+import { type BoardAgentStatus, boardAgentStatus } from "./boardAgents.logic";
+import {
+  type BoardCodeOffer,
+  type BoardCodeTone,
+  boardCodeGroups,
+  boardCodeShown,
+  boardCodeStateLine,
+  boardCodeStatus,
+  boardCodeTone,
+} from "./boardCode.logic";
+import { AgentFace } from "./BoardFaces";
+
+const STATE_ICONS: Readonly<Record<BoardAgentStatus["kind"], LucideIcon>> = {
+  "needs-you": HourglassIcon,
+  working: PlayIcon,
+  queued: ClockIcon,
+  paused: CircleStopIcon,
+  waiting: HourglassIcon,
+  unsent: HourglassIcon,
+  failed: TriangleAlertIcon,
+  stopped: CircleStopIcon,
+  ended: CircleDashedIcon,
+  done: CircleCheckIcon,
+  idle: CircleDashedIcon,
+  offline: UnplugIcon,
+};
+
+const TONE_TEXT: Readonly<Record<BoardCodeTone, string>> = {
+  wait: "text-warning-foreground",
+  working: "text-primary",
+  failed: "text-error-foreground",
+  quiet: "text-muted-foreground",
+};
+
+/** What an agent is doing, as an icon and words in the state's tone. */
+function StateLine({
+  status,
+  line,
+  className,
+}: {
+  readonly status: BoardAgentStatus;
+  readonly line: string;
+  readonly className?: string;
+}) {
+  const Icon = STATE_ICONS[status.kind];
+  if (status.kind === "needs-you") {
+    return (
+      <span className={cn("flex min-w-0", className)}>
+        <Badge variant="needs-you" size="status">
+          <Icon aria-hidden />
+          <span className="truncate">{line}</span>
+        </Badge>
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-1 text-xs",
+        TONE_TEXT[boardCodeTone(status)],
+        className,
+      )}
+    >
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{line}</span>
+    </span>
+  );
+}
+
+/** "5 min ago": when an agent last did something, counting up while the view is open. */
+function LastActive({ at }: { readonly at: number }) {
+  const relative = useRelativeTimeState(at === 0 ? null : new Date(at).toISOString());
+  if (relative.status !== "relative") return null;
+  return (
+    <span className="shrink-0 text-2xs text-muted-foreground">
+      {relative.suffix === null ? relative.value : `${relative.value} ${relative.suffix}`}
+    </span>
+  );
+}
+
+const OFFERS: Readonly<
+  Record<
+    BoardCodeOffer,
+    { readonly text: string; readonly action: string | null; readonly icon: LucideIcon | null }
+  >
+> = {
+  "view-only": {
+    text: "You are viewing this board. Ask for edit access to work with agents here.",
+    action: null,
+    icon: null,
+  },
+  "no-agents-here": {
+    text: "This board cannot run agents. Make a board on your computer to use them.",
+    action: null,
+    icon: null,
+  },
+  connect: {
+    text: "Your computer is not connected. Agents run on your own computer, through Tinkjam Sync.",
+    action: "Get Tinkjam Sync",
+    icon: DownloadIcon,
+  },
+  away: {
+    text: "Your computer is not connected. Wake it, or open Tinkjam Sync on it. Your agent comes back by itself.",
+    action: "Connect a computer",
+    icon: UnplugIcon,
+  },
+  bring: {
+    text: "Your agent is not on this board yet.",
+    action: "Bring my agent",
+    icon: PlusIcon,
+  },
+  add: { text: "", action: "Add an agent", icon: PlusIcon },
+};
+
+/** The way to get an agent of your own on this board, or why there is none. */
+function Offer({
+  offer,
+  onAct,
+  centered = false,
+}: {
+  readonly offer: BoardCodeOffer;
+  readonly onAct: (() => void) | undefined;
+  readonly centered?: boolean;
+}) {
+  const { text, action, icon: Icon } = OFFERS[offer];
+  return (
+    <div className={cn("flex flex-col gap-2", centered && "items-center text-center")}>
+      {text === "" ? null : <p className="text-ui-sm text-muted-foreground">{text}</p>}
+      {action === null || onAct === undefined ? null : (
+        <div>
+          <Button size="sm" variant={centered ? "default" : "outline"} onClick={onAct}>
+            {Icon === null ? null : <Icon />}
+            {action}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The board's agents as a place to work with them: a column listing every agent on the board, the
+ * viewer's own first, and the one picked beside it. A narrow window shows the list, then the agent
+ * picked, with a way back. What an agent shows is the host's: this lays it out.
+ */
+export function BoardCode({
+  entries,
+  viewer,
+  picked,
+  onPick,
+  offer,
+  onOffer,
+  onShowOnBoard,
+  renderAgent,
+  threadKeyOf,
+}: {
+  readonly entries: ReadonlyArray<BoardAgentEntry>;
+  readonly viewer: string | null;
+  /** The agent this person picked, by its box. Null until they pick one. */
+  readonly picked: string | null;
+  readonly onPick: (boxId: string | null) => void;
+  readonly offer: BoardCodeOffer | null;
+  /** What the offer's button does; absent where it has none to do. */
+  readonly onOffer: (() => void) | undefined;
+  /** Switches to the board and centres the agent's box. */
+  readonly onShowOnBoard: (boxId: string) => void;
+  /** The picked agent's conversation, or what the board shows everyone of it. */
+  readonly renderAgent: (entry: BoardAgentEntry) => ReactNode;
+  /** The conversation behind one of the viewer's own agents, by its key, where this client has it. */
+  readonly threadKeyOf: ((boxId: string) => string | undefined) | undefined;
+}) {
+  const runOf = useAgentRuns(entries);
+  const listFirst = useMediaQuery("max-sm");
+  // From this person's own computers: which of their agents are stopped until they answer.
+  const waiting = useWaitingAgents();
+  const groups = boardCodeGroups(
+    entries.map((entry) => {
+      const run = runOf(entry);
+      const key = entry.own ? threadKeyOf?.(entry.id) : undefined;
+      return {
+        entry,
+        run,
+        id: entry.id,
+        own: entry.own,
+        whose: entry.whose,
+        person: entry.person,
+        activity: Math.max(entry.activity, run === undefined ? 0 : Date.parse(run.startedAt) || 0),
+        status: boardCodeStatus(
+          boardAgentStatus({
+            run,
+            requests: entry.requests.length,
+            canResolve: entry.canResolve,
+            ended: entry.end?.outcome,
+            answered: entry.answered,
+            offline: entry.offline,
+            viewer,
+          }),
+          key !== undefined && waiting.some((agent) => agent.key === key),
+        ),
+      };
+    }),
+  );
+  const lineOf = (row: (typeof groups)[number]["rows"][number]) =>
+    boardCodeStateLine({
+      status: row.status,
+      own: row.own,
+      whose: row.whose,
+      sender: row.entry.sender,
+      task: row.run === undefined ? undefined : row.entry.tasks[0]?.text,
+      work: row.entry.work,
+    });
+  const shown = boardCodeShown(groups, picked, listFirst);
+  // A narrow window shows one of the two: the agent once one is picked, else the list.
+  const opened = picked !== null && shown !== undefined;
+
+  if (entries.length === 0) {
+    return (
+      <div
+        data-board-code
+        className="relative z-10 grid min-h-0 flex-1 place-items-center overflow-y-auto p-6 scrollbar-gutter-both"
+      >
+        <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+          <h2 className="text-ui-md font-semibold text-foreground">No agents on this board yet</h2>
+          {offer === null ? null : <Offer offer={offer} onAct={onOffer} centered />}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-board-code className="relative z-10 flex min-h-0 flex-1">
+      <nav
+        aria-label="Agents on this board"
+        className={cn(
+          "flex min-h-0 w-72 shrink-0 flex-col border-e border-board-hairline @max-xl/board:w-full @max-xl/board:border-e-0",
+          opened && "@max-xl/board:hidden",
+        )}
+      >
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2">
+          {groups.map((group) => (
+            <section key={group.rows[0]?.id} className="flex flex-col gap-0.5">
+              <h2 className="px-2 pt-1 text-2xs font-semibold text-muted-foreground">
+                {group.title === null ? "Your agents" : group.title}
+              </h2>
+              <ul className="flex flex-col gap-0.5">
+                {group.rows.map((row) => {
+                  const current = shown?.id === row.id;
+                  const model = row.run?.model ?? row.entry.model;
+                  return (
+                    <li key={row.id}>
+                      <button
+                        type="button"
+                        aria-current={current ? "true" : undefined}
+                        data-code-agent={row.id}
+                        className={cn(
+                          "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-2 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                          current && "bg-accent",
+                          row.status.kind === "needs-you" && "ring-1 ring-warning/50 ring-inset",
+                        )}
+                        onClick={() => onPick(row.id)}
+                      >
+                        <span className="pt-0.5">
+                          <AgentFace
+                            name={row.entry.personName}
+                            color={row.entry.color}
+                            imageUrl={row.entry.picture}
+                            icon={boardAgentIcon([model])}
+                            className="size-6 text-2xs"
+                          />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="flex min-w-0 items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">
+                              {row.entry.name}
+                            </span>
+                            <LastActive at={row.activity} />
+                          </span>
+                          {model === undefined || model === "" ? null : (
+                            <span className="truncate text-xs text-muted-foreground">{model}</span>
+                          )}
+                          <StateLine status={row.status} line={lineOf(row)} />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {offer === null ? null : (
+          <div className="shrink-0 border-t border-board-hairline p-3">
+            <Offer offer={offer} onAct={onOffer} />
+          </div>
+        )}
+      </nav>
+      <section
+        aria-label={shown === undefined ? "Agent" : shown.entry.name}
+        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !opened && "@max-xl/board:hidden")}
+      >
+        {shown === undefined ? null : (
+          <>
+            <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-board-hairline px-3 py-1.5">
+              <span className="hidden @max-xl/board:flex">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Back to the agents"
+                  onClick={() => onPick(null)}
+                >
+                  <ArrowLeftIcon />
+                </Button>
+              </span>
+              <AgentFace
+                name={shown.entry.personName}
+                color={shown.entry.color}
+                imageUrl={shown.entry.picture}
+                icon={boardAgentIcon([shown.run?.model ?? shown.entry.model])}
+                className="size-6 text-2xs"
+              />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <h2 className="truncate text-ui-sm font-semibold text-foreground">
+                  {shown.entry.name}
+                </h2>
+                <p className="truncate text-xs text-muted-foreground">
+                  {[
+                    shown.own ? "Your agent" : `${shown.whose}'s agent`,
+                    shown.run?.model ?? shown.entry.model,
+                  ]
+                    .filter((part) => part !== undefined && part !== "")
+                    .join(" · ")}
+                </p>
+              </div>
+              <StateLine
+                status={shown.status}
+                line={lineOf(shown)}
+                className="max-w-[40%] @max-xl/board:hidden"
+              />
+              <Button size="sm" variant="outline" onClick={() => onShowOnBoard(shown.id)}>
+                <LocateFixedIcon />
+                <span className="@max-xl/board:sr-only">Go to it on the board</span>
+              </Button>
+            </header>
+            <div className="flex min-h-0 flex-1 flex-col">{renderAgent(shown.entry)}</div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

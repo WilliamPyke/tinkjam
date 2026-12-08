@@ -18,6 +18,7 @@ import {
   boardPlanSorted,
   boardPlanTaskPlace,
   boardPlanUntick,
+  boardViewModeOf,
   NO_PLAN_FILTER,
 } from "./boardPlan.logic";
 
@@ -31,6 +32,15 @@ const task = (id: string, fields: Partial<RoomBoardNote> = {}): RoomBoardNote =>
 });
 
 const ids = (notes: ReadonlyArray<RoomBoardNote>) => notes.map((note) => note.id);
+
+describe("boardViewModeOf", () => {
+  it("reads the view a board's address names, and the board for anything else", () => {
+    expect(["plan", "list", "code"].map(boardViewModeOf)).toEqual(["plan", "list", "code"]);
+    expect([undefined, null, "", "board", "Code", 3].map(boardViewModeOf)).toEqual(
+      Array.from({ length: 6 }, () => "board"),
+    );
+  });
+});
 
 describe("boardPlanColumns", () => {
   it("puts each task in its column, ordered ones first, the rest as they sit on the board", () => {

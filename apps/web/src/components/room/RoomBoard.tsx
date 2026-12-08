@@ -77,6 +77,7 @@ import {
   ScanIcon,
   SplineIcon,
   SquareDashedIcon,
+  SquareTerminalIcon,
   ThumbsUpIcon,
   Trash2Icon,
   XIcon,
@@ -132,6 +133,7 @@ import {
   writeTextToClipboard,
 } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
+import { useHasComputer } from "~/state/environments";
 import { holdChunkReload } from "~/lib/chunkReloadGuard";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -139,6 +141,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
+import { openConnectComputer } from "../ConnectComputerDialog";
 import { holdSendingBoardChange } from "../guest/BoardSyncNote";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
@@ -461,6 +464,8 @@ import {
 } from "./boardClipboard";
 import { useBoardPower } from "./BoardPower";
 import { boardKeyLabel } from "./boardShortcuts";
+import { BoardCode } from "./BoardCode";
+import { boardCodeOffer } from "./boardCode.logic";
 import { BoardPlan, BoardViewSwitch, useBoardViewMode } from "./BoardPlan";
 import {
   type BoardPlanSpot,
@@ -591,7 +596,7 @@ import {
   boardSlideTitle,
   isBoardSlide,
 } from "./boardSlide.logic";
-import { RegisterAgentPlaces } from "./AgentWaiting";
+import { AgentListedInCode, RegisterAgentPlaces } from "./AgentWaiting";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
 import { SlideCommentCount } from "./slides/SlideComments";
@@ -1352,6 +1357,7 @@ export function RoomBoard({
   renderBoxApproval,
   boxThreadKey,
   conversationOpen = null,
+  renderConversation,
   askInComments = false,
   readCodePatch,
   onRefreshPullRequest,
@@ -1508,6 +1514,11 @@ export function RoomBoard({
     readonly clearDraft: () => void;
   } | null;
   /**
+   * The conversation of one of the viewer's own boxes, for the Code view: the chat this client has
+   * of it, or null where it has none. Never asked for a box that is someone else's.
+   */
+  readonly renderConversation?: ((boxId: string) => ReactNode) | undefined;
+  /**
    * The viewer's own boxes run on their own agent, so a comment thread can ask one to answer it
    * through `onPromptBox`. Off for a guest whose box prompts wait for the owner.
    */
@@ -1592,6 +1603,9 @@ export function RoomBoard({
 }) {
   const board = room?.board ?? EMPTY_ROOM_BOARD;
   const [pickedView, pickView] = useBoardViewMode(viewMode, onViewChange);
+  // The agent picked in the Code view, by its box; none until this person picks one.
+  const [codeAgent, setCodeAgent] = useState<string | null>(null);
+  const hasComputer = useHasComputer();
   const running = useRoomRunning();
   const hasProgress = useRoomHasProgress();
   const [edits, setEdits] = useState(NO_BOARD_EDITS);
@@ -6984,6 +6998,16 @@ export function RoomBoard({
     </Button>
   );
 
+  // The Code view lists the board's agents, so only a board that has a room and its own boxes.
+  const openInCode =
+    cards !== undefined || room === null
+      ? undefined
+      : (boxId: string) => {
+          setSelection(NO_SELECTION);
+          setSelectedEdge(null);
+          setCodeAgent(boxId);
+          pickView("code");
+        };
   /** What a thread box offers below its conversation, as its buttons and its right-click menu. */
   const boxActions = (box: BoardThreadBox) => {
     const context = contexts.get(box.id);
@@ -7030,6 +7054,7 @@ export function RoomBoard({
       pullRequest: boxPullRequest?.url ?? null,
       // The room thread's card opens its thread instead.
       conversation: box.id === ROOM_BOARD_ROOM_BOX ? undefined : conversation,
+      inCode: openInCode === undefined ? undefined : () => openInCode(box.id),
     };
   };
   // Clears away the notes an agent is done with; it asks first, and one Undo brings them back.
@@ -7074,7 +7099,7 @@ export function RoomBoard({
   };
   /** A thread box's actions as entries of its right-click menu. */
   const boxMenuActions = (box: BoardThreadBox): ReadonlyArray<CardAction> => {
-    const { from, artifact, code, pullRequest, conversation } = boxActions(box);
+    const { from, artifact, code, pullRequest, conversation, inCode } = boxActions(box);
     return [
       ...removeDoneAction(connectedNotes([box.id])),
       ...(artifact ? [{ label: "New artifact", run: () => addBoxArtifact(from) }] : []),
@@ -7088,6 +7113,7 @@ export function RoomBoard({
             },
           ]),
       ...(conversation === undefined ? [] : [{ label: "Open conversation", run: conversation }]),
+      ...(inCode === undefined ? [] : [{ label: "Open in Code", run: inCode }]),
     ];
   };
   /** The box has replied or changed the board at least once. */
@@ -7160,7 +7186,8 @@ export function RoomBoard({
         {actions.artifact ||
         actions.code ||
         actions.pullRequest !== null ||
-        actions.conversation !== undefined ? (
+        actions.conversation !== undefined ||
+        actions.inCode !== undefined ? (
           <div className="flex flex-wrap gap-1">
             {actions.artifact ? (
               <Button
@@ -7212,6 +7239,17 @@ export function RoomBoard({
                 Open conversation
               </Button>
             )}
+            {actions.inCode === undefined ? null : (
+              <Button
+                size="micro"
+                variant="outline"
+                onPointerDown={stopPointer}
+                onClick={actions.inCode}
+              >
+                <SquareTerminalIcon />
+                Open in Code
+              </Button>
+            )}
           </div>
         ) : null}
       </>
@@ -7255,6 +7293,10 @@ export function RoomBoard({
       id: box.id,
       name: box.title || "Untitled agent box",
       whose: boardPersonName(people, box.guestId),
+      own: canPromptBoardBox(box, viewer),
+      person: box.guestId,
+      personName: boardPersonOwnName(people, box.guestId),
+      picture: boardPersonPicture(people, box.guestId),
       sender: people.ownerName ?? "the owner",
       color: boardCursorColor(guests, box.guestId),
       model: isRoom
@@ -7335,7 +7377,9 @@ export function RoomBoard({
   const markerId = `board-arrow${useId().replace(/[^\w-]/g, "")}`;
   // The Plan is the same tasks as the board's: a team's relay may not keep their status yet.
   const plannable = cards === undefined && room !== null;
+  // Off the canvas: the Plan, the list or Code. The canvas stays laid out under each.
   const planShown = plannable && pickedView !== "board";
+  const codeShown = planShown && pickedView === "code";
   const toolsAlongBottom = useToolsAlongBottom();
   // A selection belongs to the view it was made in: switching views lets go of it.
   const switchView = (next: BoardViewMode) => {
@@ -7343,8 +7387,8 @@ export function RoomBoard({
     setSelectedEdge(null);
     pickView(next);
   };
-  const planColumns = planShown ? boardPlanColumns(shown.notes) : null;
-  const planAttachments = planShown ? boardPlanAttachments(shown) : null;
+  const planColumns = planShown && !codeShown ? boardPlanColumns(shown.notes) : null;
+  const planAttachments = planShown && !codeShown ? boardPlanAttachments(shown) : null;
   // A task an inbox item opened in the Plan.
   // Each new stamp opens a new task to write in the Plan, as the command menu asks.
   const [planAdd, setPlanAdd] = useState(0);
@@ -7408,7 +7452,7 @@ export function RoomBoard({
       return true;
     }
     if (focus.plan && plannable) {
-      if (!planShown) pickView("plan");
+      if (!planShown || codeShown) pickView("plan");
       setPlanTask({ id: focus.noteId, stamp: focus.stamp });
       return true;
     }
@@ -7522,6 +7566,82 @@ export function RoomBoard({
   };
   const canAddOwnBox =
     cards === undefined && holds.agents && bringAgent === undefined && cannotAddThread === null;
+  const codeOffer = boardCodeOffer({
+    viewOnly,
+    holdsAgents: cards === undefined && holds.agents,
+    canBring: bringAgent !== undefined,
+    hasComputer,
+    away: ownAgentAway,
+    canAdd: canAddOwnBox,
+  });
+  /**
+   * An agent in the Code view. One of this person's own shows its conversation where this client
+   * has it. Anyone else's shows what its box shows everyone, and takes nothing from this person.
+   */
+  const renderCodeAgent = (entry: BoardAgentEntry) => {
+    const box = threadBoxes.find((candidate) => candidate.id === entry.id);
+    if (box === undefined) return null;
+    const own = canPromptBoardBox(box, viewer);
+    const chat = own ? renderConversation?.(box.id) : null;
+    if (chat != null) return chat;
+    const work = shown.agentTurns?.findLast((turn) => turn.boxId === box.id);
+    // The same prompt box its card has, for the person it belongs to only.
+    const prompt = boxParts(box, null).prompt;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" data-code-agent-shared>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 scrollbar-gutter-both">
+          <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+            {own ? null : (
+              <p className="text-xs text-muted-foreground">
+                This is what the board shows everyone about this agent. Only {entry.whose} can send
+                it work.
+              </p>
+            )}
+            {box.id === ROOM_BOARD_ROOM_BOX ? (
+              <ThreadMessages messages={messages} />
+            ) : (
+              <BoxTurns
+                boxId={box.id}
+                turns={shown.notes.find((note) => note.id === box.id)?.thread?.turns ?? []}
+                setAside={setAsideTurns}
+                people={people}
+              />
+            )}
+            <BoxProgress
+              boxId={box.id}
+              approval={renderBoxApproval?.(box.id)}
+              onStop={stopBox?.(box.id)}
+              onResume={resumeBox?.(box.id)}
+              ended={boxRunEnd?.(box.id)?.outcome ?? (boxAnswered(box.id) ? "done" : undefined)}
+            />
+            {work === undefined ? null : (
+              <BoxBoardWork
+                turn={work}
+                onShow={() => {
+                  pickView("board");
+                  showCards(work.cards.map((card) => card.id));
+                }}
+                onUndo={agentTurnUndo(work)}
+              />
+            )}
+            <BoxRequests
+              requests={boardBoxRequests(room?.messages ?? NO_GUEST_MESSAGES, box.id)}
+              board={shown}
+              people={people}
+              onResolve={onResolveRequest}
+              resolving={resolvingRequests}
+              model={renderRequestModel?.(box.id)}
+            />
+          </div>
+        </div>
+        {prompt === undefined ? null : (
+          <div className="shrink-0 border-t border-board-hairline p-3">
+            <div className="mx-auto w-full max-w-2xl">{prompt}</div>
+          </div>
+        )}
+      </div>
+    );
+  };
   // The guide's steps, stable so a pan or a drag does not render the guide again. The invite link
   // and Share live in the header the host gives the board.
   // Only a control that is drawn: a narrow board folds some away, and a popover opened from a
@@ -7556,7 +7676,7 @@ export function RoomBoard({
         }
       : undefined,
     onAddTaskInPlan:
-      planShown && canEdit && cannotAdd === null
+      planShown && !codeShown && canEdit && cannotAdd === null
         ? () => setPlanAdd((stamp) => stamp + 1)
         : undefined,
     title,
@@ -7622,7 +7742,8 @@ export function RoomBoard({
         }
       : undefined,
     onBringAgent: cards === undefined && !viewOnly ? bringAgent : undefined,
-    onToggleChat,
+    // Code shows a conversation itself, so none opens beside it.
+    onToggleChat: codeShown ? undefined : onToggleChat,
   });
 
   return (
@@ -7691,6 +7812,7 @@ export function RoomBoard({
                   takeAgentAway={takeAgentAway}
                   changeAgentFolder={changeAgentFolder}
                   recent={agentRecent}
+                  onOpenInCode={openInCode}
                   renderNeeds={(entry, need) =>
                     need === "approval" ? (
                       (renderBoxApproval?.(entry.id) ?? null)
@@ -9712,6 +9834,8 @@ export function RoomBoard({
             open={
               slideEditor === null
                 ? (boxId) => {
+                    // Code shows the conversation itself; the board opens it beside the box.
+                    if (codeShown) return setCodeAgent(boxId);
                     showBox(boxId);
                     openBoxConversationById(boxId);
                   }
@@ -9888,6 +10012,42 @@ export function RoomBoard({
             addStamp={planAdd}
           />
         )}
+        {/* Code marks each of this person's agents that waits on them: the app's bar leaves those be. */}
+        {codeShown && boxThreadKey !== undefined
+          ? threadBoxes.flatMap((box) => {
+              const key = canPromptBoardBox(box, viewer) ? boxThreadKey(box.id) : undefined;
+              return key === undefined ? [] : [<AgentListedInCode key={key} threadKey={key} />];
+            })
+          : null}
+        {codeShown ? (
+          <BoardCode
+            entries={agentEntries}
+            viewer={viewer}
+            picked={codeAgent}
+            onPick={setCodeAgent}
+            offer={codeOffer}
+            onOffer={
+              codeOffer === "connect"
+                ? openConnectComputer
+                : codeOffer === "away" || codeOffer === "bring"
+                  ? bringAgent
+                  : codeOffer === "add"
+                    ? () => {
+                        const id = flushSync(() =>
+                          addCard({ kind: "thread" }, freeSpot("thread", undefined, false)),
+                        );
+                        if (id !== null) setCodeAgent(id);
+                      }
+                    : undefined
+            }
+            onShowOnBoard={(boxId) => {
+              pickView("board");
+              showBox(boxId);
+            }}
+            renderAgent={renderCodeAgent}
+            threadKeyOf={boxThreadKey}
+          />
+        ) : null}
         {contextMenu === null ? null : (
           <Built build={contextMenuParts}>
             {(menuParts) => (

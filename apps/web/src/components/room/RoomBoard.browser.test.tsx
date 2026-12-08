@@ -12,7 +12,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
-import { fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import "../../index.css";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
@@ -54,6 +54,8 @@ function renderBoard(
     onUseNote,
     onTakeTask,
     onOpenConversation,
+    onPromptBox,
+    renderConversation,
     edges = [],
     takes = async () => true,
     withCommandMenu = false,
@@ -74,6 +76,8 @@ function renderBoard(
     readonly onUseNote?: ComponentProps<typeof RoomBoard>["onUseNote"];
     readonly onTakeTask?: ComponentProps<typeof RoomBoard>["onTakeTask"];
     readonly onOpenConversation?: ComponentProps<typeof RoomBoard>["onOpenConversation"];
+    readonly onPromptBox?: ComponentProps<typeof RoomBoard>["onPromptBox"];
+    readonly renderConversation?: ComponentProps<typeof RoomBoard>["renderConversation"];
     readonly edges?: ReadonlyArray<RoomBoardEdge>;
     /** What the room says to each change; it takes every one by default. */
     readonly takes?: (change: RoomBoardChange) => Promise<boolean>;
@@ -110,6 +114,8 @@ function renderBoard(
         onUseNote={onUseNote}
         onTakeTask={onTakeTask}
         onOpenConversation={onOpenConversation}
+        onPromptBox={onPromptBox}
+        renderConversation={renderConversation}
         {...(cards === undefined ? {} : { cards })}
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
       />
@@ -472,6 +478,71 @@ describe("RoomBoard view", () => {
     await expect.element(list).toHaveAttribute("aria-checked", "true");
     expect(plan.element().tabIndex).toBe(-1);
     expect(list.element().tabIndex).toBe(0);
+  });
+
+  it("lists the agents in Code, this person's first, and takes no words for someone else's", async () => {
+    using _page = visit(`${window.location.pathname}?view=code`);
+    const sam = GuestId.make("sam");
+    const at = "2026-12-08T10:00:00.000Z";
+    const onPromptBox = vi.fn(async () => true);
+    const board = renderBoard(
+      [
+        {
+          id: "theirs",
+          text: "Research",
+          x: 0,
+          y: 0,
+          kind: "thread",
+          guestId: sam,
+          thread: {
+            turns: [
+              { id: "t1", prompt: "Find three rivals", reply: "Here they are.", at, guestId: sam },
+            ],
+          },
+        },
+        { id: "mine", text: "Review", x: 600, y: 0, kind: "thread" },
+      ],
+      undefined,
+      {
+        guests: [{ id: sam, name: "Sam", joinedAt: at }],
+        onPromptBox,
+        renderConversation: (boxId) => (boxId === "mine" ? <p>The Review conversation</p> : null),
+      },
+    );
+    await using screen = await board.screen;
+    const agents = screen.getByRole("navigation", { name: "Agents on this board" });
+    await expect.element(agents.getByRole("heading", { name: "Sam" })).toBeInTheDocument();
+    const rows = [...agents.element().querySelectorAll("[data-code-agent]")];
+    expect(rows.map((row) => row.getAttribute("data-code-agent")).at(-1)).toBe("theirs");
+    expect(rows.map((row) => row.getAttribute("data-code-agent"))).toContain("mine");
+
+    await userEvent.click(agents.getByRole("button", { name: /Review/ }));
+    await expect.element(screen.getByText("The Review conversation")).toBeInTheDocument();
+
+    // A run that starts while Code is open shows on its row at once.
+    const research = agents.getByRole("button", { name: /Research/ });
+    await expect.element(research.getByText("Done")).toBeInTheDocument();
+    await act(() =>
+      board.live.setBoxes([{ boxId: "theirs", guestId: sam, phase: "thinking", startedAt: at }]),
+    );
+    await expect.element(research.getByText("Working")).toBeInTheDocument();
+
+    await userEvent.click(agents.getByRole("button", { name: /Research/ }));
+    const theirs = screen.getByRole("region", { name: "Research" });
+    await expect.element(theirs.getByText("Find three rivals")).toBeInTheDocument();
+    await expect.element(theirs.getByText(/Only Sam can send it work/)).toBeInTheDocument();
+    // Nothing to write in and nothing to send: only its own person prompts it.
+    expect(
+      theirs.element().querySelector('textarea, input, [contenteditable="true"], [role="textbox"]'),
+    ).toBeNull();
+    expect(onPromptBox).not.toHaveBeenCalled();
+
+    await userEvent.click(theirs.getByRole("button", { name: "Go to it on the board" }));
+    await expect
+      .element(
+        screen.getByRole("radiogroup", { name: "View" }).getByRole("radio", { name: "Board" }),
+      )
+      .toHaveAttribute("aria-checked", "true");
   });
 });
 
