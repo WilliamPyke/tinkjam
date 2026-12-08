@@ -22,14 +22,17 @@ import {
   placeBoardItem,
 } from "./roomBoard.logic";
 
-/** What a board shows: its cards on the canvas, or its tasks as a Plan in columns or a list. */
-export type BoardViewMode = "board" | "plan" | "list";
+/**
+ * What a board shows: its cards on the canvas, its tasks as a Plan in columns or a list, or its
+ * agents and their conversations as Code.
+ */
+export type BoardViewMode = "board" | "plan" | "list" | "code";
 
 /** The URL search parameter that keeps which view a board shows. */
 export const BOARD_VIEW_PARAM = "view";
 
 export const boardViewModeOf = (value: unknown): BoardViewMode =>
-  value === "plan" || value === "list" ? value : "board";
+  value === "plan" || value === "list" || value === "code" ? value : "board";
 
 export const BOARD_PLAN_COLUMNS: ReadonlyArray<{
   readonly status: RoomTaskStatus;

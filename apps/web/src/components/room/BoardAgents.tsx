@@ -4,7 +4,7 @@ import {
   type RoomBoxProgress,
   type ThreadGuestMessage,
 } from "@t3tools/contracts";
-import { BotIcon } from "lucide-react";
+import { BotIcon, SquareTerminalIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -58,6 +58,13 @@ export interface BoardAgentEntry {
   readonly name: string;
   /** Whose box it is, as the board names them: "You", "Sam", the owner. */
   readonly whose: string;
+  /** The viewer is the one who sends it work. */
+  readonly own: boolean;
+  /** Whose it is by their id on the board; absent for the owner's. */
+  readonly person: string | undefined;
+  /** Their own name, never "You", and their picture where the board has one: for their face. */
+  readonly personName: string;
+  readonly picture: string | undefined;
   /** Who presses Send on a prompt waiting in it, as the board names them. */
   readonly sender: string;
   readonly color: string;
@@ -103,7 +110,7 @@ function entryRun(store: RoomLiveStore, entry: BoardAgentEntry): BoardAgentRun |
 }
 
 /** The runs of these boxes, read again only when one starts, ends or changes phase. */
-function useAgentRuns(entries: ReadonlyArray<BoardAgentEntry>) {
+export function useAgentRuns(entries: ReadonlyArray<BoardAgentEntry>) {
   const store = use(RoomLiveContext);
   useSyncExternalStore(store.subscribe, () =>
     entries.map((entry) => runKey(store.box(entry.id))).join(";"),
@@ -406,6 +413,7 @@ export function BoardAgents({
   renderNeeds,
   hasThreadBoxes,
   recent,
+  onOpenInCode,
   cloud = false,
   viewing = false,
   bringAgent,
@@ -427,6 +435,8 @@ export function BoardAgents({
   readonly hasThreadBoxes: boolean;
   /** What the board's agents last changed, newest first. */
   readonly recent: ReadonlyArray<BoardAgentRecent>;
+  /** Opens an agent in the Code view; absent where the board has none. */
+  readonly onOpenInCode?: ((boxId: string) => void) | undefined;
   /** The board is on a cloud host that no agent can join. */
   readonly cloud?: boolean;
   /** This person can only look at the board, so can bring no agent to it. */
@@ -637,6 +647,22 @@ export function BoardAgents({
                       <BoxStopButton onStop={entry.stop} queued={run.phase === "queued"} />
                     </span>
                   ) : null}
+                  {onOpenInCode === undefined ? null : (
+                    <span className="pt-1.5">
+                      <Button
+                        size="micro-touch"
+                        variant="ghost-muted"
+                        aria-label={`Open ${entry.name} in Code`}
+                        onClick={() => {
+                          onOpenChange(false);
+                          onOpenInCode(entry.id);
+                        }}
+                      >
+                        <SquareTerminalIcon aria-hidden />
+                        Open in Code
+                      </Button>
+                    </span>
+                  )}
                 </div>
                 {run !== undefined && entry.tasks[0] !== undefined ? (
                   <p className="flex min-w-0 items-baseline gap-1 ps-7.5 pe-1.5 text-xs text-muted-foreground">

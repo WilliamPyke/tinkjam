@@ -48,7 +48,7 @@ import {
 import { takeRoomTaskToDraft } from "../chat/roomTaskDraft";
 import { SidebarInset } from "../ui/sidebar";
 import { BoardTitle } from "../boards/BoardTitle";
-import { BoardChatPanel, BoardChatPanelNote } from "./BoardChatPanel";
+import { BoardChatPanel, BoardChatPanelNote, BoardConversation } from "./BoardChatPanel";
 import { BoardSharing } from "./BoardSharing";
 import { BoardThreadPicker } from "./BoardThreadPicker";
 import { BoardAgentAccess } from "./BoardAgentAccess";
@@ -536,7 +536,8 @@ export function ThreadRoomBoard({
       <RoomLiveContext value={live}>
         <OwnerBoardLive threadRef={threadRef} shareId={roomId} live={live} />
         <BoardSplit
-          open={chat !== null}
+          // Code shows a conversation itself, and a conversation is mounted once.
+          open={chat !== null && view !== "code"}
           board={
             <RoomBoard
               title={title}
@@ -617,6 +618,17 @@ export function ThreadRoomBoard({
                       clearDraft: () => useComposerDraftStore.getState().setPrompt(panelRef, ""),
                     }
               }
+              renderConversation={(boxId) => {
+                const ref = boxThreadRef(boxId);
+                return ref === null || boxShell(ref) === undefined ? null : (
+                  <BoardConversation
+                    key={threadKey(ref)}
+                    environmentId={ref.environmentId}
+                    threadId={ref.threadId}
+                    onPopOut={() => void navigate({ to: "/$environmentId/$threadId", params: ref })}
+                  />
+                );
+              }}
               boxThreadKey={(boxId) => {
                 const ref = boxThreadRef(boxId);
                 return ref === null ? undefined : threadKey(ref);
@@ -630,7 +642,7 @@ export function ThreadRoomBoard({
             />
           }
           panel={
-            panelChat === null ? null : panelRef === null ? (
+            panelChat === null || view === "code" ? null : panelRef === null ? (
               <BoardChatPanelNote title={panelTitle} onClose={closePanel}>
                 This agent box has no conversation yet. Prompt it from its box on the board to start
                 one.

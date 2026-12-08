@@ -24,6 +24,7 @@ import {
   PlusIcon,
   ShapesIcon,
   SquareKanbanIcon,
+  SquareTerminalIcon,
   StickyNoteIcon,
   Trash2Icon,
   XIcon,
@@ -135,9 +136,10 @@ const VIEWS: ReadonlyArray<{
   { view: "board", title: "Board", icon: <ShapesIcon /> },
   { view: "plan", title: "Plan", icon: <SquareKanbanIcon /> },
   { view: "list", title: "List", icon: <ListIcon /> },
+  { view: "code", title: "Code", icon: <SquareTerminalIcon /> },
 ];
 
-/** Board | Plan | List, in the board's header. */
+/** Board | Plan | List | Code, in the board's header. */
 export function BoardViewSwitch({
   view,
   onView,
@@ -152,7 +154,8 @@ export function BoardViewSwitch({
       value={[view]}
       onValueChange={(next) => {
         const picked = next[0];
-        if (picked === "board" || picked === "plan" || picked === "list") onView(picked);
+        const found = VIEWS.find((one) => one.view === picked);
+        if (found !== undefined) onView(found.view);
       }}
     >
       {VIEWS.map((one) => (

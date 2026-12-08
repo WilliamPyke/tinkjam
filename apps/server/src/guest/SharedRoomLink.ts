@@ -130,6 +130,8 @@ interface BoxRun {
   toldAt: number;
   /** A post is queued or on its way, so another is not queued behind it. */
   telling: boolean;
+  /** The run began or ended a wait for the user while a post was on its way, so one more follows. */
+  again: boolean;
   /** What the room was told the run is, which stays the same while it runs. */
   readonly told: GuestAgentActivityRequest;
 }
@@ -1179,6 +1181,7 @@ const make = Effect.gen(function* () {
               waitingOn: new Set(),
               toldAt: now,
               telling: false,
+              again: false,
               told: request,
             } satisfies BoxRun));
       if (tracked !== undefined) {
@@ -1199,8 +1202,12 @@ const make = Effect.gen(function* () {
         .pipe(
           Effect.timeout(REQUEST_TIMEOUT),
           Effect.ensuring(
-            Effect.sync(() => {
-              if (tracked !== undefined) tracked.telling = false;
+            Effect.suspend(() => {
+              if (tracked === undefined) return Effect.void;
+              tracked.telling = tracked.again;
+              if (!tracked.again) return Effect.void;
+              tracked.again = false;
+              return worker.enqueue({ kind: "running", threadId, runId });
             }),
           ),
           Effect.tapError(() => (pastEnd ? disconnect(threadId) : Effect.void)),
@@ -1594,7 +1601,13 @@ const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const live = boxRuns.get(told.runId);
     if (live !== undefined && noteBoxProgress(live, event)) {
-      if (live.telling || now - live.toldAt < BOX_PROGRESS_INTERVAL_MS) return;
+      // A wait for the user is the last thing a run says until it is answered: never dropped.
+      const waits = event.type === "runtime-request.updated";
+      if (live.telling) {
+        live.again ||= waits;
+        return;
+      }
+      if (!waits && now - live.toldAt < BOX_PROGRESS_INTERVAL_MS) return;
       live.telling = true;
       told.at = now;
       return yield* worker.enqueue({ kind: "running", threadId, runId: told.runId });

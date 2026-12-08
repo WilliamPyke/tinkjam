@@ -895,6 +895,12 @@ narrow what shows, and each column sorts by its own order, priority or due date.
 Ctrl-click cards to pick several, then **Move to** moves them together. **List** shows the same
 tasks as rows. The address keeps which view is open, so a link to the Plan opens the Plan.
 
+**Code** in the board's header lists every agent on the board, yours first and then each other
+person's under their name, with what it is doing now. Pick one of yours to work in its whole
+conversation, as when it is open beside the board. Someone else's agent shows only what its box
+shows everyone, and takes no prompt from you: only its person sends it work. **Go to it on the
+board** returns to its box, and **Open in Code** on a box or in **Agents** brings you here.
+
 ### See where everyone's code is
 
 The thread's card shows the branch the owner's thread works on and whether it is pushed, and each

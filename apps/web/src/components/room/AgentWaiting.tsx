@@ -38,6 +38,34 @@ import { ROOM_BOARD_ROOM_BOX } from "@t3tools/contracts";
 import { RoomLiveContext } from "./roomBoardLive";
 import { roomBoardLocation } from "./roomBoardNavigation";
 
+// This person's agents an open board's Code view lists, by thread key: it marks those that wait.
+const listedCounts = new Map<string, number>();
+let listedInCode: ReadonlySet<string> = new Set();
+const listedListeners = new Set<() => void>();
+const setAgentListedInCode = (key: string, listed: boolean) => {
+  const count = (listedCounts.get(key) ?? 0) + (listed ? 1 : -1);
+  if (count > 0) listedCounts.set(key, count);
+  else listedCounts.delete(key);
+  listedInCode = new Set(listedCounts.keys());
+  for (const listener of listedListeners) listener();
+};
+const subscribeListed = (listener: () => void) => {
+  listedListeners.add(listener);
+  return () => void listedListeners.delete(listener);
+};
+const useAgentsListedInCode = (): ReadonlySet<string> =>
+  useSyncExternalStore(subscribeListed, () => listedInCode);
+
+/** Mounted for an agent a board's Code view lists: it says there that it waits, so the bar does not. */
+export function AgentListedInCode({ threadKey }: { readonly threadKey: string }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app-wide bar, outside React, which agents the open Code view lists
+  useEffect(() => {
+    setAgentListedInCode(threadKey, true);
+    return () => setAgentListedInCode(threadKey, false);
+  }, [threadKey]);
+  return null;
+}
+
 /** The open board's own agents, so the bar can name them and go to them. */
 export function RegisterAgentPlaces({
   places,
@@ -252,9 +280,12 @@ export function AgentWaitingBar() {
   const params = useParams({ strict: false });
   const [open, setOpen] = useState(false);
   const [askable, setAskable] = useState(noticesAskable);
-  // A conversation open in the chat view already shows its own request.
+  const inCode = useAgentsListedInCode();
+  // A conversation open in the chat view shows its own request; a board's Code view marks its agents.
   const shown = waiting.filter(
-    (agent) => agent.environmentId !== params.environmentId || agent.threadId !== params.threadId,
+    (agent) =>
+      (agent.environmentId !== params.environmentId || agent.threadId !== params.threadId) &&
+      !inCode.has(agent.key),
   );
   const first = shown[0];
   const floating = top && first !== undefined;

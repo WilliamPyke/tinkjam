@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import type { WaitingAgent } from "./agentWaiting.logic";
-import { AgentWaitingBar, AgentWaitingSignals } from "./AgentWaiting";
+import { AgentListedInCode, AgentWaitingBar, AgentWaitingSignals } from "./AgentWaiting";
 
 const waitingStore = vi.hoisted(() => {
   let waiting: ReadonlyArray<unknown> = [];
@@ -75,6 +75,23 @@ it("says which agent waits and what for, until it is answered anywhere", async (
   await act(() => waitingStore.set([]));
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   expect(document.title).not.toMatch(/Needs you/);
+});
+
+it("leaves an agent the open Code view lists to that view, which marks it there", async () => {
+  setup([agent("box-thread", "command"), agent("other", "question")]);
+  const bar = (listed: boolean) => (
+    <>
+      {listed ? <AgentListedInCode threadKey={agent("box-thread", "command").key} /> : null}
+      <AgentWaitingBar />
+    </>
+  );
+  await using screen = await render(bar(true));
+  await expect.element(screen.getByText("Untitled")).toBeVisible();
+  await expect.element(screen.getByText("Research box")).not.toBeInTheDocument();
+  await screen.rerender(bar(false));
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Research box wants to run a command and 1 more");
 });
 
 it("shows one bar: the full-screen editor's, over the app's", async () => {

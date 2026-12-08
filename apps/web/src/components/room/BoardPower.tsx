@@ -23,6 +23,7 @@ import {
   SparklesIcon,
   SplineIcon,
   SquareDashedIcon,
+  SquareTerminalIcon,
   StickyNoteIcon,
   Undo2Icon,
   UserPlusIcon,
@@ -437,7 +438,7 @@ export function useBoardPower(props: BoardPowerProps): {
         : []),
       ...(props.onView === undefined
         ? []
-        : (["board", "plan", "list"] as const)
+        : (["board", "plan", "list", "code"] as const)
             .filter((view) => view !== props.view)
             .map((view): BoardCommand => ({
               id: `view-${view}`,
@@ -446,9 +447,20 @@ export function useBoardPower(props: BoardPowerProps): {
                   ? "Show the board"
                   : view === "plan"
                     ? "Show the Plan"
-                    : "Show the list",
-              keywords: ["view", "switch", view === "plan" ? "kanban" : view],
-              icon: icon(view === "board" ? LayoutGridIcon : ListTodoIcon),
+                    : view === "list"
+                      ? "Show the list"
+                      : "Show Code",
+              keywords:
+                view === "code"
+                  ? ["view", "switch", "code", "agents", "conversations"]
+                  : ["view", "switch", view === "plan" ? "kanban" : view],
+              icon: icon(
+                view === "board"
+                  ? LayoutGridIcon
+                  : view === "code"
+                    ? SquareTerminalIcon
+                    : ListTodoIcon,
+              ),
               run: () => props.onView?.(view),
             }))),
       ...has(props.onUndo, (run) => ({

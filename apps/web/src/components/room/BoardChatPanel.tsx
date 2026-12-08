@@ -17,22 +17,21 @@ import { BOARD_TITLE_BAR_CLASS } from "./BoardChrome";
 const ChatView = lazy(() => import("../ChatView"));
 
 /**
- * A conversation on the owner's machine beside the board: the thread's own chat, with its composer,
- * approvals, stop and model picker. It is the only chat of the thread mounted while the board is
- * open; the full thread route mounts its own once the owner pops out.
+ * A conversation on this person's own computer, inside the board page: its own chat, with its
+ * composer, approvals, stop and model picker. Beside the board it has a title bar; the Code view
+ * names the agent itself. It is the only chat of that conversation mounted while the board is open.
  */
-export function BoardChatPanel({
+export function BoardConversation({
   environmentId,
   threadId,
-  title,
-  onClose,
   onPopOut,
+  header,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  readonly title: string;
-  readonly onClose: () => void;
+  /** Opens the conversation on its own page, where a diff or a command it names is shown. */
   readonly onPopOut: () => void;
+  readonly header?: ReactNode;
 }) {
   const threadRef = scopeThreadRef(environmentId, threadId);
   const { copyToClipboard } = useCopyToClipboard({
@@ -56,28 +55,7 @@ export function BoardChatPanel({
   return (
     // Marked as an embedded chat, so the chat's shortcuts answer only while focus is inside it.
     <div data-side-chat-pane className="flex h-full min-h-0 flex-col">
-      <div className={cn(BOARD_TITLE_BAR_CLASS, "gap-1 pe-1")}>
-        <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="ms-1 min-w-0 flex-1 truncate font-medium">{title}</span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Open the full chat"
-                onClick={onPopOut}
-              />
-            }
-          >
-            <ExternalLinkIcon />
-          </TooltipTrigger>
-          <TooltipPopup side="bottom">Open the full chat</TooltipPopup>
-        </Tooltip>
-        <Button variant="ghost" size="icon-xs" aria-label="Close conversation" onClick={onClose}>
-          <XIcon />
-        </Button>
-      </div>
+      {header}
       <Suspense
         fallback={
           <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -94,6 +72,53 @@ export function BoardChatPanel({
         />
       </Suspense>
     </div>
+  );
+}
+
+/** A conversation beside the board, under a bar that names it, pops it out and closes it. */
+export function BoardChatPanel({
+  environmentId,
+  threadId,
+  title,
+  onClose,
+  onPopOut,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly onClose: () => void;
+  readonly onPopOut: () => void;
+}) {
+  return (
+    <BoardConversation
+      environmentId={environmentId}
+      threadId={threadId}
+      onPopOut={onPopOut}
+      header={
+        <div className={cn(BOARD_TITLE_BAR_CLASS, "gap-1 pe-1")}>
+          <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="ms-1 min-w-0 flex-1 truncate font-medium">{title}</span>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Open the full chat"
+                  onClick={onPopOut}
+                />
+              }
+            >
+              <ExternalLinkIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">Open the full chat</TooltipPopup>
+          </Tooltip>
+          <Button variant="ghost" size="icon-xs" aria-label="Close conversation" onClick={onClose}>
+            <XIcon />
+          </Button>
+        </div>
+      }
+    />
   );
 }
 
