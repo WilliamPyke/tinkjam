@@ -1221,6 +1221,13 @@ const RoomBoardAgentPage = Schema.String.annotate({
     "Only when your user asks for an artifact: a whole HTML page, or Markdown. The card becomes an artifact that shows it, with `text` as its title. Slides go through t3_board_slides.",
 });
 
+/** What an artifact's page is laid out for, which sizes its card. */
+export const RoomArtifactFrame = Schema.Literals(["mobile", "web", "adaptive"]).annotate({
+  description:
+    "What the page is laid out for, which sizes its card: mobile (a phone), web (a desktop) or adaptive (any width; the default).",
+});
+export type RoomArtifactFrame = typeof RoomArtifactFrame.Type;
+
 /** The board tools' input and answers, which a guest's machine also sends to the room's owner. */
 export const RoomBoardAgentAddInput = Schema.Struct({
   cards: Schema.Array(
@@ -1233,6 +1240,7 @@ export const RoomBoardAgentAddInput = Schema.Struct({
       due: Schema.optional(RoomBoardAgentDue),
       assignee: Schema.optional(RoomBoardAgentPerson),
       page: Schema.optional(RoomBoardAgentPage),
+      frame: Schema.optional(RoomArtifactFrame),
     }),
   )
     .check(
@@ -1273,6 +1281,11 @@ export const RoomBoardAgentUpdateInput = Schema.Struct({
       version: Schema.optional(
         Schema.String.check(Schema.isMaxLength(64)).annotate({
           description: "With `page`: the version t3_board_read gave with the artifact's page.",
+        }),
+      ),
+      frame: Schema.optional(
+        RoomArtifactFrame.annotate({
+          description: "Resizes an artifact's card for what its page is now laid out for.",
         }),
       ),
     }),
@@ -1320,7 +1333,8 @@ export const RoomBoardAgentArrangeOp = Schema.Union([
     in: Schema.optional(RoomBoardAgentNewSection),
     columns: Schema.optional(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 12 })).annotate({
-        description: "For a grid. Absent: as many as fit the section, or a near-square.",
+        description:
+          "For a grid. Absent: as many as fit the section, or a near-square, widened to stay a screen tall.",
       }),
     ),
   }),

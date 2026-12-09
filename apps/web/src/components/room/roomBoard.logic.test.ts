@@ -4079,12 +4079,12 @@ describe("selecting several cards", () => {
       { ref: "note:d", rect: { x: 50, y: 300, width: 100, height: 50 } },
       { ref: "note:b", rect: { x: 200, y: 20, width: 150, height: 100 } },
     ];
-    // Reading order a, b, c, d; two columns as wide as the widest card, rows as tall as theirs.
+    // Reading order a, b, c, d; two columns as wide as their widest card, rows as tall as theirs.
     expect(boardTidy(items, [])).toEqual([
       { ref: "note:a", x: 0, y: 0 },
-      { ref: "note:b", x: 174, y: 0 },
+      { ref: "note:b", x: 124, y: 0 },
       { ref: "note:c", x: 0, y: 124 },
-      { ref: "note:d", x: 174, y: 124 },
+      { ref: "note:d", x: 124, y: 124 },
     ]);
     // An order of its own, as Sort by votes gives, fills the same grid in that order.
     expect(boardTidy(items, [], (inOrder) => inOrder.toReversed())).toEqual([
