@@ -2285,18 +2285,36 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange)[1]).toMatchObject({ text: "From another app" });
   });
 
-  it("selects every card with Ctrl+A", async () => {
+  it("selects every card and section with Ctrl+A, and moves each once", async () => {
     const board = renderBoard([
-      { id: "a", text: "First", x: 0, y: 0 },
-      { id: "b", text: "Second", x: 300, y: 0 },
+      { id: "frame", text: "Plan", x: 600, y: 0, section: true, size: { w: 400, h: 300 } },
+      { id: "a", text: "First", x: 640, y: 60 },
+      { id: "b", text: "Second", x: 0, y: 400 },
     ]);
+    const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.click(screen.getByRole("application", { name: "Board", exact: true }), {
       position: { x: 900, y: 600 },
     });
     await userEvent.keyboard("{Control>}a{/Control}");
-    // The two notes and the thread's own card.
-    await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+    // The section, the two notes and the thread's own card.
+    await expect.element(screen.getByRole("status")).toHaveTextContent("4 selected");
+    await userEvent.keyboard("{ArrowRight}");
+    const puts = () =>
+      onChange.mock.calls.flatMap(([change]) => (change.type === "note.put" ? [change] : []));
+    await vi.waitFor(() =>
+      expect(
+        puts()
+          .map((put) => put.noteId)
+          .sort(),
+      ).toEqual(["a", "b", "frame"]),
+    );
+    expect(puts()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ noteId: "frame", x: 604 }),
+        expect.objectContaining({ noteId: "a", x: 644 }),
+      ]),
+    );
   });
 
   it("keeps a card's resize grips on its edges and corners, so a press just beside it is the board's", async () => {

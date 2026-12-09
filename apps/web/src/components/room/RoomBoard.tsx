@@ -3581,7 +3581,7 @@ export function RoomBoard({
     return give === undefined ? undefined : { label: "Give to my agent", run: give };
   };
   // Dropped on the thread or on this person's own agent, a card becomes a draft and goes back.
-  const dropNote = (note: RoomBoardNote) => {
+  const dropNote = (note: RoomBoardNote, cancelled = false) => {
     const copying = altCopies.current;
     if (copying !== null) {
       altCopies.current = null;
@@ -3592,8 +3592,11 @@ export function RoomBoard({
       return;
     }
     const target = { kind: "note", id: note.id } as const;
+    // A drag the system cancelled only moves the card: a drop onto an agent needs a release.
     const hand =
-      dropTarget === null || inGroup(target) ? undefined : handOf(note, dropTarget.on)?.run;
+      dropTarget === null || inGroup(target) || cancelled
+        ? undefined
+        : handOf(note, dropTarget.on)?.run;
     setDropTarget(null);
     if (hand === undefined) {
       const reorder = inGroup(target) ? undefined : slideDropOrder(note);
@@ -6575,11 +6578,11 @@ export function RoomBoard({
           put: putSlideComment,
           remove: removeSlideComment,
         });
-  // What Select all takes: what a marquee over the whole board would.
+  // What Select all takes: every card and section, as in FigJam, so moving it all keeps the frames.
   const selectableRefs = () =>
     [
       ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
-        "[data-board-item]:not([data-board-pin]):not([data-board-section])",
+        "[data-board-item]:not([data-board-pin])",
       ) ?? []),
     ].flatMap((element) => element.dataset.boardItem ?? []);
   const toggleSelected = (ref: string) =>
@@ -11085,7 +11088,7 @@ function BoardNote({
     dy: number,
     event: PointerEvent<HTMLElement>,
   ) => void;
-  readonly onDrop: (note: RoomBoardNote) => void;
+  readonly onDrop: (note: RoomBoardNote, cancelled: boolean) => void;
   readonly onBlur: (target: BoardTarget) => void;
   readonly onRevert: (target: BoardTarget) => void;
   /** Escape in the text, where a title's is `onRevert` instead. */
@@ -11256,7 +11259,7 @@ function BoardNote({
   // this card hears it, so `alone` then would make the tap that selected it type too.
   const drag = dragHandlers(
     (dx, dy, event) => onMove(note, dx, dy, event),
-    () => onDrop(note),
+    (event) => onDrop(note, event.type === "pointercancel"),
     (event, on) => {
       if (event.pointerType === "touch" && event.currentTarget.hasAttribute("data-pressed-alone")) {
         typesAt(on, event.clientX, event.clientY);
