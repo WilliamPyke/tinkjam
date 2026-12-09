@@ -44,7 +44,10 @@ const jsonOf = (part: string): Record<string, unknown> | null => {
   }
 };
 
-/** The Clerk user id a session token is for, or null when it is not a valid one of ours. */
+/**
+ * The account a session token is for, or null when it is not a valid one of ours. Production
+ * carries the account's development-instance id as `aid`; accounts are keyed by it when present.
+ */
 export async function verifyClerkSession(token: string, check: ClerkCheck): Promise<string | null> {
   if (token.length === 0 || token.length > MAX_TOKEN_CHARS) return null;
   const parts = token.split(".");
@@ -60,14 +63,15 @@ export async function verifyClerkSession(token: string, check: ClerkCheck): Prom
   const signed = new TextEncoder().encode(`${headerPart}.${payloadPart}`);
   const valid = await crypto.subtle.verify(RS256, key, signature, signed).catch(() => false);
   if (!valid) return null;
-  const { iss, sub, exp, nbf, azp } = claims;
+  const { iss, sub, aid, exp, nbf, azp } = claims;
   if (iss !== check.issuer) return null;
   if (typeof exp !== "number" || exp + CLOCK_SKEW_S < check.now) return null;
   if (nbf !== undefined && (typeof nbf !== "number" || nbf - CLOCK_SKEW_S > check.now)) return null;
   if (azp !== undefined && (typeof azp !== "string" || !check.allowedOrigin(azp))) {
     return null;
   }
-  return typeof sub === "string" && sub !== "" ? sub : null;
+  if (typeof sub !== "string" || sub === "") return null;
+  return typeof aid === "string" && aid !== "" ? aid : sub;
 }
 
 // Keys rotate rarely; an unknown key id fetches again, at most this often.

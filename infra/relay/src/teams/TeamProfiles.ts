@@ -16,7 +16,7 @@ export class TeamProfiles extends Context.Service<
   TeamProfiles,
   {
     /** None when the account could not be read; callers keep what they stored before. */
-    readonly lookup: (userId: string) => Effect.Effect<Option.Option<TeamProfile>>;
+    readonly lookup: (clerkUserId: string) => Effect.Effect<Option.Option<TeamProfile>>;
   }
 >()("t3code-relay/teams/TeamProfiles") {}
 
@@ -25,13 +25,13 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* RelayConfiguration.RelayConfiguration;
     const lookup = Effect.fn("relay.teams.lookup_profile")(
-      function* (userId: string) {
+      function* (clerkUserId: string) {
         const user = yield* Effect.tryPromise({
           try: () =>
             createClerkClient({
               secretKey: Redacted.value(config.clerkSecretKey),
               publishableKey: config.clerkPublishableKey,
-            }).users.getUser(userId),
+            }).users.getUser(clerkUserId),
           catch: (cause) => new ClerkUserLookupFailed({ cause }),
         });
         const name =
