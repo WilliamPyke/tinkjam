@@ -61,15 +61,19 @@ check the `orchestration` capability before reading or mutating state.
 
 Codex gets T3's MCP server in each thread's `thread/start`, `thread/resume`,
 and `thread/fork` config, with the provider-session token in an
-`Authorization` header. The same server is registered twice:
+`Authorization` header. The same server is registered three times:
 
-- `t3-code`: every tool except `t3_thread_wait`.
+- `t3-code`: every tool except `t3_thread_wait` and the `t3_board_*` tools.
 - `t3-code-direct`: only `t3_thread_wait`, with `omit_tools_from = ["code_mode", "deferred"]`.
+- `t3-code-board`: only the `t3_board_*` tools, with `omit_tools_from = ["code_mode"]`.
 
 Code Mode runs a nested call as part of a script, so the model keeps working
 while a blocking wait runs. The second entry makes the wait a direct tool call,
-like Codex's own wait tools. Codex reports calls as `<server>.<tool>`, so
-`packages/shared/src/t3McpToolPresentation.ts` must resolve both server names.
+like Codex's own wait tools. A script also makes all its board changes in a
+moment at its end, so a board would show nothing and then everything; the third
+entry has Codex call board tools one at a time, still found through tool search.
+Codex reports calls as `<server>.<tool>`, so
+`packages/shared/src/t3McpToolPresentation.ts` must resolve every server name.
 Tool display and pending-work detection depend on it.
 
 ### Claude Agent SDK V2
