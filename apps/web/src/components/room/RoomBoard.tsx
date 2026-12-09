@@ -10280,7 +10280,8 @@ export function RoomBoard({
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
               const before = slide === undefined ? undefined : slideBodyOf(slide);
               if (before !== undefined) editorComments?.follow(slideId, before, body);
-              return writeSlide(slideId, body, against);
+              // Nothing sent, as when the board is full: the editor says it is not saved.
+              return writeSlide(slideId, body, against) ?? Promise.resolve(false);
             }}
             comments={editorComments}
             polls={livePresent !== undefined}
