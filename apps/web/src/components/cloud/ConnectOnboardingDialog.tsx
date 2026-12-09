@@ -6,6 +6,7 @@ import {
   type AuthSessionState,
   managedCapabilityDenial,
 } from "@t3tools/contracts";
+import { cloudAccountIdOf } from "@t3tools/client-runtime/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -44,7 +45,10 @@ const EMPTY_SESSION_STATE_ATOM = Atom.make(AsyncResult.initial<AuthSessionState>
 
 export function ConfiguredConnectOnboardingDialog() {
   // Pending Clerk sessions must not look signed out or activation would look like a new sign-in.
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId, sessionClaims } = useAuth({
+    treatPendingAsSignedOut: false,
+  });
+  const accountId = userId ? cloudAccountIdOf(userId, sessionClaims) : null;
   const [optOutState, setOptOutState] = useLocalStorage(
     CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY,
     EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE,
@@ -95,8 +99,8 @@ export function ConfiguredConnectOnboardingDialog() {
   const optOutAccounts = optOutState.optOutAccounts;
 
   // A signed-in snapshot without userId is incomplete; recording signed-out would fake a fresh sign-in.
-  if (isLoaded && !(isSignedIn && !userId)) {
-    const nextAccount = isSignedIn && userId ? userId : null;
+  if (isLoaded && !(isSignedIn && !accountId)) {
+    const nextAccount = isSignedIn && accountId ? accountId : null;
     if (nextAccount !== observedAccount) {
       setObservedAccount(nextAccount);
       if (observedAccount !== undefined && nextAccount !== null) {
@@ -105,10 +109,10 @@ export function ConfiguredConnectOnboardingDialog() {
     }
   }
 
-  if (openForAccount !== null && (!isSignedIn || userId !== openForAccount)) {
+  if (openForAccount !== null && (!isSignedIn || accountId !== openForAccount)) {
     setOpenForAccount(null);
   }
-  if (requestedAccount !== null && (!isSignedIn || userId !== requestedAccount)) {
+  if (requestedAccount !== null && (!isSignedIn || accountId !== requestedAccount)) {
     setRequestedAccount(null);
   }
 

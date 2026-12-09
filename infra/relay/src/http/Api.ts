@@ -2,6 +2,7 @@ import { createClerkClient, verifyToken } from "@clerk/backend";
 import { sql as drizzleSql } from "drizzle-orm";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -351,8 +352,13 @@ export const layerClientAuth = Layer.effect(
         }
 
         return yield* httpEffect.pipe(
-          withSpanAttributes({ "user.id": verified.sub }),
-          Effect.provideService(RelayClientPrincipal, { userId: verified.sub, token, mode }),
+          withSpanAttributes({ "user.id": verified.accountId }),
+          Effect.provideService(RelayClientPrincipal, {
+            userId: verified.accountId,
+            clerkUserId: verified.sub,
+            token,
+            mode,
+          }),
         );
       }),
     };
@@ -553,9 +559,9 @@ export const layerTeamsApi = HttpApiBuilder.group(
         return yield* new RelayRateLimitedError({ code: "rate_limited" });
       }
     });
-    const profileOf = (userId: string) =>
+    const profileOf = (clerkUserId: string) =>
       Effect.map(
-        profiles.lookup(userId),
+        profiles.lookup(clerkUserId),
         Option.getOrElse(() => FALLBACK_TEAM_PROFILE),
       );
     return handlers
@@ -572,12 +578,12 @@ export const layerTeamsApi = HttpApiBuilder.group(
       .handle(
         "createTeam",
         Effect.fn("relay.api.teams.create")(function* ({ payload }) {
-          const { userId } = yield* RelayClientPrincipal;
+          const { userId, clerkUserId = userId } = yield* RelayClientPrincipal;
           yield* limited(userId);
           return yield* teams.create({
             userId,
             name: payload.name,
-            profile: yield* profileOf(userId),
+            profile: yield* profileOf(clerkUserId),
           });
         }, Effect.catchTags(teamErrorCases)),
       )
@@ -655,12 +661,12 @@ export const layerTeamsApi = HttpApiBuilder.group(
       .handle(
         "acceptTeamInvite",
         Effect.fn("relay.api.teams.acceptInvite")(function* ({ params }) {
-          const { userId } = yield* RelayClientPrincipal;
+          const { userId, clerkUserId = userId } = yield* RelayClientPrincipal;
           yield* limited(userId);
           const teamId = yield* teams.acceptInvite({
             userId,
             name: params.name,
-            profile: yield* profileOf(userId),
+            profile: yield* profileOf(clerkUserId),
           });
           return { teamId };
         }, Effect.catchTags(teamErrorCases)),
@@ -669,12 +675,12 @@ export const layerTeamsApi = HttpApiBuilder.group(
         "createTeamAssertion",
         Effect.fn("relay.api.teams.createAssertion")(function* ({ params, payload }) {
           yield* appendRelayCredentialResponseHeaders;
-          const { userId } = yield* RelayClientPrincipal;
+          const { userId, clerkUserId = userId } = yield* RelayClientPrincipal;
           const member = yield* teams.memberForAssertion({
             userId,
             teamId: params.teamId,
             environmentId: payload.environmentId,
-            profile: Option.getOrNull(yield* profiles.lookup(userId)),
+            profile: Option.getOrNull(yield* profiles.lookup(clerkUserId)),
           });
           const now = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
           const token = yield* mint
@@ -1394,8 +1400,8 @@ export const layerClientApi = HttpApiBuilder.group(
       .handle(
         "createT3ChatLinkRequest",
         Effect.fn("relay.api.client.createT3ChatLinkRequest")(function* () {
-          const { userId } = yield* RelayClientPrincipal;
-          const url = yield* t3Chat.createLinkUrl({ userId }).pipe(
+          const { userId, clerkUserId = userId } = yield* RelayClientPrincipal;
+          const url = yield* t3Chat.createLinkUrl({ userId, clerkUserId }).pipe(
             Effect.catchTags({
               T3ChatNotConfigured: () => relayInternalErrorResponse("internal_error"),
               ClerkUserLookupFailed: () => relayInternalErrorResponse("upstream_unavailable"),
@@ -1458,7 +1464,7 @@ export const layerTokenApi = HttpApiBuilder.group(
         return {
           access_token: yield* relayTokens
             .issueDpopAccessToken({
-              userId: verified.sub,
+              userId: accountIdOf(verified),
               proofKeyThumbprint,
               jti,
               issuedAtEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
@@ -2161,6 +2167,42 @@ function hasExpectedClerkAudience(audience: unknown, expectedAudience: string): 
         audience.some((entry) => typeof entry === "string" && entry === expectedAudience);
 }
 
+/**
+ * The account a Clerk token is for. Production tokens carry the development-instance id a migrated
+ * account is stored under as `aid`; everything else is keyed by the Clerk user id.
+ */
+const accountIdOf = (claims: { readonly sub: string; readonly aid?: unknown }) =>
+  typeof claims.aid === "string" && claims.aid !== "" ? claims.aid : claims.sub;
+
+// Clerk's OAuth tokens carry no custom claims, so a CLI's account id is read from its Clerk user.
+const OAUTH_ACCOUNT_ID_TTL_MS = 60 * 60_000;
+const OAUTH_ACCOUNT_IDS_MAX = 1_000;
+const oauthAccountIds = new Map<
+  string,
+  { readonly accountId: string; readonly expiresAt: number }
+>();
+
+const oauthAccountIdOf = Effect.fn("relay.auth.oauth_account_id")(function* (
+  config: RelayConfiguration.RelayConfiguration["Service"],
+  sub: string,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const cached = oauthAccountIds.get(sub);
+  if (cached !== undefined && cached.expiresAt > now) return cached.accountId;
+  const user = yield* Effect.tryPromise({
+    try: () =>
+      createClerkClient({
+        secretKey: Redacted.value(config.clerkSecretKey),
+        publishableKey: config.clerkPublishableKey,
+      }).users.getUser(sub),
+    catch: (cause) => new ClerkTokenVerificationFailed({ cause }),
+  });
+  const accountId = accountIdOf({ sub, aid: user.externalId });
+  if (oauthAccountIds.size >= OAUTH_ACCOUNT_IDS_MAX) oauthAccountIds.clear();
+  oauthAccountIds.set(sub, { accountId, expiresAt: now + OAUTH_ACCOUNT_ID_TTL_MS });
+  return accountId;
+});
+
 function verifyClerkBearerToken(
   config: RelayConfiguration.RelayConfiguration["Service"],
   token: string,
@@ -2212,12 +2254,22 @@ export function verifyRelayClientBearerToken(
   return verifyClerkBearerToken(config, token).pipe(
     Effect.flatMap((verified) =>
       verified.sub && hasExpectedClerkAudience(verified.aud, config.clerkJwtAudience)
-        ? Effect.succeed({ sub: verified.sub, mode: "clerk_session_bearer" as const })
+        ? Effect.succeed({
+            sub: verified.sub,
+            accountId: accountIdOf(verified),
+            mode: "clerk_session_bearer" as const,
+          })
         : Effect.fail(new ClerkTokenVerificationFailed({ cause: "missing_relay_audience" })),
     ),
     Effect.catch(() =>
       verifyClerkOAuthBearerToken(config, token).pipe(
-        Effect.map((verified) => ({ ...verified, mode: "clerk_oauth_bearer" as const })),
+        Effect.flatMap(({ sub }) =>
+          Effect.map(oauthAccountIdOf(config, sub), (accountId) => ({
+            sub,
+            accountId,
+            mode: "clerk_oauth_bearer" as const,
+          })),
+        ),
       ),
     ),
   );
