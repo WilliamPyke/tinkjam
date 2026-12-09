@@ -1186,7 +1186,8 @@ describe("cloud room", () => {
     const copyingOn = {
       ...made,
       allowCopies: true as const,
-      guests: made.guests.map((guest) => ({ ...guest, sessionHash })),
+      // Someone who only looks: an editor may copy either way.
+      guests: made.guests.map((guest) => ({ ...guest, sessionHash, role: "viewer" as const })),
     };
     const object = Object.create(BoardRoom.prototype) as {
       room: CloudRoom | null;
