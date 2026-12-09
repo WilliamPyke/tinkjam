@@ -161,7 +161,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -273,6 +273,7 @@ import {
   boardNoteMessage,
   boardNewNoteSize,
   boardImageCardSize,
+  boardDroppedImageSpots,
   boardNextNoteSpot,
   boardNoteQuote,
   boardNoteAgentStatuses,
@@ -636,7 +637,7 @@ import { SLIDE_RESTORED_SINCE, type SlideDeckHistory } from "./slides/slideHisto
 import {
   type SlidePictureUpload,
   draggingFiles,
-  pictureFileOf,
+  pictureFilesOf,
   prepareSlidePicture,
 } from "./slides/slidePicture";
 import { slidePageRenewed } from "./slides/slidePoll.logic";
@@ -679,6 +680,13 @@ const NEXT_GUEST_CARD = "next-guest";
 const NEXT_AGENT_CARD = "next-agent";
 const noteRef = (id: string) => boardEditKey({ kind: "note", id });
 
+/** An image kept with the board, waiting to go on it. */
+interface LandingImage {
+  readonly src: string;
+  readonly image: RoomBoardImage;
+  readonly name: string;
+}
+
 /** What a slide card shows and does beside a page card's own. */
 interface BoardSlideCard {
   readonly body: string;
@@ -717,6 +725,8 @@ const VIEW_SAVE_DELAY_MS = 500;
 const COMPACT_CARD_ZOOM = 0.8;
 // Fitting keeps cards clear of the header pills and the toolbar floating over the board's edges.
 const FIT_MARGIN = 72;
+/** How close Zoom to selection goes for a small selection, as one note. */
+const ZOOM_TO_SELECTION_MAX = 2;
 // The bottom toolbar's height with its gap below, which the board's own view keeps cards out of.
 const BOARD_TOOLBAR_BAND = 60;
 // A new card lands this far below the top of the view, where its selection bar fits above it.
@@ -4752,7 +4762,7 @@ export function RoomBoard({
         return true;
       }
       if (image === null) return pasteText(data.text, pointer);
-      addImage(image, pointer);
+      addImages([{ file: image, name: "" }], pointer);
       return true;
     }
     // A slide's page and an image card name images, which come along to be kept with this board.
@@ -4790,11 +4800,15 @@ export function RoomBoard({
     return true;
   };
   /**
-   * An image pasted or dropped: made ready, kept with the board, then put down at its own shape
-   * where it was pointed at. A board on someone's computer keeps no images, so it says so.
+   * Images pasted or dropped: made ready, kept with the board, then put down at their own shape in
+   * a row from where they were pointed at, as many as the board has room for. A board on someone's
+   * computer keeps no images, so it says so.
    */
-  const addImage = (file: Blob, pointer: BoardPoint | null, name = "") => {
-    if (!canEdit) return;
+  const addImages = (
+    files: ReadonlyArray<{ readonly file: Blob; readonly name: string }>,
+    pointer: BoardPoint | null,
+  ) => {
+    if (!canEdit || files.length === 0) return;
     if (full) return sayImageNotAdded(ROOM_BOARD_FULL);
     const upload = uploadSlidePicture;
     if (upload === undefined) {
@@ -4802,39 +4816,73 @@ export function RoomBoard({
         "This board cannot keep pictures because it runs on someone's computer.",
       );
     }
+    const fits = files.slice(0, Math.max(0, roomLeft().cards));
+    const left = files.length - fits.length;
+    if (left > 0) sayImagesLeftOut(left);
     void (async () => {
-      const ready = await prepareSlidePicture(file, true);
-      if ("problem" in ready) return sayImageNotAdded(ready.problem);
-      const kept = await upload(ready.image);
-      if ("problem" in kept) return sayImageNotAdded(kept.problem);
-      landImage(kept.src, { w: ready.width, h: ready.height }, pointer, name);
+      // One at a time, as a large photo takes a lot of memory to make ready; kept side by side.
+      const keeping: Array<Promise<LandingImage | null>> = [];
+      for (const { file, name } of fits) {
+        const ready = await prepareSlidePicture(file, true);
+        if ("problem" in ready) {
+          sayImageNotAdded(ready.problem);
+          continue;
+        }
+        keeping.push(
+          upload(ready.image).then((kept) => {
+            if ("problem" in kept) {
+              sayImageNotAdded(kept.problem);
+              return null;
+            }
+            return { src: kept.src, image: { w: ready.width, h: ready.height }, name };
+          }),
+        );
+      }
+      const kept = (await Promise.all(keeping)).filter((image) => image !== null);
+      landImages(kept, pointer);
     })();
   };
   const sayImageNotAdded = (problem: string) => {
     toastManager.add({ type: "error", title: "Image not added", description: problem });
   };
-  // Lands once the image is kept, so it reads the board as it is then.
-  const landImage = useStableCallback(
-    (src: string, image: RoomBoardImage, pointer: BoardPoint | null, name: string) => {
-      if (!canEdit || full) return;
-      const size = boardImageCardSize(image);
-      const at = pointedSpot(size, pointer);
-      const id = randomUUID();
-      send(
-        { kind: "note", id },
-        settleBoardValue({
-          id,
-          text: name.slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
-          ...at,
-          ...(viewer === null ? {} : { guestId: viewer }),
-          kind: "link",
-          url: src,
-          image,
-          size,
-        }),
+  const sayImagesLeftOut = (count: number) => {
+    toastManager.add({
+      type: "info",
+      title: `${count === 1 ? "1 image" : `${count} images`} did not fit: the board is full`,
+    });
+  };
+  // Lands once the images are kept, so it reads the board as it is then.
+  const landImages = useStableCallback(
+    (images: ReadonlyArray<LandingImage>, pointer: BoardPoint | null) => {
+      if (!canEdit || images.length === 0) return;
+      const fits = images.slice(0, Math.max(0, roomLeft().cards));
+      if (fits.length < images.length) sayImagesLeftOut(images.length - fits.length);
+      if (fits.length === 0) return;
+      const sizes = fits.map(({ image }) => boardImageCardSize(image));
+      const spots = boardDroppedImageSpots(sizes, pointer, seenRect(), takenRects());
+      const ids = fits.map(({ src, image, name }, index) => {
+        const id = randomUUID();
+        send(
+          { kind: "note", id },
+          settleBoardValue({
+            id,
+            text: name.slice(0, ROOM_BOARD_NOTE_MAX_LENGTH),
+            ...spots[index]!,
+            ...(viewer === null ? {} : { guestId: viewer }),
+            kind: "link",
+            url: src,
+            image,
+            size: sizes[index]!,
+          }),
+        );
+        return id;
+      });
+      setSelection(new Set(ids.map(noteRef)));
+      lastCard.current = noteRef(ids.at(-1)!);
+      const bounds = boardBounds(
+        spots.map((at, index) => ({ ...at, width: sizes[index]!.w, height: sizes[index]!.h })),
       );
-      selectAdded(id);
-      reveal({ ...at, width: size.w, height: size.h }, true);
+      if (bounds !== null) reveal(bounds, true);
     },
   );
   /**
@@ -4960,10 +5008,13 @@ export function RoomBoard({
     event.dataTransfer.dropEffect = "copy";
   };
   const dropOnBoard = (event: DragEvent<HTMLDivElement>) => {
-    const image = takesImageDrop(event) ? pictureFileOf(event.dataTransfer) : null;
-    if (image !== null) {
+    const images = takesImageDrop(event) ? pictureFilesOf(event.dataTransfer) : [];
+    if (images.length > 0) {
       event.preventDefault();
-      addImage(image, pointerOnBoard(event), image.name);
+      addImages(
+        images.map((file) => ({ file, name: file.name })),
+        pointerOnBoard(event),
+      );
       return;
     }
     const deck = takesDeckDrop(event);
@@ -5825,6 +5876,24 @@ export function RoomBoard({
     if (area === null) return;
     setFollowing(null);
     setView(fitBoardOnSurface(drawnRects(), area, chromeCoverOf(surfaceRef.current), FIT_MARGIN));
+  };
+  const zoomToSelection = () => {
+    const rects = [...selection].flatMap((ref) => {
+      const element = drawnItem(ref);
+      return element === null ? [] : [drawnRect(element)];
+    });
+    const area = boardAreaOf(surfaceRef.current);
+    if (area === null || rects.length === 0) return;
+    setFollowing(null);
+    setView(
+      fitBoardOnSurface(
+        rects,
+        area,
+        chromeCoverOf(surfaceRef.current),
+        FIT_MARGIN,
+        ZOOM_TO_SELECTION_MAX,
+      ),
+    );
   };
   const showCards = (noteIds: ReadonlyArray<string>) => {
     const refs = noteIds.map(noteRef).filter((ref) => drawnItem(ref) !== null);
@@ -8128,6 +8197,7 @@ export function RoomBoard({
       setPlacingComment(false);
     },
     onFit: fitAll,
+    onZoomToSelection: zoomToSelection,
     onZoomBy: zoomBy,
     onPanBy: (dx, dy) => {
       setFollowing(null);
@@ -8777,10 +8847,38 @@ export function RoomBoard({
               >
                 <MinusIcon />
               </Button>
-              <span className="w-10 text-center text-xs font-semibold text-foreground tabular-nums">
-                <span className="sr-only">Zoom </span>
-                <span>{Math.round(view.zoom * 100)}%</span>
-              </span>
+              <Menu>
+                <MenuTrigger render={<Button size="xs" variant="ghost" />}>
+                  <span className="sr-only">Zoom </span>
+                  {/* As wide at 5% as at 400%, so the buttons beside it stay put. */}
+                  <span className="inline-block min-w-8 text-center tabular-nums">
+                    {Math.round(view.zoom * 100)}%
+                  </span>
+                </MenuTrigger>
+                <MenuPopup side="top" align="center">
+                  <MenuItem onClick={() => thenBoard(fitAll)}>
+                    Fit board
+                    <MenuShortcut>
+                      {boardKeyLabel({ key: "1", shift: true }, isMacPlatform(navigator.platform))}
+                    </MenuShortcut>
+                  </MenuItem>
+                  <MenuItem
+                    disabled={selection.size === 0}
+                    onClick={() => thenBoard(zoomToSelection)}
+                  >
+                    Zoom to selection
+                    <MenuShortcut>
+                      {boardKeyLabel({ key: "2", shift: true }, isMacPlatform(navigator.platform))}
+                    </MenuShortcut>
+                  </MenuItem>
+                  <MenuItem onClick={() => thenBoard(() => zoomBy(1 / view.zoom))}>
+                    100%
+                    <MenuShortcut>
+                      {boardKeyLabel({ key: "0", shift: true }, isMacPlatform(navigator.platform))}
+                    </MenuShortcut>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -8878,7 +8976,7 @@ export function RoomBoard({
             planShown && "absolute inset-x-0 top-14 bottom-0 invisible",
           )}
           inert={planShown}
-          style={boardGridStyle(view)}
+          style={boardGridPlace(view)}
           {...pan}
           // While a pointer is held on the board, artifact pages let it through; see RoomArtifactBody.
           onPointerDownCapture={(event) => {
@@ -10632,14 +10730,16 @@ const VIEW_SETTLE_MS = 200;
 const boardWorldTransform = (view: BoardView) =>
   `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
 
+// Closer than this the dots are a grey wash that is costly to paint, so the board shows none.
+const GRID_MIN_DRAWN = 4;
+
 const boardGridPlace = (view: BoardView) => ({
+  backgroundImage:
+    GRID * view.zoom < GRID_MIN_DRAWN
+      ? "none"
+      : "radial-gradient(var(--color-board-dot) 1px, transparent 1px)",
   backgroundSize: `${GRID * view.zoom}px ${GRID * view.zoom}px`,
   backgroundPosition: `${view.x}px ${view.y}px`,
-});
-
-const boardGridStyle = (view: BoardView) => ({
-  backgroundImage: "radial-gradient(var(--color-board-dot) 1px, transparent 1px)",
-  ...boardGridPlace(view),
 });
 
 type DragBy = (target: BoardTarget, from: BoardPoint, dx: number, dy: number) => void;

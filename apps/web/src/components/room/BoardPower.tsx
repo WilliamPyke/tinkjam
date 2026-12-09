@@ -21,6 +21,7 @@ import {
   PencilIcon,
   Redo2Icon,
   ScanIcon,
+  ScanSearchIcon,
   SearchIcon,
   SparklesIcon,
   SplineIcon,
@@ -116,6 +117,8 @@ export interface BoardPowerProps {
   readonly onLineTool?: (() => void) | undefined;
   readonly onSelectTool: () => void;
   readonly onFit: () => void;
+  /** Frames the selected cards. */
+  readonly onZoomToSelection: () => void;
   readonly onZoomBy: (factor: number) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onGroup?: (() => void) | undefined;
@@ -408,6 +411,18 @@ export function useBoardPower(props: BoardPowerProps): {
               icon: icon(ScanIcon),
               run: props.onFit,
             },
+            ...(props.selection.size > 0
+              ? [
+                  {
+                    id: "zoom-selection",
+                    title: "Zoom to selection",
+                    keywords: ["fit", "selected", "focus"],
+                    shortcut: label({ key: "2", shift: true }),
+                    icon: icon(ScanSearchIcon),
+                    run: props.onZoomToSelection,
+                  },
+                ]
+              : []),
             {
               id: "zoom-100",
               title: "Zoom to 100%",
@@ -784,6 +799,8 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(() => setHand((on) => !on));
       case "fit":
         return run(props.onFit);
+      case "zoom-selection":
+        return run(props.selection.size > 0 ? props.onZoomToSelection : undefined);
       case "zoom-100":
         return run(() => props.onZoomBy(1 / props.zoom));
       case "zoom-in":

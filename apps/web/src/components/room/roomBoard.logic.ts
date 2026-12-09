@@ -100,8 +100,8 @@ export interface BoardPoint {
   readonly y: number;
 }
 
-export const BOARD_MIN_ZOOM = 0.2;
-export const BOARD_MAX_ZOOM = 2;
+export const BOARD_MIN_ZOOM = 0.05;
+export const BOARD_MAX_ZOOM = 4;
 export const INITIAL_BOARD_VIEW: BoardView = { x: 0, y: 0, zoom: 1 };
 
 export const boardTouchFirst = () =>
@@ -131,6 +131,14 @@ export function zoomBoardAt(view: BoardView, anchor: BoardPoint, factor: number)
 /** Where the zoom buttons stop, the same going in and out, 100% among them. */
 const BOARD_ZOOM_STOPS = [
   BOARD_MIN_ZOOM,
+  0.06,
+  0.07,
+  0.08,
+  0.1,
+  0.12,
+  0.14,
+  0.17,
+  0.2,
   0.24,
   0.29,
   0.35,
@@ -143,6 +151,10 @@ const BOARD_ZOOM_STOPS = [
   1.2,
   1.44,
   1.73,
+  2,
+  2.4,
+  2.88,
+  3.46,
   BOARD_MAX_ZOOM,
 ];
 
@@ -366,6 +378,36 @@ export function placeBoardItem(
 const containsPoint = (rect: BoardRect, at: BoardPoint) =>
   at.x >= rect.x && at.x <= rect.x + rect.width && at.y >= rect.y && at.y <= rect.y + rect.height;
 
+const DROPPED_ROW_GAP = 24;
+
+/**
+ * Where images dropped together go: in a row left to right, top edges level, the first centred
+ * where they were dropped (in `view`, else mid-view), and the whole row clear of what is `taken`.
+ */
+export function boardDroppedImageSpots(
+  sizes: ReadonlyArray<RoomBoardSize>,
+  pointer: BoardPoint | null,
+  view: BoardRect,
+  taken: ReadonlyArray<BoardRect>,
+): ReadonlyArray<BoardPoint> {
+  const first = sizes[0];
+  if (first === undefined) return [];
+  const offsets = sizes.map((_, index) =>
+    sizes.slice(0, index).reduce((x, size) => x + size.w + DROPPED_ROW_GAP, 0),
+  );
+  const last = sizes.at(-1)!;
+  const row = {
+    w: offsets.at(-1)! + last.w,
+    h: Math.max(...sizes.map((size) => size.h)),
+  };
+  const around =
+    pointer !== null && containsPoint(view, pointer)
+      ? { x: pointer.x - first.w / 2 + row.w / 2, y: pointer.y - first.h / 2 + row.h / 2 }
+      : { x: view.x + view.width / 2, y: view.y + view.height / 2 };
+  const at = placeBoardItem(row, around, taken, view);
+  return offsets.map((dx) => ({ x: at.x + dx, y: at.y }));
+}
+
 /**
  * Where something pasted or dropped goes: centred on where the pointer is when that is in `view`
  * (the part of the board people see), else on the middle of the view; clear of what is `taken`,
@@ -569,7 +611,7 @@ export function panToCentre(view: BoardView, rect: BoardRect, area: BoardSize, m
 }
 
 /**
- * The view that shows every rect in the surface, centred, at no more than full size. Cards too
+ * The view that shows every rect in the surface, centred, at no more than `maxZoom`. Cards too
  * spread out to fit even at `minZoom` show from their top: the top card at the top-left.
  */
 export function fitBoardView(
@@ -577,6 +619,7 @@ export function fitBoardView(
   area: BoardSize,
   margin: number | BoardInsets = 40,
   minZoom = BOARD_MIN_ZOOM,
+  maxZoom = 1,
 ): BoardView {
   const bounds = boardBounds(rects);
   if (bounds === null) return INITIAL_BOARD_VIEW;
@@ -589,7 +632,7 @@ export function fitBoardView(
     height: Math.max(1, area.height - inset.top - inset.bottom),
   };
   const zoom = Math.min(
-    1,
+    maxZoom,
     Math.max(minZoom, Math.min(room.width / bounds.width, room.height / bounds.height)),
   );
   // Too wide to show whole, the view starts at the top card, so it never opens on empty board.
@@ -632,14 +675,21 @@ export function fitBoardOnSurface(
   area: BoardSize,
   covered: { readonly top: number; readonly bottom: number },
   margin: number,
+  maxZoom = 1,
 ): BoardView {
   if (area.width >= BOARD_NARROW_WIDTH) {
-    return fitBoardView(rects, area, {
-      top: Math.max(margin, covered.top + CHROME_GAP),
-      right: margin,
-      bottom: Math.max(margin, covered.bottom + CHROME_GAP),
-      left: margin,
-    });
+    return fitBoardView(
+      rects,
+      area,
+      {
+        top: Math.max(margin, covered.top + CHROME_GAP),
+        right: margin,
+        bottom: Math.max(margin, covered.bottom + CHROME_GAP),
+        left: margin,
+      },
+      BOARD_MIN_ZOOM,
+      maxZoom,
+    );
   }
   return fitBoardView(
     rects,
@@ -651,6 +701,7 @@ export function fitBoardOnSurface(
       left: NARROW_GUTTER,
     },
     BOARD_READABLE_ZOOM,
+    maxZoom,
   );
 }
 
@@ -2375,13 +2426,16 @@ export interface BoardSize {
   readonly height: number;
 }
 
+/** The least zoom a `RoomBoardViewport` takes, which servers already out there hold to. */
+const SHARED_VIEW_MIN_ZOOM = 0.1;
+
 /** What this board shows, as the room hears it: the board point in its middle, and its zoom. */
 export function boardViewportOf(view: BoardView, size: BoardSize): RoomBoardViewport {
   const middle = screenToBoard(view, { x: size.width / 2, y: size.height / 2 });
   return {
     x: coordinate(middle.x),
     y: coordinate(middle.y),
-    zoom: Math.round(view.zoom * 1000) / 1000,
+    zoom: Math.max(SHARED_VIEW_MIN_ZOOM, Math.round(view.zoom * 1000) / 1000),
   };
 }
 

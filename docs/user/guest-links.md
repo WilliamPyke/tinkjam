@@ -86,9 +86,10 @@ following**, ends it.
 Besides notes, add a **Task**, which anyone can tick off and assign to someone in the room, or a
 **Link**: type or paste an address, or paste one on the board or into an empty note. A link to a
 GitHub pull request, issue or file shows as its repository and number or path, and **Open**
-opens it in a new tab; Tinkjam does not load the page. Paste an image or GIF, or drop an image
-file, and it becomes an image card at its own shape; resizing keeps the shape. Only boards in the
-cloud keep images: a board that runs on someone's computer says so. An agent reading the board sees
+opens it in a new tab; Tinkjam does not load the page. Paste an image or GIF, or drop image
+files, and each becomes an image card at its own shape, several dropped together in a row;
+resizing keeps the shape. Only boards in the cloud keep images: a board that runs on someone's
+computer says so. An agent reading the board sees
 only that a card is an image and its size; the image's address reaches an agent only in a message
 someone sends with the card. To draw an arrow, drag the dot on a card's
 edge onto another card; click an arrow to delete it. Drag a card's bottom corners to resize it;
@@ -359,10 +360,11 @@ page"; each line shows its cards. Each browser remembers its own last visit.
 ### Keys, the command menu and export
 
 The board takes FigJam's keys while you are not typing: N adds a note, T a task, S a section, L draws
-a line, V selects, and H (or holding Space) drags the view around. Shift+1 fits everything, Shift+0
-zooms to 100%, Ctrl+G groups the selection in a section, and Tab steps through the cards once one is
-selected. Press ? for the full list. Ctrl+K (Cmd+K on a Mac) opens the command menu with the board's
-own commands first: add cards (paste a link to add it), switch to the Plan, find a card or a person,
+a line, V selects, and H (or holding Space) drags the view around. Shift+1 fits everything, Shift+2
+zooms to the selection, and Shift+0 zooms to 100%; the zoom percentage offers the same three.
+Ctrl+G groups the selection in a section, and Tab steps through the cards once one is selected.
+Press ? for the full list. Ctrl+K (Cmd+K on a Mac) opens the command menu with the board's own
+commands first: add cards (paste a link to add it), switch to the Plan, find a card or a person,
 export, and **Ask my agent**, which puts what you typed in your agent box for you to send.
 
 The arrow beside the board's name has **Export**: copy or download the board, or its Plan, as

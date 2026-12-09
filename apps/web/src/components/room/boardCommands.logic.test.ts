@@ -138,6 +138,7 @@ describe("boardKeyAction", () => {
     [{ key: "n" }, "note"],
     [{ key: "T" }, "task"],
     [{ key: "!", code: "Digit1", shiftKey: true }, "fit"],
+    [{ key: "@", code: "Digit2", shiftKey: true }, "zoom-selection"],
     [{ key: ")", code: "Digit0", shiftKey: true }, "zoom-100"],
     [{ key: "=", ctrlKey: true }, "zoom-in"],
     [{ key: "-", metaKey: true }, "zoom-out"],
