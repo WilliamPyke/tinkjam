@@ -73,7 +73,9 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] absolute top-1/2 z-20 -translate-y-1/2 border-transparent text-white/90 [:hover,[data-pressed]]:bg-white/10 [:hover,[data-pressed]]:text-white focus-visible:ring-white focus-visible:ring-offset-transparent",
         outline:
           "[--control-icon-color:var(--contrast-muted-foreground)] border-rule bg-raised not-dark:bg-clip-padding text-foreground [:hover,[data-pressed]]:border-input [:hover,[data-pressed]]:bg-hover",
-        overlay: "border-transparent bg-black/70 text-white/65 [:hover,[data-pressed]]:bg-black/90",
+        // Over a picture or a page: a raised chip that reads on any content, in either theme.
+        overlay:
+          "[--control-icon-color:currentColor] border-border bg-popover/90 text-muted-foreground shadow-sm [:hover,[data-pressed]]:bg-popover [:hover,[data-pressed]]:text-foreground",
         secondary:
           "border-transparent bg-secondary text-secondary-foreground [:hover,[data-pressed]]:bg-accent",
         // An agent is waiting for this person: the one place yellow is used.
