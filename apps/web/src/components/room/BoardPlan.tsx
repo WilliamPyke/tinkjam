@@ -134,13 +134,18 @@ const VIEWS: ReadonlyArray<{
   { view: "code", title: "Code", icon: <SquareTerminalIcon /> },
 ];
 
-/** Board | Plan | List | Code, in the board's header. */
+/**
+ * Board | Plan | List | Code, in the board's header. Below 60rem the views are icons alone, each
+ * named in its tooltip (`compact`), so the header keeps room for the people and Share.
+ */
 export function BoardViewSwitch({
   view,
   onView,
+  compact,
 }: {
   readonly view: BoardViewMode;
   readonly onView: (view: BoardViewMode) => void;
+  readonly compact: boolean;
 }) {
   return (
     <ToggleGroup
@@ -154,18 +159,25 @@ export function BoardViewSwitch({
       }}
     >
       {VIEWS.map((one) => (
-        <GroupToggle
-          key={one.view}
-          value={one.view}
-          role="radio"
-          aria-checked={view === one.view}
-          aria-pressed={undefined}
-          tabIndex={view === one.view ? 0 : -1}
-          aria-label={one.title}
-        >
-          {one.icon}
-          <span>{one.title}</span>
-        </GroupToggle>
+        <Tooltip key={one.view} disabled={!compact}>
+          <TooltipTrigger
+            delay={200}
+            render={
+              <GroupToggle
+                value={one.view}
+                role="radio"
+                aria-checked={view === one.view}
+                aria-pressed={undefined}
+                tabIndex={view === one.view ? 0 : -1}
+                aria-label={one.title}
+              />
+            }
+          >
+            {one.icon}
+            <span className="@max-[60rem]/board:hidden">{one.title}</span>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">{one.title}</TooltipPopup>
+        </Tooltip>
       ))}
     </ToggleGroup>
   );

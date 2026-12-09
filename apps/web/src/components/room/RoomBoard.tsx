@@ -8291,10 +8291,16 @@ export function RoomBoard({
             </div>
             {plannable ? (
               <div className="flex shrink-0 justify-center @max-xl/board:order-last @max-xl/board:basis-full">
-                <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
+                <BoardViewSwitch
+                  view={planShown ? pickedView : "board"}
+                  onView={switchView}
+                  compact={surfaceSize !== null && surfaceSize.width < 960}
+                />
               </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
+            {/* Centred views need equal sides; a narrower board gives the people and Share their
+                full width and lets the title truncate instead. */}
+            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
               {sharing === undefined ? headerAgents : null}
               {sharing === undefined ? null : (
                 <BoardFollowContext value={follow}>
