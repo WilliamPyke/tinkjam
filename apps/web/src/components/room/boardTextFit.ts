@@ -6,7 +6,7 @@ import { observeResize } from "~/lib/observeResize";
  * The sizes a note's words step down through to fit its card, largest first: the note's own
  * (from its class), down to the smallest text the app shows. Past that the words scroll.
  */
-const NOTE_TEXT_SIZES = ["", "0.75rem", "0.6875rem"] as const;
+const NOTE_TEXT_SIZES = ["", "0.8125rem", "0.75rem", "0.6875rem"] as const;
 
 /**
  * The first of `count` (at least one) sizes, largest first, at which `fits` holds, or the last

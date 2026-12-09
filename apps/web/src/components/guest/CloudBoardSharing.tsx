@@ -15,7 +15,6 @@ import {
   PencilIcon,
   RefreshCwIcon,
   Trash2Icon,
-  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, use, useState } from "react";
@@ -367,16 +366,8 @@ export function CloudBoardSharing({
         ) : null}
       </BoardRosterPopover>
     );
-  const shareMark: ReactNode = (
-    <>
-      {here.length === 0 ? (
-        <UsersIcon aria-hidden />
-      ) : (
-        <UsersIcon aria-hidden className="@xl/board:hidden" />
-      )}
-      <span className="@max-xl/board:hidden">Share</span>
-    </>
-  );
+  // The board's one filled button, named at every width: sharing is how a board gets its team.
+  const shareMark = "Share";
   const shareBody: ReactNode = (
     <div className="flex flex-col gap-5">
       <LinkSharingSetting
@@ -501,7 +492,7 @@ export function CloudBoardSharing({
       {asSheet ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger
-            render={<Button size="sm" variant="outline" data-cloud-board-people />}
+            render={<Button size="sm" data-cloud-board-people />}
             aria-label={shareLabel}
           >
             {shareMark}
@@ -516,7 +507,7 @@ export function CloudBoardSharing({
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
-            render={<Button size="sm" variant="outline" data-cloud-board-people />}
+            render={<Button size="sm" data-cloud-board-people />}
             aria-label={shareLabel}
           >
             {shareMark}

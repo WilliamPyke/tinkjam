@@ -134,13 +134,18 @@ const VIEWS: ReadonlyArray<{
   { view: "code", title: "Code", icon: <SquareTerminalIcon /> },
 ];
 
-/** Board | Plan | List | Code, in the board's header. */
+/**
+ * Board | Plan | List | Code, in the board's header. Below 60rem the views are icons alone, each
+ * named in its tooltip (`compact`), so the header keeps room for the people and Share.
+ */
 export function BoardViewSwitch({
   view,
   onView,
+  compact,
 }: {
   readonly view: BoardViewMode;
   readonly onView: (view: BoardViewMode) => void;
+  readonly compact: boolean;
 }) {
   return (
     <ToggleGroup
@@ -154,18 +159,25 @@ export function BoardViewSwitch({
       }}
     >
       {VIEWS.map((one) => (
-        <GroupToggle
-          key={one.view}
-          value={one.view}
-          role="radio"
-          aria-checked={view === one.view}
-          aria-pressed={undefined}
-          tabIndex={view === one.view ? 0 : -1}
-          aria-label={one.title}
-        >
-          {one.icon}
-          <span>{one.title}</span>
-        </GroupToggle>
+        <Tooltip key={one.view} disabled={!compact}>
+          <TooltipTrigger
+            delay={200}
+            render={
+              <GroupToggle
+                value={one.view}
+                role="radio"
+                aria-checked={view === one.view}
+                aria-pressed={undefined}
+                tabIndex={view === one.view ? 0 : -1}
+                aria-label={one.title}
+              />
+            }
+          >
+            {one.icon}
+            <span className="@max-[60rem]/board:hidden">{one.title}</span>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">{one.title}</TooltipPopup>
+        </Tooltip>
       ))}
     </ToggleGroup>
   );
@@ -438,12 +450,13 @@ export function BoardPlan({
       return;
     }
     const key = event.key.toLowerCase();
-    if ((key !== "c" && key !== "n") || typingIn(event.target)) return;
+    // N, as on the board; C is Comment there, so it adds nothing here.
+    if (key !== "n" || typingIn(event.target)) return;
     if (!canEdit || cannotAdd !== null || editing !== null) return;
     event.preventDefault();
     setAdding("todo");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- C or N starts a task wherever focus rests on the page, which only the window hears
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- N starts a task wherever focus rests on the page, which only the window hears
   useEffect(() => {
     window.addEventListener("keydown", quickAdd);
     return () => window.removeEventListener("keydown", quickAdd);
@@ -724,7 +737,9 @@ export function BoardPlan({
                 onClick={() => setAdding("todo")}
               >
                 New task
-                <kbd className="font-mono text-2xs text-faint pointer-coarse:hidden">C</kbd>
+                <kbd className="font-mono text-2xs text-muted-foreground pointer-coarse:hidden">
+                  N
+                </kbd>
               </Button>
             </WhyNot>
           ) : null}

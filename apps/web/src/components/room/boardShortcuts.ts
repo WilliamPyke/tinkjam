@@ -164,7 +164,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
   {
     title: "Plan and List",
     shortcuts: [
-      { label: "New task", keys: [{ key: "C" }, { key: "N" }] },
+      { label: "New task", keys: [{ key: "N" }] },
       { label: "Select every task shown", keys: [{ key: "A", mod: true }] },
       { label: "Delete the selected tasks", keys: [{ key: "Delete" }, { key: "Backspace" }] },
       { label: "Clear the selection", keys: [{ key: "Esc" }] },

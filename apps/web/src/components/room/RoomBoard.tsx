@@ -551,6 +551,7 @@ import {
   BOARD_HOVER_CHROME_CLASS,
   BOARD_CARD_TOUCH_CLASS,
   BOARD_ICON_BUTTON_CLASS,
+  BOARD_MULTI_SELECTED_CLASS,
   BOARD_SELECTED_CHROME_CLASS,
   BOARD_TITLE_BAR_CLASS,
   BOARD_WINDOW_CLASS,
@@ -901,18 +902,26 @@ const BOARD_AGENT_TOOL_CLASS =
 // In a row a finger's extra width would cover the next tool.
 const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
 
-/** The key that picks a tool, in its corner. A touch screen has no keys, so it shows none. */
-const ToolKey = ({ children }: { readonly children: string }) => (
-  <kbd
-    aria-hidden
-    className="pointer-events-none absolute end-1 bottom-0.5 font-mono text-3xs leading-3 font-normal opacity-60 pointer-coarse:hidden"
-  >
-    {children}
-  </kbd>
-);
+/** A tool's name in its tooltip, with the key that picks it. A touch screen has no keys. */
+function ToolTip({
+  hint,
+  shortcut,
+}: {
+  readonly hint: string;
+  readonly shortcut?: string | undefined;
+}) {
+  return (
+    <span className="flex items-baseline gap-2">
+      {hint}
+      {shortcut === undefined ? null : (
+        <kbd className="font-mono text-2xs opacity-70 pointer-coarse:hidden">{shortcut}</kbd>
+      )}
+    </span>
+  );
+}
 
 /**
- * A tool on the board's bar: an icon with its key in the corner, named on hover and to screen
+ * A tool on the board's bar: an icon named, with its key, on hover and focus and to screen
  * readers. The one in use is tinted with the accent.
  */
 function BoardTool({
@@ -925,7 +934,7 @@ function BoardTool({
 }: ComponentProps<"button"> & {
   readonly label: string;
   readonly hint?: string;
-  /** The single key that picks it, shown in its corner. */
+  /** The single key that picks it, shown in its tooltip. */
   readonly shortcut?: string;
   /** Kept for its callers; the tool in use is told by `aria-pressed`. */
   readonly variant?: "default" | "ghost";
@@ -946,22 +955,13 @@ function BoardTool({
         }
       >
         {children}
-        {shortcut === undefined ? null : <ToolKey>{shortcut}</ToolKey>}
       </TooltipTrigger>
-      <TooltipPopup side="top">{hint ?? label}</TooltipPopup>
+      <TooltipPopup side="top">
+        <ToolTip hint={hint ?? label} shortcut={shortcut} />
+      </TooltipPopup>
     </Tooltip>
   );
 }
-
-/** The key that adds an agent box, inside the bar's last button. */
-const AgentToolKey = () => (
-  <kbd
-    aria-hidden
-    className="ms-0.5 font-mono text-3xs font-medium opacity-55 pointer-coarse:hidden"
-  >
-    A
-  </kbd>
-);
 
 type ArmedCardTool = "note" | "task" | "section";
 
@@ -1204,8 +1204,6 @@ function ResizeHandle({
 
 const THREAD_DROP = "thread";
 const CLOUD_NO_AGENTS = "This board cannot run agents. Make a board on your computer to use them.";
-const CLOUD_NO_WINDOWS =
-  "This needs a board on a computer. Make a new board with On this computer switched on.";
 const OWN_AGENT_DROP = "own-agent";
 
 /**
@@ -3833,27 +3831,21 @@ export function RoomBoard({
   const cannotAddDeck = cannotAdd ?? cannotAddSlides;
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;
-  // A cloud board has no machine to read code or pull requests from; its tools show disabled.
-  const noMachineWindows = cards === undefined && !holds.windows;
   const cannotAddCode =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : codeFull
-        ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
-        : null);
+    (codeFull
+      ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
+      : null);
   const pullRequestsFull =
     shown.notes.filter((note) => note.kind === "pull-request").length >=
     ROOM_BOARD_MAX_PULL_REQUESTS;
   const cannotAddPullRequest =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : pullRequestsFull
-        ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
-        : null);
+    (pullRequestsFull
+      ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
+      : null);
+  // A cloud board has no computer to read code or pull requests from, so it shows neither tool.
   const machineTools = cards === undefined && holds.windows;
-  const machineToolsShown = cards === undefined;
   const drawnRects = () => drawnRectsIn(surfaceRef.current);
   const takenRects = () =>
     boardTakenRects(
@@ -8291,10 +8283,16 @@ export function RoomBoard({
             </div>
             {plannable ? (
               <div className="flex shrink-0 justify-center @max-xl/board:order-last @max-xl/board:basis-full">
-                <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
+                <BoardViewSwitch
+                  view={planShown ? pickedView : "board"}
+                  onView={switchView}
+                  compact={surfaceSize !== null && surfaceSize.width < 960}
+                />
               </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
+            {/* Centred views need equal sides; a narrower board gives the people and Share their
+                full width and lets the title truncate instead. */}
+            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
               {sharing === undefined ? headerAgents : null}
               {sharing === undefined ? null : (
                 <BoardFollowContext value={follow}>
@@ -8481,38 +8479,34 @@ export function RoomBoard({
                     </BoardTool>
                   </WhyNot>
                   {cards === undefined ? (
-                    <span className="contents @max-xl/board:hidden">
-                      <WhyNot reason={cannotAdd}>
-                        <BoardTool
-                          label="Section"
-                          shortcut="S"
-                          hint="Section: a titled area that groups cards"
-                          variant={armedTool === "section" ? "default" : "ghost"}
-                          aria-pressed={armedTool === "section"}
-                          disabled={cannotAdd !== null}
-                          onClick={(event) => pickCardTool("section", event)}
-                        >
-                          <SquareDashedIcon />
-                        </BoardTool>
-                      </WhyNot>
-                    </span>
-                  ) : null}
-                  {/* A phone's bar keeps Select, Note, Task, Comment and Agent; the rest is in More. */}
-                  <span className="contents @max-md/board:hidden">
-                    <WhyNot reason={cannotAddLine}>
+                    <WhyNot reason={cannotAdd}>
                       <BoardTool
-                        label="Line"
-                        shortcut="L"
-                        hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
-                        variant={lineTool ? "default" : "ghost"}
-                        aria-pressed={lineTool}
-                        disabled={cannotAddLine !== null}
-                        onClick={startLineTool}
+                        label="Section"
+                        shortcut="S"
+                        hint="Section: a titled area that groups cards"
+                        variant={armedTool === "section" ? "default" : "ghost"}
+                        aria-pressed={armedTool === "section"}
+                        disabled={cannotAdd !== null}
+                        onClick={(event) => pickCardTool("section", event)}
                       >
-                        <SplineIcon />
+                        <SquareDashedIcon />
                       </BoardTool>
                     </WhyNot>
-                  </span>
+                  ) : null}
+                  {/* A narrow bar keeps Select, Note, Task, Section, Line and Agent; the rest is in More. */}
+                  <WhyNot reason={cannotAddLine}>
+                    <BoardTool
+                      label="Line"
+                      shortcut="L"
+                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
+                      variant={lineTool ? "default" : "ghost"}
+                      aria-pressed={lineTool}
+                      disabled={cannotAddLine !== null}
+                      onClick={startLineTool}
+                    >
+                      <SplineIcon />
+                    </BoardTool>
+                  </WhyNot>
                   <span className="contents @max-xl/board:hidden">
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
@@ -8526,7 +8520,7 @@ export function RoomBoard({
                       </BoardTool>
                     </WhyNot>
                   </span>
-                  <span className="contents @max-md/board:hidden">
+                  <span className="contents @max-xl/board:hidden">
                     {cards === undefined ? (
                       <WhyNot reason={cannotAddArtifact}>
                         <BoardTool
@@ -8540,7 +8534,7 @@ export function RoomBoard({
                       </WhyNot>
                     ) : null}
                   </span>
-                  <span className="contents @max-md/board:hidden">
+                  <span className="contents @max-xl/board:hidden">
                     {cards === undefined ? (
                       <Menu>
                         <WhyNot reason={cannotAddDeck}>
@@ -8551,10 +8545,10 @@ export function RoomBoard({
                                 <MenuTrigger
                                   disabled={cannotAddDeck !== null}
                                   render={
-                                    <Button
-                                      size="icon"
-                                      variant="ghost-strong"
+                                    <button
+                                      type="button"
                                       aria-label="Slides"
+                                      className={BOARD_TOOL_CLASS}
                                     />
                                   }
                                 />
@@ -8589,12 +8583,12 @@ export function RoomBoard({
                       </Menu>
                     ) : null}
                   </span>
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
                         <BoardTool
-                          label="Code"
-                          hint="Code: shows the files an agent changed. Draw a line to it from that agent's box."
+                          label="Code window"
+                          hint="Code window: shows the files an agent changed. Draw a line to it from that agent's box."
                           disabled={cannotAddCode !== null}
                           onClick={() => addAndType(() => addCard({ kind: "code" }))}
                         >
@@ -8603,7 +8597,7 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddPullRequest}>
                         <BoardTool
@@ -8618,19 +8612,21 @@ export function RoomBoard({
                     </span>
                   ) : null}
                   {cards === undefined ? (
-                    <WhyNot reason={cannotAdd}>
-                      <BoardTool
-                        label="Comment"
-                        shortcut="C"
-                        hint="Comment: a pin where the room talks about something"
-                        variant={placingComment ? "default" : "ghost"}
-                        aria-pressed={placingComment}
-                        disabled={cannotAdd !== null}
-                        onClick={() => thenBoard(startComment)}
-                      >
-                        <MessageCirclePlusIcon />
-                      </BoardTool>
-                    </WhyNot>
+                    <span className="contents @max-xl/board:hidden">
+                      <WhyNot reason={cannotAdd}>
+                        <BoardTool
+                          label="Comment"
+                          shortcut="C"
+                          hint="Comment: a pin where the room talks about something"
+                          variant={placingComment ? "default" : "ghost"}
+                          aria-pressed={placingComment}
+                          disabled={cannotAdd !== null}
+                          onClick={() => thenBoard(startComment)}
+                        >
+                          <MessageCirclePlusIcon />
+                        </BoardTool>
+                      </WhyNot>
+                    </span>
                   ) : null}
                   {cards === undefined && resolvedComments > 0 ? (
                     // Only while something is resolved; a narrow board keeps it in More.
@@ -8654,46 +8650,38 @@ export function RoomBoard({
                         <EllipsisIcon />
                       </MenuTrigger>
                       <MenuPopup side="top" align="end">
-                        {phoneBar ? (
-                          <>
-                            <MenuItem disabled={cannotAddLine !== null} onClick={startLineTool}>
-                              <SplineIcon />
-                              Line
-                            </MenuItem>
-                            {cards === undefined ? (
-                              <MenuItem
-                                disabled={cannotAddArtifact !== null}
-                                onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
-                              >
-                                <AppWindowIcon />
-                                Artifact
-                              </MenuItem>
-                            ) : null}
-                            {cards === undefined ? (
-                              <MenuItem
-                                disabled={cannotAddDeck !== null}
-                                onClick={() => void addSlides()}
-                              >
-                                <PresentationIcon />
-                                Slides
-                              </MenuItem>
-                            ) : null}
-                          </>
-                        ) : null}
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAdd !== null}
-                            onClick={() => addAndType(() => addSection())}
+                            onClick={() => thenBoard(startComment)}
                           >
-                            <SquareDashedIcon />
-                            Section
+                            <MessageCirclePlusIcon />
+                            Comment
+                          </MenuItem>
+                        ) : null}
+                        {cards === undefined ? (
+                          <MenuItem
+                            disabled={cannotAddArtifact !== null}
+                            onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                          >
+                            <AppWindowIcon />
+                            Artifact
+                          </MenuItem>
+                        ) : null}
+                        {cards === undefined ? (
+                          <MenuItem
+                            disabled={cannotAddDeck !== null}
+                            onClick={() => void addSlides()}
+                          >
+                            <PresentationIcon />
+                            Slides
                           </MenuItem>
                         ) : null}
                         <MenuItem disabled={cannotAdd !== null} onClick={startLinkDraft}>
                           <LinkIcon />
                           Link
                         </MenuItem>
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddCode !== null}
                             onClick={() => addAndType(() => addCard({ kind: "code" }))}
@@ -8702,7 +8690,7 @@ export function RoomBoard({
                             Code window
                           </MenuItem>
                         ) : null}
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddPullRequest !== null}
                             onClick={startPullRequest}
@@ -8838,11 +8826,13 @@ export function RoomBoard({
                           }
                         >
                           <BotIcon aria-hidden />
-                          <span className="@max-sm/board:hidden">Agent</span>
-                          <AgentToolKey />
+                          <span className="@max-xl/board:hidden">Agent</span>
                         </TooltipTrigger>
                         <TooltipPopup side="top">
-                          Agent box: write to your agent here, and everyone sees its replies
+                          <ToolTip
+                            hint="Agent box: write to your agent here, and everyone sees its replies"
+                            shortcut="A"
+                          />
                         </TooltipPopup>
                       </Tooltip>
                     </WhyNot>
@@ -8865,7 +8855,7 @@ export function RoomBoard({
                             }
                           >
                             <BotIcon aria-hidden />
-                            <span className="@max-sm/board:hidden">Agent</span>
+                            <span className="@max-xl/board:hidden">Agent</span>
                             <ChevronDownIcon aria-hidden className="size-3 opacity-60" />
                           </TooltipTrigger>
                           <TooltipPopup side="top">
@@ -8991,7 +8981,7 @@ export function RoomBoard({
                   Fit
                   <kbd
                     aria-hidden
-                    className="font-mono text-3xs font-normal text-faint pointer-coarse:hidden"
+                    className="font-mono text-3xs font-normal text-muted-foreground pointer-coarse:hidden"
                   >
                     {boardKeyLabel({ key: "1", shift: true }, isMacPlatform(navigator.platform))}
                   </kbd>
@@ -10207,7 +10197,9 @@ export function RoomBoard({
                 ...(farSlide === undefined
                   ? []
                   : [{ label: "Present", icon: <PlayIcon />, run: () => presentSlides(farSlide) }]),
-                ...(canAsk ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk }] : []),
+                ...(canAsk
+                  ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk, primary: true }]
+                  : []),
                 ...(selectionRun.tasks.length > 0
                   ? [
                       {
@@ -11597,9 +11589,12 @@ function BoardNote({
         className={cn(
           "resize-none bg-transparent outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
           paper
-            ? // Paper reads like the designs' sticky notes: medium-weight words at the board's
-              // size. Words that do not fit at the smallest size fade at the bottom.
-              "cursor-default text-ui-sm leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%"
+            ? // Paper reads like a sticky note: medium-weight words, a note's at 15px and a task's
+              // at the board's size. Words that do not fit at the smallest size fade at the bottom.
+              cn(
+                "cursor-default leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%",
+                task ? "text-ui-sm" : "text-ui-md",
+              )
             : image !== null
               ? "shrink-0 cursor-grab overflow-hidden px-2.5 pt-1.75 pb-1.25 text-2xs leading-tight whitespace-nowrap text-muted-foreground focus:cursor-text"
               : linked !== null
@@ -11671,10 +11666,12 @@ function BoardNote({
         size === undefined && live?.w === undefined && "w-48",
         plain && size === undefined && "min-h-34",
         selected &&
-          cn(
-            "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
-            BOARD_SELECTED_CHROME_CLASS,
-          ),
+          (alone
+            ? cn(
+                "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
+                BOARD_SELECTED_CHROME_CLASS,
+              )
+            : BOARD_MULTI_SELECTED_CLASS),
         paper
           ? task && note.color === undefined
             ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
@@ -11766,7 +11763,10 @@ function BoardNote({
             </TooltipPopup>
           </Tooltip>
           {note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
-          <div className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            data-board-card-chrome
+            className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}
+          >
             <CardActionsMenu {...menuOf(note)} cardName={cardName} />
             {canDelete ? (
               <button
@@ -11867,6 +11867,7 @@ function BoardNote({
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
           <div
+            data-board-card-chrome
             className={cn(
               "flex items-center gap-1",
               // Over the card's own ground, so they cover what is under them while they show; a
@@ -12448,6 +12449,7 @@ function BoardCard({
 }) {
   const target = { kind: "card", id } as const;
   const selected = useBoardSelected(cardRef(id));
+  const alone = useBoardSelectedAlone(cardRef(id));
   const live = boardLiveRect(
     { x: at.x, y: at.y, w: size?.w, h: size?.h },
     useBoardLiveDrag(cardRef(id)),
@@ -12460,8 +12462,8 @@ function BoardCard({
         "group/item absolute flex flex-col",
         BOARD_WINDOW_CLASS,
         dashed && "border-dashed border-foreground/20",
-        (dropLabel !== undefined || selected) && "ring-2 ring-primary",
-        selected && BOARD_SELECTED_CHROME_CLASS,
+        (dropLabel !== undefined || alone) && "ring-2 ring-primary",
+        selected && (alone ? BOARD_SELECTED_CHROME_CLASS : BOARD_MULTI_SELECTED_CLASS),
       )}
       style={{
         left: at.x,

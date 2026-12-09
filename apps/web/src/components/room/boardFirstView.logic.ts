@@ -15,6 +15,8 @@ const NARROW_GUTTER = 16;
 const CHROME_GAP = 12;
 // The "Showing where to start" hint sits under the header's end; the start opens clear of it.
 const HINT_ROOM = 40;
+// Cards that fit at full size this near the board's edges open at exactly 100%, not a shade under.
+const FULL_SIZE_MARGIN = 24;
 
 /**
  * The board's first view: the whole board when readable, and always on a phone; otherwise its
@@ -31,7 +33,9 @@ export function firstBoardView(input: {
   readonly fromTemplate?: boolean;
 }): { readonly view: BoardView; readonly whole: boolean } {
   const { rects, area, covered, margin } = input;
-  const fit = fitBoardOnSurface(rects, area, covered, margin);
+  const roomy = fitBoardOnSurface(rects, area, covered, margin);
+  const snug = roomy.zoom < 1 ? fitBoardOnSurface(rects, area, covered, FULL_SIZE_MARGIN) : roomy;
+  const fit = snug.zoom === 1 ? snug : roomy;
   const bounds = boardBounds(rects);
   const narrow = area.width < NARROW_WIDTH;
   if (

@@ -48,6 +48,13 @@ export const BOARD_SELECTED_CHROME_CLASS =
   "[&_[data-board-grip]]:opacity-100 [&_[data-board-link]]:pointer-events-auto";
 
 /**
+ * On a card selected with others, as in FigJam: a thin ring and none of its own grips or buttons.
+ * The selection's one box and its bar act for every card in it.
+ */
+export const BOARD_MULTI_SELECTED_CLASS =
+  "ring-1 ring-primary [&_[data-board-grip]]:hidden [&_[data-board-card-chrome]]:hidden";
+
+/**
  * A small icon button in a card's header; it takes the card's text colour, paint or window. A
  * finger gets a 40px target, spaced so it never takes a tap meant for its neighbour.
  */

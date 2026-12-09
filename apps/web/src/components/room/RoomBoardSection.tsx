@@ -11,13 +11,14 @@ import { cn } from "~/lib/utils";
 import {
   BOARD_HOVER_CHROME_CLASS,
   BOARD_ICON_BUTTON_CLASS,
+  BOARD_MULTI_SELECTED_CLASS,
   BOARD_SELECTED_CHROME_CLASS,
 } from "./BoardChrome";
 import { BOARD_SECTION_SIZE, boardEditKey } from "./roomBoard.logic";
 import { BoardScaleContext, boardScaleStyle, boardStroke } from "./RoomBoardEdge";
 import { boardLiveRect, boardLiveStyle, boardLiveText, useBoardLiveDrag } from "./roomBoardLive";
 import { dragHandlers, leaveText } from "./roomBoardPointer";
-import { useBoardSelected } from "./RoomBoardSelection";
+import { useBoardSelected, useBoardSelectedAlone } from "./RoomBoardSelection";
 import { NoteColorPicker, sectionColorClassName, sectionLabelClassName } from "./RoomNoteColor";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
@@ -85,6 +86,7 @@ export function BoardSection({
   const size = note.size ?? BOARD_SECTION_SIZE;
   const ref = boardEditKey({ kind: "note", id: note.id });
   const selected = useBoardSelected(ref);
+  const alone = useBoardSelectedAlone(ref);
   const liveDrag = useBoardLiveDrag(ref);
   const live = boardLiveRect({ x: note.x, y: note.y, w: size.w, h: size.h }, liveDrag);
   // Once this person types here, their own draft shows until they leave it.
@@ -111,10 +113,12 @@ export function BoardSection({
         "group/item pointer-events-none absolute flex flex-col rounded-2xl border",
         sectionColorClassName(note.color),
         selected &&
-          cn(
-            "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
-            BOARD_SELECTED_CHROME_CLASS,
-          ),
+          (alone
+            ? cn(
+                "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
+                BOARD_SELECTED_CHROME_CLASS,
+              )
+            : BOARD_MULTI_SELECTED_CLASS),
       )}
       style={{
         ...scales,
@@ -138,7 +142,10 @@ export function BoardSection({
         data-board-selected={marked}
         {...grab}
       >
-        <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+        <div
+          data-board-card-chrome
+          className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}
+        >
           {onPickColor === undefined ? null : (
             <NoteColorPicker color={note.color ?? "grey"} onPick={onPickColor} section />
           )}

@@ -13,12 +13,10 @@ import * as Schema from "effect/Schema";
 import {
   BotIcon,
   ChevronDownIcon,
-  CircleCheckIcon,
   HandIcon,
   LockIcon,
   PlusIcon,
   SearchIcon,
-  StickyNoteIcon,
   UsersIcon,
 } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useLayoutEffect, useState } from "react";
@@ -91,11 +89,7 @@ import {
 } from "./boardsHome.logic";
 import { homeBoardLocation, openHomeBoard, useHomeBoardSources } from "./homeBoards";
 import { noteHomeShown, useFirstRunFocusOffered } from "./homeFocus";
-import {
-  BLANK_BOARD_TEMPLATE,
-  boardTemplateHasTasks,
-  boardTemplateSummary,
-} from "./boardTemplates";
+import { BLANK_BOARD_TEMPLATE, boardTemplateShapes, boardTemplateSummary } from "./boardTemplates";
 import {
   openBoardTemplates,
   useNewBoardWaiting,
@@ -691,7 +685,12 @@ function TemplateRow() {
             )}
           >
             <HomeCard
-              icon={boardTemplateHasTasks(template) ? <CircleCheckIcon /> : <StickyNoteIcon />}
+              preview={
+                <BoardThumbnail
+                  shapes={boardTemplateShapes(template, place === "cloud")}
+                  ratio="tile"
+                />
+              }
               name={template.name}
               meta={boardTemplateSummary(template)}
               disabled={waiting}
