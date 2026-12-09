@@ -2,6 +2,7 @@ import { guestEnvironmentId } from "@t3tools/client-runtime/environment";
 import { CLOUD_BOARD_TITLE_MAX_LENGTH } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
+  CopyIcon,
   EllipsisIcon,
   FolderInputIcon,
   FolderOutputIcon,
@@ -17,10 +18,16 @@ import {
   openAccountBoard,
   refreshAccountBoards,
 } from "~/guest/boardAccount";
-import { deleteCloudBoard, removeFromCloudBoard, renameCloudBoard } from "~/guest/cloudBoards";
+import {
+  copyCloudBoard,
+  deleteCloudBoard,
+  removeFromCloudBoard,
+  renameCloudBoard,
+} from "~/guest/cloudBoards";
 import {
   findGuestShare,
   forgetGuestShare,
+  guestShareLocation,
   noteAccountBoardTitle,
   rememberGuestShare,
 } from "~/guest/guestShares";
@@ -129,6 +136,36 @@ export function useDeleteCloudBoard() {
   };
 }
 
+/**
+ * Makes this person's own copy of a cloud board, as it is now, and opens it. A copy of a workspace
+ * board goes in that workspace, beside it.
+ */
+function useCopyCloudBoard() {
+  const navigate = useNavigate();
+  return async (board: JoinedBoardRef) => {
+    const making = toastManager.add({ type: "loading", title: "Making a copy…" });
+    const share = findGuestShare(board.shareId) ?? (await openAccountBoard(board.shareId));
+    const made = typeof share === "string" ? share : await copyCloudBoard(share, board.title);
+    toastManager.close(making);
+    if (typeof made === "string") {
+      toastManager.add({ type: "error", title: "Could not make a copy", description: made });
+      return;
+    }
+    const workspaceId = board.workspaceId ?? null;
+    if (workspaceId !== null) {
+      void moveBoardToWorkspace(made.shareId, workspaceId).then((unplaced) => {
+        if (unplaced === null) return;
+        toastManager.add({
+          type: "error",
+          title: "The copy stayed in My boards",
+          description: unplaced,
+        });
+      });
+    }
+    void navigate(guestShareLocation(made));
+  };
+}
+
 /** Names a cloud board anew for everyone on it, opening it here first when only the account lists it. */
 function RenameJoinedBoardDialog({
   board,
@@ -214,6 +251,7 @@ export function JoinedBoardMenu({
 }) {
   const remove = useRemoveJoinedBoard();
   const deleteBoard = useDeleteCloudBoard();
+  const copy = useCopyCloudBoard();
   const [renaming, setRenaming] = useState(false);
   const workspaces = useWorkspaces() ?? [];
   const workspaceId = board.workspaceId ?? null;
@@ -248,6 +286,12 @@ export function JoinedBoardMenu({
             <MenuItem onClick={() => setRenaming(true)} data-rename-board>
               <PencilIcon />
               Rename board
+            </MenuItem>
+          ) : null}
+          {board.cloud ? (
+            <MenuItem onClick={() => void copy(board)} data-copy-cloud-board>
+              <CopyIcon />
+              Make a copy
             </MenuItem>
           ) : null}
           {moveTargets.length > 0 ? (
