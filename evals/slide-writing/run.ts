@@ -13,13 +13,15 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { askClaudeCli, askCodexCli, VIAS } from "../shared/cli.ts";
 import { cases, type SlideCase } from "./cases.ts";
 import { grade } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
-    model: { type: "string", default: "claude-haiku-5-5" },
+    model: { type: "string" },
+    via: { type: "string", default: "api" },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "2" },
   },
@@ -27,13 +29,21 @@ const { values } = NodeUtil.parseArgs({
 const out = values.out;
 const key = process.env.ANTHROPIC_API_KEY;
 const samples = Number(values.samples);
-const model = values.model;
+const via = VIAS.find((one) => one === values.via);
+// The cheapest model of each kind.
+const model = values.model ?? (via === "codex-cli" ? "gpt-6-luna" : "claude-haiku-5-5");
 const selected = cases.filter(
   (entry) => values.case === undefined || values.case.includes(entry.id),
 );
-if (out === undefined || key === undefined || !Number.isSafeInteger(samples) || samples < 1) {
+if (
+  out === undefined ||
+  via === undefined ||
+  (via === "api" && key === undefined) ||
+  !Number.isSafeInteger(samples) ||
+  samples < 1
+) {
   throw new Error(
-    "Set ANTHROPIC_API_KEY in the repo root .env, then: --out <dir> [--model <id>] [--case <id>] [--samples <n>].",
+    "Pass --out <dir> [--via api|claude-cli|codex-cli] [--model <id>] [--case <id>] [--samples <n>]. --via api needs ANTHROPIC_API_KEY in the repo root .env.",
   );
 }
 
@@ -56,7 +66,7 @@ const decodeReply = Schema.decodeUnknownSync(
 );
 const encodeRows = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const ask = Effect.fn("evaluateSlideWriting.ask")(function* (prompt: string) {
+const askApi = Effect.fn("evaluateSlideWriting.askApi")(function* (prompt: string) {
   const client = (yield* HttpClient.HttpClient).pipe(
     HttpClient.retryTransient({
       retryOn: "errors-and-responses",
@@ -65,7 +75,7 @@ const ask = Effect.fn("evaluateSlideWriting.ask")(function* (prompt: string) {
     }),
   );
   const response = yield* HttpClientRequest.post("https://api.anthropic.com/v1/messages").pipe(
-    HttpClientRequest.setHeaders({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+    HttpClientRequest.setHeaders({ "x-api-key": key ?? "", "anthropic-version": "2023-06-01" }),
     HttpClientRequest.bodyJson({
       model,
       max_tokens: 32_000,
@@ -83,6 +93,21 @@ const ask = Effect.fn("evaluateSlideWriting.ask")(function* (prompt: string) {
     tokens: reply.usage.input_tokens + reply.usage.output_tokens,
   };
 });
+
+// One prompt in, one reply out, every tool off. The API run has no system prompt; a CLI adds its own.
+const ask = (prompt: string) =>
+  via === "api"
+    ? askApi(prompt)
+    : Effect.promise(() =>
+        via === "claude-cli"
+          ? askClaudeCli({ model, prompt, isolated: true })
+          : askCodexCli({ model, prompt, effort: "medium" }),
+      ).pipe(
+        Effect.map(({ text, usage }) => ({
+          text,
+          tokens: usage.input + usage.output + usage.cacheWrite + usage.cacheRead,
+        })),
+      );
 
 const summary = await Effect.runPromise(
   Effect.gen(function* () {
@@ -105,7 +130,7 @@ const summary = await Effect.runPromise(
       return `| ${entry.id} | ${passed}/${own.length} | ${passed * 2 > own.length ? "pass" : "fail"} | ${notes} |`;
     });
     const report = [
-      `# Slide writing, ${model}`,
+      `# Slide writing, ${model} via ${via}`,
       "",
       "| Case | Samples passed | Case | Notes |",
       "| --- | --- | --- | --- |",

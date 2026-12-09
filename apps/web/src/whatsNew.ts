@@ -13,6 +13,13 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-09",
+    title: "Agents make artifacts on the board",
+    items: [
+      "Ask your agent for a page, a doc or a prototype on the board and it adds an artifact with it. Ask it to change one and it reads the page first, then rewrites it; it can also fill an empty artifact you drew. An artifact that goes to someone else's agent stays theirs to change. Needs the latest Tinkjam Sync.",
+    ],
+  },
+  {
+    date: "2026-12-09",
     title: "Board fixes: letter keys, clear space for new notes, and lines that go round cards",
     items: [
       "Select a note and press a letter such as L or T and the tool runs, as the toolbar shows; the letter no longer ends up in the note. Press Enter or double-click to write in it.",
