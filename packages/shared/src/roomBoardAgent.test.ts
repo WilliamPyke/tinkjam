@@ -696,9 +696,16 @@ describe("an agent writing artifacts", () => {
           expect.stringContaining("Only an artifact's page"),
         ]);
         expect(noteOf(target, "new1")?.artifact?.body).toBe("# Plan v2");
-        const undone = yield* roomBoardAgentUndo(target, ops, { cards: ["new1"] });
+        const undone = yield* roomBoardAgentUndo(target, ops, {});
         expect(undone.refused).toEqual([]);
         expect(noteOf(target, "new1")).toBeUndefined();
+        // The artifact it filled is empty again, as a person drew it.
+        expect(noteOf(target, "empty")).toMatchObject({ kind: "artifact", text: "Spec" });
+        expect(noteOf(target, "empty")?.artifact).toBeUndefined();
+        // Its pages went with the undo, so it cannot be done again.
+        const turn = target.board.agentTurns?.find((one) => one.id === "run:1");
+        assert(turn !== undefined);
+        expect(roomBoardAgentTurnRedoable(target.board, turn)).toBe(false);
       }),
   );
 

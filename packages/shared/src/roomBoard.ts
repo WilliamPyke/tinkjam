@@ -1242,6 +1242,11 @@ export function roomBoardAfterAgentTurn(
       if (note === undefined) continue;
       const earlier = note.artifact?.previous;
       if (!isTurnsPage(note.artifact, turn)) tear(page.id, "changed");
+      // A page it wrote into an empty artifact goes, leaving it empty as it was.
+      else if (page.was === undefined) {
+        const { artifact: _written, ...empty } = note;
+        next = withNote(next, note, empty);
+      }
       // Only the version it replaced: never one undone since, or one someone restored over.
       else if (earlier === undefined || roomArtifactVersionStamp(earlier) !== page.was) {
         tear(page.id, "no-copy");
@@ -1365,7 +1370,8 @@ export function roomBoardAfterAgentTurn(
       const note = roomArtifactSource(next, page.id);
       if (note === undefined) continue;
       const shown = note.artifact;
-      if (
+      if (shown === undefined && page.was === undefined) tear(page.id, "no-copy");
+      else if (
         shown === undefined ||
         !isTurnsPage(shown.previous, turn) ||
         roomArtifactVersionStamp(shown) !== page.was
@@ -1402,7 +1408,7 @@ export const roomBoardAgentTurnTorn = (
 
 /**
  * Whether a person's Redo could ever do this undone turn again: never once it added a slide or
- * page that its undo took away, since the board keeps no copy of it.
+ * page, or filled an empty artifact, that its undo took away, since the board keeps no copy of it.
  */
 export const roomBoardAgentTurnRedoable = (board: RoomBoard, turn: RoomBoardAgentTurn): boolean =>
   !turn.cards.some(
@@ -1410,7 +1416,11 @@ export const roomBoardAgentTurnRedoable = (board: RoomBoard, turn: RoomBoardAgen
       step.before === undefined &&
       step.after.kind === "artifact" &&
       !board.notes.some((note) => note.id === step.id),
-  );
+  ) &&
+  !(turn.pages ?? []).some((page) => {
+    const source = page.was === undefined ? roomArtifactSource(board, page.id) : undefined;
+    return source !== undefined && source.artifact === undefined;
+  });
 
 /**
  * Why the board leaves an agent's turn whole, in a line for the person who pressed Undo or Redo,
