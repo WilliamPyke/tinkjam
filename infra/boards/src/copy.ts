@@ -7,7 +7,13 @@ import {
   type RoomBoardNote,
 } from "@t3tools/contracts";
 
-import { roomFailure, type CloudGuest, type CloudRoom, type RoomFailure } from "./room.ts";
+import {
+  canChange,
+  roomFailure,
+  type CloudGuest,
+  type CloudRoom,
+  type RoomFailure,
+} from "./room.ts";
 
 /**
  * A copy of a cloud board someone makes for themselves: only what anyone looking at it sees, as
@@ -47,8 +53,9 @@ export const JOINS_PER_ADDRESS = { count: 30, windowMs: 10 * 60_000 } as const;
 export const FRAME_CHECKS_PER_ADDRESS = { count: 300, windowMs: 10 * 60_000 } as const;
 
 /**
- * Why the caller may not copy the board, or null when they may: someone on it (`seat`) or looking
- * on from its view link (`viewLink`), on a board whose maker allows copies.
+ * Why the caller may not copy the board, or null when they may: someone who can edit it (`seat`),
+ * who could already copy its cards elsewhere; or someone who only looks, from a seat or its view
+ * link (`viewLink`), on a board whose maker allows copies.
  */
 export function copyRefusal(
   room: CloudRoom | null,
@@ -56,7 +63,9 @@ export function copyRefusal(
   viewLink: boolean,
 ): RoomFailure | null {
   if (room === null) return roomFailure("ended");
-  if ((seat === undefined || seat.locked === true) && !viewLink) return roomFailure("invalid");
+  const seated = seat !== undefined && seat.locked !== true;
+  if (!seated && !viewLink) return roomFailure("invalid");
+  if (seated && canChange(seat)) return null;
   return room.allowCopies === true ? null : roomFailure("copies_off");
 }
 
@@ -107,6 +116,11 @@ function copiedNote(
     ...(note.section === true ? { section: true } : {}),
     ...(note.color === undefined ? {} : { color: note.color }),
     ...(note.url === undefined ? {} : { url: note.url }),
+    ...(note.image === undefined ? {} : { image: note.image }),
+    ...(note.framed === true ? { framed: true } : {}),
+    ...(note.mark === undefined ? {} : { mark: note.mark }),
+    ...(note.slide === true ? { slide: true } : {}),
+    ...(note.viewOf === undefined ? {} : { viewOf: note.viewOf }),
     ...(note.kind === "task"
       ? {
           ...(note.done === true ? { done: true } : {}),
@@ -131,7 +145,7 @@ function copiedNote(
   };
 }
 
-/** The board a copy starts with: the copier's own notes, sections, tasks, links, artifacts and lines. */
+/** A copy's board: the copier's own cards, sections, tasks, images, artifacts, slides and lines. */
 export function copiedBoard(room: CloudRoom, copier: GuestId, at: string): RoomBoard {
   const notes = (room.board?.notes ?? []).flatMap((note) => {
     const copied = copiedNote(room, note, copier, at);
@@ -139,7 +153,16 @@ export function copiedBoard(room: CloudRoom, copier: GuestId, at: string): RoomB
   });
   const kept = new Set(notes.map((note) => roomBoardNoteRef(note.id)));
   const edges = (room.board?.edges ?? []).flatMap((edge): ReadonlyArray<RoomBoardEdge> =>
-    kept.has(edge.from) && kept.has(edge.to) ? [{ id: edge.id, from: edge.from, to: edge.to }] : [],
+    kept.has(edge.from) && kept.has(edge.to)
+      ? [
+          {
+            id: edge.id,
+            from: edge.from,
+            to: edge.to,
+            ...(edge.shape === undefined ? {} : { shape: edge.shape }),
+          },
+        ]
+      : [],
   );
   const start = room.board?.start;
   return {

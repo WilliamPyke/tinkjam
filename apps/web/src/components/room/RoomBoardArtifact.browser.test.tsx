@@ -190,6 +190,15 @@ describe("RoomArtifactLive", () => {
     expect(onWrite).not.toHaveBeenCalled();
     await expect.element(field).not.toBeInTheDocument();
 
+    // Tabbing to Cancel does not save on the way.
+    await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
+    await userEvent.type(field, "A draft to tab away from");
+    await userEvent.tab();
+    await expect.element(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onWrite).not.toHaveBeenCalled();
+    await expect.element(field).not.toBeInTheDocument();
+
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Artifact text" }), "A page to keep");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));

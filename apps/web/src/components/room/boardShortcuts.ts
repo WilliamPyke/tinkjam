@@ -10,6 +10,7 @@ type BoardKeyAction =
   | "select"
   | "hand"
   | "fit"
+  | "zoom-selection"
   | "zoom-100"
   | "zoom-in"
   | "zoom-out"
@@ -40,7 +41,7 @@ const LETTERS: Readonly<Record<string, BoardKeyAction>> = {
 };
 
 /**
- * The board's own key for an event, or null. Shift+1 and Shift+0 go by the key's place, as a
+ * The board's own key for an event, or null. Shift with 1, 2 or 0 goes by the key's place, as a
  * layout can put anything on them; letters go by what the key types.
  */
 export function boardKeyAction(event: BoardKeyEvent): BoardKeyAction | null {
@@ -55,6 +56,7 @@ export function boardKeyAction(event: BoardKeyEvent): BoardKeyAction | null {
   if (event.key === "?") return "shortcuts";
   if (event.shiftKey) {
     if (event.code === "Digit1") return "fit";
+    if (event.code === "Digit2") return "zoom-selection";
     if (event.code === "Digit0") return "zoom-100";
     return null;
   }
@@ -116,6 +118,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
     title: "View",
     shortcuts: [
       { label: "Fit everything", keys: [{ key: "1", shift: true }] },
+      { label: "Zoom to the selection", keys: [{ key: "2", shift: true }] },
       { label: "Zoom to 100%", keys: [{ key: "0", shift: true }] },
       { label: "Zoom in", keys: [{ key: "+", mod: true }] },
       { label: "Zoom out", keys: [{ key: "-", mod: true }] },

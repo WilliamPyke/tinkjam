@@ -3,6 +3,7 @@ import { roomArtifactSource, roomTaskStatus } from "@t3tools/shared/roomBoard";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 
 import { boardCardKindName, boardCardLabel } from "./boardCommands.logic";
+import { boardHtmlText } from "./boardMarkdown.logic";
 import { boardLinkTitle } from "./boardSnapshot.logic";
 import {
   BOARD_SECTION_SIZE,
@@ -218,18 +219,7 @@ export async function boardPng(
       y += 20;
       context.fillStyle = INK;
     }
-    const title =
-      note.kind === "link" || note.kind === "pull-request"
-        ? boardLinkTitle(note)
-        : boardCardLabel(note, artifactName(note, ""));
-    const body =
-      note.kind === "artifact"
-        ? `${title}\n${(roomArtifactSource(board, note.id) ?? note).artifact?.body ?? ""}`
-        : note.kind === undefined || note.kind === "task"
-          ? note.text
-          : note.url === undefined
-            ? title
-            : `${title}\n${note.url}`;
+    const body = boardPngCardText(board, note, artifactName(note, ""));
     context.font = `${paper ? 400 : 500} 14px ${FONT}`;
     const indent = note.kind === "task" ? 22 : 0;
     const lineHeight = 19;
@@ -242,6 +232,22 @@ export async function boardPng(
 
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
+
+/** The words a card shows in the picture: a page's as a person reads it, never its markup. */
+export function boardPngCardText(board: RoomBoard, note: RoomBoardNote, name: string): string {
+  const title =
+    note.kind === "link" || note.kind === "pull-request"
+      ? boardLinkTitle(note)
+      : boardCardLabel(note, name);
+  if (note.kind === "artifact") {
+    const page = (roomArtifactSource(board, note.id) ?? note).artifact?.body ?? "";
+    return `${title}\n${MARKUP.test(page) ? boardHtmlText(page) : page}`;
+  }
+  if (note.kind === undefined || note.kind === "task") return note.text;
+  return note.url === undefined ? title : `${title}\n${note.url}`;
+}
+
+const MARKUP = /<[a-z!/][^>]*>/i;
 
 /** Hands the browser a file to save. */
 export function saveBoardFile(blob: Blob, name: string) {

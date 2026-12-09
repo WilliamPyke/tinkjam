@@ -1620,6 +1620,26 @@ describe("SlideEditor", () => {
     await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
   });
 
+  it("says Not saved when the board does not take a save, and Retry sends the page again", async () => {
+    const onWrite = vi.fn((_slideId: string, _body: string) => Promise.resolve(false));
+    await using _viewport = await desktop();
+    await using _screen = await render(editor({ onWrite }));
+    await selectTitle();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("Kept");
+    await vi.waitFor(() =>
+      expect(lastSaved(onWrite).querySelector("section > h1")?.textContent).toBe("Kept"),
+    );
+    await expect.element(page.getByText("Not saved", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("Saved", { exact: true })).not.toBeInTheDocument();
+    const failed = String(onWrite.mock.calls.at(-1)?.[1]);
+    onWrite.mockImplementation(() => Promise.resolve(true));
+    await userEvent.click(page.getByRole("button", { name: "Retry" }));
+    await expect.element(page.getByText("Saved", { exact: true })).toBeInTheDocument();
+    expect(String(onWrite.mock.calls.at(-1)?.[1])).toBe(failed);
+    await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
   it("saves the words being typed while typing goes on, without leaving the box", async () => {
     const onWrite = vi.fn((_slideId: string, _body: string) => Promise.resolve(true));
     await using _viewport = await desktop();

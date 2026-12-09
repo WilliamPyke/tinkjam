@@ -36,17 +36,20 @@ export function slidePictureSize(
   };
 }
 
-/** The first image among files someone dropped or pasted, or null. */
-export function pictureFileOf(data: DataTransfer | null): File | null {
-  if (data === null) return null;
-  for (const file of Array.from(data.files)) {
-    if (file.type.startsWith("image/")) return file;
-  }
-  for (const item of Array.from(data.items)) {
-    if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
-  }
-  return null;
+/** The images among files someone dropped or pasted, in their order. */
+export function pictureFilesOf(data: DataTransfer | null): ReadonlyArray<File> {
+  if (data === null) return [];
+  const files = Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+  if (files.length > 0) return files;
+  return Array.from(data.items).flatMap((item) => {
+    const file = item.kind === "file" && item.type.startsWith("image/") ? item.getAsFile() : null;
+    return file === null ? [] : [file];
+  });
 }
+
+/** The first image among files someone dropped or pasted, or null. */
+export const pictureFileOf = (data: DataTransfer | null): File | null =>
+  pictureFilesOf(data)[0] ?? null;
 
 /** Whether what is being dragged has files in it. */
 export const draggingFiles = (data: DataTransfer | null) =>

@@ -1,6 +1,7 @@
 import {
   GuestId,
   ROOM_BOARD_MAX_ARTIFACTS,
+  ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REACTIONS,
   type RoomBoardChange,
   type RoomBoardEdge,
@@ -1317,6 +1318,31 @@ describe("RoomBoard clicks", () => {
       ).toBe("Second"),
     );
   });
+
+  it("takes Undo off the Deleted toast once a newer edit means it would not bring the note back", async () => {
+    using add = vi.spyOn(toastManager, "add");
+    using update = vi.spyOn(toastManager, "update");
+    const board = renderBoard(notes);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "b"));
+    await userEvent.keyboard("{Delete}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: "b" }),
+    );
+    const at = add.mock.calls.findIndex(([options]) => options.title === "Deleted");
+    const toast = add.mock.results[at]?.value;
+    expect(toast).toBeDefined();
+    expect(update).not.toHaveBeenCalledWith(toast, expect.anything());
+    await userEvent.click(headerIn(screen.container, "a"));
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", noteId: "a" }),
+      ),
+    );
+    await vi.waitFor(() => expect(update).toHaveBeenCalledWith(toast, { actionProps: undefined }));
+  });
 });
 
 describe("RoomBoard undo", () => {
@@ -2328,18 +2354,36 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange)[1]).toMatchObject({ text: "From another app" });
   });
 
-  it("selects every card with Ctrl+A", async () => {
+  it("selects every card and section with Ctrl+A, and moves each once", async () => {
     const board = renderBoard([
-      { id: "a", text: "First", x: 0, y: 0 },
-      { id: "b", text: "Second", x: 300, y: 0 },
+      { id: "frame", text: "Plan", x: 600, y: 0, section: true, size: { w: 400, h: 300 } },
+      { id: "a", text: "First", x: 640, y: 60 },
+      { id: "b", text: "Second", x: 0, y: 400 },
     ]);
+    const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.click(screen.getByRole("application", { name: "Board", exact: true }), {
       position: { x: 900, y: 480 },
     });
     await userEvent.keyboard("{Control>}a{/Control}");
-    // The two notes and the thread's own card.
-    await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+    // The section, the two notes and the thread's own card.
+    await expect.element(screen.getByRole("status")).toHaveTextContent("4 selected");
+    await userEvent.keyboard("{ArrowRight}");
+    const puts = () =>
+      onChange.mock.calls.flatMap(([change]) => (change.type === "note.put" ? [change] : []));
+    await vi.waitFor(() =>
+      expect(
+        puts()
+          .map((put) => put.noteId)
+          .sort(),
+      ).toEqual(["a", "b", "frame"]),
+    );
+    expect(puts()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ noteId: "frame", x: 604 }),
+        expect.objectContaining({ noteId: "a", x: 644 }),
+      ]),
+    );
   });
 
   it("keeps a card's resize grips on its edges and corners, so a press just beside it is the board's", async () => {
@@ -4299,6 +4343,81 @@ describe("RoomBoard copy and paste", () => {
       }),
     );
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("adds every image dropped together, in a row, and says how many did not fit", async () => {
+    await using _viewport = await boardSizedViewport();
+    const upload = vi.fn(async (_image: Blob) => ({ src: PICTURE }));
+    const shots = async () => {
+      const data = new DataTransfer();
+      for (const [index, [w, h]] of [
+        [300, 150],
+        [200, 200],
+        [150, 300],
+      ].entries()) {
+        data.items.add(new File([await pngOf(w!, h!)], `Shot ${index + 1}`, { type: "image/png" }));
+      }
+      return data;
+    };
+    const drop = (surface: Element, data: DataTransfer) => {
+      for (const type of ["dragover", "drop"]) {
+        surface.dispatchEvent(
+          new DragEvent(type, {
+            dataTransfer: data,
+            bubbles: true,
+            cancelable: true,
+            clientX: 300,
+            clientY: 300,
+          }),
+        );
+      }
+    };
+    {
+      const board = renderBoard([{ id: "a", text: "In the way", x: 560, y: 200 }], undefined, {
+        uploadPicture: upload,
+      });
+      const { onChange } = board;
+      await using screen = await board.screen;
+      drop(
+        screen.getByRole("application", { name: "Board", exact: true }).element(),
+        await shots(),
+      );
+      await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(3));
+      const put = sent(onChange, "note.put");
+      expect(put.map(({ text }) => text)).toEqual(["Shot 1", "Shot 2", "Shot 3"]);
+      const rects = put.map(({ x, y, size }) => ({ x, y, w: size?.w ?? 0, h: size?.h ?? 0 }));
+      // Left to right, top edges level, none over another or over the note.
+      expect(new Set(rects.map(({ y }) => y)).size).toBe(1);
+      const placed = [{ x: 560, y: 200, w: 192, h: 144 }, ...rects];
+      for (const [index, rect] of placed.entries()) {
+        for (const other of placed.slice(index + 1)) {
+          expect(
+            rect.x < other.x + other.w &&
+              other.x < rect.x + rect.w &&
+              rect.y < other.y + other.h &&
+              other.y < rect.y + rect.h,
+          ).toBe(false);
+        }
+      }
+      expect(rects[1]!.x).toBeGreaterThan(rects[0]!.x + rects[0]!.w);
+      expect(rects[2]!.x).toBeGreaterThan(rects[1]!.x + rects[1]!.w);
+      await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+    }
+    using add = vi.spyOn(toastManager, "add");
+    const nearlyFull = Array.from({ length: ROOM_BOARD_MAX_NOTES - 2 }, (_, at) => ({
+      id: `n${at}`,
+      text: "",
+      x: (at % 10) * 220,
+      y: 2_000 + Math.floor(at / 10) * 180,
+    }));
+    const board = renderBoard(nearlyFull, undefined, { uploadPicture: upload });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    drop(screen.getByRole("application", { name: "Board", exact: true }).element(), await shots());
+    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(2));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "1 image did not fit: the board is full" }),
+    );
   });
 
   it("makes a dropped or pasted Scribe meeting note one section of its decisions and tasks, one undo taking it all back", async () => {
