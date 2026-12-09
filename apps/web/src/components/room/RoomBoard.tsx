@@ -8981,7 +8981,7 @@ export function RoomBoard({
                   Fit
                   <kbd
                     aria-hidden
-                    className="font-mono text-3xs font-normal text-faint pointer-coarse:hidden"
+                    className="font-mono text-3xs font-normal text-muted-foreground pointer-coarse:hidden"
                   >
                     {boardKeyLabel({ key: "1", shift: true }, isMacPlatform(navigator.platform))}
                   </kbd>

@@ -2275,7 +2275,7 @@ export function SlideEditor({
                       Fit
                       <kbd
                         aria-hidden
-                        className="font-mono text-2xs font-normal text-faint pointer-coarse:hidden"
+                        className="font-mono text-2xs font-normal text-muted-foreground pointer-coarse:hidden"
                       >
                         1
                       </kbd>
