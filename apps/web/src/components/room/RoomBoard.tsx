@@ -200,6 +200,7 @@ import {
   boardCentreSpot,
   boardGroupPlaces,
   boardKeyEditsNote,
+  boardPasteFit,
   type BoardMenuEntry,
   boardMenuEntries,
   boardPushedBelow,
@@ -725,6 +726,8 @@ const FIT_MARGIN = 72;
 const BOARD_TOOLBAR_BAND = 60;
 // A new card lands this far below the top of the view, where its selection bar fits above it.
 const SELECTION_BAR_ROOM = 48;
+/** How close to its limit a note's text gets before its count shows while it is written in. */
+const NOTE_COUNT_SHOWN_WITHIN = 100;
 /** How far an arrow key moves the selection, in board pixels, and with Shift. */
 const NUDGE_STEP = 4;
 const NUDGE_STEP_LARGE = 40;
@@ -11593,7 +11596,7 @@ function BoardNote({
                           : "Write a note, or paste a link"
             }
             className={cn(
-              "resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder",
+              "peer resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder",
               // Paper shows where the keyboard is with the card's ring.
               !paper &&
                 "data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
@@ -11645,14 +11648,40 @@ function BoardNote({
               onBlur(target);
             }}
             onPaste={(event) => {
-              if (!plain || note.text !== "" || onPasteLink === undefined) return;
-              const url = boardUrlIn(event.clipboardData.getData("text/plain"));
-              if (url === null) return;
-              event.preventDefault();
-              onPasteLink(note, url);
+              const pasted = event.clipboardData.getData("text/plain");
+              const url = boardUrlIn(pasted);
+              if (plain && note.text === "" && onPasteLink !== undefined && url !== null) {
+                event.preventDefault();
+                onPasteLink(note, url);
+                return;
+              }
+              if (!paper) return;
+              const field = event.currentTarget;
+              const fit = boardPasteFit(
+                field.value,
+                field.selectionEnd - field.selectionStart,
+                pasted,
+                ROOM_BOARD_NOTE_MAX_LENGTH,
+              );
+              if (fit.fits === fit.pasted) return;
+              const holds = `${note.kind === "task" ? "A task" : "A note"} holds ${ROOM_BOARD_NOTE_MAX_LENGTH} characters.`;
+              toastManager.add({
+                type: "info",
+                title:
+                  fit.fits === 0
+                    ? "Nothing pasted"
+                    : `Pasted ${fit.fits} of ${fit.pasted} characters`,
+                description: fit.fits === 0 ? `${holds} This one is full.` : holds,
+              });
             }}
           />
         )}
+        {paper && text.length > ROOM_BOARD_NOTE_MAX_LENGTH - NOTE_COUNT_SHOWN_WITHIN ? (
+          // Quiet, and only while writing near the limit.
+          <span className="pointer-events-none absolute right-3 bottom-1 hidden text-2xs text-paint-ink-muted tabular-nums peer-focus:block">
+            {text.length}/{ROOM_BOARD_NOTE_MAX_LENGTH}
+          </span>
+        ) : null}
         {mention.popup}
         {paper ? <MentionChips mentions={note.mentions} /> : null}
         {note.kind === "task" ? (

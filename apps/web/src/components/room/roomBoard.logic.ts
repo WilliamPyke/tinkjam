@@ -5038,6 +5038,21 @@ export function boardMenuEntries(
 }
 
 /**
+ * How many characters of `pasted` a field holding `value`, with `selected` characters of it
+ * replaced, takes before it reaches `max`: the browser keeps the start and drops the rest. Line
+ * breaks count once, as the field stores them.
+ */
+export function boardPasteFit(
+  value: string,
+  selected: number,
+  pasted: string,
+  max: number,
+): { readonly pasted: number; readonly fits: number } {
+  const length = pasted.replace(/\r\n?/g, "\n").length;
+  return { pasted: length, fits: Math.max(0, Math.min(length, max - (value.length - selected))) };
+}
+
+/**
  * Whether a key pressed on the board, with one note selected and not being edited, edits it: only
  * Enter, as in FigJam. Letters are the board's tools, so typing never lands in a note by surprise.
  */

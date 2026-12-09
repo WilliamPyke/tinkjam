@@ -118,6 +118,7 @@ import {
   boardTypingRect,
   fitBoardOnSurface,
   boardKeyEditsNote,
+  boardPasteFit,
   boardMenuEntries,
   type BoardMenuRights,
   boardTidy,
@@ -4805,6 +4806,24 @@ describe("boardMenuEntries", () => {
     expect(boardMenuEntries(both, { ...guest, roomBoard: false })).not.toContain("vote");
     expect(boardMenuEntries(both, { ...guest, roomBoard: false })).not.toContain("sort-votes");
     expect(boardMenuEntries(both, looker)).toEqual([]);
+  });
+});
+
+describe("boardPasteFit", () => {
+  it("says how much of a paste a note takes before its limit", () => {
+    expect(boardPasteFit("", 0, "hello", 800)).toEqual({ pasted: 5, fits: 5 });
+    expect(boardPasteFit("x".repeat(790), 0, "y".repeat(30), 800)).toEqual({
+      pasted: 30,
+      fits: 10,
+    });
+    // What the paste replaces makes room for it.
+    expect(boardPasteFit("x".repeat(800), 100, "y".repeat(30), 800)).toEqual({
+      pasted: 30,
+      fits: 30,
+    });
+    expect(boardPasteFit("x".repeat(800), 0, "y", 800)).toEqual({ pasted: 1, fits: 0 });
+    // A Windows line break is one character in the note.
+    expect(boardPasteFit("", 0, "a\r\nb", 800)).toEqual({ pasted: 3, fits: 3 });
   });
 });
 
