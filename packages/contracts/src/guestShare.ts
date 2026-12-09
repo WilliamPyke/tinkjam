@@ -1213,6 +1213,14 @@ const RoomBoardAgentPerson = TrimmedNonEmptyString.check(
 });
 const RoomBoardAgentDue = RoomTaskDue.annotate({ description: "YYYY-MM-DD." });
 
+/** Characters of artifact pages one add or update call writes at most, as a slides call's. */
+const ROOM_BOARD_AGENT_PAGE_WRITES_MAX_LENGTH = 120_000;
+const ROOM_BOARD_AGENT_PAGES_CAP = `At most ${ROOM_BOARD_AGENT_PAGE_WRITES_MAX_LENGTH.toLocaleString("en-US")} characters of pages per call; send the rest in a second call.`;
+const RoomBoardAgentPage = Schema.String.annotate({
+  description:
+    "Only when your user asks for an artifact: a whole HTML page, or Markdown. The card becomes an artifact that shows it, with `text` as its title. Slides go through t3_board_slides.",
+});
+
 /** The board tools' input and answers, which a guest's machine also sends to the room's owner. */
 export const RoomBoardAgentAddInput = Schema.Struct({
   cards: Schema.Array(
@@ -1224,9 +1232,17 @@ export const RoomBoardAgentAddInput = Schema.Struct({
       priority: Schema.optional(RoomTaskPriority),
       due: Schema.optional(RoomBoardAgentDue),
       assignee: Schema.optional(RoomBoardAgentPerson),
+      page: Schema.optional(RoomBoardAgentPage),
     }),
   )
-    .check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_CARDS, { message: ROOM_BOARD_AGENT_CARDS_CAP }))
+    .check(
+      Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_CARDS, { message: ROOM_BOARD_AGENT_CARDS_CAP }),
+      Schema.makeFilter(
+        (cards: ReadonlyArray<{ readonly page?: string | undefined }>) =>
+          cards.reduce((total, card) => total + (card.page?.length ?? 0), 0) <=
+            ROOM_BOARD_AGENT_PAGE_WRITES_MAX_LENGTH || ROOM_BOARD_AGENT_PAGES_CAP,
+      ),
+    )
     .annotate({ description: ROOM_BOARD_AGENT_CARDS_CAP }),
   /** A section's id or title. A title no section has makes a new one. */
   section: Schema.optional(RoomBoardAgentCardText),
@@ -1248,11 +1264,27 @@ export const RoomBoardAgentUpdateInput = Schema.Struct({
       lineTo: Schema.optional(RoomBoardAgentCardId),
       /** Removes the line between this card and that one, whichever way it goes. */
       removeLineTo: Schema.optional(RoomBoardAgentCardId),
+      page: Schema.optional(
+        Schema.String.annotate({
+          description:
+            "Rewrites an artifact's whole page, after t3_board_read with its id in `slides`; pass `version` too. Slides go through t3_board_slides.",
+        }),
+      ),
+      version: Schema.optional(
+        Schema.String.check(Schema.isMaxLength(64)).annotate({
+          description: "With `page`: the version t3_board_read gave with the artifact's page.",
+        }),
+      ),
     }),
   )
     .check(
       Schema.isMinLength(1),
       Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_CHANGES, { message: ROOM_BOARD_AGENT_CHANGES_CAP }),
+      Schema.makeFilter(
+        (changes: ReadonlyArray<{ readonly page?: string | undefined }>) =>
+          changes.reduce((total, change) => total + (change.page?.length ?? 0), 0) <=
+            ROOM_BOARD_AGENT_PAGE_WRITES_MAX_LENGTH || ROOM_BOARD_AGENT_PAGES_CAP,
+      ),
     )
     .annotate({ description: ROOM_BOARD_AGENT_CHANGES_CAP }),
 });
@@ -1366,7 +1398,7 @@ export const RoomBoardAgentReadInput = Schema.Struct({
       .check(Schema.isMaxLength(ROOM_BOARD_AGENT_MAX_PAGE_READS))
       .annotate({
         description:
-          "Slide ids whose pages to read, [] for none. Either way the answer carries the slide format.",
+          "Slide or artifact ids whose pages to read, [] for none. Either way the answer carries the slide format.",
       }),
   ),
 });
@@ -1503,11 +1535,11 @@ export const RoomBoardAgentView = Schema.Struct({
       }),
     ),
   ),
-  /** The pages of the slides a read named, with the version a rewrite of each passes. */
+  /** The pages of the slides and artifacts a read named, with the version a rewrite of each passes. */
   pages: Schema.optional(
     Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String, page: Schema.String })),
   ),
-  /** Slides a read named and did not show, and why. */
+  /** Slides and artifacts a read named and did not show, and why. */
   unread: Schema.optional(
     Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String })),
   ),
