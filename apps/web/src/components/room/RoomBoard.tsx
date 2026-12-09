@@ -198,7 +198,9 @@ import {
   isBoardCopyable,
   isBoardHtmlArtifact,
   boardCentreSpot,
+  boardGroupPlaces,
   boardKeyEditsNote,
+  boardPasteFit,
   type BoardMenuEntry,
   boardMenuEntries,
   boardPushedBelow,
@@ -354,7 +356,7 @@ import { useBoardDrawnHeights } from "./roomBoardHeights";
 import { useBoardTextFit } from "./boardTextFit";
 import { BoardGuide } from "./BoardGuide";
 import { boardGuideStepOfChange } from "./boardGuide.logic";
-import { type BoardLineShape, boardLine } from "./boardLineRoute.logic";
+import { type BoardLineShape, boardLine, boardLineSides } from "./boardLineRoute.logic";
 import { markBoardGuideStep, showBoardGuide } from "./boardGuideState";
 import { BoardEmbedIcon, RoomEmbedBody, useBoardSurfaceSize } from "./RoomBoardEmbed";
 import {
@@ -719,6 +721,8 @@ const FIT_MARGIN = 72;
 const BOARD_TOOLBAR_BAND = 60;
 // A new card lands this far below the top of the view, where its selection bar fits above it.
 const SELECTION_BAR_ROOM = 48;
+/** How close to its limit a note's text gets before its count shows while it is written in. */
+const NOTE_COUNT_SHOWN_WITHIN = 100;
 /** How far an arrow key moves the selection, in board pixels, and with Shift. */
 const NUDGE_STEP = 4;
 const NUDGE_STEP_LARGE = 40;
@@ -760,7 +764,7 @@ const altShortcutHere = (target: EventTarget | null) =>
 // About what three clamped lines of a quote hold on a note of the default width.
 const QUOTE_CLAMP_LENGTH = 90;
 const BOARD_CODE_WINDOW_HINT =
-  "Adds a code window beside this agent box. Everyone in the room will see the files its agent changed and their diffs, updated after each reply.";
+  "Adds a code window beside this agent box. Everyone on the board will see the files its agent changed and their diffs, updated after each reply.";
 
 /**
  * What a line does: carries a card into a box's next prompt (`context`), every prompt (`pinned`),
@@ -2212,6 +2216,8 @@ export function RoomBoard({
   const selected: ReadonlySet<string> = new Set(
     selectedItems.map(({ target }) => boardEditKey(target)),
   );
+  // On a narrow board the selection's bar docks along the bottom, where the minimap would be.
+  const dockedSelection = selectionDocked && selected.size > 0;
   const removal = boardSelectionRemoval(shown, selected, viewer);
   const { ref: linesRef, ...lineHover } = useBoardLineFocus(selected, selectedEdge, edges.length);
   const inGroup = (target: BoardTarget) => selected.size > 1 && selected.has(boardEditKey(target));
@@ -2674,7 +2680,9 @@ export function RoomBoard({
       putBoardEdit(board, current, target, value, false, boardNoteWordsOnly(before, value)),
     );
     const change = boardNoteChange(target, value, before, over);
-    const guideStep = boardGuideStepOfChange(change, before === null);
+    // The guide ticks for what this person does, not for what the board does on the way to
+    // something else, as an ask's lines, or replays from history.
+    const guideStep = unrecorded.current ? null : boardGuideStepOfChange(change, before === null);
     let changedUnder = false;
     const sent = (retry: () => boolean) =>
       onChange(change, retry, () => {
@@ -3939,13 +3947,11 @@ export function RoomBoard({
           : { x: lastRect.x + lastRect.width / 2, y: lastRect.y + lastRect.height / 2 },
     });
     if (paper && section === null) {
-      const touch = touchFirst();
       return boardCentreSpot(
         size,
         takenRects(),
         // On a touch screen the keyboard opens for it: it goes where the keyboard leaves in sight.
-        touch ? boardTypingRect(view, area, chromeCoverOf(surfaceRef.current)) : within,
-        touch,
+        touchFirst() ? boardTypingRect(view, area, chromeCoverOf(surfaceRef.current)) : within,
       );
     }
     return boardAddSpot(size, takenRects(), within, section);
@@ -5146,11 +5152,40 @@ export function RoomBoard({
       ? selectedNotes.find((note) => slideBodyOf(note) !== undefined)?.id
       : undefined;
   const groupInSection = () => {
-    const rects = [...selected].flatMap((ref) => {
+    const chosen = selectedItems.flatMap((item) => {
+      const ref = boardEditKey(item.target);
       const element = drawnItem(ref);
-      return element === null ? [] : [drawnRect(element)];
+      return element === null ? [] : [{ ...item, ref, rect: drawnRect(element) }];
     });
-    if (rects.length > 0) addAndType(() => addSection(rects));
+    if (chosen.length === 0) return;
+    const others = [
+      ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
+        "[data-board-item]:not([data-board-pin])",
+      ) ?? []),
+    ].flatMap((element) => {
+      const ref = element.dataset.boardItem ?? "";
+      return selected.has(ref)
+        ? []
+        : [{ ref, rect: drawnRect(element), section: element.hasAttribute("data-board-section") }];
+    });
+    // A section moved would leave what it holds behind, so a selection with one stays put.
+    const places = chosen.some(({ ref }) => isSectionRef(ref))
+      ? []
+      : boardGroupPlaces(chosen, others);
+    addAndType(() => {
+      for (const { ref, x, y } of places) {
+        const item = chosen.find((candidate) => candidate.ref === ref);
+        if (item === undefined) continue;
+        const now = "text" in item.value ? noteNow(item.value) : item.value;
+        send(item.target, settleBoardValue({ ...now, x, y }));
+      }
+      return addSection(
+        chosen.map(({ ref, rect }) => {
+          const moved = places.find((place) => place.ref === ref);
+          return moved === undefined ? rect : { ...rect, x: moved.x, y: moved.y };
+        }),
+      );
+    });
   };
   /** Adds a card of `kind` beside an item, with a line between them in the direction given. */
   const addBeside = (
@@ -7549,28 +7584,42 @@ export function RoomBoard({
   const edgeArea = drawingArea([...boxes.values()]);
   const scaleZoom = boardScaleZoom(view.zoom);
   const scales = boardScaleStyle(scaleZoom);
+  // What a line keeps out of: every card but the sections and comment pins it may cross.
+  const lineObstacles: ReadonlyArray<BoardLineObstacle> = shown.notes
+    .filter((note) => note.section !== true && note.kind !== "comment")
+    .map((note) => noteRef(note.id))
+    .concat(Object.keys(positions).map(cardRef))
+    .flatMap((ref) => {
+      const box = boxes.get(ref);
+      return box === undefined ? [] : [{ ref, ...box }];
+    });
+  const lineSides = new Map(
+    edges.flatMap((edge) => {
+      const from = boxes.get(edge.from);
+      const to = boxes.get(edge.to);
+      if (from === undefined || to === undefined) return [];
+      const others = lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to);
+      return [[edge.id, boardLineSides(edge.shape ?? "curve", from, to, others)] as const];
+    }),
+  );
   const lineSlots = boardLineSlots(
     edges.flatMap((edge) => {
       const from = boxes.get(edge.from);
       const to = boxes.get(edge.to);
       return from === undefined || to === undefined
         ? []
-        : [{ id: edge.id, fromRef: edge.from, toRef: edge.to, from, to }];
+        : [
+            {
+              id: edge.id,
+              fromRef: edge.from,
+              toRef: edge.to,
+              from,
+              to,
+              sides: lineSides.get(edge.id),
+            },
+          ];
     }),
   );
-  // What an elbow line goes around: every card but the sections and comment pins it may cross.
-  const lineObstacles: ReadonlyArray<BoardLineObstacle> = edges.some(
-    (edge) => edge.shape === "elbow",
-  )
-    ? shown.notes
-        .filter((note) => note.section !== true && note.kind !== "comment")
-        .map((note) => noteRef(note.id))
-        .concat(Object.keys(positions).map(cardRef))
-        .flatMap((ref) => {
-          const box = boxes.get(ref);
-          return box === undefined ? [] : [{ ref, ...box }];
-        })
-    : [];
   // Marker ids land in `url(#…)`, which takes no colons.
   // The person colour of whoever owns the card a line starts from: the agent that rewrites.
   const lineColor = (ref: string) =>
@@ -8110,7 +8159,7 @@ export function RoomBoard({
           "group/room relative flex min-h-0 flex-1 flex-col",
           planShown && "bg-background",
         )}
-        data-selection-docked={selectionDocked && selected.size > 0 ? "" : undefined}
+        data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
         <div className="relative z-30 shrink-0">
@@ -8500,7 +8549,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAddPullRequest}>
                         <BoardTool
                           label="GitHub pull request"
-                          hint="Shows a GitHub pull request to the room, kept up to date by the board owner's GitHub sign-in."
+                          hint="Shows a GitHub pull request on the board, kept up to date by the board owner's GitHub sign-in."
                           disabled={cannotAddPullRequest !== null}
                           onClick={startPullRequest}
                         >
@@ -8526,7 +8575,7 @@ export function RoomBoard({
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Comment"
-                        hint="Comment: a pin where the room talks about something"
+                        hint="Comment: a pin where people talk about something"
                         variant={placingComment ? "default" : "ghost"}
                         aria-pressed={placingComment}
                         disabled={cannotAdd !== null}
@@ -8696,20 +8745,18 @@ export function RoomBoard({
           )}
           {/* A narrow board stacks the minimap above the zoom bar, so the bar stays on screen. */}
           <div className="flex items-end gap-2.5 @max-xl/board:flex-col @max-xl/board:items-start">
-            {minimapShown ? (
-              // A selection docked above the toolbar would sit under it.
-              <div className="group-data-[selection-docked]/room:hidden">
-                <BoardMinimap
-                  board={shown}
-                  cardIds={cardIds}
-                  view={view}
-                  surfaceRef={surfaceRef}
-                  onView={(next) => {
-                    setFollowing(null);
-                    setView(next);
-                  }}
-                />
-              </div>
+            {/* A selection docked above the toolbar would sit under it. */}
+            {minimapShown && !dockedSelection ? (
+              <BoardMinimap
+                board={shown}
+                cardIds={cardIds}
+                view={view}
+                surfaceRef={surfaceRef}
+                onView={(next) => {
+                  setFollowing(null);
+                  setView(next);
+                }}
+              />
             ) : null}
             <BoardFloat
               data-board-chrome="bottom"
@@ -8756,24 +8803,27 @@ export function RoomBoard({
                 </TooltipTrigger>
                 <TooltipPopup side="top">Fit everything in view</TooltipPopup>
               </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant={minimapShown ? "secondary" : "ghost"}
-                      aria-label="Minimap"
-                      aria-pressed={minimapShown}
-                      onClick={() => thenBoard(toggleMinimap)}
-                    />
-                  }
-                >
-                  <MapIcon />
-                </TooltipTrigger>
-                <TooltipPopup side="top">
-                  {minimapShown ? "Hide minimap" : "Show minimap"}
-                </TooltipPopup>
-              </Tooltip>
+              {/* The selection docked along a narrow board's bottom takes the minimap's place. */}
+              {dockedSelection ? null : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant={minimapShown ? "secondary" : "ghost"}
+                        aria-label="Minimap"
+                        aria-pressed={minimapShown}
+                        onClick={() => thenBoard(toggleMinimap)}
+                      />
+                    }
+                  >
+                    <MapIcon />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {minimapShown ? "Hide minimap" : "Show minimap"}
+                  </TooltipPopup>
+                </Tooltip>
+              )}
               {cards === undefined && room !== null && holds.agents ? (
                 <AgentsAtWorkButton
                   shown={agentsAtWork}
@@ -8807,7 +8857,7 @@ export function RoomBoard({
         <div
           ref={surfaceRef}
           role="application"
-          aria-label="Room board"
+          aria-label="Board"
           // Focusable so a link pasted on the board lands as a card. Clipped, not hidden, so
           // focusing a card at the edge cannot scroll the board out from under the pointer.
           tabIndex={0}
@@ -9081,7 +9131,7 @@ export function RoomBoard({
               setAgentsOpen((shown) => !shown);
               return;
             }
-            // Typing on a note selected alone types into it, as a click on it would.
+            // Enter on a note selected alone starts writing in it; letters stay the board's tools.
             const only = selected.size === 1 ? [...selected][0] : undefined;
             if (
               only !== undefined &&
@@ -9348,7 +9398,7 @@ export function RoomBoard({
                           width={EDGE_STROKE_WIDTHS[state]}
                           dashed={state === "sent"}
                           shape={edge.shape ?? "curve"}
-                          obstacles={edge.shape === "elbow" ? lineObstacles : undefined}
+                          obstacles={lineObstacles}
                           marker={
                             state === "artifact"
                               ? `url(#${markerId}-person-${BOARD_PERSON_COLORS.indexOf(lineColor(edge.from))})`
@@ -9745,11 +9795,12 @@ export function RoomBoard({
                     return null;
                   if (linking?.again?.edge.id === edge.id) return null;
                   const shape = edge.shape ?? "curve";
+                  const ends = { sides: lineSides.get(edge.id), slots: lineSlots.get(edge.id) };
                   const { middle } = boardLine(
                     shape,
                     from,
                     to,
-                    { slots: lineSlots.get(edge.id) },
+                    ends,
                     lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to),
                   );
                   const spot = boardLineControlSpot(
@@ -9758,7 +9809,7 @@ export function RoomBoard({
                     middle,
                     view,
                     surfaceSize ?? { width: 600, height: 400 },
-                    boardLineEnds(from, to, { slots: lineSlots.get(edge.id) }),
+                    boardLineEnds(from, to, ends),
                     edgePress?.id === edge.id ? edgePress.at : undefined,
                   );
                   const flipped = edges.some(
@@ -10786,6 +10837,11 @@ function ItemHandles({
  * A selected note's finger-sized controls on a touch screen: above the note, or below it where the
  * board's header would cover them.
  */
+// A note's hover actions float above its top edge, where they never cover its words, and take
+// no clicks while hidden. A touch screen has no hover: they stay in the note's top strip.
+const NOTE_ACTIONS_FLOAT_CLASS =
+  "[@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:bottom-full [@media(hover:hover)]:z-20 [@media(hover:hover)]:mb-1.5 [@media(hover:hover)]:gap-0.5 [@media(hover:hover)]:rounded-lg [@media(hover:hover)]:border [@media(hover:hover)]:border-board-hairline [@media(hover:hover)]:bg-card [@media(hover:hover)]:p-0.5 [@media(hover:hover)]:text-card-foreground [@media(hover:hover)]:shadow-board [@media(hover:hover)]:pointer-events-none group-hover/item:pointer-events-auto group-focus-within/item:pointer-events-auto has-[[data-popup-open]]:pointer-events-auto [@media(hover:hover)]:after:absolute [@media(hover:hover)]:after:inset-x-0 [@media(hover:hover)]:after:top-full [@media(hover:hover)]:after:h-1.5";
+
 function TouchNoteControls({ children }: { readonly children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const scales = boardScaleStyle(use(BoardScaleContext));
@@ -11224,6 +11280,8 @@ function BoardNote({
         paper
           ? cn(
               "rounded-md text-paint-ink shadow-paint",
+              // Its text's keyboard focus shows as the card's own rounded ring, never a square in it.
+              "has-[textarea[data-board-keyboard-focus]]:ring-2 has-[textarea[data-board-keyboard-focus]]:ring-primary has-[textarea[data-board-keyboard-focus]]:ring-inset",
               noteColorClassName(note.kind === "task" ? (note.color ?? "green") : note.color),
             )
           : titled
@@ -11323,7 +11381,8 @@ function BoardNote({
         <div
           className={cn(
             "flex cursor-grab items-center gap-1 active:cursor-grabbing",
-            titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
+            // At least its own height: grown for a finger, its buttons push the words down.
+            titled ? BOARD_TITLE_BAR_CLASS : "min-h-6 ps-3 pe-3",
             image !== null &&
               cn(
                 "absolute inset-x-0 top-0 z-10 h-7 rounded-t-xl bg-card/90 ps-2 pe-1",
@@ -11404,7 +11463,16 @@ function BoardNote({
           {box === undefined && titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
-          <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              !selected && BOARD_HOVER_CHROME_CLASS,
+              paper && !folded && NOTE_ACTIONS_FLOAT_CLASS,
+              // The selection bar takes that place above a selected note.
+              paper && !folded && selected && "[@media(hover:hover)]:hidden",
+            )}
+            onPointerDown={paper ? stopPointer : undefined}
+          >
             {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
             {folded || onUse === undefined ? null : (
               <Tooltip>
@@ -11449,7 +11517,7 @@ function BoardNote({
             {!folded && plain && onPickColor !== undefined ? (
               <NoteColorPicker color={note.color} onPick={pickColor} />
             ) : null}
-            {!folded && canDelete ? (
+            {!folded && !paper && canDelete ? (
               <button
                 type="button"
                 aria-label={`Delete ${cardName}`}
@@ -11535,7 +11603,10 @@ function BoardNote({
                           : "Write a note, or paste a link"
             }
             className={cn(
-              "resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
+              "peer resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder",
+              // Paper shows where the keyboard is with the card's ring.
+              !paper &&
+                "data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
               // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
               // that do not fit at the smallest size fade at the bottom while there is more.
               paper &&
@@ -11584,14 +11655,40 @@ function BoardNote({
               onBlur(target);
             }}
             onPaste={(event) => {
-              if (!plain || note.text !== "" || onPasteLink === undefined) return;
-              const url = boardUrlIn(event.clipboardData.getData("text/plain"));
-              if (url === null) return;
-              event.preventDefault();
-              onPasteLink(note, url);
+              const pasted = event.clipboardData.getData("text/plain");
+              const url = boardUrlIn(pasted);
+              if (plain && note.text === "" && onPasteLink !== undefined && url !== null) {
+                event.preventDefault();
+                onPasteLink(note, url);
+                return;
+              }
+              if (!paper) return;
+              const field = event.currentTarget;
+              const fit = boardPasteFit(
+                field.value,
+                field.selectionEnd - field.selectionStart,
+                pasted,
+                ROOM_BOARD_NOTE_MAX_LENGTH,
+              );
+              if (fit.fits === fit.pasted) return;
+              const holds = `${note.kind === "task" ? "A task" : "A note"} holds ${ROOM_BOARD_NOTE_MAX_LENGTH} characters.`;
+              toastManager.add({
+                type: "info",
+                title:
+                  fit.fits === 0
+                    ? "Nothing pasted"
+                    : `Pasted ${fit.fits} of ${fit.pasted} characters`,
+                description: fit.fits === 0 ? `${holds} This one is full.` : holds,
+              });
             }}
           />
         )}
+        {paper && text.length > ROOM_BOARD_NOTE_MAX_LENGTH - NOTE_COUNT_SHOWN_WITHIN ? (
+          // Quiet, and only while writing near the limit.
+          <span className="pointer-events-none absolute right-3 bottom-1 hidden text-2xs text-paint-ink-muted tabular-nums peer-focus:block">
+            {text.length}/{ROOM_BOARD_NOTE_MAX_LENGTH}
+          </span>
+        ) : null}
         {mention.popup}
         {paper ? <MentionChips mentions={note.mentions} /> : null}
         {note.kind === "task" ? (

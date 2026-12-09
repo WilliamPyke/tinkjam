@@ -126,9 +126,11 @@ export function StartBoardForm({
   // The caret starts in the first field to type in; on a touch screen that would open the keyboard.
   const [caret] = useState(() => !boardTouchFirst());
   const [starting, setStarting] = useState(false);
+  const [started, setStarted] = useState(false);
   // The board is made and its page is loading: the button keeps saying so until it takes over.
+  // Any other way off this page, as signing in, is not the board starting.
   const leaving = useLocation({ select: (location) => location.pathname !== "/" });
-  const busy = starting || waiting || leaving;
+  const busy = starting || waiting || (started && leaving);
   const template =
     STARTER_BOARD_TEMPLATES.find((choice) => choice.id === draft.templateId) ??
     STARTER_BOARD_TEMPLATES[0]!;
@@ -157,6 +159,7 @@ export function StartBoardForm({
     setStarting(true);
     try {
       if (await startNewBoard(template, undefined, draft.title.trim() || null)) {
+        setStarted(true);
         clearWelcomeDraft();
       }
     } finally {

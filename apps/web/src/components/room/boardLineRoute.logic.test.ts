@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { boardLine, boardLineObstaclesNear } from "./boardLineRoute.logic";
-import { type BoardBox, boardCardBox, boardNoteBox } from "./roomBoard.logic";
+import { boardLine, boardLineObstaclesNear, boardLineSides } from "./boardLineRoute.logic";
+import {
+  type BoardBox,
+  type BoardSide,
+  boardCardBox,
+  boardConnectorCurve,
+  boardNoteBox,
+} from "./roomBoard.logic";
 
 // A 320 by 240 card at the origin; notes are 192 by 144.
 const card = boardCardBox({ x: 0, y: 0 });
@@ -104,5 +110,47 @@ describe("boardElbow", () => {
     const near = box(480, 300, 240, 240);
     const far = box(480, 400, 240, 240);
     expect(boardLineObstaclesNear(card, note, [far, near])).toEqual([near]);
+  });
+});
+
+describe("boardLineSides", () => {
+  const curveThrough = (
+    from: BoardBox,
+    to: BoardBox,
+    sides: readonly [BoardSide, BoardSide],
+    other: BoardBox,
+  ) => {
+    const { start, c1, c2, end } = boardConnectorCurve(from, to, { sides });
+    return Array.from({ length: 41 }, (_, index) => {
+      const t = index / 40;
+      const u = 1 - t;
+      return {
+        x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+        y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
+      };
+    }).some(
+      ({ x, y }) =>
+        x > other.x && x < other.x + other.width && y > other.y && y < other.y + other.height,
+    );
+  };
+
+  it("goes round a card between the two it joins, two columns apart", () => {
+    const [left, middle, right] = [0, 240, 480].map((x) => boardNoteBox({ x, y: 0 })) as [
+      BoardBox,
+      BoardBox,
+      BoardBox,
+    ];
+    // Facing sides would run straight through the note between them.
+    expect(curveThrough(left, right, ["right", "left"], middle)).toBe(true);
+    const sides = boardLineSides("curve", left, right, [middle]);
+    expect(curveThrough(left, right, sides, middle)).toBe(false);
+    // With nothing between, or as an elbow that goes round cards itself, the usual sides.
+    expect(boardLineSides("curve", left, right, [])).toEqual(["right", "left"]);
+    expect(boardLineSides("elbow", left, right, [middle])).toEqual(["right", "left"]);
+    // A card under one of its ends is not between them.
+    const under = box(-40, -40, 320, 240);
+    expect(boardLineSides("curve", left, right, [under])).toEqual(["right", "left"]);
+    // Sides it has and that stay clear are kept, the same pair.
+    expect(boardLineSides("curve", left, right, [middle], sides)).toBe(sides);
   });
 });

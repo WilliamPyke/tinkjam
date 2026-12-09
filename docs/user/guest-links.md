@@ -103,7 +103,7 @@ with the smiley on it; reactions show under the card with how many, and clicking
 back your own. When the owner removes a guest, that guest's reactions go too.
 
 Click a card to select it, and click the empty board to let go of it. Drag a note or task by its
-text to move it; double-click it, press Enter, or just start typing, to write in it. Hold Shift
+text to move it; double-click it or press Enter to write in it. Hold Shift
 (or Ctrl, Cmd on a Mac) and click cards to select several, hold Shift and drag across empty board to select everything the rectangle touches,
 or press Ctrl+A (Cmd+A on a Mac) to select every card. Dragging a selected card moves the whole
 selection; dragging any other card moves just that one and selects it. The arrow keys nudge the
