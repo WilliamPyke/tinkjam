@@ -381,12 +381,7 @@ import {
   CardActionsMenu,
   type CardMenu,
 } from "./RoomBoardCardMenu";
-import {
-  type BoardMeetingsSource,
-  boardSectionMeeting,
-  rememberBoardSectionMeeting,
-  useBoardMeetings,
-} from "./BoardMeetings";
+import { type BoardMeetingsSource, boardSectionMeeting, useBoardMeetings } from "./BoardMeetings";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { BoardMinimap, useBoardMinimap } from "./BoardMinimap";
 import { WhatItDoes, WhyNot } from "./RoomBoardWhy";
@@ -4858,14 +4853,6 @@ export function RoomBoard({
       (bounds, taken) =>
         boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
     );
-    // The board keeps no field for it, so this browser remembers which meeting the section is.
-    const section = added[0]?.note;
-    if (section !== undefined && meeting.meetingId !== "") {
-      rememberBoardSectionMeeting(viewKey ?? shareId ?? title, section.id, {
-        meetingId: meeting.meetingId,
-        title: plan.title,
-      });
-    }
     toastManager.add(boardScribeSaid(plan));
   });
   // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
@@ -6712,7 +6699,7 @@ export function RoomBoard({
       ...exportActions(note.id),
     ];
   };
-  // A section made from a meeting in the viewer's own Scribe, as this browser remembers it.
+  // A section made from a meeting in Scribe, which the viewer's own computer is asked for.
   const sectionMeetingActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
     if (
       note.section !== true ||
@@ -6722,7 +6709,7 @@ export function RoomBoard({
     ) {
       return [];
     }
-    const meeting = boardSectionMeeting(viewKey ?? shareId ?? title, note.id);
+    const meeting = boardSectionMeeting(note, viewKey ?? shareId ?? title);
     return meeting === null
       ? []
       : [{ label: "Ask your agent about this meeting", run: () => askAboutMeeting(meeting) }];

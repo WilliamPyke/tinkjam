@@ -1,4 +1,4 @@
-import type { ScribeMeeting, ScribeSession } from "@t3tools/contracts";
+import type { RoomBoardNote, ScribeMeeting, ScribeSession } from "@t3tools/contracts";
 
 /** A meeting from the person's own Scribe, as a prompt carries it: its id and what to call it. */
 export interface BoardPromptMeeting {
@@ -92,32 +92,21 @@ export const boardMeetingBlocked = (
       ? "Enhance it in Scribe first"
       : "Still recording. Enhance it in Scribe when the call ends.";
 
-// Per browser: which meeting each section came from, by board, and the calls already offered.
-const SECTIONS_PER_BOARD = 200;
-const OFFERED_KEPT = 200;
-
-export type BoardMeetingMemory = Readonly<
-  Record<string, Readonly<Record<string, BoardPromptMeeting>>>
->;
-
-/** `memory` with the section a meeting was put down as; the oldest go once a board has many. */
-export function boardMeetingRemembered(
-  memory: BoardMeetingMemory,
-  boardKey: string,
-  sectionId: string,
-  meeting: BoardPromptMeeting,
-): BoardMeetingMemory {
-  const kept = Object.entries(memory[boardKey] ?? {})
-    .filter(([id]) => id !== sectionId)
-    .slice(-(SECTIONS_PER_BOARD - 1));
-  return {
-    ...memory,
-    [boardKey]: Object.fromEntries([
-      ...kept,
-      [sectionId, { meetingId: meeting.meetingId, title: meeting.title }],
-    ]),
-  };
+/**
+ * The meeting a section came from, called by the section's title: the one the board keeps with
+ * it, or for a section made before boards kept it, the one this browser remembered then.
+ */
+export function boardSectionMeetingOf(
+  section: Pick<RoomBoardNote, "meetingId" | "text">,
+  remembered: BoardPromptMeeting | undefined,
+): BoardPromptMeeting | null {
+  if (section.meetingId === undefined) return remembered ?? null;
+  const title = section.text.trim();
+  return { meetingId: section.meetingId, title: title === "" ? "Meeting" : title };
 }
+
+// Per browser: the calls already offered.
+const OFFERED_KEPT = 200;
 
 /** The calls already offered, with one more; the oldest go first. */
 export const boardCallOffered = (

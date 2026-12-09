@@ -292,6 +292,9 @@ function putNote(
   ) {
     return Result.fail("A section is a frame of its own, not a card of another kind.");
   }
+  if (existing === undefined && change.meetingId !== undefined && change.section !== true) {
+    return Result.fail("Only a section can come from a meeting.");
+  }
   if (change.color !== undefined && (kind !== undefined || pinned !== undefined)) {
     return Result.fail("Only a note or a section can have a colour.");
   }
@@ -343,6 +346,7 @@ function putNote(
         : { mark: change.mark }),
       ...(kind === "comment" ? { createdAt: at } : {}),
       ...(change.section === true ? { section: true } : {}),
+      ...(change.meetingId === undefined ? {} : { meetingId: change.meetingId }),
       ...(kind === "artifact" && change.slide === true ? { slide: true } : {}),
     } satisfies RoomBoardNote);
   const {

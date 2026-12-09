@@ -351,6 +351,28 @@ describe("cloud room", () => {
     expect(later.board?.notes[0]).not.toHaveProperty("image");
   });
 
+  it("keeps the Scribe meeting a section came from for everyone, as it was added", () => {
+    // As the worker reads it off the wire.
+    const section = (extra: Partial<RoomBoardChange>) =>
+      decodeChange(JSON.stringify(notePut("s-1", { text: "Pricing sync", ...extra })));
+    const room = Result.getOrThrow(
+      changeBoard(newRoom(), maker, section({ section: true, meetingId: "call-1" }), NOW),
+    );
+    const other = GuestId.make("guest-two");
+    const both = Result.getOrThrow(join(room, "guest-two"));
+    // Someone else's move from a client that predates it leaves it as it was.
+    const moved = Result.getOrThrow(
+      changeBoard(both, other, section({ section: true, x: 400 }), NOW),
+    );
+    expect(moved.board?.notes[0]).toMatchObject({ x: 400, meetingId: "call-1" });
+    expect(() => section({ section: true, meetingId: "../call" })).toThrow();
+    const refused = changeBoard(newRoom(), maker, section({ meetingId: "call-1" }), NOW);
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({
+      reason: "rejected",
+      message: "Only a section can come from a meeting.",
+    });
+  });
+
   it("refuses a note's text typed over text someone else changed since", () => {
     const room = Result.getOrThrow(changeBoard(newRoom(), maker, notePut("note-1"), NOW));
     const cal = GuestId.make("guest-two");

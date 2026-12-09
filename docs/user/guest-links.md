@@ -879,8 +879,9 @@ to Tinkjam, and a meeting never goes to anyone else's agent: not the board owner
 request you send them. The agent has to run on the computer where Scribe runs. If it runs on
 another one, Tinkjam says so and sends nothing.
 
-A section remembers its meeting in the browser that added it. In another browser, pick the
-meeting from the list instead.
+A section keeps which meeting it came from, so anyone on the board can ask their own agent about
+it, from any browser. Their agent needs the same meeting in Scribe on the computer it runs on. A
+copy of the board leaves the meeting out.
 
 ### Bring documents in with your agent
 

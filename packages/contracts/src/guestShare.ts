@@ -16,6 +16,7 @@ import {
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { ScribeMeetingId } from "./scribe.ts";
 
 /**
  * A guest share lets a few unauthenticated browsers watch a thread over Tinkjam Connect and propose
@@ -947,6 +948,11 @@ export const RoomBoardNote = Schema.Struct({
    */
   section: Schema.optional(Schema.Literal(true)),
   /**
+   * The Scribe meeting a section was made from, so anyone on the board can find it again. Only a
+   * section has one, set when it is added, never after. A copy of the board leaves it out.
+   */
+  meetingId: Schema.optional(ScribeMeetingId),
+  /**
    * An artifact card added as a slide, which counts as one before its page is written. Set when it
    * is added, never after. A card whose page is a slide is one without it.
    */
@@ -1630,7 +1636,7 @@ export const RoomBoardChange = Schema.Union([
   }),
   /**
    * Adds the note, or replaces the one with this id; `kind`, `url`, `pinnedTo`, `quote`, `mark`,
-   * `image` and `section` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
+   * `image`, `section` and `meetingId` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
    * and `color` stay as they were, so an older client's edit keeps them; a null `assignee`, `due` or
    * `priority` clears it. `status` sets `done` too, and the two must agree when both are sent.
    */
@@ -1657,6 +1663,7 @@ export const RoomBoardChange = Schema.Union([
     /** Absent keeps what it had, as an older client's edit does; false clears it. */
     framed: Schema.optional(Schema.Boolean),
     section: RoomBoardNote.fields.section,
+    meetingId: RoomBoardNote.fields.meetingId,
     slide: RoomBoardNote.fields.slide,
     image: RoomBoardNote.fields.image,
     /** Absent keeps those it had whose `@Name` the text still has. */
