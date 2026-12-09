@@ -4531,6 +4531,16 @@ const hasServerContent = (value: BoardValue) =>
     value.replies,
   ].some((field) => field !== undefined);
 
+/** A note as it is now, put where `to` had it, when the step only moved it and it is still at `from`. */
+function movedBack(now: BoardValue, from: BoardValue, to: BoardValue): BoardValue | undefined {
+  if (now === null || from === null || to === null) return undefined;
+  if (!("text" in now) || !("text" in from) || !("text" in to)) return undefined;
+  if (from.x === to.x && from.y === to.y) return undefined;
+  if (now.x !== from.x || now.y !== from.y) return undefined;
+  if (valueKey({ ...from, x: 0, y: 0 }) !== valueKey({ ...to, x: 0, y: 0 })) return undefined;
+  return { ...now, x: to.x, y: to.y };
+}
+
 /**
  * The changes that take an entry back (`undo`) or make it again (`redo`), or null when the board
  * has moved on: someone changed one of its cards since, or a card added has gained what an agent
@@ -4547,6 +4557,12 @@ export function boardHistoryChanges(
   for (const { target, before, after } of steps) {
     const [from, to] = direction === "undo" ? [after, before] : [before, after];
     const now = boardValueOf(board, target);
+    // A move goes back while the card is still where it left it, over anyone's edits since.
+    const placed = movedBack(now, from, to);
+    if (placed !== undefined) {
+      changes.push({ target, value: placed });
+      continue;
+    }
     // An undo that took a first colour off left yellow, which redo has to know as its start.
     if (valueKey(now) !== valueKey(from) && valueKey(now) !== valueKey(withColorOf(from, to))) {
       return null;

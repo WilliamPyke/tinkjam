@@ -4328,6 +4328,15 @@ describe("undo and redo", () => {
       noteTarget,
       card,
     ]);
+    // A teammate rewrote the note since: the move still goes back, and keeps their words.
+    const rewritten = { ...board, notes: [{ ...note, text: "Their words" }] };
+    expect(boardHistoryChanges(rewritten, entry, "undo")).toEqual([
+      { target: noteTarget, value: { ...note, text: "Their words", x: 10 } },
+      { target: card, value: { x: 10, y: 10 } },
+    ]);
+    // Moved again since, it is theirs to place: the move is not taken back.
+    const movedOn = { ...board, notes: [{ ...note, x: 99 }] };
+    expect(boardHistoryChanges(movedOn, entry, "undo")).toBeNull();
     let history: ReadonlyArray<BoardHistoryEntry> = [];
     for (let index = 0; index <= BOARD_HISTORY_MAX; index++) {
       history = boardHistoryWith(history, [
