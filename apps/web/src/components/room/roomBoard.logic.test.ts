@@ -184,6 +184,7 @@ import {
   placeBoardCards,
   placeBoardItem,
   boardNextNoteSpot,
+  boardDroppedImageSpots,
   putBoardEdit,
   resizeBoardRect,
   boardImageCardSize,
@@ -224,10 +225,14 @@ describe("zoomBoardAt", () => {
       Array.from({ length: count })
         .reduce<Array<number>>((seen) => [...seen, zoomBoardStep(seen.at(-1) ?? zoom, factor)], [])
         .map((one) => Math.round(one * 100));
-    const up = steps(BOARD_MIN_ZOOM, 1.2, 14);
-    expect(up).toEqual([24, 29, 35, 42, 50, 60, 72, 86, 100, 120, 144, 173, 200, 200]);
-    expect(steps(BOARD_MAX_ZOOM, 1 / 1.2, 14)).toEqual([
-      173, 144, 120, 100, 86, 72, 60, 50, 42, 35, 29, 24, 20, 20,
+    const up = steps(BOARD_MIN_ZOOM, 1.2, 26);
+    expect(up).toEqual([
+      6, 7, 8, 10, 12, 14, 17, 20, 24, 29, 35, 42, 50, 60, 72, 86, 100, 120, 144, 173, 200, 240,
+      288, 346, 400, 400,
+    ]);
+    expect(steps(BOARD_MAX_ZOOM, 1 / 1.2, 26)).toEqual([
+      346, 288, 240, 200, 173, 144, 120, 100, 86, 72, 60, 50, 42, 35, 29, 24, 20, 17, 14, 12, 10, 8,
+      7, 6, 5, 5,
     ]);
     expect(steps(1, 1 / 1.2, 3)).toEqual([86, 72, 60]);
     expect(steps(0.6, 1.2, 3)).toEqual([72, 86, 100]);
@@ -418,6 +423,31 @@ describe("placeBoardItem", () => {
     at.y >= view.y &&
     at.x + size.w <= view.x + view.width &&
     at.y + size.h <= view.y + view.height;
+
+  it("lays images dropped together in a row from the drop point, clear of every card", () => {
+    const view = { x: 0, y: 0, width: 2_000, height: 1_200 };
+    const sizes = [
+      { w: 480, h: 320 },
+      { w: 240, h: 480 },
+      { w: 480, h: 270 },
+    ];
+    const row = boardDroppedImageSpots(sizes, { x: 400, y: 300 }, view, []);
+    // The first centred where it was dropped, the rest right of it, top edges level.
+    expect(row).toEqual([
+      { x: 160, y: 140 },
+      { x: 664, y: 140 },
+      { x: 928, y: 140 },
+    ]);
+    // A card in the row's way moves the whole row clear of it.
+    const card = { x: 700, y: 200, width: 192, height: 144 };
+    const moved = boardDroppedImageSpots(sizes, { x: 400, y: 300 }, view, [card]);
+    moved.forEach((at, index) => expect(covers(at, sizes[index]!, card)).toBe(false));
+    expect(moved.map(({ y }) => y)).toEqual([moved[0]!.y, moved[0]!.y, moved[0]!.y]);
+    // One image goes where a pasted one would.
+    expect(boardDroppedImageSpots([sizes[0]!], { x: 400, y: 300 }, view, [card])).toEqual([
+      boardPointedSpot(sizes[0]!, { x: 400, y: 300 }, view, [card]),
+    ]);
+  });
 
   it("puts the next note just right of the last, else below it, else the nearest clear spot", () => {
     const from = { x: 100, y: 50, width: 192, height: 144 };
@@ -1908,6 +1938,12 @@ describe("followBoardView", () => {
     expect(followBoardView({ x: 0, y: 0, zoom: 9 }, { width: 10, height: 10 }).zoom).toBe(
       BOARD_MAX_ZOOM,
     );
+  });
+
+  it("tells the room no less than 10%, which older servers refuse to hear below", () => {
+    const far = { x: 0, y: 0, zoom: BOARD_MIN_ZOOM };
+    expect(boardViewportOf(far, { width: 1200, height: 800 }).zoom).toBe(0.1);
+    expect(boardViewportOf({ ...far, zoom: 0.12 }, { width: 1200, height: 800 }).zoom).toBe(0.12);
   });
 });
 
@@ -3602,12 +3638,40 @@ describe("the visible board area", () => {
     const spread = fitBoardView(
       [
         { x: -500, y: 0, width: 100, height: 100 },
-        { x: 5_000, y: 0, width: 100, height: 100 },
+        { x: 50_000, y: 0, width: 100, height: 100 },
       ],
       area,
     );
     expect(spread.zoom).toBe(BOARD_MIN_ZOOM);
     expect(spread.x + -500 * spread.zoom).toBe(40);
+  });
+
+  it("fits a row of six web pages whole, which 20% could not", () => {
+    const desk = { width: 1_200, height: 800 };
+    const pages = Array.from({ length: 6 }, (_, at) => ({
+      x: at * 1_096,
+      y: 0,
+      width: 1_056,
+      height: 800,
+    }));
+    const fit = fitBoardView(pages, desk);
+    expect(fit.zoom).toBeLessThan(0.2);
+    expect(fit.x).toBeGreaterThanOrEqual(40);
+    expect(fit.x + 6_536 * fit.zoom).toBeLessThanOrEqual(desk.width - 39);
+  });
+
+  it("zooms to a selection past 100%, up to what it is asked for", () => {
+    const desk = { width: 1_200, height: 800 };
+    const note = [{ x: 100, y: 100, width: 240, height: 240 }];
+    expect(fitBoardView(note, desk).zoom).toBe(1);
+    const close = fitBoardOnSurface(note, desk, { top: 0, bottom: 0 }, 72, 2);
+    expect(close.zoom).toBe(2);
+    expect(close.x + 100 * 2 + (240 * 2) / 2).toBe(desk.width / 2);
+    // A phone's page fits whole on the screen, short of the most it may zoom.
+    const phone = [{ x: 0, y: 0, width: 390, height: 844 }];
+    expect(fitBoardOnSurface(phone, desk, { top: 0, bottom: 0 }, 72, 2).zoom).toBeCloseTo(
+      656 / 844,
+    );
   });
 
   it("fits a phone's board between its header and toolbar, and never below 35%", () => {
@@ -3666,6 +3730,7 @@ describe("comment pins", () => {
   it("stay a readable size on screen at any zoom", () => {
     const rows: ReadonlyArray<readonly [number, number]> = [
       [1, 32],
+      [0.2, 32],
       [BOARD_MIN_ZOOM, 32],
       [0.5, 32],
       [1.2, 38.4],
@@ -3676,7 +3741,7 @@ describe("comment pins", () => {
     }
     // A line meets a pin at the middle of its side, at the size it is drawn.
     const pin = { x: 10, y: 20, kind: "comment" as const };
-    expect(boardNoteBox(pin, BOARD_MIN_ZOOM)).toEqual({ x: 10, y: 20, width: 160, height: 160 });
+    expect(boardNoteBox(pin, 0.2)).toEqual({ x: 10, y: 20, width: 160, height: 160 });
   });
 
   it("opens a thread beside its pin, inside the board and never over the pin", () => {
