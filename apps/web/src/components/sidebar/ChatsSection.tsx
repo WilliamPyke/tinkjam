@@ -1,14 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { Link, useRouter } from "@tanstack/react-router";
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  LayoutGridIcon,
-  MessageSquareIcon,
-  PlusIcon,
-} from "lucide-react";
-import { memo, useState } from "react";
+import { ChevronRightIcon, LayoutGridIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
+import { memo } from "react";
 
 import { useBoardAccount } from "~/guest/boardAccount";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -27,7 +21,7 @@ import { startNewChat } from "./newChat";
 import { chatActivityAt, chatTimeLabel, sidebarChats } from "./privateChats.logic";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
-// A short list keeps the boards in view; the rest open in place.
+// A short list keeps the boards in view; the Chats page has the rest.
 const RECENT_CHATS = 8;
 
 const quietRowClassName =
@@ -35,7 +29,7 @@ const quietRowClassName =
 
 /**
  * Simple's chats with the person's own agent, below the boards, with their agents on boards marked:
- * the newest few, the rest on request, and a new one. Without a computer, the way to connect one.
+ * the newest few, the way to all of them, and a new one. Without a computer, the way to connect one.
  * Guests see nothing.
  */
 export const ChatsSection = memo(function ChatsSection({
@@ -60,7 +54,6 @@ export const ChatsSection = memo(function ChatsSection({
   const guestOnly = useGuestOnly();
   const account = useBoardAccount();
   const hasComputer = useHasComputer();
-  const [expanded, setExpanded] = useState(false);
   // Opening any board makes a browser look like a guest's; signed in, it is the person's own.
   if (guestOnly && account.status !== "signed-in") return null;
   const closeMobile = () => {
@@ -94,9 +87,9 @@ export const ChatsSection = memo(function ChatsSection({
   const keyOf = ({ thread }: { readonly thread: EnvironmentThreadShell }) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
   const hiddenCount = Math.max(0, chats.length - RECENT_CHATS);
-  const shown = expanded
-    ? chats
-    : chats.filter((chat, index) => index < RECENT_CHATS || keyOf(chat) === activeThreadKey);
+  const shown = chats.filter(
+    (chat, index) => index < RECENT_CHATS || keyOf(chat) === activeThreadKey,
+  );
 
   return (
     <div aria-label="Chats" role="group" className="flex flex-col" data-sidebar-chats>
@@ -188,20 +181,15 @@ export const ChatsSection = memo(function ChatsSection({
         })}
         {hiddenCount > 0 ? (
           <SidebarMenuItem>
-            <button
-              type="button"
+            <Link
+              to="/chats"
               className={quietRowClassName}
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
+              onClick={closeMobile}
               data-sidebar-chats-more
             >
-              {expanded ? (
-                <ChevronUpIcon aria-hidden className="size-3.5 shrink-0" />
-              ) : (
-                <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
-              )}
-              {expanded ? "Show fewer" : `Show ${hiddenCount} more`}
-            </button>
+              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
+              All {chats.length} chats
+            </Link>
           </SidebarMenuItem>
         ) : null}
       </SidebarMenu>

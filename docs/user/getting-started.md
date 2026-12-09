@@ -67,7 +67,8 @@ sight.
 away from any board. Only you see them. Start one with **New chat** there, from the command menu,
 or with its shortcut. A new chat opens in the folder of the chat you have open, or of your latest
 one; when there is no clear choice, Tinkjam asks which folder. Chats need your computer connected
-with Tinkjam Sync.
+with Tinkjam Sync. The sidebar lists your newest chats. **Go to Chats** in the command menu, or the
+link under the list once there are more than fit, opens a page with every one.
 
 Switch with **Switch to Advanced** in your account menu or the command menu, or turn on
 **Advanced mode** in **Settings**. The choice is kept in this browser. The desktop app and a

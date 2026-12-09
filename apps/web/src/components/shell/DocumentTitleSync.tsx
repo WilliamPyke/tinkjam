@@ -17,6 +17,7 @@ import { useThreadShell } from "~/state/entities";
 const PAGE_NAMES: ReadonlyArray<readonly [string, string]> = [
   ["/whats-new", "What's new"],
   ["/inbox", "Inbox"],
+  ["/chats", "Chats"],
   ["/account", "Your account"],
   ["/usage", "Usage"],
   ["/pull-requests", "Pull requests"],
