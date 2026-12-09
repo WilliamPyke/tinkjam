@@ -32,6 +32,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A note holds 800 characters. A paste that does not fit now says how much went in, and near the end of a note a quiet count shows how many characters are left.",
       "A curved line that would run through a card between its two ends now leaves by the sides that keep it clear.",
       "On Boards, each board's picture now fills its tile instead of sitting small in the middle.",
+      "Make a copy is in a cloud board's menu on Boards. The copy keeps its cards, sections, lines, pages, slides and images, without comments, votes or agents. Anyone who can edit a board can copy it; people who can only look need Allow copies.",
       "Ctrl+A selects sections too, so moving everything keeps each section with its cards.",
       "Undo takes back a move even when a teammate has since changed the words on one of the cards, and keeps their words.",
       "Delete with only someone else's cards selected now says why nothing went.",
