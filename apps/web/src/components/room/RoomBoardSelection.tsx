@@ -132,6 +132,20 @@ export interface SelectionAction {
 const COARSE_QUERY = "(pointer: coarse)";
 const DOCKED_BELOW_WIDTH = 640;
 const DOCK_GAP = 8;
+// How far the box around a selection of several stands off its cards.
+const SELECTION_BOX_GAP = 6;
+
+/** The rectangle around `rects`, in `area`'s own pixels. */
+function unionIn(rects: ReadonlyArray<DOMRect>, area: DOMRect): DOMRect {
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  return new DOMRect(
+    left - area.left,
+    top - area.top,
+    Math.max(...rects.map((rect) => rect.right)) - left,
+    Math.max(...rects.map((rect) => rect.bottom)) - top,
+  );
+}
 
 /**
  * Whether the selection's bar docks, on a board surface this wide. The board marks its root with
@@ -177,12 +191,34 @@ export function SelectionBar({
   readonly onClear: () => void;
 }) {
   const barRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- placed against the cards where the browser drew them, after every render that may have moved them or the view
   useLayoutEffect(() => {
     const bar = barRef.current;
     const board = bar?.offsetParent;
     if (hidden || bar === null || !(board instanceof HTMLElement)) return;
     const area = board.getBoundingClientRect();
+    const rects = [...refs].flatMap((ref) => {
+      const item = board.querySelector(`[data-board-item="${CSS.escape(ref)}"]`);
+      if (item === null) return [];
+      const drawn = item.getBoundingClientRect();
+      // A section's title sits above its frame, and the bar keeps clear of it too.
+      // A slide's or artifact's own controls float above it too, at the board's zoom.
+      const title = item.hasAttribute("data-board-section")
+        ? item.querySelector("input")?.getBoundingClientRect()
+        : item.querySelector("[data-artifact-toolbar] > *")?.getBoundingClientRect();
+      if (title === undefined || title.height === 0) return [drawn];
+      const top = Math.min(drawn.top, title.top);
+      return [new DOMRect(drawn.left, top, drawn.width, drawn.bottom - top)];
+    });
+    const union = rects.length === 0 ? null : unionIn(rects, area);
+    const box = boxRef.current;
+    if (box !== null && union !== null) {
+      box.style.left = `${union.x - SELECTION_BOX_GAP}px`;
+      box.style.top = `${union.y - SELECTION_BOX_GAP}px`;
+      box.style.width = `${union.width + 2 * SELECTION_BOX_GAP}px`;
+      box.style.height = `${union.height + 2 * SELECTION_BOX_GAP}px`;
+    }
     // How far the header, and the toolbar and zoom controls, float into the board.
     const reach = (edge: "top" | "bottom", corner = false) =>
       Math.max(
@@ -203,20 +239,7 @@ export function SelectionBar({
       bar.style.top = `${Math.max(DOCK_GAP, board.clientHeight - cover - DOCK_GAP - bar.offsetHeight)}px`;
       return;
     }
-    const rects = [...refs].flatMap((ref) => {
-      const item = board.querySelector(`[data-board-item="${CSS.escape(ref)}"]`);
-      if (item === null) return [];
-      const drawn = item.getBoundingClientRect();
-      // A section's title sits above its frame, and the bar keeps clear of it too.
-      // A slide's or artifact's own controls float above it too, at the board's zoom.
-      const title = item.hasAttribute("data-board-section")
-        ? item.querySelector("input")?.getBoundingClientRect()
-        : item.querySelector("[data-artifact-toolbar] > *")?.getBoundingClientRect();
-      if (title === undefined || title.height === 0) return [drawn];
-      const top = Math.min(drawn.top, title.top);
-      return [new DOMRect(drawn.left, top, drawn.width, drawn.bottom - top)];
-    });
-    if (rects.length === 0) return;
+    if (union === null) return;
     const local = (rect: DOMRect) => ({
       x: rect.left - area.left,
       y: rect.top - area.top,
@@ -227,15 +250,8 @@ export function SelectionBar({
     const controls = [...board.querySelectorAll("[data-board-controls]")]
       .filter((element) => element.closest("[data-board-selected]") === null)
       .map((element) => local(element.getBoundingClientRect()));
-    const left = Math.min(...rects.map((rect) => rect.left));
-    const top = Math.min(...rects.map((rect) => rect.top));
     const spot = selectionBarSpot(
-      {
-        x: left - area.left,
-        y: top - area.top,
-        width: Math.max(...rects.map((rect) => rect.right)) - left,
-        height: Math.max(...rects.map((rect) => rect.bottom)) - top,
-      },
+      { x: union.x, y: union.y, width: union.width, height: union.height },
       { width: bar.offsetWidth, height: bar.offsetHeight },
       { width: board.clientWidth, height: board.clientHeight },
       {
@@ -252,106 +268,119 @@ export function SelectionBar({
   const deleteLabel = `Delete ${removable}`;
   const keptReason = `Only whoever added ${kept === 1 ? "it" : "these"}, or the board owner, can delete`;
   return (
-    <div
-      ref={barRef}
-      data-board-overlay
-      data-selection-bar
-      data-selection-docked={docked ? "" : undefined}
-      className={cn(
-        "absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-hairline bg-card py-1 ps-3 pe-1 text-ui-sm text-card-foreground shadow-board",
-        hidden && "invisible",
-      )}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <span role="status" className="whitespace-nowrap tabular-nums">
-        {count} selected
-      </span>
-      {children}
-      {docked ? (
-        <>
-          {actions.length === 0 ? null : (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    size="icon-lg"
-                    variant="ghost-muted"
-                    aria-label="More for the selection"
-                  />
-                }
+    <>
+      {refs.size > 1 && !hidden ? (
+        <div
+          ref={boxRef}
+          aria-hidden
+          data-selection-box
+          className="pointer-events-none absolute z-10 rounded-md border border-primary"
+        />
+      ) : null}
+      <div
+        ref={barRef}
+        data-board-overlay
+        data-selection-bar
+        data-selection-docked={docked ? "" : undefined}
+        className={cn(
+          "absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-hairline bg-card py-1 ps-3 pe-1 text-ui-sm text-card-foreground shadow-board",
+          hidden && "invisible",
+        )}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <span role="status" className="whitespace-nowrap tabular-nums">
+          {count} selected
+        </span>
+        {children}
+        {docked ? (
+          <>
+            {actions.length === 0 ? null : (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="icon-lg"
+                      variant="ghost-muted"
+                      aria-label="More for the selection"
+                    />
+                  }
+                >
+                  <EllipsisIcon />
+                </MenuTrigger>
+                <MenuPopup align="center" side="top">
+                  {actions.map((action) => (
+                    <MenuItem key={action.label} onClick={action.run}>
+                      {action.icon}
+                      {action.label}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            )}
+            {removable === 0 ? (
+              kept === 0 ? null : (
+                <WhyNot reason={keptReason}>
+                  <Button size="icon-lg" variant="ghost-muted" aria-label="Delete" disabled>
+                    <Trash2Icon />
+                  </Button>
+                </WhyNot>
+              )
+            ) : (
+              <Button
+                size="icon-lg"
+                variant="ghost-muted"
+                aria-label={deleteLabel}
+                data-selection-delete
+                onClick={onDelete}
               >
-                <EllipsisIcon />
-              </MenuTrigger>
-              <MenuPopup align="center" side="top">
-                {actions.map((action) => (
-                  <MenuItem key={action.label} onClick={action.run}>
-                    {action.icon}
-                    {action.label}
-                  </MenuItem>
-                ))}
-              </MenuPopup>
-            </Menu>
-          )}
-          {removable === 0 ? (
-            kept === 0 ? null : (
-              <WhyNot reason={keptReason}>
-                <Button size="icon-lg" variant="ghost-muted" aria-label="Delete" disabled>
-                  <Trash2Icon />
-                </Button>
-              </WhyNot>
-            )
-          ) : (
+                <Trash2Icon />
+              </Button>
+            )}
             <Button
               size="icon-lg"
               variant="ghost-muted"
-              aria-label={deleteLabel}
-              data-selection-delete
-              onClick={onDelete}
+              aria-label="Clear selection"
+              onClick={onClear}
             >
-              <Trash2Icon />
+              <XIcon />
             </Button>
-          )}
-          <Button
-            size="icon-lg"
-            variant="ghost-muted"
-            aria-label="Clear selection"
-            onClick={onClear}
-          >
-            <XIcon />
-          </Button>
-        </>
-      ) : (
-        <>
-          {actions.map((action) => (
-            <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
-              {action.icon}
-              {action.label}
+          </>
+        ) : (
+          <>
+            {actions.map((action) => (
+              <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
+                {action.icon}
+                {action.label}
+              </Button>
+            ))}
+            {removable === 0 ? (
+              kept === 0 ? null : (
+                <span
+                  className="px-1.5 whitespace-nowrap text-muted-foreground"
+                  data-selection-kept
+                >
+                  {keptReason}
+                </span>
+              )
+            ) : (
+              <Button
+                size="ui-sm"
+                variant="ghost"
+                aria-label={deleteLabel}
+                data-selection-delete
+                onClick={onDelete}
+              >
+                <Trash2Icon />
+                Delete
+              </Button>
+            )}
+            <Button size="ui-sm" variant="ghost" onClick={onClear}>
+              <XIcon />
+              Clear
             </Button>
-          ))}
-          {removable === 0 ? (
-            kept === 0 ? null : (
-              <span className="px-1.5 whitespace-nowrap text-muted-foreground" data-selection-kept>
-                {keptReason}
-              </span>
-            )
-          ) : (
-            <Button
-              size="ui-sm"
-              variant="ghost"
-              aria-label={deleteLabel}
-              data-selection-delete
-              onClick={onDelete}
-            >
-              <Trash2Icon />
-              Delete
-            </Button>
-          )}
-          <Button size="ui-sm" variant="ghost" onClick={onClear}>
-            <XIcon />
-            Clear
-          </Button>
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </div>
+    </>
   );
 }

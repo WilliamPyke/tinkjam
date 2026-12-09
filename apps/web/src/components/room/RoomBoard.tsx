@@ -551,6 +551,7 @@ import {
   BOARD_HOVER_CHROME_CLASS,
   BOARD_CARD_TOUCH_CLASS,
   BOARD_ICON_BUTTON_CLASS,
+  BOARD_MULTI_SELECTED_CLASS,
   BOARD_SELECTED_CHROME_CLASS,
   BOARD_TITLE_BAR_CLASS,
   BOARD_WINDOW_CLASS,
@@ -11677,10 +11678,12 @@ function BoardNote({
         size === undefined && live?.w === undefined && "w-48",
         plain && size === undefined && "min-h-34",
         selected &&
-          cn(
-            "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
-            BOARD_SELECTED_CHROME_CLASS,
-          ),
+          (alone
+            ? cn(
+                "ring-2 ring-primary ring-offset-4 ring-offset-board-canvas",
+                BOARD_SELECTED_CHROME_CLASS,
+              )
+            : BOARD_MULTI_SELECTED_CLASS),
         paper
           ? task && note.color === undefined
             ? // A task is a graphite card until someone gives it a colour; its ink follows the theme.
@@ -11772,7 +11775,10 @@ function BoardNote({
             </TooltipPopup>
           </Tooltip>
           {note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
-          <div className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            data-board-card-chrome
+            className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}
+          >
             <CardActionsMenu {...menuOf(note)} cardName={cardName} />
             {canDelete ? (
               <button
@@ -11873,6 +11879,7 @@ function BoardNote({
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
           <div
+            data-board-card-chrome
             className={cn(
               "flex items-center gap-1",
               // Over the card's own ground, so they cover what is under them while they show; a
@@ -12454,6 +12461,7 @@ function BoardCard({
 }) {
   const target = { kind: "card", id } as const;
   const selected = useBoardSelected(cardRef(id));
+  const alone = useBoardSelectedAlone(cardRef(id));
   const live = boardLiveRect(
     { x: at.x, y: at.y, w: size?.w, h: size?.h },
     useBoardLiveDrag(cardRef(id)),
@@ -12466,8 +12474,8 @@ function BoardCard({
         "group/item absolute flex flex-col",
         BOARD_WINDOW_CLASS,
         dashed && "border-dashed border-foreground/20",
-        (dropLabel !== undefined || selected) && "ring-2 ring-primary",
-        selected && BOARD_SELECTED_CHROME_CLASS,
+        (dropLabel !== undefined || alone) && "ring-2 ring-primary",
+        selected && (alone ? BOARD_SELECTED_CHROME_CLASS : BOARD_MULTI_SELECTED_CLASS),
       )}
       style={{
         left: at.x,
