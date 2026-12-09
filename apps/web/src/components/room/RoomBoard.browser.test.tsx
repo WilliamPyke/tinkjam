@@ -2152,6 +2152,24 @@ describe("RoomBoard keys and pointer", () => {
     );
   });
 
+  it("starts a task in the Plan with N, not C, which is Comment on the board", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([{ id: "t", text: "Ship", x: 300, y: 300, kind: "task" }]);
+    await using screen = await board.screen;
+    await userEvent.click(
+      screen.getByRole("radiogroup", { name: "View" }).getByRole("radio", { name: "Plan" }),
+    );
+    const field = screen.getByRole("textbox", { name: "New task in To do" });
+    await userEvent.keyboard("c");
+    await expect.element(field).not.toBeInTheDocument();
+    await userEvent.keyboard("n");
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(
+      screen.getByRole("radiogroup", { name: "View" }).getByRole("radio", { name: "Board" }),
+    );
+  });
+
   it("offers to clear filters where a filtered List has no tasks", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([

@@ -47,12 +47,13 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
+import { boardKeyLabel } from "../boardShortcuts";
 import { boardSlideTitle } from "../boardSlide.logic";
 import {
   type SlideCueKind,
@@ -2277,7 +2278,10 @@ export function SlideEditor({
                         aria-hidden
                         className="font-mono text-2xs font-normal text-muted-foreground pointer-coarse:hidden"
                       >
-                        1
+                        {boardKeyLabel(
+                          { key: "1", shift: true },
+                          isMacPlatform(navigator.platform),
+                        )}
                       </kbd>
                     </Button>
                   </Tip>

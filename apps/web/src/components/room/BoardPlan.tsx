@@ -450,12 +450,13 @@ export function BoardPlan({
       return;
     }
     const key = event.key.toLowerCase();
-    if ((key !== "c" && key !== "n") || typingIn(event.target)) return;
+    // N, as on the board; C is Comment there, so it adds nothing here.
+    if (key !== "n" || typingIn(event.target)) return;
     if (!canEdit || cannotAdd !== null || editing !== null) return;
     event.preventDefault();
     setAdding("todo");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- C or N starts a task wherever focus rests on the page, which only the window hears
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- N starts a task wherever focus rests on the page, which only the window hears
   useEffect(() => {
     window.addEventListener("keydown", quickAdd);
     return () => window.removeEventListener("keydown", quickAdd);
@@ -736,7 +737,9 @@ export function BoardPlan({
                 onClick={() => setAdding("todo")}
               >
                 New task
-                <kbd className="font-mono text-2xs text-faint pointer-coarse:hidden">C</kbd>
+                <kbd className="font-mono text-2xs text-muted-foreground pointer-coarse:hidden">
+                  N
+                </kbd>
               </Button>
             </WhyNot>
           ) : null}
