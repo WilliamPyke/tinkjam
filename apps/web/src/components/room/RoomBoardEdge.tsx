@@ -13,14 +13,18 @@ import { createPortal } from "react-dom";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
-import { type BoardLineShape, boardLine, boardLineObstaclesNear } from "./boardLineRoute.logic";
+import {
+  type BoardLineShape,
+  boardLine,
+  boardLineObstaclesNear,
+  boardLineSides,
+} from "./boardLineRoute.logic";
 import {
   type BoardBox,
   type BoardLineSlots,
   type BoardPoint,
   type BoardSide,
   boardConnector,
-  boardConnectorSides,
   boardGripScale,
   boardLineEnds,
   boardLineScale,
@@ -68,7 +72,7 @@ const sameBox = (a: BoardBox, b: BoardBox) =>
 
 export type BoardLineEnd = "from" | "to";
 
-/** A card an elbow line goes around, named as a line names its ends. */
+/** A card a line keeps out of, named as a line names its ends. */
 export interface BoardLineObstacle extends BoardBox {
   readonly ref: string;
 }
@@ -140,7 +144,10 @@ interface BoardEdgeLineProps {
   readonly marker: string;
   readonly dashed?: boolean;
   readonly shape: BoardLineShape;
-  /** For an elbow line: every card it might go around. It minds only those near it. */
+  /**
+   * Every card it might pass through: a curve picks sides clear of them, an elbow goes around
+   * them. It minds only those near it.
+   */
   readonly obstacles?: ReadonlyArray<BoardLineObstacle> | undefined;
   /** Whether a press on it selects it, for whoever may edit the board. */
   readonly selectable: boolean;
@@ -259,15 +266,13 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
 }: BoardEdgeLineProps) {
   const start = liveEnd(from, useBoardLineEnd(fromRef));
   const end = liveEnd(to, useBoardLineEnd(toRef));
+  const around = obstacles?.filter((other) => other.ref !== fromRef && other.ref !== toRef);
   // The sides it attaches by change only once the other pair is clearly better.
-  const [held, setHeld] = useState(() => boardConnectorSides(start, end));
-  const sides = boardConnectorSides(start, end, held);
+  const [held, setHeld] = useState(() => boardLineSides(shape, start, end, around));
+  const sides = boardLineSides(shape, start, end, around, held);
   if (sides !== held) setHeld(sides);
   const slots = { from: fromSlot, to: toSlot };
   const elbow = shape === "elbow";
-  const around = elbow
-    ? obstacles?.filter((other) => other.ref !== fromRef && other.ref !== toRef)
-    : undefined;
   const { path } = boardLine(shape, start, end, { sides, slots }, around);
   const group = useRef<SVGGElement>(null);
   const ghost = useRef<SVGPathElement>(null);
@@ -497,7 +502,7 @@ function sameEdgeProps(before: BoardEdgeLineProps, after: BoardEdgeLineProps): b
   return true;
 }
 
-// A card moved far from an elbow line is no reason to draw the line again.
+// A card moved far from a line is no reason to draw the line again.
 function sameObstacles(
   before: BoardEdgeLineProps["obstacles"],
   after: BoardEdgeLineProps["obstacles"],

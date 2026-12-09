@@ -1,6 +1,41 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec9 = [
+  {
+    title: "Letter keys work while a note is selected",
+    text: "Select a note and press a letter such as L or T and the tool runs, as the toolbar shows; the letter no longer ends up in the note. Press Enter or double-click to write in it.",
+  },
+  {
+    title: "New notes land in clear space",
+    text: "Press N on a full board and the new note goes to the nearest clear spot, and the board moves to show it, instead of landing on top of a card.",
+  },
+  {
+    title: "A note's buttons sit above it",
+    text: "Vote, react and colour now show above a note when you point at it, not over its words. Delete is in the selection bar, the card's menu and the Delete key.",
+  },
+  {
+    title: "Group in a section takes only what you picked",
+    text: "When the section would also take in a card you did not select, the cards you picked are tidied into clear space first, in the same undo.",
+  },
+  {
+    title: "Long pastes say what fit",
+    text: "A note holds 800 characters. A paste that does not fit now says how much went in, and near the end of a note a quiet count shows how many characters are left.",
+  },
+  {
+    title: "Lines go round cards",
+    text: "A curved line that would run through a card between its two ends now leaves by the sides that keep it clear.",
+  },
+  {
+    title: "Board pictures fill their tiles",
+    text: "On Boards, each board's picture now fills its tile instead of sitting small in the middle.",
+  },
+  {
+    title: "A meeting section works for everyone",
+    text: "A section added from a Scribe meeting remembers its meeting on the board, so Ask your agent about this meeting works from any browser. Decisions and shout-outs from a meeting are now the size of a note you add yourself.",
+  },
+];
+
 const dec8 = [
   {
     title: "Your agents on boards are back in Chats",
@@ -763,6 +798,7 @@ const entries = [
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
       <nav class="changelog__dates" aria-label="Dates">
+        <a href="#9-december">9 December</a>
         <a href="#8-december">8 December</a>
         <a href="#7-december">7 December</a>
         <a href="#5-december">5 December</a>
@@ -779,6 +815,18 @@ const entries = [
         <a href="#17-november">17 November</a>
         <a href="#earlier-this-week">Earlier this week</a>
       </nav>
+
+      <h2 id="9-december">9 December</h2>
+      <ul class="changelog__list">
+        {
+          dec9.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2 id="8-december">8 December</h2>
       <ul class="changelog__list">

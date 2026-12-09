@@ -9,7 +9,7 @@ import {
   boardCallWatch,
   boardMeetingBlocked,
   boardMeetingLine,
-  boardMeetingRemembered,
+  boardSectionMeetingOf,
 } from "./boardMeetings.logic";
 
 const meeting = (fields: Partial<ScribeMeeting> = {}): ScribeMeeting => ({
@@ -138,18 +138,16 @@ describe("boardMeetingBlocked", () => {
 });
 
 describe("what this browser remembers", () => {
-  it("keeps which meeting a section came from, per board, and forgets the oldest", () => {
-    const one = { meetingId: "m1", title: "Pricing sync" };
-    let memory = boardMeetingRemembered({}, "board-a", "s1", one);
-    memory = boardMeetingRemembered(memory, "board-b", "s1", { meetingId: "m2", title: "Standup" });
-    expect(memory["board-a"]?.s1).toEqual(one);
-    expect(memory["board-b"]?.s1?.meetingId).toBe("m2");
-    for (let index = 0; index < 250; index += 1) {
-      memory = boardMeetingRemembered(memory, "board-a", `n${index}`, one);
-    }
-    expect(Object.keys(memory["board-a"] ?? {})).toHaveLength(200);
-    expect(memory["board-a"]?.s1).toBeUndefined();
-    expect(memory["board-a"]?.n249).toEqual(one);
+  it("finds a section's meeting on the board first, and in this browser for an older section", () => {
+    const remembered = { meetingId: "m1", title: "Pricing sync" };
+    const kept = { text: "Standup, 12 Aug 2026", meetingId: "m2" };
+    expect(boardSectionMeetingOf(kept, remembered)).toEqual({
+      meetingId: "m2",
+      title: "Standup, 12 Aug 2026",
+    });
+    expect(boardSectionMeetingOf({ ...kept, text: " " }, undefined)?.title).toBe("Meeting");
+    expect(boardSectionMeetingOf({ text: "Older" }, remembered)).toEqual(remembered);
+    expect(boardSectionMeetingOf({ text: "Hand-made" }, undefined)).toBeNull();
   });
 
   it("keeps the calls it offered, newest last", () => {

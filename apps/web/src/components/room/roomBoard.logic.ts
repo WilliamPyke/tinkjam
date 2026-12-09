@@ -1289,6 +1289,8 @@ export function boardLineSlots(
     readonly toRef: string;
     readonly from: BoardBox;
     readonly to: BoardBox;
+    /** The sides it is drawn by, when not the ones `boardConnectorSides` picks. */
+    readonly sides?: readonly [BoardSide, BoardSide] | undefined;
   }>,
 ): ReadonlyMap<string, BoardLineSlots> {
   const sides = new Map<string, Array<{ id: string; end: "from" | "to"; along: number }>>();
@@ -1299,7 +1301,7 @@ export function boardLineSlots(
     sides.set(key, group);
   };
   for (const line of lines) {
-    const [fromSide, toSide] = boardConnectorSides(line.from, line.to);
+    const [fromSide, toSide] = line.sides ?? boardConnectorSides(line.from, line.to);
     add(`${line.fromRef}|${fromSide}`, line.id, "from", fromSide, line.to);
     add(`${line.toRef}|${toSide}`, line.id, "to", toSide, line.from);
   }
@@ -1439,6 +1441,30 @@ export function boardConnector(
   sway?: BoardPoint,
   ends?: BoardLineEnds,
 ): { readonly path: string; readonly middle: BoardPoint } {
+  const { start, c1, c2, end } = boardConnectorCurve(from, to, ends);
+  const middle = {
+    x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
+    y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8,
+  };
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const off = sway ?? { x: 0, y: 0 };
+  return {
+    path: `M${round(start.x)} ${round(start.y)} C${round(c1.x + off.x)} ${round(c1.y + off.y)}, ${round(c2.x + off.x)} ${round(c2.y + off.y)}, ${round(end.x)} ${round(end.y)}`,
+    middle,
+  };
+}
+
+/** The ends and control points of the cubic curve `boardConnector` draws, at rest. */
+export function boardConnectorCurve(
+  from: BoardBox,
+  to: BoardBox,
+  ends?: BoardLineEnds,
+): {
+  readonly start: BoardPoint;
+  readonly c1: BoardPoint;
+  readonly c2: BoardPoint;
+  readonly end: BoardPoint;
+} {
   const { start, end, out, into } = boardLineEnds(from, to, ends);
   const turning = out.x * into.x + out.y * into.y === 0;
   // Both ends on one side: an arch out past the further end, as tall as it is wide, or near.
@@ -1463,17 +1489,11 @@ export function boardConnector(
     x: (at.x + way.x * length) * room + (at.x + (other.x - at.x) / 3) * (1 - room),
     y: (at.y + way.y * length) * room + (at.y + (other.y - at.y) / 3) * (1 - room),
   });
-  const c1 = control(start, out, leave, end);
-  const c2 = control(end, into, arrive, start);
-  const middle = {
-    x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
-    y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8,
-  };
-  const round = (value: number) => Math.round(value * 10) / 10;
-  const off = sway ?? { x: 0, y: 0 };
   return {
-    path: `M${round(start.x)} ${round(start.y)} C${round(c1.x + off.x)} ${round(c1.y + off.y)}, ${round(c2.x + off.x)} ${round(c2.y + off.y)}, ${round(end.x)} ${round(end.y)}`,
-    middle,
+    start,
+    c1: control(start, out, leave, end),
+    c2: control(end, into, arrive, start),
+    end,
   };
 }
 
@@ -2113,6 +2133,7 @@ export function boardChangeOf(
     // Said either way, so hiding a page and undoing either clear it; only link cards say it.
     ...(value.kind === "link" ? { framed: value.framed === true } : {}),
     ...(value.section === true ? { section: true } : {}),
+    ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
     ...(value.kind === "task"
@@ -4127,6 +4148,33 @@ export function boardSectionAround(
   };
 }
 
+/**
+ * Where grouped cards go so the section framed round them holds only them, as a section carries
+ * whatever cards sit in it: where they are when that frame takes in no other card, else tidied
+ * into a grid whose frame is clear of every other card. Empty when they stay put. Sections are not
+ * cards to keep out: one may hold the new one.
+ */
+export function boardGroupPlaces<T extends { readonly ref: string; readonly rect: BoardRect }>(
+  chosen: ReadonlyArray<T>,
+  others: ReadonlyArray<{
+    readonly ref: string;
+    readonly rect: BoardRect;
+    readonly section?: boolean;
+  }>,
+): Array<{ readonly ref: string; readonly x: number; readonly y: number }> {
+  const frame = boardFrameAround(chosen.map(({ rect }) => rect));
+  const cards = others.filter(({ section }) => section !== true);
+  if (frame === null || boardItemsCentredIn(cards, frame, "").length === 0) return [];
+  // Each card grown by the frame's padding and title, so the frame round the grid misses it.
+  const taken = cards.map(({ rect }) => ({
+    x: rect.x - SECTION_PADDING,
+    y: rect.y - SECTION_PADDING,
+    width: rect.width + SECTION_PADDING * 2,
+    height: rect.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT,
+  }));
+  return boardTidy(chosen, taken);
+}
+
 /** How many small steps down-right the copies try before they land on the last one anyway. */
 const DUPLICATE_TRIES = 8;
 
@@ -4954,14 +5002,13 @@ const NOTE_CASCADE_MAX = 40;
 
 /**
  * Where a toolbar note or task goes: the clear spot nearest the centre of the view, near it first,
- * else anywhere in view, else with `offView` (a phone, where a thread box can fill the screen) just
- * out of view for it to pan to, else on the centre, stepped down and right past any card there.
+ * else anywhere in view, else just out of view for the board to pan to; only with nothing clear
+ * anywhere near, on the centre, stepped down and right past any card there.
  */
 export function boardCentreSpot(
   size: RoomBoardSize,
   taken: ReadonlyArray<BoardRect>,
   view: BoardRect,
-  offView = false,
 ): BoardPoint {
   const middle = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
   const left = Math.max(view.x, middle.x - size.w * 1.5);
@@ -4983,7 +5030,8 @@ export function boardCentreSpot(
       ? searchBoardSpot(size, middle, taken, view)
       : null;
   if (inView !== null && inView.cover === 0) return inView.at;
-  const nearby = offView ? searchBoardSpot(size, middle, taken, undefined) : null;
+  // A full view, as a template's sections or a thread box on a phone, sends it just out of view.
+  const nearby = searchBoardSpot(size, middle, taken, undefined);
   if (nearby !== null && nearby.cover === 0) return nearby.at;
   const start = { x: Math.round(middle.x - size.w / 2), y: Math.round(middle.y - size.h / 2) };
   for (let step = 0; step < NOTE_CASCADE_MAX; step += 1) {
@@ -5166,21 +5214,37 @@ export function boardMenuEntries(
   return entries;
 }
 
-/** Whether a key pressed on the board, with one note selected and not being edited, edits it. */
+/**
+ * How many characters of `pasted` a field holding `value`, with `selected` characters of it
+ * replaced, takes before it reaches `max`: the browser keeps the start and drops the rest. Line
+ * breaks count once, as the field stores them.
+ */
+export function boardPasteFit(
+  value: string,
+  selected: number,
+  pasted: string,
+  max: number,
+): { readonly pasted: number; readonly fits: number } {
+  const length = pasted.replace(/\r\n?/g, "\n").length;
+  return { pasted: length, fits: Math.max(0, Math.min(length, max - (value.length - selected))) };
+}
+
+/**
+ * Whether a key pressed on the board, with one note selected and not being edited, edits it: only
+ * Enter, as in FigJam. Letters are the board's tools, so typing never lands in a note by surprise.
+ */
 export const boardKeyEditsNote = (event: {
   readonly key: string;
-  readonly code?: string;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly altKey: boolean;
   readonly shiftKey?: boolean;
 }): boolean =>
+  event.key === "Enter" &&
   !event.ctrlKey &&
   !event.metaKey &&
   !event.altKey &&
-  event.key !== "?" &&
-  !(event.shiftKey === true && (event.code === "Digit1" || event.code === "Digit0")) &&
-  (event.key === "Enter" || (event.key.length === 1 && event.key !== " "));
+  event.shiftKey !== true;
 
 const NEXT_NOTE_GAP = 24;
 

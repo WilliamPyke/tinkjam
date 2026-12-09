@@ -378,6 +378,23 @@ describe("boardThumbnail", () => {
     ]);
   });
 
+  it("fills the frame with a cloud board's preview, already scaled to its grid", () => {
+    const preview = [
+      { x: 0, y: 0, w: 99, h: 50, kind: "section" as const },
+      { x: 74, y: 30, w: 25, h: 20, kind: "note" as const },
+    ];
+    const [section] = boardThumbnail(preview, {
+      width: 240,
+      height: 150,
+      padding: 10,
+      scaled: true,
+    });
+    // 220 wide inside the padding, from 99 grid units.
+    expect(section?.width).toBeCloseTo(220);
+    // The same shapes as board pixels are a board of two small cards, drawn zoomed out.
+    expect(boardThumbnail(preview, { width: 240, height: 150, padding: 10 })[0]?.width).toBe(24.75);
+  });
+
   it("draws nothing for an empty board, and never a card too small to see", () => {
     expect(boardThumbnail([], { width: 100, height: 60, padding: 4 })).toEqual([]);
     const [tiny] = boardThumbnail(

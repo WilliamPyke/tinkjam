@@ -2,8 +2,11 @@ import {
   type BoardBox,
   type BoardLineEnds,
   type BoardPoint,
+  type BoardSide,
   boardBoxHolds,
   boardConnector,
+  boardConnectorCurve,
+  boardConnectorSides,
   boardLineEnds,
 } from "./roomBoard.logic";
 
@@ -289,6 +292,90 @@ function boardElbow(
     if (around !== null) points = whole(around);
   }
   return { path: roundedPath(points), middle: halfway(points) };
+}
+
+// Points along a curve, enough to tell which cards it passes through.
+const CURVE_SAMPLES = 24;
+const SIDES: ReadonlyArray<BoardSide> = ["top", "right", "bottom", "left"];
+
+const corner = (box: BoardBox): BoardPoint => ({ x: box.x + box.width, y: box.y + box.height });
+
+/** How many of `cards` a curve by these sides passes through, its own two included, and its length. */
+function curveCost(
+  from: BoardBox,
+  to: BoardBox,
+  sides: readonly [BoardSide, BoardSide],
+  cards: ReadonlyArray<BoardBox>,
+): { readonly crossed: number; readonly length: number } {
+  const { start, c1, c2, end } = boardConnectorCurve(from, to, { sides });
+  const points = Array.from({ length: CURVE_SAMPLES + 1 }, (_, index) => {
+    const t = index / CURVE_SAMPLES;
+    const u = 1 - t;
+    const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    return {
+      x: a * start.x + b * c1.x + c * c2.x + d * end.x,
+      y: a * start.y + b * c1.y + c * c2.y + d * end.y,
+    };
+  });
+  const through = (box: BoardBox) =>
+    points.some((point, index) => index > 0 && crosses(box, points[index - 1] ?? point, point));
+  // Its own cards only count when it cuts back through them, past where it leaves and arrives.
+  const inner = points.slice(1, -1);
+  const own = [from, to].filter((box) => inner.some((point) => holds(grow(box, -2), point)));
+  const length = points.reduce(
+    (sum, point, index) =>
+      sum +
+      Math.hypot(
+        point.x - (points[index - 1] ?? point).x,
+        point.y - (points[index - 1] ?? point).y,
+      ),
+    0,
+  );
+  return { crossed: cards.filter(through).length + own.length, length };
+}
+
+/**
+ * The sides a line attaches by: the ones `boardConnectorSides` picks, unless a curve by them
+ * passes through cards between its ends (`obstacles`, never its own) and another pair passes through
+ * fewer: then that pair, the shortest of those. It keeps the sides it has (`held`) while they
+ * cross no more than the best. An elbow goes around cards itself, so it keeps the usual sides.
+ */
+export function boardLineSides(
+  shape: BoardLineShape,
+  from: BoardBox,
+  to: BoardBox,
+  obstacles: ReadonlyArray<BoardBox> = [],
+  held?: readonly [BoardSide, BoardSide],
+): readonly [BoardSide, BoardSide] {
+  const usual = boardConnectorSides(from, to, held);
+  if (shape === "elbow" || boardBoxHolds(from, to) || boardBoxHolds(to, from)) return usual;
+  // A card over or under one of its ends is not between them: no side gets round it.
+  const near = boardLineObstaclesNear(from, to, obstacles).filter(
+    (box) => !crosses(box, from, corner(from)) && !crosses(box, to, corner(to)),
+  );
+  if (near.length === 0) return usual;
+  let best = usual;
+  let least = curveCost(from, to, usual, near);
+  if (least.crossed === 0) return usual;
+  for (const fromSide of SIDES) {
+    for (const toSide of SIDES) {
+      const cost = curveCost(from, to, [fromSide, toSide], near);
+      if (
+        cost.crossed < least.crossed ||
+        (cost.crossed === least.crossed && best !== usual && cost.length < least.length)
+      ) {
+        [best, least] = [[fromSide, toSide], cost];
+      }
+    }
+  }
+  if (
+    held !== undefined &&
+    held !== usual &&
+    curveCost(from, to, held, near).crossed <= least.crossed
+  ) {
+    return held;
+  }
+  return best;
 }
 
 /** A line's shape as an edge keeps it: absent is a curve. */

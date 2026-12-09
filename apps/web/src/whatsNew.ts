@@ -12,6 +12,20 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-09",
+    title: "Board fixes: letter keys, clear space for new notes, and lines that go round cards",
+    items: [
+      "Select a note and press a letter such as L or T and the tool runs, as the toolbar shows; the letter no longer ends up in the note. Press Enter or double-click to write in it.",
+      "Press N on a full board and the new note goes to the nearest clear spot, and the board moves to show it, instead of landing on top of a card.",
+      "Vote, react and colour now show above a note when you point at it, not over its words. Delete is in the selection bar, the card's menu and the Delete key.",
+      "When the section would also take in a card you did not select, the cards you picked are tidied into clear space first, in the same undo.",
+      "A note holds 800 characters. A paste that does not fit now says how much went in, and near the end of a note a quiet count shows how many characters are left.",
+      "A curved line that would run through a card between its two ends now leaves by the sides that keep it clear.",
+      "On Boards, each board's picture now fills its tile instead of sitting small in the middle.",
+      "A section added from a Scribe meeting remembers its meeting on the board, so Ask your agent about this meeting works from any browser. Decisions and shout-outs from a meeting are now the size of a note you add yourself.",
+    ],
+  },
+  {
     date: "2026-12-08",
     title:
       "Code view, your Scribe meetings, a new Tinkjam Sync, and everyone sees when an agent waits",

@@ -788,6 +788,7 @@ function BoardTile({
         <div className="relative border-b border-rule">
           <BoardThumbnail
             shapes={shapes}
+            scaled={board.kind !== "own" && board.kind !== "team"}
             paint={boardPaint(board.kind === "joined" ? board : { key: board.key })}
             seed={board.key}
             ratio="tile"

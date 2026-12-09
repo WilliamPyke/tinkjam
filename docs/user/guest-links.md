@@ -103,7 +103,7 @@ with the smiley on it; reactions show under the card with how many, and clicking
 back your own. When the owner removes a guest, that guest's reactions go too.
 
 Click a card to select it, and click the empty board to let go of it. Drag a note or task by its
-text to move it; double-click it, press Enter, or just start typing, to write in it. Hold Shift
+text to move it; double-click it or press Enter to write in it. Hold Shift
 (or Ctrl, Cmd on a Mac) and click cards to select several, hold Shift and drag across empty board to select everything the rectangle touches,
 or press Ctrl+A (Cmd+A on a Mac) to select every card. Dragging a selected card moves the whole
 selection; dragging any other card moves just that one and selects it. The arrow keys nudge the
@@ -879,8 +879,9 @@ to Tinkjam, and a meeting never goes to anyone else's agent: not the board owner
 request you send them. The agent has to run on the computer where Scribe runs. If it runs on
 another one, Tinkjam says so and sends nothing.
 
-A section remembers its meeting in the browser that added it. In another browser, pick the
-meeting from the list instead.
+A section keeps which meeting it came from, so anyone on the board can ask their own agent about
+it, from any browser. Their agent needs the same meeting in Scribe on the computer it runs on. A
+copy of the board leaves the meeting out.
 
 ### Bring documents in with your agent
 

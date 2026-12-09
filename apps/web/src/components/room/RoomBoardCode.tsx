@@ -97,7 +97,7 @@ export function RoomCodeWindow({
         {running}
         <p className="min-h-0 flex-1 px-3 pb-3 text-xs text-muted-foreground">
           {boxId === undefined
-            ? "Draw a line from an agent box to this window. Everyone in the room will then see the files its agent changes, and their diffs."
+            ? "Draw a line from an agent box to this window. Everyone on the board will then see the files its agent changes, and their diffs."
             : "No changes yet. They show here after the agent's next answer."}
         </p>
       </>

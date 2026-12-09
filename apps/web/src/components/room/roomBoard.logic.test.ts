@@ -121,9 +121,11 @@ import {
   boardTypingRect,
   fitBoardOnSurface,
   boardKeyEditsNote,
+  boardPasteFit,
   boardMenuEntries,
   type BoardMenuRights,
   boardTidy,
+  boardGroupPlaces,
   boardTidySection,
   boardPushedBelow,
   boardRoomBeside,
@@ -3927,6 +3929,31 @@ describe("selecting several cards", () => {
     );
   });
 
+  it("groups only the cards chosen, tidying them clear of a card between them", () => {
+    const note = (ref: string, x: number) => ({
+      ref,
+      rect: { x, y: 100, width: 192, height: 144 },
+    });
+    const [left, middle, right] = [note("left", 0), note("middle", 216), note("right", 432)];
+    // Side by side, they stay put.
+    expect(boardGroupPlaces([left, middle], [right])).toEqual([]);
+    // Round the outer two, a frame would carry the middle one: they gather clear of it.
+    const places = boardGroupPlaces([left, right], [middle]);
+    expect(places.map(({ ref }) => ref).toSorted()).toEqual(["left", "right"]);
+    const moved = places.map(({ ref, x, y }) => ({ ref, rect: { x, y, width: 192, height: 144 } }));
+    const frame = boardSectionAround(moved.map(({ rect }) => rect));
+    if (frame === null) throw new Error("No frame round the moved cards");
+    const area = { x: frame.x, y: frame.y, width: frame.size.w, height: frame.size.h };
+    expect(boardItemsCentredIn([middle], area, "")).toEqual([]);
+    // A section the cards sit in is not one more card to avoid.
+    const section = {
+      ref: "frame",
+      rect: { x: -100, y: 0, width: 900, height: 400 },
+      section: true,
+    };
+    expect(boardGroupPlaces([left, middle], [section, right])).toEqual([]);
+  });
+
   it("duplicates notes, tasks and links as the viewer's own, and nothing else", () => {
     const notes: ReadonlyArray<RoomBoardNote> = [
       { id: "n", text: "Idea", x: 0, y: 0, guestId: sam, color: "green", size: { w: 200, h: 150 } },
@@ -4583,11 +4610,35 @@ describe("boardCentreSpot", () => {
     expect(Math.abs(beside.y - centred.y)).toBeLessThanOrEqual(note.h * 1.5);
   });
 
-  it("steps over notes already stacked on the middle of a crowded view", () => {
-    const wall = { x: 1_000, y: 2_000, width: 1_200, height: 800 };
+  it("steps over notes already stacked on the middle when nothing near the view is clear", () => {
+    const wall = { x: -2_000, y: -1_000, width: 6_000, height: 6_000 };
     const stacked = [wall, { ...centred, width: 200, height: 150 }];
     expect(boardCentreSpot(note, [wall], view)).toEqual(centred);
     expect(boardCentreSpot(note, stacked, view)).toEqual({ x: 1_524, y: 2_349 });
+  });
+
+  it("never lands on a Project kickoff board's cards, at 97% in a laptop's window", () => {
+    // The template as drawn: its thread box, its notes and its tasks. Sections take cards.
+    const cards = [
+      { x: 80, y: 40, width: 320, height: 420 },
+      { x: 464, y: 96, width: 192, height: 144 },
+      { x: 680, y: 96, width: 192, height: 144 },
+      { x: 984, y: 96, width: 192, height: 144 },
+      { x: 1_200, y: 96, width: 192, height: 144 },
+      { x: 464, y: 384, width: 192, height: 184 },
+      { x: 680, y: 384, width: 192, height: 184 },
+      { x: 896, y: 384, width: 192, height: 184 },
+    ];
+    const seen = { x: 160, y: 5, width: 1_260, height: 511 };
+    const meets = (a: BoardRect, b: BoardRect) =>
+      a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    const taken: Array<BoardRect> = [...cards];
+    for (let press = 0; press < 3; press += 1) {
+      const at = boardCentreSpot({ w: 192, h: 144 }, taken, seen);
+      const added = { ...at, width: 192, height: 144 };
+      expect(taken.filter((card) => meets(card, added))).toEqual([]);
+      taken.push(added);
+    }
   });
 
   it("lands clear of a big card over the middle, as a thread box on a phone, still in view", () => {
@@ -4608,9 +4659,7 @@ describe("boardCentreSpot", () => {
   it("lands a phone's note off view, clear of a thread box wider than the screen", () => {
     const typing = { x: 0, y: 100, width: 390, height: 320 };
     const box = { x: -120, y: 60, width: 640, height: 560 };
-    // On a desktop it stays on the middle; on a phone it goes to the nearest clear spot.
-    expect(boardCentreSpot(note, [box], typing)).toEqual({ x: 95, y: 185 });
-    const at = boardCentreSpot(note, [box], typing, true);
+    const at = boardCentreSpot(note, [box], typing);
     expect(
       at.x < box.x + box.width &&
         at.x + note.w > box.x &&
@@ -4806,11 +4855,32 @@ describe("boardMenuEntries", () => {
   });
 });
 
+describe("boardPasteFit", () => {
+  it("says how much of a paste a note takes before its limit", () => {
+    expect(boardPasteFit("", 0, "hello", 800)).toEqual({ pasted: 5, fits: 5 });
+    expect(boardPasteFit("x".repeat(790), 0, "y".repeat(30), 800)).toEqual({
+      pasted: 30,
+      fits: 10,
+    });
+    // What the paste replaces makes room for it.
+    expect(boardPasteFit("x".repeat(800), 100, "y".repeat(30), 800)).toEqual({
+      pasted: 30,
+      fits: 30,
+    });
+    expect(boardPasteFit("x".repeat(800), 0, "y", 800)).toEqual({ pasted: 1, fits: 0 });
+    // A Windows line break is one character in the note.
+    expect(boardPasteFit("", 0, "a\r\nb", 800)).toEqual({ pasted: 3, fits: 3 });
+  });
+});
+
 describe("boardKeyEditsNote", () => {
   const plain = { ctrlKey: false, metaKey: false, altKey: false };
   it.each([
-    { key: "a", modifiers: plain, edits: true },
     { key: "Enter", modifiers: plain, edits: true },
+    { key: "a", modifiers: plain, edits: false },
+    { key: "l", modifiers: plain, edits: false },
+    { key: "N", modifiers: { ...plain, shiftKey: true }, edits: false },
+    { key: "Enter", modifiers: { ...plain, shiftKey: true }, edits: false },
     {
       key: "!",
       modifiers: { ...plain, shiftKey: true, code: "Digit1" },

@@ -80,11 +80,14 @@ function patternNotes(seed: string): ReadonlyArray<{ x: number; y: number; size:
  */
 export function BoardThumbnail({
   shapes,
+  scaled = false,
   paint = "yellow",
   seed = "",
   ratio = "video",
 }: {
   readonly shapes: ReadonlyArray<RoomBoardSummaryShape> | undefined;
+  /** The shapes are a cloud board's preview, already scaled to its grid. */
+  readonly scaled?: boolean;
   readonly paint?: NonNullable<RoomBoardSummaryShape["color"]>;
   readonly seed?: string;
   readonly ratio?: keyof typeof HEIGHTS;
@@ -94,7 +97,7 @@ export function BoardThumbnail({
   const rects =
     shapes === undefined
       ? []
-      : boardThumbnail(shapes, { width: WIDTH, height: HEIGHT, padding: PADDING });
+      : boardThumbnail(shapes, { width: WIDTH, height: HEIGHT, padding: PADDING, scaled });
   return (
     <svg
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
