@@ -16,6 +16,7 @@ import {
 import { useWorkspaces } from "~/guest/workspaces";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { BoardFloat } from "../room/BoardChrome";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -24,9 +25,9 @@ import { viewingLabel } from "./cloudBoardSharing.logic";
 import { accountWayInto } from "./guestStream.logic";
 
 /**
- * What someone who can only look sees in place of the board's sharing: that it is view only, how
- * many watch with them, and the way to ask for edit access: signed in, from here; signed out,
- * after signing in.
+ * What someone who can only look sees in place of the board's tools, at the bottom centre: that it
+ * is view only, how many watch with them, and the way to ask for edit access: signed in, from
+ * here; signed out, after signing in.
  */
 export function ViewOnlyBar({
   viewing,
@@ -80,30 +81,30 @@ export function ViewOnlyBar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a seat that can edit again leaves this bar; its request is answered
   useEffect(() => () => forgetAskedAccess(shareId), [shareId]);
   return (
-    <div
-      className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-board-hairline bg-muted/50 px-3 py-1 text-xs text-muted-foreground"
+    <BoardFloat
+      className="min-h-10 max-w-full min-w-0 gap-2 py-1 ps-3 pe-1 text-xs text-muted-foreground"
       data-view-only
     >
-      <span className="flex shrink-0 items-center gap-1 font-medium text-foreground">
-        <EyeIcon className="size-3.5" aria-hidden />
+      <span className="flex shrink-0 items-center gap-1.5 font-medium text-foreground">
+        <EyeIcon className="size-3.5 text-muted-foreground" aria-hidden />
         View only
       </span>
       {viewing > 1 ? <span className="shrink-0">{viewingLabel(viewing)}</span> : null}
-      <span className="min-w-0 flex-1" />
+      <span aria-hidden className="h-4 w-px shrink-0 bg-board-hairline" />
       {copy !== undefined ? (
         <MakeACopy copy={copy} />
       ) : account.status === "signed-out" ? (
         <SignInToAsk signIn={openAuthPrompt} />
       ) : account.status !== "signed-in" ? (
-        <span className="truncate">Ask whoever shared it for edit access</span>
+        <span className="truncate pe-2">Ask whoever shared it for edit access</span>
       ) : asked !== null ? (
-        <span className="truncate" data-view-only-asked>
+        <span className="truncate pe-2" data-view-only-asked>
           Asked. The answer comes to your inbox.
         </span>
       ) : (
         <AskForAccess shareId={shareId} viewCredential={viewCredential} />
       )}
-    </div>
+    </BoardFloat>
   );
 }
 
@@ -111,7 +112,7 @@ function MakeACopy({ copy }: { readonly copy: () => Promise<void> }) {
   const [copying, setCopying] = useState(false);
   return (
     <Button
-      size="xs"
+      size="sm"
       disabled={copying}
       onClick={() => {
         setCopying(true);
@@ -129,10 +130,10 @@ function MakeACopy({ copy }: { readonly copy: () => Promise<void> }) {
 function SignInToAsk({ signIn }: { readonly signIn: () => void }) {
   return (
     <Popover>
-      <PopoverTrigger render={<Button size="xs" variant="ghost-muted" data-view-only-sign-in />}>
+      <PopoverTrigger render={<Button size="sm" variant="outline" data-view-only-sign-in />}>
         Sign in to ask for edit access
       </PopoverTrigger>
-      <PopoverPopup width="md" align="end">
+      <PopoverPopup width="md" side="top" sideOffset={8}>
         <PopoverTitle className="mb-2">Ask for edit access</PopoverTitle>
         <div className="flex flex-col gap-2">
           <p className="text-xs text-muted-foreground">
@@ -170,10 +171,10 @@ function AskForAccess({
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="xs" variant="outline" data-ask-edit-access />}>
+      <PopoverTrigger render={<Button size="sm" variant="outline" data-ask-edit-access />}>
         Ask for edit access
       </PopoverTrigger>
-      <PopoverPopup width="md" align="end">
+      <PopoverPopup width="md" side="top" sideOffset={8}>
         <PopoverTitle className="mb-2">Ask for edit access</PopoverTitle>
         <form className="flex flex-col gap-2" onSubmit={submit}>
           <p className="text-xs text-muted-foreground">Whoever made this board can let you edit.</p>

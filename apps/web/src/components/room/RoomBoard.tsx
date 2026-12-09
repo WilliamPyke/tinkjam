@@ -1421,7 +1421,7 @@ export function RoomBoard({
   cards,
   summary,
   sharing,
-  sharingBanner,
+  viewOnlyBar,
   sharingFolds = false,
   titleEditor,
   backLabel = "Thread",
@@ -1540,8 +1540,8 @@ export function RoomBoard({
   readonly summary?: string;
   /** Who is in the room and the way to share it, shown after the title in place of the summary. */
   readonly sharing?: ReactNode;
-  /** A sharing state the board keeps visible under its header at every width. */
-  readonly sharingBanner?: ReactNode;
+  /** Shown at the bottom centre in place of the tools while the board is view only. */
+  readonly viewOnlyBar?: ReactNode;
   /**
    * `sharing` narrows itself to its Share button on a narrow board, and the rest folds behind a
    * menu; a phone keeps Share alone (its sheet has the invite link, the sidebar the inbox).
@@ -8339,7 +8339,6 @@ export function RoomBoard({
               {power.menu}
             </div>
           </header>
-          {sharingBanner}
           {/* A phone's top bar has no room for the agents: they are pills across the top of the board. */}
           {planShown || cards !== undefined || room === null || agentEntries.length === 0 ? null : (
             <div className="pointer-events-none absolute inset-x-0 top-full flex @xl/board:hidden [[data-agent-waiting-bar]_&]:mt-10">
@@ -8395,8 +8394,21 @@ export function RoomBoard({
             )}
           </div>
         </div>
-        {/* Someone who can only look gets no tools at all, not hidden ones. */}
-        {viewOnly ? null : (
+        {/* Someone who can only look gets no tools at all, not hidden ones: the view-only bar sits there. */}
+        {viewOnly ? (
+          viewOnlyBar == null ? null : (
+            <div
+              data-board-chrome="bottom"
+              inert={planShown}
+              className={cn(
+                "pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center",
+                planShown && "invisible",
+              )}
+            >
+              <div className="pointer-events-auto flex max-w-full min-w-0">{viewOnlyBar}</div>
+            </div>
+          )
+        ) : (
           <div
             data-board-chrome="rail"
             inert={planShown}
@@ -8895,7 +8907,7 @@ export function RoomBoard({
             inert={planShown}
             className={cn(
               "absolute right-3.5 bottom-3.5 z-20 group-data-[selection-docked]/room:hidden @max-md/board:hidden",
-              !viewOnly && "@max-4xl/board:bottom-16",
+              "@max-4xl/board:bottom-16",
               planShown && "invisible",
             )}
           >
@@ -8916,9 +8928,9 @@ export function RoomBoard({
           inert={planShown}
           className={cn(
             // In the corner beside the tool bar where the board is wide enough for both on one
-            // row; above the bar on a narrower board. A board with no tools keeps it in the corner.
+            // row; above the bar on a narrower board, as above the view-only bar.
             "absolute bottom-3.5 left-3.5 z-30 flex flex-col items-start gap-2",
-            !viewOnly && "@max-4xl/board:bottom-16 @max-xl/board:left-3",
+            "@max-4xl/board:bottom-16 @max-xl/board:left-3",
             planShown && "invisible",
           )}
         >

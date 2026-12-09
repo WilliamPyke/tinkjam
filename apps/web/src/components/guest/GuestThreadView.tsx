@@ -1334,7 +1334,7 @@ function GuestThreadSession({
                         {sharing}
                       </>
                     ),
-                    sharingBanner: viewOnlyBar,
+                    viewOnlyBar,
                     sharingFolds: true,
                   }
                 : {})}
