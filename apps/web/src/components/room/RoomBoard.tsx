@@ -2221,6 +2221,8 @@ export function RoomBoard({
   const selected: ReadonlySet<string> = new Set(
     selectedItems.map(({ target }) => boardEditKey(target)),
   );
+  // On a narrow board the selection's bar docks along the bottom, where the minimap would be.
+  const dockedSelection = selectionDocked && selected.size > 0;
   const removal = boardSelectionRemoval(shown, selected, viewer);
   const { ref: linesRef, ...lineHover } = useBoardLineFocus(selected, selectedEdge, edges.length);
   const inGroup = (target: BoardTarget) => selected.size > 1 && selected.has(boardEditKey(target));
@@ -8154,7 +8156,7 @@ export function RoomBoard({
           "group/room relative flex min-h-0 flex-1 flex-col",
           planShown && "bg-background",
         )}
-        data-selection-docked={selectionDocked && selected.size > 0 ? "" : undefined}
+        data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
         <div className="relative z-30 shrink-0">
@@ -8740,20 +8742,18 @@ export function RoomBoard({
           )}
           {/* A narrow board stacks the minimap above the zoom bar, so the bar stays on screen. */}
           <div className="flex items-end gap-2.5 @max-xl/board:flex-col @max-xl/board:items-start">
-            {minimapShown ? (
-              // A selection docked above the toolbar would sit under it.
-              <div className="group-data-[selection-docked]/room:hidden">
-                <BoardMinimap
-                  board={shown}
-                  cardIds={cardIds}
-                  view={view}
-                  surfaceRef={surfaceRef}
-                  onView={(next) => {
-                    setFollowing(null);
-                    setView(next);
-                  }}
-                />
-              </div>
+            {/* A selection docked above the toolbar would sit under it. */}
+            {minimapShown && !dockedSelection ? (
+              <BoardMinimap
+                board={shown}
+                cardIds={cardIds}
+                view={view}
+                surfaceRef={surfaceRef}
+                onView={(next) => {
+                  setFollowing(null);
+                  setView(next);
+                }}
+              />
             ) : null}
             <BoardFloat
               data-board-chrome="bottom"
@@ -8800,24 +8800,27 @@ export function RoomBoard({
                 </TooltipTrigger>
                 <TooltipPopup side="top">Fit everything in view</TooltipPopup>
               </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant={minimapShown ? "secondary" : "ghost"}
-                      aria-label="Minimap"
-                      aria-pressed={minimapShown}
-                      onClick={() => thenBoard(toggleMinimap)}
-                    />
-                  }
-                >
-                  <MapIcon />
-                </TooltipTrigger>
-                <TooltipPopup side="top">
-                  {minimapShown ? "Hide minimap" : "Show minimap"}
-                </TooltipPopup>
-              </Tooltip>
+              {/* The selection docked along a narrow board's bottom takes the minimap's place. */}
+              {dockedSelection ? null : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant={minimapShown ? "secondary" : "ghost"}
+                        aria-label="Minimap"
+                        aria-pressed={minimapShown}
+                        onClick={() => thenBoard(toggleMinimap)}
+                      />
+                    }
+                  >
+                    <MapIcon />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {minimapShown ? "Hide minimap" : "Show minimap"}
+                  </TooltipPopup>
+                </Tooltip>
+              )}
               {cards === undefined && room !== null && holds.agents ? (
                 <AgentsAtWorkButton
                   shown={agentsAtWork}
