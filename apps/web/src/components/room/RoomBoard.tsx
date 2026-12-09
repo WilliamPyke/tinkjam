@@ -10214,7 +10214,9 @@ export function RoomBoard({
                 ...(farSlide === undefined
                   ? []
                   : [{ label: "Present", icon: <PlayIcon />, run: () => presentSlides(farSlide) }]),
-                ...(canAsk ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk }] : []),
+                ...(canAsk
+                  ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk, primary: true }]
+                  : []),
                 ...(selectionRun.tasks.length > 0
                   ? [
                       {

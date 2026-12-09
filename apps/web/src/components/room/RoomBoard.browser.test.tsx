@@ -693,6 +693,29 @@ describe("RoomBoard view", () => {
 });
 
 describe("RoomBoard sections", () => {
+  it("keeps the selection bar off the title of the section around a selected note", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "frame", text: "Research", x: 0, y: 0, section: true, size: { w: 500, h: 400 } },
+      { id: "inside", text: "In", x: 20, y: 50 },
+    ]);
+    await using screen = await board.screen;
+    const header = screen.container.querySelector('[data-board-item="note:inside"] > div');
+    if (header === null) throw new Error("The board did not draw the note");
+    await userEvent.click(header);
+    await expect.element(screen.getByRole("status")).toHaveTextContent("1 selected");
+    const bar = screen.container.querySelector("[data-selection-bar]")!.getBoundingClientRect();
+    const title = screen.container
+      .querySelector('[data-board-section] input[data-board-rest="title"]')!
+      .parentElement!.getBoundingClientRect();
+    const overlaps =
+      bar.left < title.right &&
+      bar.right > title.left &&
+      bar.top < title.bottom &&
+      bar.bottom > title.top;
+    expect(overlaps).toBe(false);
+  });
+
   it("carries the cards over a section when its title bar is dragged, and no others", async () => {
     const board = renderBoard([
       { id: "frame", text: "Plan", x: 0, y: 0, section: true, size: { w: 500, h: 400 } },
@@ -1010,7 +1033,7 @@ describe("RoomBoard selection", () => {
     await expect.element(screen.getByRole("status")).toHaveTextContent("2 selected");
     const bar = screen.container.querySelector<HTMLElement>("[data-selection-bar]");
     const vote = [...(bar?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent?.trim() === "Vote",
+      (button) => button.getAttribute("aria-label") === "Vote",
     );
     if (vote === undefined) throw new Error("The selection bar has no Vote action");
     await userEvent.click(vote);
@@ -1580,7 +1603,7 @@ describe("RoomBoard selection bar", () => {
     };
 
     await userEvent.click(header());
-    const clear = screen.getByRole("button", { name: "Clear", exact: true });
+    const clear = screen.getByRole("button", { name: "Clear selection", exact: true });
     clear.element().focus();
     await expect.element(clear).toHaveFocus();
     await userEvent.keyboard("{Enter}");

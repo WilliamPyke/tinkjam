@@ -1,5 +1,6 @@
 import { EllipsisIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
+  type ComponentProps,
   createContext,
   type PointerEvent,
   type ReactNode,
@@ -13,6 +14,7 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardChromeAt, boardRailReach } from "./BoardChrome";
 import { selectionBarSpot } from "./roomBoard.logic";
 import { holdPointer } from "./roomBoardPointer";
@@ -121,11 +123,38 @@ export function useBoardMarquee(onSelect: (rect: ClientRect, additive: boolean) 
   };
 }
 
-/** Something a selection can do, which the bar shows as a labelled button or in its menu. */
+/**
+ * Something a selection can do, which the bar shows as an icon named in its tooltip, or in its
+ * menu. The `primary` one keeps its words beside its icon.
+ */
 export interface SelectionAction {
   readonly label: string;
   readonly icon: ReactNode;
   readonly run: () => void;
+  readonly primary?: boolean;
+}
+
+/** An icon on the selection's bar, named on hover and focus. */
+function BarIconButton({
+  label,
+  tip = label,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "size" | "variant" | "aria-label"> & {
+  readonly label: string;
+  readonly tip?: string;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={200}
+        render={<Button size="icon-sm" variant="ghost" aria-label={label} {...props} />}
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup side="top">{tip}</TooltipPopup>
+    </Tooltip>
+  );
 }
 
 // A finger, or a board too narrow for the labels, gets the bar docked above the toolbar.
@@ -246,8 +275,14 @@ export function SelectionBar({
       width: rect.width,
       height: rect.height,
     });
-    // Another box's prompt and model, which the bar would make hard to reach.
-    const controls = [...board.querySelectorAll("[data-board-controls]")]
+    // Another box's prompt and model, which the bar would make hard to reach, and the title of a
+    // section around the cards, which it would hide.
+    const controls = [
+      ...board.querySelectorAll("[data-board-controls]"),
+      ...[...board.querySelectorAll('[data-board-section] input[data-board-rest="title"]')].flatMap(
+        (title) => (title.parentElement === null ? [] : [title.parentElement]),
+      ),
+    ]
       .filter((element) => element.closest("[data-board-selected]") === null)
       .map((element) => local(element.getBoundingClientRect()));
     const spot = selectionBarSpot(
@@ -347,37 +382,48 @@ export function SelectionBar({
           </>
         ) : (
           <>
-            {actions.map((action) => (
-              <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
-                {action.icon}
-                {action.label}
-              </Button>
-            ))}
+            {actions
+              .filter((action) => action.primary === true)
+              .map((action) => (
+                <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
+                  {action.icon}
+                  {action.label}
+                </Button>
+              ))}
+            {actions
+              .filter((action) => action.primary !== true)
+              .map((action) => (
+                <BarIconButton key={action.label} label={action.label} onClick={action.run}>
+                  {action.icon}
+                </BarIconButton>
+              ))}
             {removable === 0 ? (
               kept === 0 ? null : (
-                <span
-                  className="px-1.5 whitespace-nowrap text-muted-foreground"
-                  data-selection-kept
-                >
-                  {keptReason}
-                </span>
+                <WhyNot reason={keptReason}>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Delete"
+                    disabled
+                    data-selection-kept
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </WhyNot>
               )
             ) : (
-              <Button
-                size="ui-sm"
-                variant="ghost"
-                aria-label={deleteLabel}
+              <BarIconButton
+                label={deleteLabel}
+                tip="Delete"
                 data-selection-delete
                 onClick={onDelete}
               >
                 <Trash2Icon />
-                Delete
-              </Button>
+              </BarIconButton>
             )}
-            <Button size="ui-sm" variant="ghost" onClick={onClear}>
+            <BarIconButton label="Clear selection" tip="Clear selection (Esc)" onClick={onClear}>
               <XIcon />
-              Clear
-            </Button>
+            </BarIconButton>
           </>
         )}
       </div>
