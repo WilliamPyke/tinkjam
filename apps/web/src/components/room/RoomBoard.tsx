@@ -8587,8 +8587,8 @@ export function RoomBoard({
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
                         <BoardTool
-                          label="Code"
-                          hint="Code: shows the files an agent changed. Draw a line to it from that agent's box."
+                          label="Code window"
+                          hint="Code window: shows the files an agent changed. Draw a line to it from that agent's box."
                           disabled={cannotAddCode !== null}
                           onClick={() => addAndType(() => addCard({ kind: "code" }))}
                         >
