@@ -34,6 +34,7 @@ import {
   roomBoxesReachedFrom,
 } from "./roomBoard.ts";
 import {
+  roomBoardAgentAdd,
   roomBoardAgentArrange,
   roomBoardAgentDeleteSlides,
   roomBoardAgentSlides,
@@ -512,7 +513,7 @@ describe("roomBoardAgentSlides", () => {
       expect(view.pages?.[0]?.page).toBe(page("One"));
       expect(view.unread).toEqual([
         { id: "big", reason: "Left out to keep this answer short: read it in another call." },
-        { id: "a", reason: "No slide with this id is on the board." },
+        { id: "a", reason: "No slide or artifact with a page has this id on the board." },
       ]);
       // Without `slides`, a read shows no pages.
       expect(roomBoardAgentView(target, () => undefined).pages).toBeUndefined();
@@ -633,6 +634,75 @@ describe("roomBoardAgentSlides", () => {
         expect.stringContaining("Sam's agent"),
         expect.stringContaining("Sam's agent"),
       ]);
+    }),
+  );
+});
+
+describe("an agent writing artifacts", () => {
+  it.effect(
+    "adds an artifact with its page, rewrites it from the page it read, and undo takes it away",
+    () =>
+      Effect.gen(function* () {
+        const { target, ops } = agentOn([
+          ...NOTES,
+          { id: "empty", text: "Spec", x: 6_000, y: 0, kind: "artifact" },
+        ]);
+        const doc = "# Plan. Ship it.";
+        const added = yield* roomBoardAgentAdd(target, ops, {
+          cards: [
+            { text: "Plan", page: doc },
+            { text: "Deck", page: page("Slide") },
+            { text: "Both", page: doc, task: true },
+          ],
+        });
+        expect(added.done).toEqual(["new1"]);
+        expect(added.refused.map((one) => one.reason)).toEqual([
+          expect.stringContaining("t3_board_slides"),
+          "A card with a page is an artifact, not a task.",
+        ]);
+        expect(target.board.notes.find((note) => note.id === "new1")).toMatchObject({
+          text: "Plan",
+          kind: "artifact",
+          artifact: { body: doc, boxId: "box:me", turnId: "run:1" },
+        });
+        // A read gives its page and version, and an empty artifact a person drew needs none.
+        const view = roomBoardAgentView(target, () => undefined, ["new1", "empty"]);
+        expect(view.pages?.map((one) => [one.id, one.page])).toEqual([["new1", doc]]);
+        const version = view.pages?.[0]?.version ?? "";
+        const rewrite = (id: string, body: string, from?: string) =>
+          roomBoardAgentUpdate(target, ops, {
+            changes: [{ id, page: body, ...(from === undefined ? {} : { version: from }) }],
+          });
+        expect((yield* rewrite("new1", "# Plan v2", version)).done).toEqual(["new1"]);
+        expect((yield* rewrite("empty", "<p>Filled</p>")).done).toEqual(["empty"]);
+        const refusals = [
+          yield* rewrite("new1", "# Stale", version),
+          yield* rewrite("new1", "# Unread"),
+          yield* rewrite("a", "# A note"),
+        ].map((result) => result.refused[0]?.reason);
+        expect(refusals).toEqual([
+          expect.stringContaining("changed this artifact since you read it"),
+          expect.stringContaining("t3_board_read"),
+          expect.stringContaining("Only an artifact's page"),
+        ]);
+        expect(noteOf(target, "new1")?.artifact?.body).toBe("# Plan v2");
+        const undone = yield* roomBoardAgentUndo(target, ops, { cards: ["new1"] });
+        expect(undone.refused).toEqual([]);
+        expect(noteOf(target, "new1")).toBeUndefined();
+      }),
+  );
+
+  it.effect("never rewrites an artifact that goes to someone else's agent", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn(
+        [...NOTES, { id: "sam-doc", text: "Sam's spec", x: 6_000, y: 0, kind: "artifact" }],
+        [...EDGES, { id: "e9", from: "note:sam-doc", to: "note:box:sam" }],
+      );
+      const result = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [{ id: "sam-doc", page: "# Mine now" }],
+      });
+      expect(result.refused[0]?.reason).toContain("Sam's agent");
+      expect(noteOf(target, "sam-doc")?.artifact).toBeUndefined();
     }),
   );
 });

@@ -389,7 +389,7 @@ it.effect("says why the board refuses a change, and works only on its own thread
     assert.deepEqual(
       changed.refused.map((refusal) => refusal.reason),
       [
-        "Only a note's or a task's text can be changed.",
+        "Only a note's, a task's or an artifact's text can be changed.",
         "Only a task can be ticked.",
         "No card with this id is on the board. Read the board for the ids.",
         "An arrow joins two different cards.",

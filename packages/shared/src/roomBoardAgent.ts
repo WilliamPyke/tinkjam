@@ -13,7 +13,9 @@ import {
   ROOM_BOARD_NOTE_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
   ROOM_SLIDE_MAX_LENGTH,
+  ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_THREAD_CARD,
+  isRoomSlidePage,
   roomBoardCardRef,
   roomBoardNoteRef,
   type GuestId,
@@ -605,6 +607,65 @@ function turnSummary(turn: RoomBoardAgentTurn): string {
   return parts.length === 0 ? "nothing left to undo" : parts.join(", ");
 }
 
+/** An artifact's page as an agent wrote it, checked as the board checks one, or why not. */
+function artifactPage(page: string): Result.Result<string, string> {
+  // Characters nobody can see have no place in text the whole room reads.
+  const body = sanitizeLinkedPrompt(page).text.trim();
+  if (body === "") return Result.fail("Write the artifact's page first.");
+  if (isRoomSlidePage(body))
+    return Result.fail("This is a slide: write slides with t3_board_slides.");
+  if (body.length > ROOM_ARTIFACT_MAX_LENGTH) {
+    return Result.fail(
+      `This page is longer than an artifact holds (${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString("en-US")} characters). Make it shorter.`,
+    );
+  }
+  return Result.succeed(body);
+}
+
+/**
+ * Rewrites an artifact's page from the version the agent read; an empty artifact a person drew
+ * needs no version. Never a slide, nor one that goes to another person's agent.
+ */
+const rewriteArtifact = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  note: RoomBoardNote | undefined,
+  page: string,
+  version: string | undefined,
+) {
+  const board = target.board;
+  const source = note?.kind === "artifact" ? roomArtifactSource(board, note.id) : undefined;
+  if (note === undefined || source === undefined) {
+    return "Only an artifact's page can be written. Read the board for the ids.";
+  }
+  const body = source.artifact?.body;
+  if (body !== undefined && isRoomSlidePage(body)) {
+    return "This is a slide: rewrite it with t3_board_slides.";
+  }
+  if (body !== undefined) {
+    const read = SLIDE_VERSION.exec(version ?? "");
+    if (read === null) {
+      return "Read this artifact with t3_board_read `slides` first, and pass the `version` it gave with its page.";
+    }
+    if (
+      roomSlidesChangedSince(board, [{ id: note.id, n: Number(read[1]), h: read[2] ?? "" }])
+        .length > 0
+    ) {
+      return "Someone changed this artifact since you read it. Read it again and make your change to the page as it is now.";
+    }
+  }
+  const elsewhere = someoneElsesBox(target, [
+    ...boxesReachedFrom(board, roomBoardNoteRef(note.id)),
+    ...boxesReachedFrom(board, roomBoardNoteRef(source.id)),
+  ]);
+  if (elsewhere !== undefined) {
+    return `This artifact goes to ${elsewhere}'s agent with their next message, so only a person changes it. Tell your user instead.`;
+  }
+  const checked = artifactPage(page);
+  if (Result.isFailure(checked)) return checked.failure;
+  return yield* ops.apply({ type: "artifact.write", noteId: note.id, body: checked.success });
+});
+
 /**
  * Adds cards as one group next to the agent's box or the board's tasks, or in a section it names,
  * which is made when missing. Assigning a task only names who it is for: it starts nothing.
@@ -642,8 +703,19 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       card.priority !== undefined ||
       card.due !== undefined ||
       card.assignee !== undefined;
-    const size = roomBoardNoteSize(task ? { kind: "task" } : {});
-    return [{ card, text, task, size, assignee: assignee?.success }];
+    const page = card.page === undefined ? undefined : artifactPage(card.page);
+    if (page !== undefined && Result.isFailure(page)) {
+      refused.push({ card: text, reason: page.failure });
+      return [];
+    }
+    if (page !== undefined && task) {
+      refused.push({ card: text, reason: "A card with a page is an artifact, not a task." });
+      return [];
+    }
+    const size = roomBoardNoteSize(
+      page !== undefined ? { kind: "artifact" } : task ? { kind: "task" } : {},
+    );
+    return [{ card, text, task, size, assignee: assignee?.success, page: page?.success }];
   });
   // The cards go next to the box, or the tasks there, when they have no section.
   const group =
@@ -654,7 +726,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
           valid.some((card) => card.task),
         )
       : undefined;
-  for (const [index, { card, text, task, size, assignee }] of valid.entries()) {
+  for (const [index, { card, text, task, size, assignee, page }] of valid.entries()) {
     const grouped = group?.[index];
     const spot =
       section !== undefined && Result.isSuccess(section)
@@ -668,6 +740,34 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       continue;
     }
     const id = yield* ops.uuid;
+    if (page !== undefined) {
+      const at = { x: spot.success.x, y: spot.success.y };
+      // Checked whole first, so a page the board has no room for leaves no empty card behind.
+      const fits = roomArtifactChangeWithinLimits(
+        target.board,
+        {
+          ...target.board,
+          notes: [
+            ...target.board.notes,
+            {
+              id,
+              text,
+              ...at,
+              kind: "artifact",
+              artifact: { body: page, turnId: "check", updatedAt: "" },
+            },
+          ],
+        },
+        id,
+      );
+      const no = Result.isFailure(fits)
+        ? fits.failure
+        : ((yield* ops.apply({ type: "note.put", noteId: id, text, ...at, kind: "artifact" })) ??
+          (yield* ops.apply({ type: "artifact.write", noteId: id, body: page })));
+      if (no === undefined) done.push(id);
+      else refused.push({ card: text, reason: no });
+      continue;
+    }
     const reason = yield* ops.apply({
       type: "note.put",
       noteId: id,
@@ -712,6 +812,13 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       refuse("No card with this id is on the board. Read the board for the ids.");
       continue;
     }
+    if (change.page !== undefined) {
+      const no = yield* rewriteArtifact(target, ops, note, change.page, change.version);
+      if (no !== undefined) {
+        refuse(no);
+        continue;
+      }
+    }
     const plans =
       change.status !== undefined ||
       change.priority !== undefined ||
@@ -727,9 +834,11 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
         refuse("The room thread's card can only have lines drawn from it.");
         continue;
       }
-      const editable = note.section !== true && (note.kind === undefined || note.kind === "task");
+      const editable =
+        note.section !== true &&
+        (note.kind === undefined || note.kind === "task" || note.kind === "artifact");
       if (change.text !== undefined && !editable) {
-        refuse("Only a note's or a task's text can be changed.");
+        refuse("Only a note's, a task's or an artifact's text can be changed.");
         continue;
       }
       if (change.done !== undefined && note.kind !== "task") {
@@ -1480,8 +1589,8 @@ const slideVersionOf = (board: RoomBoard, id: string): string => {
 };
 
 /**
- * The pages of the slides `ids` names, in that order, as many as one read carries; the rest, and
- * ids of no slide, as unread with why. Every page is read whole, speaker notes and all: a rewrite
+ * The pages of the slides and artifacts `ids` names, in that order, as many as one read carries;
+ * the rest, and ids of no page, as unread with why. Every page is read whole, speaker notes and all: a rewrite
  * must keep what it does not change.
  */
 function roomBoardAgentPages(
@@ -1493,9 +1602,10 @@ function roomBoardAgentPages(
   let total = 0;
   for (const id of new Set(ids)) {
     const note = board.notes.find((candidate) => candidate.id === id);
-    const page = note === undefined ? undefined : boardSlideBody(board, note);
+    const page =
+      note?.kind === "artifact" ? roomArtifactSource(board, note.id)?.artifact?.body : undefined;
     if (page === undefined) {
-      unread.push({ id, reason: "No slide with this id is on the board." });
+      unread.push({ id, reason: "No slide or artifact with a page has this id on the board." });
       continue;
     }
     if (total + page.length > ROOM_BOARD_AGENT_PAGES_MAX_LENGTH && pages.length > 0) {
