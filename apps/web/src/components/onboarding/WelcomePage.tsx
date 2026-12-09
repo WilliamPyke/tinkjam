@@ -10,6 +10,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { cloudAccountIdOf } from "@t3tools/client-runtime/relay";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -932,7 +933,10 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
 }
 
 function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId, sessionClaims } = useAuth({
+    treatPendingAsSignedOut: false,
+  });
+  const accountId = userId ? cloudAccountIdOf(userId, sessionClaims) : null;
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const linkState = useCloudLinkState(environmentId);
   const refreshLinkState = useEffectEvent(linkState.refresh);
@@ -948,7 +952,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     link !== null &&
     link.linked &&
     link.linkRevoked !== true &&
-    link.cloudUserId === userId &&
+    link.cloudUserId === accountId &&
     link.managedTunnelActive !== false;
   // The server checks the tunnel on its own; until it has, the result is unknown.
   const reachability = shared ? link.reachability?.status : undefined;

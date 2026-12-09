@@ -1,4 +1,5 @@
 import { useAuth, useUser } from "@clerk/react";
+import { cloudAccountIdOf } from "@t3tools/client-runtime/relay";
 import { useEffect } from "react";
 
 import { syncBoardAccount } from "../../guest/boardAccount";
@@ -29,9 +30,10 @@ const saveAccountName = (user: ClerkUser, name: string) =>
 
 /** Tells the cloud boards who is signed in, so a person's boards follow their account. */
 export function BoardAccountBridge() {
-  const { isLoaded, userId, getToken } = useAuth();
+  const { isLoaded, userId: clerkUserId, sessionClaims, getToken } = useAuth();
+  const userId = clerkUserId ? cloudAccountIdOf(clerkUserId, sessionClaims) : null;
   const { user } = useUser();
-  const savedHere = useAccountSavedName(userId ?? null);
+  const savedHere = useAccountSavedName(userId);
   const shown =
     user == null
       ? null
@@ -59,13 +61,13 @@ export function BoardAccountBridge() {
             imageUrl,
             readToken: () => getToken(),
             saveName: (saved) =>
-              user == null || user.id !== userId
+              user == null || user.id !== clerkUserId
                 ? Promise.resolve(false)
                 : saveAccountName(user, saved),
           }
         : null,
     );
-    syncWorkspaces(userId ?? null);
-  }, [isLoaded, userId, user, name, realName, email, imageUrl, getToken]);
+    syncWorkspaces(userId);
+  }, [isLoaded, userId, clerkUserId, user, name, realName, email, imageUrl, getToken]);
   return null;
 }

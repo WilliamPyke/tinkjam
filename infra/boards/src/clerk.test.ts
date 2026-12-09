@@ -61,6 +61,21 @@ describe("Clerk session tokens", () => {
     expect(await verifyClerkSession(await tokenOf(noAzp), check)).toBe("user_ada");
   });
 
+  it("gives the account id a production session carries as aid, else the user id", async () => {
+    const production = { ...session, sub: "user_prod_ada" };
+    expect(await verifyClerkSession(await tokenOf({ ...production, aid: "user_ada" }), check)).toBe(
+      "user_ada",
+    );
+    for (const aid of ["", null, 7]) {
+      expect(await verifyClerkSession(await tokenOf({ ...production, aid }), check)).toBe(
+        "user_prod_ada",
+      );
+    }
+    expect(
+      await verifyClerkSession(await tokenOf({ ...session, sub: "", aid: "user_ada" }), check),
+    ).toBeNull();
+  });
+
   it("lets the host's own origin rule accept a page outside the fixed list", async () => {
     const localCheck = {
       ...check,

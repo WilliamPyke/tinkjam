@@ -686,7 +686,10 @@ const RelayAgentActivityPublishErrors = [
 export class RelayClientPrincipal extends Context.Service<
   RelayClientPrincipal,
   {
+    /** The account id everything is stored under. */
     readonly userId: string;
+    /** The Clerk user, for Clerk's Backend API. Absent on a relay DPoP token. */
+    readonly clerkUserId?: string;
     readonly token: string;
     /** A person's app session, or the long-lived sign-in a linked computer holds. */
     readonly mode?: "session" | "computer";

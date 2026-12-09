@@ -405,11 +405,23 @@ describe("relay client authentication", () => {
 
       expect(yield* verifyRelayClientBearerToken(relaySettings, "session-token")).toEqual({
         sub: "user_session",
+        accountId: "user_session",
         mode: "clerk_session_bearer",
       });
       expect(verifyToken).toHaveBeenCalledWith("session-token", {
         secretKey: "clerk-secret-key",
         audience: relaySettings.clerkJwtAudience,
+      });
+      // A production session names the development-instance account it was migrated from.
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: "user_prod",
+        aid: "user_session",
+        aud: relaySettings.clerkJwtAudience,
+      } as never);
+      expect(yield* verifyRelayClientBearerToken(relaySettings, "session-token")).toEqual({
+        sub: "user_prod",
+        accountId: "user_session",
+        mode: "clerk_session_bearer",
       });
       expect(createClerkClient).not.toHaveBeenCalled();
     }).pipe(
@@ -430,10 +442,12 @@ describe("relay client authentication", () => {
           isAuthenticated: true,
           toAuth: () => ({ userId: "user_oauth" }),
         }),
+        users: { getUser: vi.fn().mockResolvedValue({ externalId: null }) },
       } as never);
 
       expect(yield* verifyRelayClientBearerToken(relaySettings, "oauth-token")).toEqual({
         sub: "user_oauth",
+        accountId: "user_oauth",
         mode: "clerk_oauth_bearer",
       });
       expect(createClerkClient).toHaveBeenCalledWith({
@@ -455,15 +469,20 @@ describe("relay client authentication", () => {
     () => {
       const approved: Array<string> = [];
       const released: Array<string> = [];
+      const accountsRead: Array<string> = [];
+      const linkRequests: Array<unknown> = [];
+      // Production sign-ins: the account keeps the id it had on the development instance.
       vi.mocked(verifyToken).mockImplementation(async (token) => {
         if (token !== "session-token") throw new Error("not a session JWT");
-        return { sub: "user-1", aud: relaySettings.clerkJwtAudience } as never;
+        return { sub: "user_prod_1", aid: "user-1", aud: relaySettings.clerkJwtAudience } as never;
       });
+      const getUser = vi.fn().mockResolvedValue({ externalId: "user-1" });
       vi.mocked(createClerkClient).mockReturnValue({
         authenticateRequest: vi.fn().mockResolvedValue({
           isAuthenticated: true,
-          toAuth: () => ({ userId: "user-1" }),
+          toAuth: () => ({ userId: "user_prod_1" }),
         }),
+        users: { getUser },
       } as never);
       const handlers = RelayHttpApi.layerClientApi.pipe(
         HttpRouter.provideRequest(
@@ -483,9 +502,16 @@ describe("relay client authentication", () => {
             Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
             Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
             Layer.mock(EnvironmentLinks.EnvironmentLinks, {
-              listForUser: () => Effect.succeed([]),
-              getForUser: ({ environmentId }) =>
-                Effect.succeed(environmentId === "environment-1" ? linkedEnvironmentRecord : null),
+              listForUser: ({ userId }) =>
+                Effect.sync(() => {
+                  accountsRead.push(userId);
+                  return [];
+                }),
+              getForUser: ({ userId, environmentId }) =>
+                Effect.sync(() => {
+                  accountsRead.push(userId);
+                  return environmentId === "environment-1" ? linkedEnvironmentRecord : null;
+                }),
             }),
             Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
               release: ({ environmentId }) =>
@@ -495,7 +521,14 @@ describe("relay client authentication", () => {
                 }),
             }),
             Layer.mock(Devices.Devices, { listForUser: () => Effect.succeed([]) }),
-            Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
+            Layer.mock(T3ChatAccounts.T3ChatAccounts, {
+              available: false,
+              createLinkUrl: (input) =>
+                Effect.sync(() => {
+                  linkRequests.push(input);
+                  return "https://chat.example.test/link/t3code";
+                }),
+            }),
             Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
             Layer.mock(ComputerApprovals.ComputerApprovals, {
               create: ({ codeChallenge }) =>
@@ -577,6 +610,15 @@ describe("relay client authentication", () => {
         );
         expect(created).toEqual({ status: 200, body: { expiresAt: "2026-11-19T12:30:00.000Z" } });
         expect(approved).toEqual(["challenge-1"]);
+
+        // Storage is keyed by the account id; Clerk's API is asked about the Clerk user.
+        expect(
+          (yield* call("session-token", "POST", "/v1/client/t3chat-link-requests")).status,
+        ).toBe(200);
+        expect(linkRequests).toEqual([{ userId: "user-1", clerkUserId: "user_prod_1" }]);
+        expect(new Set(accountsRead)).toEqual(new Set(["user-1"]));
+        // A computer's account id is read from its Clerk user once, then remembered.
+        expect(getUser.mock.calls).toEqual([["user_prod_1"]]);
       }).pipe(
         Effect.scoped,
         Effect.ensuring(
