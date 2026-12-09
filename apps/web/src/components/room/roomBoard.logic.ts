@@ -1279,6 +1279,8 @@ export function boardLineSlots(
     readonly toRef: string;
     readonly from: BoardBox;
     readonly to: BoardBox;
+    /** The sides it is drawn by, when not the ones `boardConnectorSides` picks. */
+    readonly sides?: readonly [BoardSide, BoardSide] | undefined;
   }>,
 ): ReadonlyMap<string, BoardLineSlots> {
   const sides = new Map<string, Array<{ id: string; end: "from" | "to"; along: number }>>();
@@ -1289,7 +1291,7 @@ export function boardLineSlots(
     sides.set(key, group);
   };
   for (const line of lines) {
-    const [fromSide, toSide] = boardConnectorSides(line.from, line.to);
+    const [fromSide, toSide] = line.sides ?? boardConnectorSides(line.from, line.to);
     add(`${line.fromRef}|${fromSide}`, line.id, "from", fromSide, line.to);
     add(`${line.toRef}|${toSide}`, line.id, "to", toSide, line.from);
   }
@@ -1429,6 +1431,30 @@ export function boardConnector(
   sway?: BoardPoint,
   ends?: BoardLineEnds,
 ): { readonly path: string; readonly middle: BoardPoint } {
+  const { start, c1, c2, end } = boardConnectorCurve(from, to, ends);
+  const middle = {
+    x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
+    y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8,
+  };
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const off = sway ?? { x: 0, y: 0 };
+  return {
+    path: `M${round(start.x)} ${round(start.y)} C${round(c1.x + off.x)} ${round(c1.y + off.y)}, ${round(c2.x + off.x)} ${round(c2.y + off.y)}, ${round(end.x)} ${round(end.y)}`,
+    middle,
+  };
+}
+
+/** The ends and control points of the cubic curve `boardConnector` draws, at rest. */
+export function boardConnectorCurve(
+  from: BoardBox,
+  to: BoardBox,
+  ends?: BoardLineEnds,
+): {
+  readonly start: BoardPoint;
+  readonly c1: BoardPoint;
+  readonly c2: BoardPoint;
+  readonly end: BoardPoint;
+} {
   const { start, end, out, into } = boardLineEnds(from, to, ends);
   const turning = out.x * into.x + out.y * into.y === 0;
   // Both ends on one side: an arch out past the further end, as tall as it is wide, or near.
@@ -1453,17 +1479,11 @@ export function boardConnector(
     x: (at.x + way.x * length) * room + (at.x + (other.x - at.x) / 3) * (1 - room),
     y: (at.y + way.y * length) * room + (at.y + (other.y - at.y) / 3) * (1 - room),
   });
-  const c1 = control(start, out, leave, end);
-  const c2 = control(end, into, arrive, start);
-  const middle = {
-    x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
-    y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8,
-  };
-  const round = (value: number) => Math.round(value * 10) / 10;
-  const off = sway ?? { x: 0, y: 0 };
   return {
-    path: `M${round(start.x)} ${round(start.y)} C${round(c1.x + off.x)} ${round(c1.y + off.y)}, ${round(c2.x + off.x)} ${round(c2.y + off.y)}, ${round(end.x)} ${round(end.y)}`,
-    middle,
+    start,
+    c1: control(start, out, leave, end),
+    c2: control(end, into, arrive, start),
+    end,
   };
 }
 

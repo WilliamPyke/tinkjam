@@ -356,7 +356,7 @@ import { useBoardDrawnHeights } from "./roomBoardHeights";
 import { useBoardTextFit } from "./boardTextFit";
 import { BoardGuide } from "./BoardGuide";
 import { boardGuideStepOfChange } from "./boardGuide.logic";
-import { type BoardLineShape, boardLine } from "./boardLineRoute.logic";
+import { type BoardLineShape, boardLine, boardLineSides } from "./boardLineRoute.logic";
 import { markBoardGuideStep, showBoardGuide } from "./boardGuideState";
 import { BoardEmbedIcon, RoomEmbedBody, useBoardSurfaceSize } from "./RoomBoardEmbed";
 import {
@@ -7595,28 +7595,42 @@ export function RoomBoard({
   const edgeArea = drawingArea([...boxes.values()]);
   const scaleZoom = boardScaleZoom(view.zoom);
   const scales = boardScaleStyle(scaleZoom);
+  // What a line keeps out of: every card but the sections and comment pins it may cross.
+  const lineObstacles: ReadonlyArray<BoardLineObstacle> = shown.notes
+    .filter((note) => note.section !== true && note.kind !== "comment")
+    .map((note) => noteRef(note.id))
+    .concat(Object.keys(positions).map(cardRef))
+    .flatMap((ref) => {
+      const box = boxes.get(ref);
+      return box === undefined ? [] : [{ ref, ...box }];
+    });
+  const lineSides = new Map(
+    edges.flatMap((edge) => {
+      const from = boxes.get(edge.from);
+      const to = boxes.get(edge.to);
+      if (from === undefined || to === undefined) return [];
+      const others = lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to);
+      return [[edge.id, boardLineSides(edge.shape ?? "curve", from, to, others)] as const];
+    }),
+  );
   const lineSlots = boardLineSlots(
     edges.flatMap((edge) => {
       const from = boxes.get(edge.from);
       const to = boxes.get(edge.to);
       return from === undefined || to === undefined
         ? []
-        : [{ id: edge.id, fromRef: edge.from, toRef: edge.to, from, to }];
+        : [
+            {
+              id: edge.id,
+              fromRef: edge.from,
+              toRef: edge.to,
+              from,
+              to,
+              sides: lineSides.get(edge.id),
+            },
+          ];
     }),
   );
-  // What an elbow line goes around: every card but the sections and comment pins it may cross.
-  const lineObstacles: ReadonlyArray<BoardLineObstacle> = edges.some(
-    (edge) => edge.shape === "elbow",
-  )
-    ? shown.notes
-        .filter((note) => note.section !== true && note.kind !== "comment")
-        .map((note) => noteRef(note.id))
-        .concat(Object.keys(positions).map(cardRef))
-        .flatMap((ref) => {
-          const box = boxes.get(ref);
-          return box === undefined ? [] : [{ ref, ...box }];
-        })
-    : [];
   // Marker ids land in `url(#…)`, which takes no colons.
   // The person colour of whoever owns the card a line starts from: the agent that rewrites.
   const lineColor = (ref: string) =>
@@ -9395,7 +9409,7 @@ export function RoomBoard({
                           width={EDGE_STROKE_WIDTHS[state]}
                           dashed={state === "sent"}
                           shape={edge.shape ?? "curve"}
-                          obstacles={edge.shape === "elbow" ? lineObstacles : undefined}
+                          obstacles={lineObstacles}
                           marker={
                             state === "artifact"
                               ? `url(#${markerId}-person-${BOARD_PERSON_COLORS.indexOf(lineColor(edge.from))})`
@@ -9792,11 +9806,12 @@ export function RoomBoard({
                     return null;
                   if (linking?.again?.edge.id === edge.id) return null;
                   const shape = edge.shape ?? "curve";
+                  const ends = { sides: lineSides.get(edge.id), slots: lineSlots.get(edge.id) };
                   const { middle } = boardLine(
                     shape,
                     from,
                     to,
-                    { slots: lineSlots.get(edge.id) },
+                    ends,
                     lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to),
                   );
                   const spot = boardLineControlSpot(
@@ -9805,7 +9820,7 @@ export function RoomBoard({
                     middle,
                     view,
                     surfaceSize ?? { width: 600, height: 400 },
-                    boardLineEnds(from, to, { slots: lineSlots.get(edge.id) }),
+                    boardLineEnds(from, to, ends),
                     edgePress?.id === edge.id ? edgePress.at : undefined,
                   );
                   const flipped = edges.some(
