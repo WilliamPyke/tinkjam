@@ -7,7 +7,6 @@ import {
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardAssignee,
   type RoomBoardNote,
-  type RoomBoardSize,
 } from "@t3tools/contracts";
 import {
   BOARD_SECTION_PADDING,
@@ -15,7 +14,7 @@ import {
   BOARD_TIDY_GAP,
   boardGrid,
 } from "@t3tools/shared/boardLayout";
-import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
+import { ROOM_BOARD_NOTE_SIZE, roomBoardNoteSize } from "@t3tools/shared/roomBoard";
 import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 
 import type { BoardRect } from "./roomBoard.logic";
@@ -77,15 +76,8 @@ export function boardScribeName(note: Pick<ScribeMeetingNote, "title" | "date">)
     : `${title}, ${day} ${named} ${year}`;
 }
 
-const CARD_WIDTH = 224;
 const COLUMNS = 4;
 const OLDER_MAX_COLUMNS = 6;
-
-/** A note tall enough to show most of its text without scrolling. */
-const noteSize = (text: string): RoomBoardSize => ({
-  w: CARD_WIDTH,
-  h: text.length <= 90 ? 144 : text.length <= 260 ? 208 : 288,
-});
 
 export interface BoardScribePlan {
   /** The section first, then its cards, placed from the section's own corner at 0, 0. */
@@ -101,7 +93,7 @@ export interface BoardScribePlan {
   readonly forSize: boolean;
 }
 
-// A task keeps no size, so it shows as one added by hand does.
+// A card keeps no size, so it shows as one added by hand does.
 type Draft = Omit<RoomBoardNote, "id" | "x" | "y" | "guestId">;
 
 /**
@@ -123,7 +115,7 @@ export function boardScribePlan(input: {
   // The parser already bounds these; a board never holds more than its cap either way.
   const decisions = note.decisions.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((decision): Draft[] => {
     const text = boardScribeText(decision, maxText);
-    return text === "" ? [] : [{ text, size: noteSize(text) }];
+    return text === "" ? [] : [{ text }];
   });
   const tasks = note.actionItems.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((item): Draft[] => {
     const assignee = boardScribeAssignee(item.owner, input.people);
@@ -145,8 +137,7 @@ export function boardScribePlan(input: {
     note.shoutOuts.length === 0 ? "" : ["Shout-outs", ...note.shoutOuts].join("\n"),
     maxText,
   );
-  const shoutOuts: Draft[] =
-    praise === "" ? [] : [{ text: praise, color: "pink", size: noteSize(praise) }];
+  const shoutOuts: Draft[] = praise === "" ? [] : [{ text: praise, color: "pink" }];
   const wanted = decisions.length + tasks.length + shoutOuts.length;
   const title = note.title.trim() === "" ? "the meeting" : note.title.trim();
   const none = {
@@ -191,7 +182,7 @@ export function boardScribePlan(input: {
       groups,
       placed,
       size: {
-        w: Math.max(width, CARD_WIDTH * 2 + BOARD_TIDY_GAP) + BOARD_SECTION_PADDING * 2,
+        w: Math.max(width, ROOM_BOARD_NOTE_SIZE.w * 2 + BOARD_TIDY_GAP) + BOARD_SECTION_PADDING * 2,
         h: top - BOARD_TIDY_GAP + BOARD_SECTION_PADDING,
       },
     };
