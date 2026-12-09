@@ -6697,7 +6697,7 @@ export function RoomBoard({
   // What is someone else's stays on the board, and selected; what goes leaves the selection with
   // it, and comes back selected with an undo.
   const deleteSelection = () => {
-    deleteNotes(removal.noteIds);
+    if (removal.noteIds.length > 0) deleteNotes(removal.noteIds);
     if (removal.left > 0) {
       toastManager.add({
         type: "info",
@@ -9170,7 +9170,7 @@ export function RoomBoard({
               boardPressKind(event.target) !== "text" &&
               isBoardKey(event.target) &&
               canEdit &&
-              removal.noteIds.length > 0
+              (removal.noteIds.length > 0 || removal.left > 0)
             ) {
               event.preventDefault();
               deleteSelection();
