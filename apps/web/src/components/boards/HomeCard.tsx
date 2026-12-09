@@ -3,18 +3,22 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 
 /**
- * A choice on the boards home: an icon in a small tile, a name, and one mono line about it. A
- * template to start from, a workspace to show, a first board's starting point.
+ * A choice on the boards home: an icon in a small tile, or a small `preview` of what it makes, a
+ * name, and one mono line about it. A template to start from, a workspace to show, a first board's
+ * starting point.
  */
 export function HomeCard({
   icon,
+  preview,
   name,
   meta,
   selected = false,
   className,
   ...props
 }: Omit<ComponentProps<"button">, "children" | "name"> & {
-  readonly icon: ReactNode;
+  readonly icon?: ReactNode;
+  /** Drawn in place of the icon, in a 16:10 tile. */
+  readonly preview?: ReactNode;
   readonly name: string;
   readonly meta?: string | undefined;
   /** The one picked among several: a cobalt ring. */
@@ -30,12 +34,18 @@ export function HomeCard({
       )}
       {...props}
     >
-      <span
-        aria-hidden
-        className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-body ring-1 ring-inset ring-rule [&>svg]:size-3.5"
-      >
-        {icon}
-      </span>
+      {preview === undefined ? (
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-body ring-1 ring-inset ring-rule [&>svg]:size-3.5"
+        >
+          {icon}
+        </span>
+      ) : (
+        <span aria-hidden className="w-16 shrink-0 overflow-hidden rounded-md ring-1 ring-rule">
+          {preview}
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-ui-sm font-medium text-foreground">{name}</span>
         {meta === undefined ? null : (
