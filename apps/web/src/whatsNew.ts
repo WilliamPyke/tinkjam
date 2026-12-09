@@ -32,6 +32,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A note holds 800 characters. A paste that does not fit now says how much went in, and near the end of a note a quiet count shows how many characters are left.",
       "A curved line that would run through a card between its two ends now leaves by the sides that keep it clear.",
       "On Boards, each board's picture now fills its tile instead of sitting small in the middle.",
+      "Shift+2 zooms to what you selected. Click the zoom percentage for Fit board, Zoom to selection and 100%. The board now zooms from 5% to 400%.",
+      "Drop several images at once and each one is added, in a row, clear of other cards.",
       "Make a copy is in a cloud board's menu on Boards. The copy keeps its cards, sections, lines, pages, slides and images, without comments, votes or agents. Anyone who can edit a board can copy it; people who can only look need Allow copies.",
       "Ctrl+A selects sections too, so moving everything keeps each section with its cards.",
       "Undo takes back a move even when a teammate has since changed the words on one of the cards, and keeps their words.",
