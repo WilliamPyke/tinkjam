@@ -32,31 +32,29 @@ export function boardReadingOrder<T extends { readonly rect: BoardLayoutRect }>(
   return rows.flatMap((row) => row.sort((left, right) => left.rect.x - right.rect.x));
 }
 
-/** Tidy's grid: columns as wide as the widest item, rows as tall as their tallest, even gaps. */
+/** Tidy's grid: columns as wide as their widest item, rows as tall as their tallest, even gaps. */
 export function boardGrid(ordered: ReadonlyArray<BoardLayoutItem>, columns: number) {
-  const cell = Math.max(0, ...ordered.map(({ rect }) => rect.width));
+  const widths: Array<number> = [];
   const heights: Array<number> = [];
   ordered.forEach(({ rect }, index) => {
     const row = Math.floor(index / columns);
+    const column = index % columns;
+    widths[column] = Math.max(widths[column] ?? 0, rect.width);
     heights[row] = Math.max(heights[row] ?? 0, rect.height);
   });
-  const used = Math.min(columns, ordered.length);
+  const sum = (lengths: ReadonlyArray<number>) => lengths.reduce((total, one) => total + one, 0);
   return {
-    width: used * cell + Math.max(0, used - 1) * BOARD_TIDY_GAP,
-    height:
-      heights.reduce((sum, rowHeight) => sum + rowHeight, 0) +
-      Math.max(0, heights.length - 1) * BOARD_TIDY_GAP,
+    width: sum(widths) + Math.max(0, widths.length - 1) * BOARD_TIDY_GAP,
+    height: sum(heights) + Math.max(0, heights.length - 1) * BOARD_TIDY_GAP,
     at: (origin: { readonly x: number; readonly y: number }) =>
       ordered.map(({ ref }, index) => {
         const row = Math.floor(index / columns);
         return {
           ref,
-          x: Math.round(origin.x + (index % columns) * (cell + BOARD_TIDY_GAP)),
-          y: Math.round(
-            origin.y +
-              heights.slice(0, row).reduce((sum, rowHeight) => sum + rowHeight, 0) +
-              row * BOARD_TIDY_GAP,
+          x: Math.round(
+            origin.x + sum(widths.slice(0, index % columns)) + (index % columns) * BOARD_TIDY_GAP,
           ),
+          y: Math.round(origin.y + sum(heights.slice(0, row)) + row * BOARD_TIDY_GAP),
         };
       }),
   };

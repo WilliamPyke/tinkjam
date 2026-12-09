@@ -20,6 +20,7 @@ import {
   roomBoardNoteRef,
   type GuestId,
   type RoomBoard,
+  type RoomArtifactFrame,
   type RoomBoardAgentAddInput,
   type RoomBoardAgentArrangeInput,
   type RoomBoardAgentArrangeOp,
@@ -150,8 +151,67 @@ const GAP = 24;
 const SECTION_HEADER = 56;
 const MAX_ROWS = 40;
 
+/**
+ * One screen of the board, in board pixels: what a 1440×900 laptop shows at 100% zoom under the
+ * browser's bars (about 790), the board's header (56) and its toolbar (60). One part of a project
+ * fits in it and grows to the right; a new part starts below.
+ */
+export const ROOM_BOARD_SCREEN_HEIGHT = 680;
+
+/**
+ * An artifact card's size for what its page is laid out for. The page shows 1:1 at the card's
+ * width less its two 1px borders: a phone's 390, a desktop page's 1024 beside a scrollbar, or a
+ * tablet's 768 for one that adapts. Never taller than a screen.
+ */
+export const ROOM_ARTIFACT_FRAME_SIZES: Readonly<Record<RoomArtifactFrame, RoomBoardSize>> = {
+  mobile: { w: 392, h: ROOM_BOARD_SCREEN_HEIGHT },
+  web: { w: 1_056, h: ROOM_BOARD_SCREEN_HEIGHT },
+  adaptive: { w: 800, h: 600 },
+};
+
+/** What a page says it is laid out for: a viewport of a fixed width, when it names one. */
+export function roomArtifactFrameOf(page: string): RoomArtifactFrame {
+  const viewport = /<meta\b[^>]*\bname\s*=\s*["']?viewport\b[^>]*>/i.exec(page)?.[0] ?? "";
+  const width = Number(/\bwidth\s*=\s*(\d+)/i.exec(viewport)?.[1] ?? Number.NaN);
+  return width <= 600 ? "mobile" : width >= 1_000 ? "web" : "adaptive";
+}
+
 const overlaps = (a: Rect, b: Rect) =>
   a.x < b.x + b.w + GAP && b.x < a.x + a.w + GAP && a.y < b.y + b.h + GAP && b.y < a.y + a.h + GAP;
+const intersects = (a: Rect, b: Rect) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const within = (inner: Rect, outer: Rect) =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.w <= outer.x + outer.w &&
+  inner.y + inner.h <= outer.y + outer.h;
+
+/** The fewest columns from `from` that keep a grid within one screen tall, else one row. */
+function screenColumns(from: number, count: number, heightOf: (columns: number) => number) {
+  let columns = Math.max(1, Math.min(from, count));
+  while (columns < count && heightOf(columns) > ROOM_BOARD_SCREEN_HEIGHT) columns++;
+  return columns;
+}
+
+/** The first place rightwards from `origin` where a card of `size` keeps a gap from all `taken`. */
+function spotRightOf(
+  size: RoomBoardSize,
+  origin: { readonly x: number; readonly y: number },
+  taken: ReadonlyArray<Rect>,
+): Rect | undefined {
+  const y = Math.round(origin.y);
+  let x = Math.round(origin.x);
+  // Each step clears at least one card, so it ends after as many steps as there are.
+  for (let step = 0; step <= taken.length; step++) {
+    const spot: Rect = { x, y, ...size };
+    const blocking = taken.filter((rect) => overlaps(spot, rect));
+    if (blocking.length === 0) {
+      return spot.x + spot.w > ROOM_BOARD_MAX_COORDINATE ? undefined : spot;
+    }
+    x = Math.round(Math.max(...blocking.map((rect) => rect.x + rect.w)) + GAP);
+  }
+  return undefined;
+}
 
 const noteRect = (note: RoomBoardNote): Rect => ({
   x: note.x,
@@ -168,8 +228,11 @@ const roomCardRect = (board: RoomBoard): Rect => ({
   ...roomThreadCardSize(board),
 });
 
-/** Everything a new card must not cover: cards, people's cards, and sections unless `inside`. */
-function obstacles(target: RoomBoardAgentTarget, withSections: boolean): Array<Rect> {
+/** Everything a card must not cover: people's cards, and the cards on the board `among` keeps. */
+function obstacles(
+  target: RoomBoardAgentTarget,
+  among: (note: RoomBoardNote) => boolean = () => true,
+): Array<Rect> {
   const board = target.board;
   const people = Object.entries(board.positions).flatMap(([cardId, at]) =>
     cardId === ROOM_BOARD_THREAD_CARD
@@ -179,32 +242,12 @@ function obstacles(target: RoomBoardAgentTarget, withSections: boolean): Array<R
   return [
     ...(target.hasRoomCard ? [roomCardRect(board)] : []),
     ...people,
-    ...board.notes
-      .filter((note) => isCard(note) && (withSections || note.section !== true))
-      .map(noteRect),
+    ...board.notes.filter((note) => isCard(note) && among(note)).map(noteRect),
   ];
 }
 
-/** The first free place in a grid from `origin`, row by row, stepping a card of `step` at a time. */
-function freeSpot(
-  size: RoomBoardSize,
-  origin: { readonly x: number; readonly y: number },
-  columns: number,
-  taken: ReadonlyArray<Rect>,
-  step: RoomBoardSize = size,
-): Rect | undefined {
-  for (let row = 0; row < MAX_ROWS; row++) {
-    for (let column = 0; column < columns; column++) {
-      const spot = {
-        x: Math.round(origin.x + column * (step.w + GAP)),
-        y: Math.round(origin.y + row * (step.h + GAP)),
-        ...size,
-      };
-      if (!taken.some((rect) => overlaps(spot, rect))) return spot;
-    }
-  }
-  return undefined;
-}
+const notSection = (note: RoomBoardNote) => note.section !== true;
+const NONE: ReadonlySet<string> = new Set();
 
 /** The box this agent runs in, as the board draws it. */
 const boxRect = (target: RoomBoardAgentTarget): Rect => {
@@ -258,18 +301,46 @@ const idOfRef = (ref: string) =>
 const cleanText = (text: string) =>
   sanitizeLinkedPrompt(text).text.trim().slice(0, ROOM_BOARD_NOTE_MAX_LENGTH);
 
-/** A free place for a new card next to the agent's box. */
+/** A free place for a new card right of the agent's box, in line with its top. */
 const spotNearBox = (target: RoomBoardAgentTarget, size: RoomBoardSize) => {
   const box = boxRect(target);
-  return freeSpot(size, { x: box.x + box.w + GAP * 2, y: box.y }, 4, obstacles(target, true));
+  return spotRightOf(size, { x: box.x + box.w + GAP * 2, y: box.y }, obstacles(target));
 };
+
+/**
+ * Where a new section goes: beside the agent's box while the board has none, else a new screen
+ * row under everything on the board, in line with the sections above.
+ */
+function spotForSection(target: RoomBoardAgentTarget, size: RoomBoardSize) {
+  const sections = sectionsOf(target.board);
+  if (sections.length === 0) return spotNearBox(target, size);
+  const taken = obstacles(target);
+  const bottom = Math.max(...taken.map((rect) => rect.y + rect.h));
+  return spotRightOf(
+    size,
+    { x: Math.min(...sections.map((section) => section.x)), y: bottom + GAP * 2 },
+    taken,
+  );
+}
 
 const GROUP_COLUMNS = 4;
 
+/** A group's grid: four across, more while it is taller than a screen, each card its own size. */
+function groupGrid(sizes: ReadonlyArray<RoomBoardSize>) {
+  const items = sizes.map((size, index) => ({
+    ref: String(index),
+    rect: { x: 0, y: 0, width: size.w, height: size.h },
+  }));
+  return boardGrid(
+    items,
+    screenColumns(GROUP_COLUMNS, items.length, (columns) => boardGrid(items, columns).height),
+  );
+}
+
 /**
- * Free places for a call's cards as one tidy grid: next to the tasks already on the board that sit
- * in no section when it adds tasks, else next to the agent's box. Undefined when no room is left
- * for the whole grid there.
+ * Free places for a call's cards as one tidy grid, never taller than a screen: next to the tasks
+ * already on the board that sit in no section when it adds tasks, else next to the agent's box,
+ * right of whatever is there. Undefined when no room is left for the whole grid.
  */
 function spotsForGroup(
   target: RoomBoardAgentTarget,
@@ -277,16 +348,7 @@ function spotsForGroup(
   nearTasks: boolean,
 ): ReadonlyArray<Rect> | undefined {
   if (sizes.length === 0) return [];
-  const cell = {
-    w: Math.max(...sizes.map((size) => size.w)),
-    h: Math.max(...sizes.map((size) => size.h)),
-  };
-  const columns = Math.min(GROUP_COLUMNS, sizes.length);
-  const rows = Math.ceil(sizes.length / columns);
-  const block = {
-    w: columns * cell.w + (columns - 1) * GAP,
-    h: rows * cell.h + (rows - 1) * GAP,
-  };
+  const grid = groupGrid(sizes);
   const tasks = nearTasks
     ? target.board.notes.filter(
         (note) =>
@@ -301,11 +363,12 @@ function spotsForGroup(
           x: Math.min(...tasks.map((note) => note.x)),
           y: Math.min(...tasks.map((note) => note.y)),
         };
-  const at = freeSpot(block, origin, GROUP_COLUMNS * 2, obstacles(target, true), cell);
+  const at = spotRightOf({ w: grid.width, h: grid.height }, origin, obstacles(target));
   if (at === undefined) return undefined;
+  const places = grid.at(at);
   return sizes.map((size, index) => ({
-    x: at.x + (index % columns) * (cell.w + GAP),
-    y: at.y + Math.floor(index / columns) * (cell.h + GAP),
+    x: places[index]?.x ?? at.x,
+    y: places[index]?.y ?? at.y,
     ...size,
   }));
 }
@@ -360,7 +423,10 @@ function sectionForCards(
       );
 }
 
-/** A free place in a section, which grows to take it when it is full. */
+/**
+ * A free place in a section: inside it, else where it grows wider to the right within a screen's
+ * height, else taller. It never grows over another card.
+ */
 const spotInSection = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
   ops: RoomBoardAgentOps<E, R>,
@@ -370,44 +436,80 @@ const spotInSection = Effect.fnUntraced(function* <E, R>(
   const section = target.board.notes.find((note) => note.id === sectionId);
   if (section === undefined) return Result.fail("This section is no longer on the board.");
   const area = noteRect(section);
-  const columns = Math.max(1, Math.floor((area.w - GAP) / (size.w + GAP)));
-  const spot = freeSpot(
-    size,
-    { x: area.x + GAP, y: area.y + SECTION_HEADER },
-    columns,
-    obstacles(target, false),
+  const taken = obstacles(target, notSection);
+  const step = { w: size.w + GAP, h: size.h + GAP };
+  const across = Math.floor((area.w - GAP) / step.w);
+  const rowsInside = Math.floor((area.h - SECTION_HEADER) / step.h);
+  const rowsInScreen = Math.max(
+    1,
+    rowsInside,
+    Math.floor((ROOM_BOARD_SCREEN_HEIGHT - SECTION_HEADER) / step.h),
   );
-  const bottom = spot === undefined ? Infinity : spot.y + spot.h + GAP - area.y;
-  if (spot === undefined || bottom > ROOM_BOARD_MAX_SECTION_SIZE) {
-    return Result.fail(`Section "${section.text}" is full. Put the rest in a new section.`);
-  }
-  if (bottom > area.h) {
+  const spotAt = (column: number, row: number): Rect => ({
+    x: area.x + GAP + column * step.w,
+    y: area.y + SECTION_HEADER + row * step.h,
+    ...size,
+  });
+  const places = function* () {
+    for (let row = 0; row < rowsInside; row++) {
+      for (let column = 0; column < across; column++) yield spotAt(column, row);
+    }
+    for (let column = across; column < across + MAX_ROWS; column++) {
+      for (let row = 0; row < rowsInScreen; row++) yield spotAt(column, row);
+    }
+    for (let row = Math.max(0, rowsInside); row < MAX_ROWS; row++) {
+      for (let column = 0; column < Math.max(1, across); column++) yield spotAt(column, row);
+    }
+  };
+  for (const spot of places()) {
+    if (taken.some((rect) => overlaps(spot, rect))) continue;
+    const grown = {
+      w: Math.ceil(Math.max(area.w, spot.x + spot.w + GAP - area.x)),
+      h: Math.ceil(Math.max(area.h, spot.y + spot.h + GAP - area.y)),
+    };
+    if (grown.w === area.w && grown.h === area.h) return Result.succeed(spot);
+    if (
+      grown.w > ROOM_BOARD_MAX_SECTION_SIZE ||
+      grown.h > ROOM_BOARD_MAX_SECTION_SIZE ||
+      growthCovers(target, section, { x: area.x, y: area.y, ...grown }, NONE)
+    ) {
+      continue;
+    }
     const refused = yield* ops.apply({
       type: "note.put",
       noteId: section.id,
       text: section.text,
       x: section.x,
       y: section.y,
-      size: { w: area.w, h: Math.ceil(bottom) },
+      size: grown,
     });
-    if (refused !== undefined) return Result.fail(refused);
+    return refused === undefined ? Result.succeed(spot) : Result.fail(refused);
   }
-  return Result.succeed(spot);
+  return Result.fail(`Section "${section.text}" is full. Put the rest in a new section.`);
 });
 
-/** The section a name gives, made next to the agent's box when no section has it. */
+/**
+ * The section a name gives, made where a new section goes when no section has it: big enough for
+ * cards of `holding` as a group, or as a new section is.
+ */
 const sectionFor = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
   ops: RoomBoardAgentOps<E, R>,
   name: string,
   made: Array<{ readonly id: string; readonly title: string }>,
+  holding: ReadonlyArray<RoomBoardSize> = [],
 ) {
   const found = findSection(target.board, name);
   if (found !== undefined) return Result.succeed(found.id);
   const title = cleanText(name);
   if (title === "") return Result.fail("A section needs a title.");
-  const spot = spotNearBox(target, ROOM_BOARD_SECTION_SIZE);
-  if (spot === undefined) return Result.fail("There is no free space near this thread's box.");
+  const grid = holding.length === 0 ? undefined : groupGrid(holding);
+  const size = {
+    w: Math.max(ROOM_BOARD_SECTION_SIZE.w, (grid?.width ?? 0) + GAP * 2),
+    h: Math.max(ROOM_BOARD_SECTION_SIZE.h, SECTION_HEADER + (grid?.height ?? 0) + GAP),
+  };
+  const spot = spotForSection(target, size);
+  if (spot === undefined) return Result.fail("There is no free space for a new section.");
   const id = yield* ops.uuid;
   const refused = yield* ops.apply({
     type: "note.put",
@@ -416,6 +518,7 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
     x: spot.x,
     y: spot.y,
     section: true,
+    ...(sameSize(size, ROOM_BOARD_SECTION_SIZE) ? {} : { size }),
   });
   if (refused !== undefined) return Result.fail(refused);
   made.push({ id, title });
@@ -667,6 +770,53 @@ const rewriteArtifact = Effect.fnUntraced(function* <E, R>(
 });
 
 /**
+ * Sizes an artifact's card for what its page is laid out for, where it is when that covers no
+ * other card, else the first free place to its right.
+ */
+const reframe = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  id: string,
+  frame: RoomArtifactFrame,
+) {
+  const note = target.board.notes.find((candidate) => candidate.id === id);
+  if (note?.kind !== "artifact" || boardSlideBody(target.board, note) !== undefined) {
+    return "Only an artifact that is no slide has a frame.";
+  }
+  const size = ROOM_ARTIFACT_FRAME_SIZES[frame];
+  if (sameSize(roomBoardNoteSize(note), size)) return undefined;
+  const home = sectionOf(target.board, note);
+  const spot = spotRightOf(
+    size,
+    note,
+    obstacles(target, (other) => other.id !== note.id && other.id !== home?.id),
+  );
+  if (spot === undefined) return "There is no free space for this card at that size.";
+  return yield* ops.apply({
+    type: "note.put",
+    noteId: note.id,
+    text: note.text,
+    x: spot.x,
+    y: spot.y,
+    size,
+  });
+});
+
+/** The size an add gives a card: an artifact's by its page's frame, else a task's or a note's. */
+const addedSize = (card: RoomBoardAgentAddInput["cards"][number]): RoomBoardSize =>
+  card.page !== undefined
+    ? ROOM_ARTIFACT_FRAME_SIZES[card.frame ?? roomArtifactFrameOf(card.page)]
+    : roomBoardNoteSize(
+        card.task === true ||
+          card.status !== undefined ||
+          card.priority !== undefined ||
+          card.due !== undefined ||
+          card.assignee !== undefined
+          ? { kind: "task" }
+          : {},
+      );
+
+/**
  * Adds cards as one group next to the agent's box or the board's tasks, or in a section it names,
  * which is made when missing. Assigning a task only names who it is for: it starts nothing.
  */
@@ -679,7 +829,9 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
   const refused: Array<{ readonly card: string; readonly reason: string }> = [];
   const made: Array<{ readonly id: string; readonly title: string }> = [];
   const found =
-    input.section === undefined ? undefined : yield* sectionFor(target, ops, input.section, made);
+    input.section === undefined
+      ? undefined
+      : yield* sectionFor(target, ops, input.section, made, input.cards.map(addedSize));
   const section =
     found === undefined || Result.isFailure(found) ? found : sectionForCards(target, found.success);
   if (section !== undefined && Result.isFailure(section)) {
@@ -712,9 +864,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       refused.push({ card: text, reason: "A card with a page is an artifact, not a task." });
       return [];
     }
-    const size = roomBoardNoteSize(
-      page !== undefined ? { kind: "artifact" } : task ? { kind: "task" } : {},
-    );
+    const size = addedSize(card);
     return [{ card, text, task, size, assignee: assignee?.success, page: page?.success }];
   });
   // The cards go next to the box, or the tasks there, when they have no section.
@@ -754,6 +904,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
               text,
               ...at,
               kind: "artifact",
+              size,
               artifact: { body: page, turnId: "check", updatedAt: "" },
             },
           ],
@@ -762,8 +913,14 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       );
       const no = Result.isFailure(fits)
         ? fits.failure
-        : ((yield* ops.apply({ type: "note.put", noteId: id, text, ...at, kind: "artifact" })) ??
-          (yield* ops.apply({ type: "artifact.write", noteId: id, body: page })));
+        : ((yield* ops.apply({
+            type: "note.put",
+            noteId: id,
+            text,
+            ...at,
+            kind: "artifact",
+            size,
+          })) ?? (yield* ops.apply({ type: "artifact.write", noteId: id, body: page })));
       if (no === undefined) done.push(id);
       else refused.push({ card: text, reason: no });
       continue;
@@ -878,7 +1035,9 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       }
       let at = { x: note.x, y: note.y };
       if (change.section !== undefined) {
-        const section = yield* sectionFor(target, ops, change.section, made);
+        const section = yield* sectionFor(target, ops, change.section, made, [
+          roomBoardNoteSize(note),
+        ]);
         if (Result.isFailure(section)) {
           refuse(section.failure);
           continue;
@@ -923,6 +1082,13 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
           continue;
         }
         yield* ops.apply({ type: "edge.remove", edgeId: edge.id });
+      }
+    }
+    if (change.frame !== undefined) {
+      const no = yield* reframe(target, ops, change.id, change.frame);
+      if (no !== undefined) {
+        refuse(no);
+        continue;
       }
     }
     if (change.lineTo !== undefined) {
@@ -1084,6 +1250,52 @@ function arrangeRefusal(
   return undefined;
 }
 
+const cardName = (note: RoomBoardNote) =>
+  note.text.trim() === ""
+    ? note.slide === true
+      ? "a slide"
+      : "a card"
+    : `"${note.text.trim().slice(0, 60)}"`;
+
+/**
+ * Why these places would put a card on another it was not on before, which no arrange op does. A
+ * card may sit wholly inside a section, but a section may not grow over a card that stays put.
+ */
+function coverRefusal(
+  target: RoomBoardAgentTarget,
+  placements: ReadonlyMap<string, Placement>,
+): string | undefined {
+  const cards = target.board.notes.filter(isCard);
+  const after = (note: RoomBoardNote): Rect => {
+    const at = placements.get(note.id);
+    return at === undefined
+      ? noteRect(note)
+      : { x: at.x, y: at.y, ...(at.size ?? roomBoardNoteSize(note)) };
+  };
+  const fixed = obstacles(target, () => false);
+  const refusal = (note: RoomBoardNote, other: string) =>
+    `That would put ${cardName(note)} on ${other}. Pick a free place: \`place\` puts a card beside another.`;
+  for (const note of cards) {
+    if (!placements.has(note.id)) continue;
+    const from = noteRect(note);
+    const to = after(note);
+    if (fixed.some((rect) => intersects(to, rect) && !intersects(from, rect))) {
+      return refusal(note, "a person's card");
+    }
+    for (const other of cards) {
+      if (other.id === note.id || intersects(from, noteRect(other))) continue;
+      const there = after(other);
+      if (!intersects(to, there)) continue;
+      if (other.section === true && note.section !== true && within(to, there)) continue;
+      if (note.section === true && other.section !== true && placements.has(other.id)) {
+        if (within(there, to)) continue;
+      }
+      return refusal(note, cardName(other));
+    }
+  }
+  return undefined;
+}
+
 const sizeWithin = (note: RoomBoardNote, size: RoomBoardSize): RoomBoardSize => {
   const max = note.section === true ? ROOM_BOARD_MAX_SECTION_SIZE : ROOM_BOARD_MAX_CARD_SIZE;
   const side = (length: number) =>
@@ -1147,11 +1359,28 @@ const layoutPlan = Effect.fnUntraced(function* <E, R>(
   const first = notes[0];
   if (first === undefined) return Result.fail("Name the cards to lay out.");
   const items = notes.map(layoutItem);
-  const columnsOf = (fit: number) =>
-    op.as === "row" ? items.length : op.as === "column" ? 1 : (op.columns ?? fit);
+  const columnsOf = (fit: number, chrome: number) =>
+    op.as === "row"
+      ? items.length
+      : op.as === "column"
+        ? 1
+        : (op.columns ??
+          screenColumns(fit, items.length, (columns) => chrome + boardGrid(items, columns).height));
   if (op.in === undefined) {
-    const grid = boardGrid(items, columnsOf(Math.ceil(Math.sqrt(items.length))));
-    return Result.succeed(placeAll(board, grid.at({ x: first.x, y: first.y })));
+    const grid = boardGrid(items, columnsOf(Math.ceil(Math.sqrt(items.length)), 0));
+    // From the first card, right past whatever else is there; inside the section it sits in.
+    const moving = new Set([
+      ...op.cards,
+      ...notes.flatMap((note) => roomSectionCards(board, note).map((card) => card.id)),
+    ]);
+    const home = sectionOf(board, first);
+    const at = spotRightOf(
+      { w: grid.width, h: grid.height },
+      first,
+      obstacles(target, (note) => !moving.has(note.id) && note.id !== home?.id),
+    );
+    if (at === undefined) return Result.fail("There is no free space for this layout.");
+    return Result.succeed(placeAll(board, grid.at(at)));
   }
   if (
     notes.some((note) => note.section === true || note.kind === "thread" || note.kind === "comment")
@@ -1177,7 +1406,7 @@ const layoutPlan = Effect.fnUntraced(function* <E, R>(
       h: Math.ceil(Math.max(area.h, top + shape.height + BOARD_SECTION_PADDING)),
     };
   };
-  const wanted = columnsOf(boardSectionColumns(items, area.w));
+  const wanted = columnsOf(boardSectionColumns(items, area.w), top + BOARD_SECTION_PADDING);
   const columns =
     found === undefined
       ? Result.succeed(wanted)
@@ -1201,14 +1430,8 @@ const layoutPlan = Effect.fnUntraced(function* <E, R>(
     const title = cleanText(op.in);
     const held = notes.map((note) => othersCard(target, note)).find((why) => why !== undefined);
     if (title === "" || held !== undefined) return Result.fail(held ?? "A section needs a title.");
-    const box = boxRect(target);
-    const spot = freeSpot(
-      size,
-      { x: box.x + box.w + GAP * 2, y: box.y },
-      4,
-      obstacles(target, true),
-    );
-    if (spot === undefined) return Result.fail("There is no free space near this thread's box.");
+    const spot = spotForSection(target, size);
+    if (spot === undefined) return Result.fail("There is no free space for a new section.");
     const id = yield* ops.uuid;
     const refused = yield* ops.apply({
       type: "note.put",
@@ -1235,9 +1458,6 @@ const layoutPlan = Effect.fnUntraced(function* <E, R>(
   return Result.succeed(placements);
 });
 
-const intersects = (a: Rect, b: Rect) =>
-  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
 /** Whether a section at `to` would cover a card it does not cover now, other than those in `keep`. */
 function growthCovers(
   target: RoomBoardAgentTarget,
@@ -1245,14 +1465,10 @@ function growthCovers(
   to: Rect,
   keep: ReadonlySet<string>,
 ): boolean {
-  const board = target.board;
   const from = noteRect(section);
-  return [
-    ...obstacles({ ...target, board: { ...board, notes: [] } }, true),
-    ...board.notes
-      .filter((note) => isCard(note) && note.id !== section.id && !keep.has(note.id))
-      .map(noteRect),
-  ].some((rect) => intersects(to, rect) && !intersects(from, rect));
+  return obstacles(target, (note) => note.id !== section.id && !keep.has(note.id)).some(
+    (rect) => intersects(to, rect) && !intersects(from, rect),
+  );
 }
 
 const TOO_BIG_FOR_SECTION =
@@ -1311,19 +1527,18 @@ function placePlan(
   const carried = new Set(
     note.section === true ? roomSectionCards(board, note).map((inside) => inside.id) : [],
   );
-  // A card may sit on a section; a section may not sit on anything it does not carry.
-  const taken = [
-    ...obstacles({ ...target, board: { ...board, notes: [] } }, true),
-    ...board.notes
-      .filter(
-        (other) =>
-          isCard(other) &&
-          other.id !== note.id &&
-          !carried.has(other.id) &&
-          (other.section !== true || note.section === true),
-      )
-      .map(noteRect),
-  ];
+  // A card may sit wholly inside a section; a section may not sit on anything it does not carry.
+  const taken = obstacles(
+    target,
+    (other) =>
+      other.id !== note.id &&
+      !carried.has(other.id) &&
+      (other.section !== true || note.section === true),
+  );
+  const sections =
+    note.section === true
+      ? []
+      : board.notes.filter((other) => other.section === true && other.id !== note.id).map(noteRect);
   let spot: Rect = {
     x: Math.round(
       op.side === "right" ? of.x + of.w + GAP : op.side === "left" ? of.x - GAP - size.w : of.x,
@@ -1334,7 +1549,10 @@ function placePlan(
     ...size,
   };
   for (let nudge = 0; nudge <= PLACE_NUDGES; nudge++) {
-    const blocking = taken.filter((rect) => overlaps(spot, rect));
+    const blocking = [
+      ...taken.filter((rect) => overlaps(spot, rect)),
+      ...sections.filter((rect) => overlaps(spot, rect) && !within(spot, rect)),
+    ];
     if (blocking.length === 0) {
       const placements = new Map<string, Placement>([[note.id, { x: spot.x, y: spot.y }]]);
       if (note.section === true) carry(board, note, spot, placements);
@@ -1415,7 +1633,12 @@ function sectionPlan(
     target,
     section,
     keep,
-    boardSectionColumns(ordered, area.w),
+    screenColumns(
+      boardSectionColumns(ordered, area.w),
+      ordered.length,
+      (columns) =>
+        boardGrid(ordered, columns).height + BOARD_SECTION_PADDING * 2 + BOARD_SECTION_TITLE_HEIGHT,
+    ),
     ordered.length,
     true,
     sizeOf,
@@ -1540,7 +1763,8 @@ export const roomBoardAgentArrange = Effect.fnUntraced(function* <E, R>(
         (at.size === undefined || sameSize(at.size, note.size));
       return note === undefined || same ? [] : [{ note, at }];
     });
-    const reason = arrangeRefusal(target, new Map(changes.map(({ note, at }) => [note.id, at])));
+    const placed = new Map(changes.map(({ note, at }) => [note.id, at]));
+    const reason = arrangeRefusal(target, placed) ?? coverRefusal(target, placed);
     if (reason !== undefined) {
       refuse(reason);
       continue;
@@ -1580,6 +1804,35 @@ export const roomBoardAgentArrange = Effect.fnUntraced(function* <E, R>(
     refused,
   };
   return result;
+});
+
+/**
+ * Makes room for one more slide right of a deck's last, when the deck is one row: an agent's deck
+ * reads left to right, so its section grows right over no other card rather than wrapping down.
+ * A deck that cannot widen wraps as one a person adds to does.
+ */
+const widenDeck = Effect.fnUntraced(function* <E, R>(
+  target: RoomBoardAgentTarget,
+  ops: RoomBoardAgentOps<E, R>,
+  deck: BoardDeck,
+) {
+  const last = deck.slides.at(-1);
+  const section = target.board.notes.find((note) => note.id === deck.sectionId);
+  if (last === undefined || section === undefined) return;
+  if (deck.slides.some((slide) => slide.y !== last.y)) return;
+  const area = noteRect(section);
+  const size = roomBoardNoteSize(last);
+  const w = Math.ceil(last.x + (size.w + GAP) * 2 - GAP + BOARD_SECTION_PADDING - area.x);
+  if (w <= area.w || w > ROOM_BOARD_MAX_SECTION_SIZE || last.y + size.h > area.y + area.h) return;
+  if (growthCovers(target, section, { ...area, w }, NONE)) return;
+  yield* ops.apply({
+    type: "note.put",
+    noteId: section.id,
+    text: section.text,
+    x: section.x,
+    y: section.y,
+    size: { w, h: area.h },
+  });
 });
 
 /** A slide's version as a read gives it and a rewrite passes back: its restores, and its page. */
@@ -1783,7 +2036,8 @@ export const roomBoardAgentSlides = Effect.fnUntraced(function* <E, R>(
     const anchor = first
       ? ids[0]
       : (slide.after ?? (previous !== undefined && ids.includes(previous) ? previous : ids.at(-1)));
-    const spot = boardDeckSpot(board, deck, anchor ?? "");
+    yield* widenDeck(target, ops, deck);
+    const spot = boardDeckSpot(target.board, deckNow() ?? deck, anchor ?? "");
     const id = yield* ops.uuid;
     const body = roomSlideFurnished(checked.body, bodiesOf(deck));
     const card: RoomBoardNote = {
@@ -1809,6 +2063,14 @@ export const roomBoardAgentSlides = Effect.fnUntraced(function* <E, R>(
     const grow = spot.grow;
     const section =
       grow === undefined ? undefined : board.notes.find((note) => note.id === grow.sectionId);
+    if (
+      grow !== undefined &&
+      section !== undefined &&
+      growthCovers(target, section, { x: section.x, y: section.y, ...grow.size }, NONE)
+    ) {
+      refuse(label, growsOverCards(section));
+      continue;
+    }
     const no =
       (grow === undefined || section === undefined
         ? undefined
