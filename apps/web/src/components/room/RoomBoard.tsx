@@ -9094,7 +9094,7 @@ export function RoomBoard({
               setAgentsOpen((shown) => !shown);
               return;
             }
-            // Typing on a note selected alone types into it, as a click on it would.
+            // Enter on a note selected alone starts writing in it; letters stay the board's tools.
             const only = selected.size === 1 ? [...selected][0] : undefined;
             if (
               only !== undefined &&

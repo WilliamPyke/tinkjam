@@ -4763,8 +4763,11 @@ describe("boardMenuEntries", () => {
 describe("boardKeyEditsNote", () => {
   const plain = { ctrlKey: false, metaKey: false, altKey: false };
   it.each([
-    { key: "a", modifiers: plain, edits: true },
     { key: "Enter", modifiers: plain, edits: true },
+    { key: "a", modifiers: plain, edits: false },
+    { key: "l", modifiers: plain, edits: false },
+    { key: "N", modifiers: { ...plain, shiftKey: true }, edits: false },
+    { key: "Enter", modifiers: { ...plain, shiftKey: true }, edits: false },
     {
       key: "!",
       modifiers: { ...plain, shiftKey: true, code: "Digit1" },
