@@ -196,10 +196,13 @@ export function PresentPollsHost({
   polls,
   onPoll,
   className,
+  docked = false,
 }: {
   readonly polls: ReadonlyArray<{ readonly poll: SlidePoll; readonly state: RoomPoll }>;
   readonly onPoll: (state: RoomPoll, change: { shown?: boolean; closed?: boolean }) => void;
   readonly className?: string;
+  /** A section of the panel docked beside the slide, which draws the card. */
+  readonly docked?: boolean;
 }) {
   if (polls.length === 0) return null;
   return (
@@ -208,7 +211,10 @@ export function PresentPollsHost({
         <section
           key={poll.id}
           aria-label={`Poll: ${poll.question || "Poll"}`}
-          className="flex flex-col gap-2 rounded-xl bg-present-ground p-4 text-present-ink ring-1 ring-present-ring-strong"
+          className={cn(
+            "flex flex-col gap-2 p-4 text-present-ink",
+            !docked && "rounded-xl bg-present-ground ring-1 ring-present-ring-strong",
+          )}
         >
           <header className="mb-1 flex items-center gap-2">
             <h2 className="min-w-0 flex-1 truncate text-sm font-medium">

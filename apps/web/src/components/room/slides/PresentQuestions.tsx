@@ -84,9 +84,12 @@ export function PresentQuestionsHost({
   nameOf,
   onModerate,
   onClose,
+  docked = false,
 }: {
   readonly questions: ReadonlyArray<RoomQuestion>;
   readonly onScreen: string | null;
+  /** A section of the panel docked beside the slide, which draws the card. */
+  readonly docked?: boolean;
   readonly nameOf: (question: RoomQuestion) => string;
   readonly onModerate: (questionId: string, action: "answer" | "dismiss" | "show" | "hide") => void;
   readonly onClose?: () => void;
@@ -94,7 +97,10 @@ export function PresentQuestionsHost({
   return (
     <section
       aria-label="Questions"
-      className="flex min-h-0 flex-col gap-2 rounded-xl bg-present-ground p-3 text-present-ink ring-1 ring-present-ring-strong"
+      className={cn(
+        "flex min-h-0 flex-col gap-2 text-present-ink",
+        docked ? "p-4" : "rounded-xl bg-present-ground p-3 ring-1 ring-present-ring-strong",
+      )}
       data-present-questions-host
     >
       <header className="flex items-center gap-2">

@@ -371,7 +371,7 @@ export function SlidePresent({
         onScreen={onScreen?.id ?? null}
         nameOf={asker}
         onModerate={(questionId, action) => live.moderate?.(questionId, action)}
-        {...(view === "audience" ? { onClose: () => setQuestionsOpen(false) } : {})}
+        {...(view === "audience" ? { onClose: () => setQuestionsOpen(false), docked: true } : {})}
       />
     );
   const questionBanner = (
@@ -381,6 +381,7 @@ export function SlidePresent({
     live === undefined || mode !== "presenting" || pollsHere.length === 0 ? null : (
       <PresentPollsHost
         polls={pollsHere}
+        docked={view === "audience"}
         onPoll={(state, change) =>
           void live.poll?.({
             slideId: state.slideId,
@@ -822,12 +823,8 @@ export function SlidePresent({
   } | null => {
     if (liveNotice !== null) return { text: liveNotice, fades: false };
     if (live === undefined) return null;
-    if (mode === "presenting" && claimed && show !== null) {
-      return {
-        text: show.followers === 0 ? "No one following yet" : `${show.followers} following`,
-        fades: true,
-      };
-    }
+    // Presenting is said by the header, with how many follow.
+    if (mode === "presenting" && claimed && show !== null) return null;
     if (endedAway && show === null) {
       return {
         text: "The presentation ended while your connection was down. Its votes, questions and drawings are gone.",
@@ -902,6 +899,8 @@ export function SlidePresent({
   const elapsed = timer.banked + (timer.since === null ? 0 : now.getTime() - timer.since);
   const label = place === null ? "No slides" : `Slide ${place.number} of ${place.total}`;
   const audienceOpen = audience !== null && !audience.closed;
+  const docked =
+    view === "audience" && (pollHost !== null || (questionsOpen && questionsHost !== null));
   const mainPrimary = view === "audience" || !audienceOpen;
   const tools = (
     <>
@@ -1100,10 +1099,18 @@ export function SlidePresent({
               onFrameKey={(key) => framed({ type: "key", key }, document)}
             />
           ) : (
-            <PresentFollowerLayout
-              stage={stage(mainPrimary, () => document, still, true)}
-              dock={followerDock}
-            />
+            // The docked panel keeps its own column, so it never covers the slide.
+            <div
+              className={cn(
+                "absolute inset-0",
+                docked && "right-[calc(min(22rem,100vw-2rem)+2rem)]",
+              )}
+            >
+              <PresentFollowerLayout
+                stage={stage(mainPrimary, () => document, still, true)}
+                dock={followerDock}
+              />
+            </div>
           )}
           {view === "audience" && at !== null ? (
             <div
@@ -1182,6 +1189,36 @@ export function SlidePresent({
               Go to slide {typed}
             </p>
           ) : null}
+          {view === "audience" &&
+          live !== undefined &&
+          mode === "presenting" &&
+          claimed &&
+          show !== null &&
+          liveNotice === null ? (
+            <header
+              className={cn(
+                "pointer-events-none absolute top-4 left-4 z-20 flex h-8 items-center gap-3 transition-opacity duration-200",
+                docked ? "right-[calc(min(22rem,100vw-2rem)+2rem)]" : "right-4",
+                still ? "opacity-0" : "opacity-100",
+              )}
+              data-slide-present-header
+            >
+              {/* Raised, as the header lies over the slide where the window is narrower than it. */}
+              <div className="flex h-8 min-w-0 items-center gap-3 rounded-lg bg-present-raised px-3 ring-1 ring-present-ring-strong">
+                <h2 className="min-w-0 truncate text-sm font-medium text-present-ink">{title}</h2>
+                <span className="shrink-0 font-mono text-2xs text-present-ink-3">
+                  You are presenting
+                </span>
+              </div>
+              <span
+                role="status"
+                className="ms-auto flex h-7 shrink-0 items-center rounded-full bg-present-raised px-3 font-mono text-2xs text-present-ink-2 ring-1 ring-present-ring-strong"
+                data-slide-present-live
+              >
+                {show.followers === 0 ? "No one following yet" : `${show.followers} following`}
+              </span>
+            </header>
+          ) : null}
           {livePill === null ? null : (
             <div
               className={cn(
@@ -1218,12 +1255,15 @@ export function SlidePresent({
             </div>
           )}
           {live === undefined ? null : <PresentReactions reaction={live.reaction} />}
-          {view === "audience" &&
-          (pollHost !== null || (questionsOpen && questionsHost !== null)) ? (
-            <div className="absolute top-16 right-4 bottom-24 z-20 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto">
+          {docked ? (
+            <aside
+              aria-label="Poll and questions"
+              className="absolute top-4 right-4 bottom-24 z-20 flex w-[min(22rem,calc(100vw-2rem))] flex-col divide-y divide-present-ring overflow-y-auto rounded-xl bg-present-ground ring-1 ring-present-ring-strong"
+              data-present-dock
+            >
               {pollHost}
               {questionsOpen ? questionsHost : null}
-            </div>
+            </aside>
           ) : null}
           {overview ? (
             <SlideOverview
