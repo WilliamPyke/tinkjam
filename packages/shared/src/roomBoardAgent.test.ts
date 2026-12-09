@@ -2210,6 +2210,21 @@ describe("an agent laying out the board a screen tall, left to right", () => {
       const [pages] = site.sections ?? [];
       assert(pages !== undefined);
       expect(rectOf(target, site.done[0] ?? "").x).toBe(rectOf(target, pages.id).x + 24);
+      // Made a phone in a section, then a web page: the section grows to keep it inside.
+      const screens = yield* roomBoardAgentAdd(target, ops, {
+        cards: [{ text: "Sign in", page: "<h1>Sign in</h1>", frame: "mobile" }],
+        section: "Screens",
+      });
+      const signIn = screens.done[0] ?? "";
+      const widened = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [{ id: signIn, frame: "web" }],
+      });
+      expect(widened.refused).toEqual([]);
+      const card = rectOf(target, signIn);
+      const around = rectOf(target, screens.sections?.[0]?.id ?? "");
+      expect(card.w).toBe(ROOM_ARTIFACT_FRAME_SIZES.web.w);
+      expect(card.x + card.w).toBeLessThanOrEqual(around.x + around.w);
+      expect(card.y + card.h).toBeLessThanOrEqual(around.y + around.h);
       expect(covering(target.board)).toEqual([]);
     }),
   );
