@@ -198,6 +198,7 @@ import {
   isBoardCopyable,
   isBoardHtmlArtifact,
   boardCentreSpot,
+  boardGroupPlaces,
   boardKeyEditsNote,
   type BoardMenuEntry,
   boardMenuEntries,
@@ -5157,11 +5158,40 @@ export function RoomBoard({
       ? selectedNotes.find((note) => slideBodyOf(note) !== undefined)?.id
       : undefined;
   const groupInSection = () => {
-    const rects = [...selected].flatMap((ref) => {
+    const chosen = selectedItems.flatMap((item) => {
+      const ref = boardEditKey(item.target);
       const element = drawnItem(ref);
-      return element === null ? [] : [drawnRect(element)];
+      return element === null ? [] : [{ ...item, ref, rect: drawnRect(element) }];
     });
-    if (rects.length > 0) addAndType(() => addSection(rects));
+    if (chosen.length === 0) return;
+    const others = [
+      ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
+        "[data-board-item]:not([data-board-pin])",
+      ) ?? []),
+    ].flatMap((element) => {
+      const ref = element.dataset.boardItem ?? "";
+      return selected.has(ref)
+        ? []
+        : [{ ref, rect: drawnRect(element), section: element.hasAttribute("data-board-section") }];
+    });
+    // A section moved would leave what it holds behind, so a selection with one stays put.
+    const places = chosen.some(({ ref }) => isSectionRef(ref))
+      ? []
+      : boardGroupPlaces(chosen, others);
+    addAndType(() => {
+      for (const { ref, x, y } of places) {
+        const item = chosen.find((candidate) => candidate.ref === ref);
+        if (item === undefined) continue;
+        const now = "text" in item.value ? noteNow(item.value) : item.value;
+        send(item.target, settleBoardValue({ ...now, x, y }));
+      }
+      return addSection(
+        chosen.map(({ ref, rect }) => {
+          const moved = places.find((place) => place.ref === ref);
+          return moved === undefined ? rect : { ...rect, x: moved.x, y: moved.y };
+        }),
+      );
+    });
   };
   /** Adds a card of `kind` beside an item, with a line between them in the direction given. */
   const addBeside = (

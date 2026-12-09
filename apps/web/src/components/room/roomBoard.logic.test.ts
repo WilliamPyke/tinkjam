@@ -121,6 +121,7 @@ import {
   boardMenuEntries,
   type BoardMenuRights,
   boardTidy,
+  boardGroupPlaces,
   boardTidySection,
   boardPushedBelow,
   boardRoomBeside,
@@ -3879,6 +3880,31 @@ describe("selecting several cards", () => {
     expect(boardSectionAround([{ x: 0, y: 0, width: 30_000, height: 100 }])?.size.w).toBe(
       ROOM_BOARD_MAX_SECTION_SIZE,
     );
+  });
+
+  it("groups only the cards chosen, tidying them clear of a card between them", () => {
+    const note = (ref: string, x: number) => ({
+      ref,
+      rect: { x, y: 100, width: 192, height: 144 },
+    });
+    const [left, middle, right] = [note("left", 0), note("middle", 216), note("right", 432)];
+    // Side by side, they stay put.
+    expect(boardGroupPlaces([left, middle], [right])).toEqual([]);
+    // Round the outer two, a frame would carry the middle one: they gather clear of it.
+    const places = boardGroupPlaces([left, right], [middle]);
+    expect(places.map(({ ref }) => ref).toSorted()).toEqual(["left", "right"]);
+    const moved = places.map(({ ref, x, y }) => ({ ref, rect: { x, y, width: 192, height: 144 } }));
+    const frame = boardSectionAround(moved.map(({ rect }) => rect));
+    if (frame === null) throw new Error("No frame round the moved cards");
+    const area = { x: frame.x, y: frame.y, width: frame.size.w, height: frame.size.h };
+    expect(boardItemsCentredIn([middle], area, "")).toEqual([]);
+    // A section the cards sit in is not one more card to avoid.
+    const section = {
+      ref: "frame",
+      rect: { x: -100, y: 0, width: 900, height: 400 },
+      section: true,
+    };
+    expect(boardGroupPlaces([left, middle], [section, right])).toEqual([]);
   });
 
   it("duplicates notes, tasks and links as the viewer's own, and nothing else", () => {

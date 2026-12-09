@@ -3971,6 +3971,33 @@ export function boardSectionAround(
   };
 }
 
+/**
+ * Where grouped cards go so the section framed round them holds only them, as a section carries
+ * whatever cards sit in it: where they are when that frame takes in no other card, else tidied
+ * into a grid whose frame is clear of every other card. Empty when they stay put. Sections are not
+ * cards to keep out: one may hold the new one.
+ */
+export function boardGroupPlaces<T extends { readonly ref: string; readonly rect: BoardRect }>(
+  chosen: ReadonlyArray<T>,
+  others: ReadonlyArray<{
+    readonly ref: string;
+    readonly rect: BoardRect;
+    readonly section?: boolean;
+  }>,
+): Array<{ readonly ref: string; readonly x: number; readonly y: number }> {
+  const frame = boardFrameAround(chosen.map(({ rect }) => rect));
+  const cards = others.filter(({ section }) => section !== true);
+  if (frame === null || boardItemsCentredIn(cards, frame, "").length === 0) return [];
+  // Each card grown by the frame's padding and title, so the frame round the grid misses it.
+  const taken = cards.map(({ rect }) => ({
+    x: rect.x - SECTION_PADDING,
+    y: rect.y - SECTION_PADDING,
+    width: rect.width + SECTION_PADDING * 2,
+    height: rect.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT,
+  }));
+  return boardTidy(chosen, taken);
+}
+
 /** How many small steps down-right the copies try before they land on the last one anyway. */
 const DUPLICATE_TRIES = 8;
 
