@@ -2121,14 +2121,17 @@ describe("an agent laying out the board a screen tall, left to right", () => {
   it.effect("fills a section wider to the right before it grows taller", () =>
     Effect.gen(function* () {
       const { target, ops } = agentOn([box]);
-      const result = yield* roomBoardAgentAdd(target, ops, { cards: notes(9), section: "Ideas" });
-      expect(result.refused).toEqual([]);
-      const [made] = result.sections ?? [];
+      const first = yield* roomBoardAgentAdd(target, ops, { cards: notes(4), section: "Ideas" });
+      const [made] = first.sections ?? [];
       assert(made !== undefined);
+      // Made wide enough for its first four in a row, and as tall as a new section.
+      expect(rectOf(target, made.id)).toEqual({ x: 388, y: 600, w: 888, h: 420 });
+      const more = yield* roomBoardAgentAdd(target, ops, { cards: notes(5, 5), section: "Ideas" });
+      expect(more.refused).toEqual([]);
+      // Four fill its second row; the fifth widens it rather than starting a third row.
       const section = rectOf(target, made.id);
-      // Two rows of notes, as a new section holds, and as many columns as they take.
       expect(section).toEqual({ x: 388, y: 600, w: 1_104, h: 420 });
-      const cards = span(target, result.done);
+      const cards = span(target, [...first.done, ...more.done]);
       expect(cards.top + cards.h).toBeLessThanOrEqual(section.y + section.h);
       expect(cards.left + cards.w).toBeLessThanOrEqual(section.x + section.w);
       expect(covering(target.board)).toEqual([]);
@@ -2198,6 +2201,15 @@ describe("an agent laying out the board a screen tall, left to right", () => {
       });
       expect(update.refused).toEqual([{ card: "n", reason: expect.stringContaining("artifact") }]);
       expect(rectOf(target, doc)).toMatchObject(ROOM_ARTIFACT_FRAME_SIZES.web);
+      // Wider than a new section: it grows to hold it, the page at its left.
+      const site = yield* roomBoardAgentAdd(target, ops, {
+        cards: [{ text: "Home", page: "<h1>Home</h1>", frame: "web" }],
+        section: "Pages",
+      });
+      expect(site.refused).toEqual([]);
+      const [pages] = site.sections ?? [];
+      assert(pages !== undefined);
+      expect(rectOf(target, site.done[0] ?? "").x).toBe(rectOf(target, pages.id).x + 24);
       expect(covering(target.board)).toEqual([]);
     }),
   );

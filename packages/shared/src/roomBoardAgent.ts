@@ -325,6 +325,18 @@ function spotForSection(target: RoomBoardAgentTarget, size: RoomBoardSize) {
 
 const GROUP_COLUMNS = 4;
 
+/** A group's grid: four across, more while it is taller than a screen, each card its own size. */
+function groupGrid(sizes: ReadonlyArray<RoomBoardSize>) {
+  const items = sizes.map((size, index) => ({
+    ref: String(index),
+    rect: { x: 0, y: 0, width: size.w, height: size.h },
+  }));
+  return boardGrid(
+    items,
+    screenColumns(GROUP_COLUMNS, items.length, (columns) => boardGrid(items, columns).height),
+  );
+}
+
 /**
  * Free places for a call's cards as one tidy grid, never taller than a screen: next to the tasks
  * already on the board that sit in no section when it adds tasks, else next to the agent's box,
@@ -336,14 +348,7 @@ function spotsForGroup(
   nearTasks: boolean,
 ): ReadonlyArray<Rect> | undefined {
   if (sizes.length === 0) return [];
-  const items = sizes.map((size, index) => ({
-    ref: String(index),
-    rect: { x: 0, y: 0, width: size.w, height: size.h },
-  }));
-  const grid = boardGrid(
-    items,
-    screenColumns(GROUP_COLUMNS, items.length, (columns) => boardGrid(items, columns).height),
-  );
+  const grid = groupGrid(sizes);
   const tasks = nearTasks
     ? target.board.notes.filter(
         (note) =>
@@ -433,7 +438,7 @@ const spotInSection = Effect.fnUntraced(function* <E, R>(
   const area = noteRect(section);
   const taken = obstacles(target, notSection);
   const step = { w: size.w + GAP, h: size.h + GAP };
-  const across = Math.max(1, Math.floor((area.w - GAP) / step.w));
+  const across = Math.floor((area.w - GAP) / step.w);
   const rowsInside = Math.floor((area.h - SECTION_HEADER) / step.h);
   const rowsInScreen = Math.max(
     1,
@@ -453,7 +458,7 @@ const spotInSection = Effect.fnUntraced(function* <E, R>(
       for (let row = 0; row < rowsInScreen; row++) yield spotAt(column, row);
     }
     for (let row = Math.max(0, rowsInside); row < MAX_ROWS; row++) {
-      for (let column = 0; column < across; column++) yield spotAt(column, row);
+      for (let column = 0; column < Math.max(1, across); column++) yield spotAt(column, row);
     }
   };
   for (const spot of places()) {
@@ -483,18 +488,27 @@ const spotInSection = Effect.fnUntraced(function* <E, R>(
   return Result.fail(`Section "${section.text}" is full. Put the rest in a new section.`);
 });
 
-/** The section a name gives, made next to the agent's box when no section has it. */
+/**
+ * The section a name gives, made where a new section goes when no section has it: big enough for
+ * cards of `holding` as a group, or as a new section is.
+ */
 const sectionFor = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
   ops: RoomBoardAgentOps<E, R>,
   name: string,
   made: Array<{ readonly id: string; readonly title: string }>,
+  holding: ReadonlyArray<RoomBoardSize> = [],
 ) {
   const found = findSection(target.board, name);
   if (found !== undefined) return Result.succeed(found.id);
   const title = cleanText(name);
   if (title === "") return Result.fail("A section needs a title.");
-  const spot = spotForSection(target, ROOM_BOARD_SECTION_SIZE);
+  const grid = holding.length === 0 ? undefined : groupGrid(holding);
+  const size = {
+    w: Math.max(ROOM_BOARD_SECTION_SIZE.w, (grid?.width ?? 0) + GAP * 2),
+    h: Math.max(ROOM_BOARD_SECTION_SIZE.h, SECTION_HEADER + (grid?.height ?? 0) + GAP),
+  };
+  const spot = spotForSection(target, size);
   if (spot === undefined) return Result.fail("There is no free space for a new section.");
   const id = yield* ops.uuid;
   const refused = yield* ops.apply({
@@ -504,6 +518,7 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
     x: spot.x,
     y: spot.y,
     section: true,
+    ...(sameSize(size, ROOM_BOARD_SECTION_SIZE) ? {} : { size }),
   });
   if (refused !== undefined) return Result.fail(refused);
   made.push({ id, title });
@@ -787,6 +802,20 @@ const reframe = Effect.fnUntraced(function* <E, R>(
   });
 });
 
+/** The size an add gives a card: an artifact's by its page's frame, else a task's or a note's. */
+const addedSize = (card: RoomBoardAgentAddInput["cards"][number]): RoomBoardSize =>
+  card.page !== undefined
+    ? ROOM_ARTIFACT_FRAME_SIZES[card.frame ?? roomArtifactFrameOf(card.page)]
+    : roomBoardNoteSize(
+        card.task === true ||
+          card.status !== undefined ||
+          card.priority !== undefined ||
+          card.due !== undefined ||
+          card.assignee !== undefined
+          ? { kind: "task" }
+          : {},
+      );
+
 /**
  * Adds cards as one group next to the agent's box or the board's tasks, or in a section it names,
  * which is made when missing. Assigning a task only names who it is for: it starts nothing.
@@ -800,7 +829,9 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
   const refused: Array<{ readonly card: string; readonly reason: string }> = [];
   const made: Array<{ readonly id: string; readonly title: string }> = [];
   const found =
-    input.section === undefined ? undefined : yield* sectionFor(target, ops, input.section, made);
+    input.section === undefined
+      ? undefined
+      : yield* sectionFor(target, ops, input.section, made, input.cards.map(addedSize));
   const section =
     found === undefined || Result.isFailure(found) ? found : sectionForCards(target, found.success);
   if (section !== undefined && Result.isFailure(section)) {
@@ -833,10 +864,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       refused.push({ card: text, reason: "A card with a page is an artifact, not a task." });
       return [];
     }
-    const size =
-      page !== undefined
-        ? ROOM_ARTIFACT_FRAME_SIZES[card.frame ?? roomArtifactFrameOf(page.success)]
-        : roomBoardNoteSize(task ? { kind: "task" } : {});
+    const size = addedSize(card);
     return [{ card, text, task, size, assignee: assignee?.success, page: page?.success }];
   });
   // The cards go next to the box, or the tasks there, when they have no section.
@@ -1007,7 +1035,9 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       }
       let at = { x: note.x, y: note.y };
       if (change.section !== undefined) {
-        const section = yield* sectionFor(target, ops, change.section, made);
+        const section = yield* sectionFor(target, ops, change.section, made, [
+          roomBoardNoteSize(note),
+        ]);
         if (Result.isFailure(section)) {
           refuse(section.failure);
           continue;
