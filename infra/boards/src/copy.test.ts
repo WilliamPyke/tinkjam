@@ -22,7 +22,17 @@ const copier = GuestId.make("guest-copier");
 const board: RoomBoard = {
   positions: { [`guest:${sam}`]: { x: 5, y: 5 } },
   notes: [
-    { id: "goals", text: "Goals", x: 0, y: 0, section: true, color: "yellow", guestId: maya },
+    {
+      id: "goals",
+      text: "Goals",
+      x: 0,
+      y: 0,
+      section: true,
+      color: "yellow",
+      // The meeting is in its maker's Scribe; a copy does not point at it.
+      meetingId: "call-1",
+      guestId: maya,
+    },
     {
       id: "n",
       text: "Ship it @Sam",

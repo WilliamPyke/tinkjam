@@ -725,6 +725,23 @@ describe("applyRoomBoardChange", () => {
     expect(
       Result.isFailure(apply(EMPTY_ROOM_BOARD, put("t", { kind: "task", section: true }))),
     ).toBe(true);
+    // A section from a Scribe meeting keeps the meeting it was added with, whatever edits say.
+    const meeting = applied(
+      EMPTY_ROOM_BOARD,
+      put("m", { text: "Pricing sync", section: true, meetingId: "call-1" }),
+    );
+    expect(meeting.notes[0]?.meetingId).toBe("call-1");
+    const renamed = applied(meeting, put("m", { text: "Pricing", section: true }));
+    expect(applied(renamed, put("m", { text: "P", meetingId: "call-2" })).notes[0]).toMatchObject({
+      text: "P",
+      meetingId: "call-1",
+    });
+    expect(
+      applied(framed, put("s", { text: "Plan", meetingId: "call-1" })).notes[0],
+    ).not.toHaveProperty("meetingId");
+    expect(apply(EMPTY_ROOM_BOARD, put("n", { text: "Hi", meetingId: "call-1" }))).toEqual(
+      Result.fail("Only a section can come from a meeting."),
+    );
   });
 
   it("lets only a card's person, or the owner, remove it, rename a thread box or pick its model", () => {
