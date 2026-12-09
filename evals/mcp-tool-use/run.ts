@@ -1370,10 +1370,18 @@ const capabilities = ({ base }: Sample, value: unknown) =>
     : value;
 
 /** ToolSearch: `select:a,b` loads those tools. Other queries load tools whose name has a word. */
-const searchTools = (base: Base, query: string, max: number) => {
+/**
+ * ToolSearch as Claude Code scores a keyword query: a word in the tool's name counts most, one in
+ * its description counts too, so "plan" finds a tool whose description says Plan.
+ */
+export const searchTools = (
+  deferred: ReadonlyArray<ApiTool>,
+  query: string,
+  max: number,
+): ReadonlyArray<ApiTool> => {
   if (query.startsWith("select:")) {
     const wanted = query.slice("select:".length).split(",");
-    return base.deferred.filter((tool) =>
+    return deferred.filter((tool) =>
       wanted.some((name) => [tool.name, normalizeToolName(tool.name)].includes(name.trim())),
     );
   }
@@ -1381,9 +1389,33 @@ const searchTools = (base: Base, query: string, max: number) => {
     .toLowerCase()
     .split(/[\s+]+/)
     .filter(Boolean);
-  const hits = (tool: ApiTool) => words.filter((word) => tool.name.toLowerCase().includes(word));
-  const found = base.deferred.filter((tool) => hits(tool).length > 0);
-  return found.toSorted((a, b) => hits(b).length - hits(a).length).slice(0, max);
+  const score = (tool: ApiTool) => {
+    const name = tool.name.toLowerCase();
+    const mcp = name.startsWith("mcp__");
+    const parts = name.split(/__|_|-/).filter(Boolean);
+    const description = valueText(tool.description ?? "").toLowerCase();
+    return words.reduce((total, word) => {
+      const bounded = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+      const named = parts.includes(word)
+        ? mcp
+          ? 12
+          : 10
+        : parts.some((part) => part.includes(word))
+          ? mcp
+            ? 6
+            : 5
+          : name.includes(word)
+            ? 3
+            : 0;
+      return total + named + (bounded.test(description) ? 2 : 0);
+    }, 0);
+  };
+  return deferred
+    .map((tool) => ({ tool, score: score(tool) }))
+    .filter(({ score }) => score > 0)
+    .toSorted((a, b) => b.score - a.score)
+    .slice(0, max)
+    .map(({ tool }) => tool);
 };
 
 const SUBAGENT_WATCH_ERROR =
@@ -1596,7 +1628,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (name === "ToolSearch") {
     const max = typeof input.max_results === "number" ? input.max_results : 5;
-    const found = searchTools(base, valueText(input.query), max);
+    const found = searchTools(base.deferred, valueText(input.query), max);
     if (found.length === 0) return toolResult(call.id, "No matching deferred tools found");
     return loadTools(tools, call.id, found);
   }
