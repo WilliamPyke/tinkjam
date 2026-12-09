@@ -34,6 +34,9 @@ import {
   roomBoxesReachedFrom,
 } from "./roomBoard.ts";
 import {
+  ROOM_ARTIFACT_FRAME_SIZES,
+  ROOM_BOARD_SCREEN_HEIGHT,
+  roomArtifactFrameOf,
   roomBoardAgentAdd,
   roomBoardAgentArrange,
   roomBoardAgentDeleteSlides,
@@ -112,10 +115,12 @@ describe("roomBoardAgentArrange", () => {
       const { result, board } = yield* arrange([
         { do: "layout", cards: ["a", "b", "c"], as: "row" },
       ]);
+      // A sat on the room thread's card, so the row goes right past it and the Ideas section.
       expect(result).toEqual({
         moved: [
-          { id: "b", x: 316, y: 100, w: 192, h: 144 },
-          { id: "c", x: 532, y: 100, w: 192, h: 144 },
+          { id: "a", x: 1_664, y: 100, w: 192, h: 144 },
+          { id: "b", x: 1_880, y: 100, w: 192, h: 144 },
+          { id: "c", x: 2_096, y: 100, w: 192, h: 144 },
         ],
         renamed: [],
         refused: [],
@@ -135,12 +140,16 @@ describe("roomBoardAgentArrange", () => {
       Effect.gen(function* () {
         const { result, board, sent } = yield* arrange([
           { do: "layout", cards: ["a", "b", "c"], as: "grid", columns: 2, in: "ideas" },
-          { do: "resize", card: "a", w: 50, h: 99_999 },
+          { do: "resize", card: "a", w: 50, h: 130 },
+          // As tall as a card may be, it would cover C.
+          { do: "resize", card: "a", w: 192, h: 99_999 },
         ]);
-        expect(result.refused).toEqual([]);
+        expect(result.refused).toEqual([
+          { op: 2, reason: expect.stringContaining('put "A" on "C"') },
+        ]);
         // Below P and Q, which stay; the section grows to hold the second row.
         expect([at(board, "a"), at(board, "b"), at(board, "c")]).toEqual([
-          [1_032, 368, 120, 8_000],
+          [1_032, 368, 120, 130],
           [1_248, 368, undefined, undefined],
           [1_032, 536, undefined, undefined],
         ]);
@@ -180,12 +189,13 @@ describe("roomBoardAgentArrange", () => {
         expect(result.sections).toEqual([{ id: "id", title: "Themes" }]);
         expect(result.refused.map((refusal) => refusal.op)).toEqual([1]);
         const made = board.notes.find((note) => note.id === "id");
-        // Beside the agent's box, wide enough for the row.
-        expect(made).toMatchObject({ section: true, x: 388, y: 2_000, size: { w: 688, h: 420 } });
+        // A new part of the board: under everything on it, in line with the sections, wide
+        // enough for the row.
+        expect(made).toMatchObject({ section: true, x: 1_000, y: 3_508, size: { w: 688, h: 420 } });
         expect(["a", "b", "c"].map((id) => at(board, id))).toEqual([
-          [420, 2_072, undefined, undefined],
-          [636, 2_072, undefined, undefined],
-          [852, 2_072, undefined, undefined],
+          [1_032, 3_580, undefined, undefined],
+          [1_248, 3_580, undefined, undefined],
+          [1_464, 3_580, undefined, undefined],
         ]);
         expect(board.notes.some((note) => note.text === "Code")).toBe(false);
       }),
@@ -1310,11 +1320,12 @@ describe("an agent deleting slides and undoing its own work", () => {
         ),
       ).toBe(true);
 
-      // Its own turn stacked s1 on s2: the redo is refused, and the reason blames nobody.
+      // Its own turn stacked s1 on s2, as no board tool does now: the redo is refused, and the
+      // reason blames nobody.
       const stack = agentOn(DELETABLE, LINED);
-      yield* roomBoardAgentArrange(stack.target, stack.ops, {
-        ops: [{ do: "move", card: "s1", x: 8_544, y: 120 }],
-      });
+      expect(
+        yield* stack.ops.apply({ type: "note.put", noteId: "s1", text: "", x: 8_544, y: 120 }),
+      ).toBeUndefined();
       expect((yield* roomBoardAgentUndo(stack.target, stack.ops, {})).refused).toEqual([]);
       const restack = yield* roomBoardAgentUndo(stack.target, stack.ops, { redo: true });
       expect(restack.refused.map((one) => one.reason)).toEqual([
@@ -1624,7 +1635,7 @@ describe("an agent deleting slides and undoing its own work", () => {
         [
           "section tidied",
           by([
-            { do: "move", card: "s2", x: 8_600, y: 200 },
+            { do: "move", card: "s2", x: 8_560, y: 130 },
             { do: "tidy", section: "d" },
           ]),
         ],
@@ -1875,6 +1886,338 @@ describe("an agent deleting slides and undoing its own work", () => {
       expect(
         roomBoardAfterChange({ board: owner.target.board }, scope, sam, redo, sams, AT),
       ).toEqual(Result.fail(expect.stringContaining("no space left to keep deleted slides")));
+    }),
+  );
+});
+
+/**
+ * Pairs of cards on the board that cover each other: a card may only sit wholly inside a section,
+ * and not one that grew over it where it stood on `before`. People's cards and the room thread's
+ * card are not notes, and the tests' boards have none.
+ */
+function covering(board: RoomBoard, before?: RoomBoard): ReadonlyArray<string> {
+  const cards = board.notes.filter((note) => note.pinnedTo === undefined);
+  const rect = (note: RoomBoardNote) => ({ x: note.x, y: note.y, ...roomBoardNoteSize(note) });
+  const meets = (a: RoomBoardNote, b: RoomBoardNote) => {
+    const one = rect(a);
+    const two = rect(b);
+    return (
+      one.x < two.x + two.w &&
+      two.x < one.x + one.w &&
+      one.y < two.y + two.h &&
+      two.y < one.y + one.h
+    );
+  };
+  const was = (note: RoomBoardNote) => before?.notes.find((old) => old.id === note.id);
+  const inside = (card: RoomBoardNote, section: RoomBoardNote) => {
+    const a = rect(card);
+    const b = rect(section);
+    const within = a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    const stood = was(card);
+    const grown = was(section);
+    const swallowed =
+      stood !== undefined &&
+      grown !== undefined &&
+      stood.x === card.x &&
+      stood.y === card.y &&
+      !meets(stood, grown);
+    return within && !swallowed;
+  };
+  const pairs: Array<string> = [];
+  for (const [index, one] of cards.entries()) {
+    for (const other of cards.slice(index + 1)) {
+      if (!meets(one, other)) continue;
+      if (one.section === true && other.section !== true && inside(other, one)) continue;
+      if (other.section === true && one.section !== true && inside(one, other)) continue;
+      pairs.push(`${one.id}/${other.id}`);
+    }
+  }
+  return pairs;
+}
+
+describe("an agent never puts a card on another", () => {
+  const box: RoomBoardNote = { id: "box:me", text: "Mine", x: 0, y: 0, kind: "thread" };
+  const full: ReadonlyArray<RoomBoardNote> = [
+    box,
+    { id: "s", text: "Ideas", x: 1_000, y: 0, section: true },
+    ...[0, 1, 2, 3].map((index) => ({
+      id: `n${index}`,
+      text: `N${index}`,
+      x: 1_024 + (index % 2) * 216,
+      y: 56 + Math.floor(index / 2) * 168,
+    })),
+  ];
+
+  it.effect("grows a section only where no card is: a full one boxed in refuses the card", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn([
+        ...full,
+        { id: "below", text: "Below", x: 1_000, y: 440 },
+        { id: "right", text: "Right", x: 1_660, y: 0 },
+      ]);
+      const board = target.board;
+      const result = yield* roomBoardAgentAdd(target, ops, {
+        cards: [{ text: "One more" }],
+        section: "Ideas",
+      });
+      expect(covering(target.board, board)).toEqual([]);
+      expect(result.refused.map((one) => one.reason)).toEqual([
+        expect.stringContaining('Section "Ideas"'),
+      ]);
+    }),
+  );
+
+  it.effect("lays cards out past what is in the way, never on it", () =>
+    Effect.gen(function* () {
+      const { board, result } = yield* arrange(
+        [{ do: "layout", cards: ["a", "c"], as: "row" }],
+        [...NOTES, { id: "d", text: "D", x: 330, y: 100 }],
+      );
+      expect(result.refused).toEqual([]);
+      expect(covering(board)).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses a move or a resize onto another card", () =>
+    Effect.gen(function* () {
+      const { board, result } = yield* arrange([
+        { do: "move", card: "a", x: 1_350, y: 250 },
+        { do: "move", card: "c", x: 450, y: 250 },
+        { do: "resize", card: "a", w: 1_000, h: 1_000 },
+      ]);
+      expect(covering(board)).toEqual([]);
+      expect(result.refused.map((one) => one.op)).toEqual([0, 1, 2]);
+      expect(result.refused[0]?.reason).toContain('"P"');
+    }),
+  );
+
+  it.effect("places a card beside another, never half on a section", () =>
+    Effect.gen(function* () {
+      const { board, result } = yield* arrange(
+        [{ do: "place", card: "c", side: "right", of: "a" }],
+        [
+          ...NOTES,
+          { id: "near", text: "Near", x: 500, y: 0, section: true, size: { w: 300, h: 300 } },
+        ],
+      );
+      expect(result.refused).toEqual([]);
+      expect(covering(board)).toEqual([]);
+    }),
+  );
+
+  it.effect("never grows a deck's section over a card", () =>
+    Effect.gen(function* () {
+      const notes: ReadonlyArray<RoomBoardNote> = [
+        ...DECK.filter((note) => note.id !== "sam1").map((note) =>
+          note.id === "d" ? { ...note, size: { w: 1_592, h: 500 } } : note,
+        ),
+        { id: "under", text: "Under", x: 8_000, y: 520 },
+        { id: "beside", text: "Beside", x: 9_620, y: 0 },
+      ];
+      const { result, target } = yield* slides(
+        { deck: "Pitch", slides: [{ page: page("Four") }] },
+        notes,
+      );
+      expect(covering(target.board, { positions: {}, notes })).toEqual([]);
+      expect(result.refused.map((one) => one.reason)).toEqual([
+        expect.stringContaining('Section "Pitch"'),
+      ]);
+    }),
+  );
+});
+
+describe("an agent laying out the board a screen tall, left to right", () => {
+  // Clear of the room thread's card, which the board draws at 80, 72.
+  const box: RoomBoardNote = { id: "box:me", text: "Mine", x: 0, y: 600, kind: "thread" };
+  const rectOf = (target: RoomBoardAgentTarget, id: string) => {
+    const note = noteOf(target, id);
+    assert(note !== undefined, id);
+    return { x: note.x, y: note.y, ...roomBoardNoteSize(note) };
+  };
+  const span = (target: RoomBoardAgentTarget, ids: ReadonlyArray<string>) => {
+    const rects = ids.map((id) => rectOf(target, id));
+    const top = Math.min(...rects.map((rect) => rect.y));
+    const left = Math.min(...rects.map((rect) => rect.x));
+    return {
+      left,
+      top,
+      w: Math.max(...rects.map((rect) => rect.x + rect.w)) - left,
+      h: Math.max(...rects.map((rect) => rect.y + rect.h)) - top,
+    };
+  };
+  const notes = (count: number, from = 1) =>
+    Array.from({ length: count }, (_, index) => ({ text: `Idea ${from + index}` }));
+
+  it.effect("covers no card on a crowded board, whatever it adds or lays out", () =>
+    Effect.gen(function* () {
+      // Cards scattered right of and below the box at odd places, a section and an artifact.
+      const crowd: ReadonlyArray<RoomBoardNote> = [
+        box,
+        ...Array.from({ length: 18 }, (_, index) => ({
+          id: `x${index}`,
+          text: `X${index}`,
+          x: 400 + (index % 6) * 260 + (index % 4) * 17,
+          y: 600 + Math.floor(index / 6) * 190 + (index % 3) * 11,
+        })),
+        { id: "s", text: "Plan", x: 0, y: 1_300, section: true },
+        { id: "doc", text: "Spec", x: 700, y: 1_300, kind: "artifact" },
+      ];
+      const { target, ops } = agentOn(crowd);
+      const before = target.board;
+      expect(covering(before)).toEqual([]);
+      const added = yield* roomBoardAgentAdd(target, ops, { cards: notes(12) });
+      const tasks = yield* roomBoardAgentAdd(target, ops, {
+        cards: notes(6, 20).map((card) => ({ ...card, task: true })),
+      });
+      const pages = yield* roomBoardAgentAdd(target, ops, {
+        cards: [
+          { text: "App", page: "<h1>App</h1>", frame: "mobile" },
+          { text: "Site", page: "<h1>Site</h1>", frame: "web" },
+        ],
+      });
+      const planned = yield* roomBoardAgentAdd(target, ops, {
+        cards: notes(9, 30),
+        section: "Plan",
+      });
+      const risks = yield* roomBoardAgentAdd(target, ops, {
+        cards: notes(5, 40),
+        section: "Risks",
+      });
+      const arranged = yield* roomBoardAgentArrange(target, ops, {
+        ops: [
+          { do: "layout", cards: ["x0", "x1", "x2", "x3", "x4", "x5"], as: "grid" },
+          { do: "tidy", section: "Plan" },
+          { do: "place", card: "doc", side: "right", of: "x7" },
+        ],
+      });
+      expect([added, tasks, pages, planned, risks].flatMap((result) => result.refused)).toEqual([]);
+      expect(arranged.refused).toEqual([]);
+      expect(covering(target.board, before)).toEqual([]);
+    }),
+  );
+
+  it.effect("adds a group of twelve within one screen tall, and the next group to its right", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn([box]);
+      const first = yield* roomBoardAgentAdd(target, ops, { cards: notes(12) });
+      const group = span(target, first.done);
+      expect(first.done).toHaveLength(12);
+      expect(group.h).toBeLessThanOrEqual(ROOM_BOARD_SCREEN_HEIGHT);
+      expect(group.w).toBeGreaterThan(group.h);
+      // Beside the box, in line with its top.
+      expect({ left: group.left, top: group.top }).toEqual({ left: 388, top: 600 });
+      // Real sizes: tasks and notes of a group sit in rows as tall as their own cards.
+      const twenty = yield* roomBoardAgentAdd(target, ops, {
+        cards: notes(20, 20).map((card) => ({ ...card, task: true })),
+      });
+      const more = span(target, twenty.done);
+      expect(more.h).toBeLessThanOrEqual(ROOM_BOARD_SCREEN_HEIGHT);
+      expect(more.top).toBe(600);
+      expect(more.left).toBeGreaterThan(group.left + group.w);
+      expect(covering(target.board)).toEqual([]);
+    }),
+  );
+
+  it.effect("fills a section wider to the right before it grows taller", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn([box]);
+      const result = yield* roomBoardAgentAdd(target, ops, { cards: notes(9), section: "Ideas" });
+      expect(result.refused).toEqual([]);
+      const [made] = result.sections ?? [];
+      assert(made !== undefined);
+      const section = rectOf(target, made.id);
+      // Two rows of notes, as a new section holds, and as many columns as they take.
+      expect(section).toEqual({ x: 388, y: 600, w: 1_104, h: 420 });
+      const cards = span(target, result.done);
+      expect(cards.top + cards.h).toBeLessThanOrEqual(section.y + section.h);
+      expect(cards.left + cards.w).toBeLessThanOrEqual(section.x + section.w);
+      expect(covering(target.board)).toEqual([]);
+    }),
+  );
+
+  it.effect("starts a new section on a new screen row, under the board's parts", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn([
+        box,
+        { id: "s", text: "Goals", x: 400, y: 0, section: true },
+        { id: "n", text: "Low", x: 1_200, y: 500 },
+      ]);
+      const result = yield* roomBoardAgentAdd(target, ops, { cards: notes(2), section: "Risks" });
+      const [made] = result.sections ?? [];
+      assert(made !== undefined);
+      // In line with the section above, under the lowest card: the box, 460 tall.
+      expect(rectOf(target, made.id)).toMatchObject({ x: 400, y: 1_108 });
+      // A card added to the section above goes into it, not below.
+      const goal = yield* roomBoardAgentAdd(target, ops, { cards: notes(1), section: "Goals" });
+      expect(rectOf(target, goal.done[0] ?? "")).toMatchObject({ y: 56 });
+      expect(covering(target.board)).toEqual([]);
+    }),
+  );
+
+  it.effect("sizes an artifact for what its page is laid out for, and resizes it on request", () =>
+    Effect.gen(function* () {
+      const phone = `<html><head><meta name="viewport" content="width=390, initial-scale=1"></head><body>Hi</body></html>`;
+      const desktop = `<html><head><meta content="width=1280" name="viewport"></head></html>`;
+      expect(
+        [phone, desktop, `<meta name="viewport" content="width=device-width">`, "# Doc"].map(
+          roomArtifactFrameOf,
+        ),
+      ).toEqual(["mobile", "web", "adaptive", "adaptive"]);
+      const { target, ops } = agentOn([box, { id: "n", text: "Note", x: 0, y: 1_200 }]);
+      const result = yield* roomBoardAgentAdd(target, ops, {
+        cards: [
+          { text: "App", page: "<h1>App</h1>", frame: "mobile" },
+          { text: "Site", page: "<h1>Site</h1>", frame: "web" },
+          { text: "Doc", page: "# Doc" },
+          { text: "Phone", page: phone },
+        ],
+      });
+      expect(result.refused).toEqual([]);
+      const sizes = result.done.map((id) => {
+        const { w, h } = rectOf(target, id);
+        return { w, h };
+      });
+      expect(sizes).toEqual([
+        ROOM_ARTIFACT_FRAME_SIZES.mobile,
+        ROOM_ARTIFACT_FRAME_SIZES.web,
+        ROOM_ARTIFACT_FRAME_SIZES.adaptive,
+        ROOM_ARTIFACT_FRAME_SIZES.mobile,
+      ]);
+      // A phone frame at least a phone's width of page inside its borders, and a web frame a
+      // desktop's beside a scrollbar; none taller than a screen. All in one row.
+      expect(ROOM_ARTIFACT_FRAME_SIZES.mobile.w - 2).toBeGreaterThanOrEqual(390);
+      expect(ROOM_ARTIFACT_FRAME_SIZES.web.w - 2 - 17).toBeGreaterThanOrEqual(1_024);
+      expect(span(target, result.done).h).toBeLessThanOrEqual(ROOM_BOARD_SCREEN_HEIGHT);
+
+      const doc = result.done[2] ?? "";
+      const update = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [
+          { id: doc, frame: "web" },
+          { id: "n", frame: "web" },
+        ],
+      });
+      expect(update.refused).toEqual([{ card: "n", reason: expect.stringContaining("artifact") }]);
+      expect(rectOf(target, doc)).toMatchObject(ROOM_ARTIFACT_FRAME_SIZES.web);
+      expect(covering(target.board)).toEqual([]);
+    }),
+  );
+
+  it.effect("grows a new deck to the right, one row of slides", () =>
+    Effect.gen(function* () {
+      const { result, target } = yield* slides(
+        {
+          deck: "Launch",
+          slides: [{ page: page("One") }, { page: page("Two") }, { page: page("Three") }],
+        },
+        DECK.filter((note) => note.id !== "sam1"),
+      );
+      expect(result.refused).toEqual([]);
+      const rows = new Set(result.done.map((id) => noteOf(target, id)?.y));
+      expect(rows.size).toBe(1);
+      const [made] = result.sections ?? [];
+      assert(made !== undefined);
+      expect(noteOf(target, made.id)?.size?.h ?? 420).toBeLessThanOrEqual(ROOM_BOARD_SCREEN_HEIGHT);
+      expect(covering(target.board)).toEqual([]);
     }),
   );
 });
