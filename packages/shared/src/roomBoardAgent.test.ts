@@ -696,9 +696,16 @@ describe("an agent writing artifacts", () => {
           expect.stringContaining("Only an artifact's page"),
         ]);
         expect(noteOf(target, "new1")?.artifact?.body).toBe("# Plan v2");
-        const undone = yield* roomBoardAgentUndo(target, ops, { cards: ["new1"] });
+        const undone = yield* roomBoardAgentUndo(target, ops, {});
         expect(undone.refused).toEqual([]);
         expect(noteOf(target, "new1")).toBeUndefined();
+        // The artifact it filled is empty again, as a person drew it.
+        expect(noteOf(target, "empty")).toMatchObject({ kind: "artifact", text: "Spec" });
+        expect(noteOf(target, "empty")?.artifact).toBeUndefined();
+        // Its pages went with the undo, so it cannot be done again.
+        const turn = target.board.agentTurns?.find((one) => one.id === "run:1");
+        assert(turn !== undefined);
+        expect(roomBoardAgentTurnRedoable(target.board, turn)).toBe(false);
       }),
   );
 
@@ -2210,6 +2217,21 @@ describe("an agent laying out the board a screen tall, left to right", () => {
       const [pages] = site.sections ?? [];
       assert(pages !== undefined);
       expect(rectOf(target, site.done[0] ?? "").x).toBe(rectOf(target, pages.id).x + 24);
+      // Made a phone in a section, then a web page: the section grows to keep it inside.
+      const screens = yield* roomBoardAgentAdd(target, ops, {
+        cards: [{ text: "Sign in", page: "<h1>Sign in</h1>", frame: "mobile" }],
+        section: "Screens",
+      });
+      const signIn = screens.done[0] ?? "";
+      const widened = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [{ id: signIn, frame: "web" }],
+      });
+      expect(widened.refused).toEqual([]);
+      const card = rectOf(target, signIn);
+      const around = rectOf(target, screens.sections?.[0]?.id ?? "");
+      expect(card.w).toBe(ROOM_ARTIFACT_FRAME_SIZES.web.w);
+      expect(card.x + card.w).toBeLessThanOrEqual(around.x + around.w);
+      expect(card.y + card.h).toBeLessThanOrEqual(around.y + around.h);
       expect(covering(target.board)).toEqual([]);
     }),
   );

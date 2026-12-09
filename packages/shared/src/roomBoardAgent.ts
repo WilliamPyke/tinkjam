@@ -792,13 +792,37 @@ const reframe = Effect.fnUntraced(function* <E, R>(
     obstacles(target, (other) => other.id !== note.id && other.id !== home?.id),
   );
   if (spot === undefined) return "There is no free space for this card at that size.";
-  return yield* ops.apply({
+  // A card in a section stays in it: the section grows right and down to hold it.
+  const area = home === undefined ? spot : noteRect(home);
+  const grown = {
+    w: Math.ceil(Math.max(area.w, spot.x + spot.w + GAP - area.x)),
+    h: Math.ceil(Math.max(area.h, spot.y + spot.h + GAP - area.y)),
+  };
+  const grows = home !== undefined && !sameSize(grown, area);
+  if (grows) {
+    if (grown.w > ROOM_BOARD_MAX_SECTION_SIZE || grown.h > ROOM_BOARD_MAX_SECTION_SIZE) {
+      return TOO_BIG_FOR_SECTION;
+    }
+    if (growthCovers(target, home, { x: home.x, y: home.y, ...grown }, new Set([note.id]))) {
+      return growsOverCards(home);
+    }
+  }
+  const refused = yield* ops.apply({
     type: "note.put",
     noteId: note.id,
     text: note.text,
     x: spot.x,
     y: spot.y,
     size,
+  });
+  if (refused !== undefined || !grows) return refused;
+  return yield* ops.apply({
+    type: "note.put",
+    noteId: home.id,
+    text: home.text,
+    x: home.x,
+    y: home.y,
+    size: grown,
   });
 });
 

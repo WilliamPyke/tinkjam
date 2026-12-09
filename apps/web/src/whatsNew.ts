@@ -16,9 +16,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     title: "Agents make artifacts on the board, and keep it tidy",
     items: [
       "Agents never put a card on top of another one. What they add is laid out one screen tall and runs to the right, so you read across instead of scrolling down; a new part of the project starts a new row below.",
-      "Ask your agent for a phone screen, a web page or something in between, and its artifact is sized for that: phone-shaped, wide enough for a desktop layout, or in between. Needs the latest Tinkjam Sync.",
+      "Ask your agent for a phone screen, a web page or something in between, and its artifact is sized for that: phone-shaped, wide enough for a desktop layout, or in between. Resized inside a section, the section grows to hold it. Needs the latest Tinkjam Sync.",
       "Tidy fits each column to its own cards, so a wide card no longer spreads every column apart.",
-      "Ask your agent for a page, a doc or a prototype on the board and it adds an artifact with it. Ask it to change one and it reads the page first, then rewrites it; it can also fill an empty artifact you drew. An artifact that goes to someone else's agent stays theirs to change. Needs the latest Tinkjam Sync.",
+      "Ask your agent for a page, a doc or a prototype on the board and it adds an artifact with it. Ask it to change one and it reads the page first, then rewrites it; it can also fill an empty artifact you drew, and Undo empties it again. An artifact that goes to someone else's agent stays theirs to change. Needs the latest Tinkjam Sync.",
     ],
   },
   {
