@@ -1294,6 +1294,31 @@ describe("RoomBoard clicks", () => {
       ).toBe("Second"),
     );
   });
+
+  it("takes Undo off the Deleted toast once a newer edit means it would not bring the note back", async () => {
+    using add = vi.spyOn(toastManager, "add");
+    using update = vi.spyOn(toastManager, "update");
+    const board = renderBoard(notes);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.click(headerIn(screen.container, "b"));
+    await userEvent.keyboard("{Delete}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: "b" }),
+    );
+    const at = add.mock.calls.findIndex(([options]) => options.title === "Deleted");
+    const toast = add.mock.results[at]?.value;
+    expect(toast).toBeDefined();
+    expect(update).not.toHaveBeenCalledWith(toast, expect.anything());
+    await userEvent.click(headerIn(screen.container, "a"));
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", noteId: "a" }),
+      ),
+    );
+    await vi.waitFor(() => expect(update).toHaveBeenCalledWith(toast, { actionProps: undefined }));
+  });
 });
 
 describe("RoomBoard undo", () => {
