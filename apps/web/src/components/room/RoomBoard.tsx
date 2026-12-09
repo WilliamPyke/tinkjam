@@ -3299,6 +3299,28 @@ export function RoomBoard({
     }
     return true;
   };
+  // Toasts with an Undo or Redo of one step, which they lose once the step is no longer the newest
+  // that way, rather than doing nothing when pressed. `seen`: it has been the newest.
+  const historyToasts = useRef(
+    new Map<string, { readonly live: (current: typeof history) => boolean; seen: boolean }>(),
+  );
+  const offerHistoryStep = (toast: string, live: (current: typeof history) => boolean) => {
+    historyToasts.current.set(toast, { live, seen: false });
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- toasts live outside React: a newer edit takes their Undo or Redo away
+  useEffect(() => {
+    for (const [toast, step] of historyToasts.current) {
+      if (step.live(history)) step.seen = true;
+      else if (step.seen) {
+        historyToasts.current.delete(toast);
+        toastManager.update(toast, { actionProps: undefined });
+      }
+    }
+  }, [history]);
+  const isNewestDeletion = (current: typeof history, steps: BoardHistoryEntry) => {
+    const last = current.undo.at(-1);
+    return last !== undefined && "steps" in last && last.steps === steps;
+  };
   // A toast's Redo or Undo, while what it names is still the newest step that way.
   const travelBack = useStableCallback(
     (direction: "undo" | "redo", item: BoardHistoryItem): void => {
@@ -3333,6 +3355,10 @@ export function RoomBoard({
         },
       },
     });
+    offerHistoryStep(
+      id,
+      (current) => (back === "undo" ? current.undo : current.redo).at(-1) === pushed,
+    );
     return went;
   });
   /** Makes a change of the slide editor's as one step named for its own Undo; null when none. */
@@ -3349,8 +3375,7 @@ export function RoomBoard({
   };
   // A toast's Undo takes back its own deleting, while it is still the newest step.
   const undoDeletion = useStableCallback((steps: BoardHistoryEntry): boolean => {
-    const last = history.undo.at(-1);
-    if (last === undefined || !("steps" in last) || last.steps !== steps) return false;
+    if (!isNewestDeletion(history, steps)) return false;
     travel("undo");
     return true;
   });
@@ -4712,6 +4737,7 @@ export function RoomBoard({
             },
           }),
     });
+    if (steps !== undefined) offerHistoryStep(toast, (current) => isNewestDeletion(current, steps));
   };
   // The part of the board people see, clear of the chrome floating over it.
   const seenRect = (): BoardRect => {
@@ -6662,6 +6688,7 @@ export function RoomBoard({
         },
       },
     });
+    offerHistoryStep(toast, (current) => isNewestDeletion(current, steps));
     return steps;
   };
   const deleteNow = (noteIds: ReadonlyArray<string>) => {
@@ -10280,7 +10307,8 @@ export function RoomBoard({
               const slide = slideEditorDeck.slides.find((one) => one.id === slideId);
               const before = slide === undefined ? undefined : slideBodyOf(slide);
               if (before !== undefined) editorComments?.follow(slideId, before, body);
-              return writeSlide(slideId, body, against);
+              // Nothing sent, as when the board is full: the editor says it is not saved.
+              return writeSlide(slideId, body, against) ?? Promise.resolve(false);
             }}
             comments={editorComments}
             polls={livePresent !== undefined}

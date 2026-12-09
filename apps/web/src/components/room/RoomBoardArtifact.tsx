@@ -862,7 +862,7 @@ export function RoomSlideMeta({
 
 /**
  * A person writing an artifact's text by hand: its Markdown or page source, saved when they
- * leave the field or press Ctrl+Enter; Escape drops the change. Empty or unchanged saves nothing.
+ * leave the editor or press Ctrl+Enter; Escape drops the change. Empty or unchanged saves nothing.
  */
 function RoomArtifactEditor({
   initial,
@@ -885,7 +885,13 @@ function RoomArtifactEditor({
     });
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1 border-t border-board-hairline px-3 py-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-1 border-t border-board-hairline px-3 py-2"
+      // Focus moving to Save or Cancel is still the editor's: only leaving it saves.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) finish(!cancelling.current);
+      }}
+    >
       <textarea
         aria-label="Artifact text"
         // Focused without scrolling: on the moved board, the browser would scroll its box.
@@ -897,7 +903,6 @@ function RoomArtifactEditor({
         data-board-text
         onPointerDown={stopPointer}
         onChange={(event) => setText(event.target.value)}
-        onBlur={() => finish(!cancelling.current)}
         onKeyDown={(event) => {
           // The board's own keys stay out of a field someone is typing in.
           event.stopPropagation();

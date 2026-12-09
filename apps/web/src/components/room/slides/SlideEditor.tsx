@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   CircleAlertIcon,
+  CloudAlertIcon,
   CloudCheckIcon,
   CloudUploadIcon,
   EllipsisIcon,
@@ -473,6 +474,10 @@ export function SlideEditor({
   const [saving, setSaving] = useState(false);
   // Saves sent and not yet answered.
   const [sending, setSending] = useState(0);
+  // Pages whose newest save the board did not take, by slide, until one is taken.
+  const [failed, setFailed] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const newestSaveRef = useRef(new Map<string, number>());
+  const savesRef = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef(0);
   const [selection, setSelection] = useState<SlideSelection | null>(null);
@@ -625,18 +630,35 @@ export function SlideEditor({
     if (sent === undefined) return undefined;
     const pending = pendingRef.current;
     pending.add(sent);
+    const n = ++savesRef.current;
+    newestSaveRef.current.set(id, n);
     const settled = () => {
       pending.delete(sent);
       if (pending.size === 0) saveTimer().answered();
     };
-    void sent.then((answer) => {
+    const answered = (taken: boolean) => {
       settled();
-      if (answer === SLIDE_RESTORED_SINCE) lostToRestore(id);
-      const key = draftKeyOf(id);
-      if (key !== undefined && (answer === true || answer === SLIDE_RESTORED_SINCE)) {
-        clearSlideDraft(key, page);
-      }
-    }, settled);
+      // A newer save of the slide carries the whole page, and answers for it.
+      if (newestSaveRef.current.get(id) !== n) return;
+      setFailed((was) => {
+        if (taken ? !was.has(id) : was.get(id) === page) return was;
+        const next = new Map(was);
+        if (taken) next.delete(id);
+        else next.set(id, page);
+        return next;
+      });
+    };
+    void sent.then(
+      (answer) => {
+        answered(answer !== false);
+        if (answer === SLIDE_RESTORED_SINCE) lostToRestore(id);
+        const key = draftKeyOf(id);
+        if (key !== undefined && (answer === true || answer === SLIDE_RESTORED_SINCE)) {
+          clearSlideDraft(key, page);
+        }
+      },
+      () => answered(false),
+    );
     return sent;
   };
   /** Keeps the slide's unsaved page in this browser, made over its stored page or a save of it. */
@@ -656,6 +678,18 @@ export function SlideEditor({
       at: Date.now(),
     });
   };
+  const send = (id: string, page: string) => {
+    const sent = write(id, page);
+    if (sent === undefined) return;
+    setSending((count) => count + 1);
+    const answered = () => setSending((count) => count - 1);
+    void sent.then(answered, answered);
+  };
+  const retry = () => {
+    for (const [id, page] of failed) {
+      if (slides.some((slide) => slide.id === id)) send(id, page);
+    }
+  };
   const flush = useStableCallback(() => {
     saveTimer().done();
     const owed = owedRef.current;
@@ -663,11 +697,7 @@ export function SlideEditor({
     owedRef.current = null;
     setSaving(false);
     sentRef.current = [...sentRef.current, owed.body].slice(-SENT_KEPT);
-    const sent = write(owed.slideId, owed.body);
-    if (sent === undefined) return;
-    setSending((count) => count + 1);
-    const answered = () => setSending((count) => count - 1);
-    void sent.then(answered, answered);
+    send(owed.slideId, owed.body);
   });
   /** Saves what is owed, settled once the board answered every save still on its way. */
   const flushed = useStableCallback(() => {
@@ -1414,6 +1444,7 @@ export function SlideEditor({
       owedRef.current = null;
       setSaving(false);
     }
+    setFailed((was) => new Map([...was].filter(([id]) => !hit(id))));
     forgetDeckSteps();
     setThemeStepTo(null);
     historyRef.current = new Map();
@@ -1488,7 +1519,9 @@ export function SlideEditor({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves what is owed when the editor goes away
   useEffect(() => () => flush(), [flush]);
   const typed = selection?.typed === true;
-  const unsaved = saving || sending > 0 || typed;
+  const saveBusy = saving || sending > 0 || typed;
+  const notSaved = !saveBusy && slides.some((slide) => failed.has(slide.id));
+  const unsaved = saveBusy || notSaved;
   const endTyping = useStableCallback(() => {
     post({ type: "end-edit" });
   });
@@ -1791,13 +1824,22 @@ export function SlideEditor({
                 className="flex shrink-0 text-xs text-muted-foreground xl:min-w-12"
                 data-slide-saved
               >
-                {unsaved ? (
+                {saveBusy ? (
                   <CloudUploadIcon aria-hidden className="size-4 xl:hidden" />
+                ) : notSaved ? (
+                  <CloudAlertIcon aria-hidden className="size-4 text-destructive xl:hidden" />
                 ) : (
                   <CloudCheckIcon aria-hidden className="size-4 xl:hidden" />
                 )}
-                <span className="max-xl:sr-only">{unsaved ? "Saving…" : "Saved"}</span>
+                <span className="max-xl:sr-only">
+                  {saveBusy ? "Saving…" : notSaved ? "Not saved" : "Saved"}
+                </span>
               </span>
+              {notSaved ? (
+                <Button size="xs" variant="outline" className="shrink-0" onClick={retry}>
+                  Retry
+                </Button>
+              ) : null}
             </div>
             <SlideToolStrip
               className="flex min-w-0 items-center gap-0.5 overflow-hidden max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-border max-md:px-2 max-md:py-1"
