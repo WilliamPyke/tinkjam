@@ -161,6 +161,13 @@ function matchingMedia(matched: string): Disposable {
   };
 }
 
+/** Points at a note, as a person does before using the actions that float above it. */
+async function hoverNote(container: HTMLElement, id: string) {
+  const note = container.querySelector(`[data-board-item="note:${id}"]`);
+  if (note === null) throw new Error(`The board did not draw note ${id}`);
+  await userEvent.hover(note);
+}
+
 /** The middle of an element, in the test frame's pixels. */
 function middleOf(element: Element) {
   const rect = element.getBoundingClientRect();
@@ -3924,6 +3931,7 @@ describe("RoomBoard note colour", () => {
     const first = renderBoard([{ id: "idea", text: "Idea", x: 0, y: 0 }]);
     {
       await using screen = await first.screen;
+      await hoverNote(screen.container, "idea");
       await userEvent.click(screen.getByRole("button", { name: "Colour: Yellow" }));
       await userEvent.click(page.getByRole("menuitemradio", { name: "Blue" }));
     }
@@ -3980,6 +3988,7 @@ describe("RoomBoard card menus", () => {
     const { onChange } = board;
     await using screen = await board.screen;
 
+    await hoverNote(screen.container, "idea");
     await userEvent.click(screen.getByRole("button", { name: "Colour: Yellow" }));
     await userEvent.click(page.getByRole("menuitemradio", { name: "Green" }));
     await vi.waitFor(() =>
@@ -3991,6 +4000,7 @@ describe("RoomBoard card menus", () => {
       .element(page.getByRole("menuitemradio", { name: "Green" }))
       .not.toBeInTheDocument();
 
+    await hoverNote(screen.container, "idea");
     await userEvent.click(screen.getByRole("button", { name: "Add reaction" }));
     await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
     await vi.waitFor(() =>
@@ -4017,6 +4027,7 @@ describe("RoomBoard card menus", () => {
       { takes: async (change) => change.type !== "note.react" },
     );
     await using screen = await board.screen;
+    await hoverNote(screen.container, "idea");
     await userEvent.click(screen.getByRole("button", { name: "Add reaction" }));
     await userEvent.click(page.getByRole("menuitem", { name: "React 👍" }));
     await vi.waitFor(() =>

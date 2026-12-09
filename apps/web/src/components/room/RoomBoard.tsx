@@ -10797,6 +10797,11 @@ function ItemHandles({
  * A selected note's finger-sized controls on a touch screen: above the note, or below it where the
  * board's header would cover them.
  */
+// A note's hover actions float above its top edge, where they never cover its words, and take
+// no clicks while hidden. A touch screen has no hover: they stay in the note's top strip.
+const NOTE_ACTIONS_FLOAT_CLASS =
+  "[@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:bottom-full [@media(hover:hover)]:z-20 [@media(hover:hover)]:mb-1.5 [@media(hover:hover)]:gap-0.5 [@media(hover:hover)]:rounded-lg [@media(hover:hover)]:border [@media(hover:hover)]:border-board-hairline [@media(hover:hover)]:bg-card [@media(hover:hover)]:p-0.5 [@media(hover:hover)]:text-card-foreground [@media(hover:hover)]:shadow-board [@media(hover:hover)]:pointer-events-none group-hover/item:pointer-events-auto group-focus-within/item:pointer-events-auto has-[[data-popup-open]]:pointer-events-auto [@media(hover:hover)]:after:absolute [@media(hover:hover)]:after:inset-x-0 [@media(hover:hover)]:after:top-full [@media(hover:hover)]:after:h-1.5";
+
 function TouchNoteControls({ children }: { readonly children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const scales = boardScaleStyle(use(BoardScaleContext));
@@ -11336,7 +11341,8 @@ function BoardNote({
         <div
           className={cn(
             "flex cursor-grab items-center gap-1 active:cursor-grabbing",
-            titled ? BOARD_TITLE_BAR_CLASS : "h-6 ps-3 pe-3",
+            // At least its own height: grown for a finger, its buttons push the words down.
+            titled ? BOARD_TITLE_BAR_CLASS : "min-h-6 ps-3 pe-3",
             image !== null &&
               cn(
                 "absolute inset-x-0 top-0 z-10 h-7 rounded-t-xl bg-card/90 ps-2 pe-1",
@@ -11417,7 +11423,16 @@ function BoardNote({
           {box === undefined && titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
-          <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              !selected && BOARD_HOVER_CHROME_CLASS,
+              paper && !folded && NOTE_ACTIONS_FLOAT_CLASS,
+              // The selection bar takes that place above a selected note.
+              paper && !folded && selected && "[@media(hover:hover)]:hidden",
+            )}
+            onPointerDown={paper ? stopPointer : undefined}
+          >
             {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
             {folded || onUse === undefined ? null : (
               <Tooltip>
@@ -11462,7 +11477,7 @@ function BoardNote({
             {!folded && plain && onPickColor !== undefined ? (
               <NoteColorPicker color={note.color} onPick={pickColor} />
             ) : null}
-            {!folded && canDelete ? (
+            {!folded && !paper && canDelete ? (
               <button
                 type="button"
                 aria-label={`Delete ${cardName}`}
