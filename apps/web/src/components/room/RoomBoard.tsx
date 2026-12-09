@@ -7698,10 +7698,12 @@ export function RoomBoard({
           turns={shown.notes.find((note) => note.id === boxId)?.thread?.turns ?? []}
           setAside={setAsideTurns}
           people={people}
+          conversation
         />
       )}
       <BoxProgress
         boxId={boxId}
+        framed
         approval={renderBoxApproval?.(boxId)}
         onStop={stopBox?.(boxId)}
         onResume={resumeBox?.(boxId)}

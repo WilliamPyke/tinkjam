@@ -59,13 +59,17 @@ import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
 import { SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
 import { BOARD_ACCESS_LABELS, BOARD_ACCESS_SHORT } from "./boardAccess.logic";
 import { BOARD_CARD_TOUCH_CLASS } from "./BoardChrome";
+import { PersonFace } from "./BoardFaces";
 import type { BoardAgentOutcome } from "./boardAgents.logic";
 import {
   type BoardPeople,
   boardAgentTurnLine,
   boardCardsLine,
+  boardCursorColor,
   boardHtmlTitle,
   boardPersonName,
+  boardPersonOwnName,
+  boardPersonPicture,
   boardProgressPhase,
   formatBoardElapsed,
   isBoardHtmlArtifact,
@@ -170,9 +174,43 @@ function BoxReply({
   );
 }
 
+/** When a turn was asked, as a clock reads it: "14:02". */
+const turnClock = (at: string) =>
+  new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** Who wrote a line of a conversation, with their face and, once known, when. */
+function TurnHead({
+  people,
+  guestId,
+  at,
+  meta,
+}: {
+  readonly people: BoardPeople;
+  readonly guestId: string | undefined;
+  readonly at?: string | undefined;
+  readonly meta?: string | undefined;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <PersonFace
+        name={boardPersonOwnName(people, guestId)}
+        color={boardCursorColor(people.guests, guestId)}
+        imageUrl={boardPersonPicture(people, guestId)}
+        className="size-5 text-3xs"
+      />
+      <span className="truncate font-medium">{boardPersonName(people, guestId)}</span>
+      {at === undefined ? null : (
+        <span className="shrink-0 font-mono text-3xs text-faint">{turnClock(at)}</span>
+      )}
+      {meta === undefined ? null : <span className="shrink-0 text-2xs text-faint">{meta}</span>}
+    </span>
+  );
+}
+
 /**
  * The last few turns of a thread box: who asked what, with which cards, and the reply. While a
- * run is in flight, its prompt and who asked come last, before any reply has.
+ * run is in flight, its prompt and who asked come last, before any reply has. In a panel
+ * (`conversation`) each prompt is whole, under its asker's face, and each reply under its agent.
  */
 export function BoxTurns({
   boxId,
@@ -180,6 +218,7 @@ export function BoxTurns({
   setAside,
   people,
   onPageToArtifact,
+  conversation = false,
 }: {
   readonly boxId: string;
   readonly turns: ReadonlyArray<RoomBoxTurn>;
@@ -188,6 +227,7 @@ export function BoxTurns({
   readonly people: BoardPeople;
   /** Puts the page the last reply wrote in a new artifact; absent when this person cannot. */
   readonly onPageToArtifact?: ((title: string | null) => void) | undefined;
+  readonly conversation?: boolean;
 }) {
   const running = useBoxProgress(boxId);
   const queued = useBoxQueued(boxId);
@@ -196,6 +236,63 @@ export function BoxTurns({
   const asked = [...(running === undefined ? [] : [running]), ...queued].filter(
     (run) => run.prompt !== undefined && run.prompt !== "",
   );
+  if (conversation) {
+    const prompt =
+      "rounded-lg px-3 py-2 whitespace-pre-wrap ring-1 ring-inset [overflow-wrap:anywhere]";
+    return (
+      <ol className="flex flex-col gap-4 text-ui-sm">
+        {turns.map((turn, index) => (
+          <li key={turn.id} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <TurnHead people={people} guestId={turn.askedBy ?? turn.guestId} at={turn.at} />
+              <p className={cn(prompt, "ring-board-hairline")}>{turn.prompt}</p>
+              {turn.cards === undefined || turn.cards.length === 0 ? null : (
+                <p className="truncate text-2xs text-muted-foreground">
+                  With {boardCardsLine(turn.cards, people)}
+                </p>
+              )}
+            </div>
+            {turn.reply === "" ? null : (
+              <div className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-2 font-medium">
+                  <SparkleIcon aria-hidden className="size-3.5 text-primary" />
+                  {turn.model ?? "Agent"}
+                </span>
+                <div className="leading-relaxed">
+                  <BoxReply
+                    reply={turn.reply}
+                    onToArtifact={index === turns.length - 1 ? onPageToArtifact : undefined}
+                  />
+                </div>
+              </div>
+            )}
+            {setAside?.has(`${turn.guestId ?? ""}\n${turn.id}`) === true ? (
+              <p className="text-2xs text-muted-foreground">{SLIDE_REPLY_SET_ASIDE}</p>
+            ) : null}
+          </li>
+        ))}
+        {asked.map((run) => (
+          <li key={run.startedAt} className="flex flex-col gap-1.5">
+            <TurnHead
+              people={people}
+              guestId={run.askedBy ?? run.guestId}
+              meta={run.phase === "queued" ? (run.held === true ? "Paused" : "Queued") : undefined}
+            />
+            <p
+              className={cn(
+                prompt,
+                run.phase === "queued"
+                  ? "text-muted-foreground ring-board-hairline"
+                  : "ring-board-ring-strong",
+              )}
+            >
+              {run.prompt}
+            </p>
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
     <ol className="flex flex-col gap-2.5">
       {turns.map((turn, index) => (
@@ -432,8 +529,11 @@ export function BoxProgress({
   onResume,
   ended,
   ready = false,
+  framed = false,
 }: {
   readonly boxId: string;
+  /** In a panel: a run sits in its own card, edged as its box is while it works or waits. */
+  readonly framed?: boolean;
   /** Says "Ready" while nothing runs and no run has ended: an agent box's, not a chat's card. */
   readonly ready?: boolean;
   /** What shows when the server reports no runs for boxes, or none for this one. */
@@ -494,14 +594,28 @@ export function BoxProgress({
   if (waits) {
     // The one yellow on a box: its agent waits for a person. Whose it is gets the request below.
     return (
-      <div role="status" className="flex flex-col gap-1.5 rounded-md bg-board-wait-soft p-2.5">
+      <div
+        role="status"
+        className={cn(
+          "relative flex flex-col gap-1.5 rounded-md bg-board-wait-soft p-2.5",
+          framed && "rounded-lg p-3",
+        )}
+      >
+        {framed ? <BoxStateEdge boxId={boxId} /> : null}
         {line}
         {approval}
       </div>
     );
   }
   return (
-    <div role="status" className="flex flex-col gap-1">
+    <div
+      role="status"
+      className={cn(
+        "flex flex-col gap-1",
+        framed && "relative rounded-lg p-3 ring-1 ring-board-hairline ring-inset",
+      )}
+    >
+      {framed && !queued ? <BoxStateEdge boxId={boxId} /> : null}
       {line}
       {queued ? null : <BoxSteps boxId={boxId} />}
       {preview === "" ? null : (
