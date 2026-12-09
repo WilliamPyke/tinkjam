@@ -1334,6 +1334,18 @@ function OpenCommandPaletteDialog(props: {
       },
     },
   );
+  if (shellMode === "simple") {
+    actionItems.push({
+      kind: "action",
+      value: "action:go-to-chats",
+      searchTerms: ["chats", "all chats", "chat", "agent", "private"],
+      title: "Go to Chats",
+      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/chats" });
+      },
+    });
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

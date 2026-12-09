@@ -4,7 +4,7 @@ import {
   type RuntimeMode,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { LockIcon, PenLineIcon, ShieldOffIcon, SparklesIcon } from "lucide-react";
+import { LockIcon, PenLineIcon, ShieldIcon, ShieldOffIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useManagedPolicy } from "~/state/managedPolicy";
@@ -13,6 +13,7 @@ import { useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { cn } from "~/lib/utils";
 
 import {
   AlertDialog,
@@ -24,10 +25,17 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BOARD_ACCESS_LABELS, boardAccessMenu } from "./boardAccess.logic";
+import { BOARD_ACCESS_LABELS, BOARD_ACCESS_SHORT, boardAccessMenu } from "./boardAccess.logic";
 
 const ACCESS_ICONS = {
   "approval-required": LockIcon,
@@ -116,13 +124,8 @@ export function BoardAgentAccess({
           <TooltipPopup side="top">{current.description}</TooltipPopup>
         </Tooltip>
         <MenuPopup align="start" side="top" onPointerDown={stopPointer}>
-          {menu.blocked ? (
-            <p className="max-w-64 px-2 py-1.5 text-xs font-medium text-foreground">
-              {managedRuntimeModeDenial(policy, shell.runtimeMode)} Pick one below so your agent can
-              work.
-            </p>
-          ) : null}
           <MenuRadioGroup
+            className="w-72"
             value={shell.runtimeMode}
             onValueChange={(mode: RuntimeMode) => {
               if (mode === shell.runtimeMode) return;
@@ -130,22 +133,32 @@ export function BoardAgentAccess({
               else void apply(mode);
             }}
           >
-            {menu.choices.map((mode) => {
-              const ChoiceIcon = ACCESS_ICONS[mode];
-              return (
-                <MenuRadioItem key={mode} value={mode}>
-                  <span className="flex items-start gap-2 py-0.5">
-                    <ChoiceIcon className="mt-0.5" />
-                    <span className="flex max-w-60 flex-col">
-                      <span>{BOARD_ACCESS_LABELS[mode].label}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {BOARD_ACCESS_LABELS[mode].description}
-                      </span>
-                    </span>
+            <MenuGroupLabel>
+              <span className="flex items-center gap-1.5">
+                <ShieldIcon aria-hidden className="size-3.5" />
+                What your agent may do
+              </span>
+            </MenuGroupLabel>
+            {menu.blocked ? (
+              <p className="px-2 pb-1.5 text-xs font-medium text-foreground">
+                {managedRuntimeModeDenial(policy, shell.runtimeMode)} Pick one below so your agent
+                can work.
+              </p>
+            ) : null}
+            {menu.choices.map((mode) => (
+              <MenuRadioItem key={mode} value={mode} variant="card">
+                <span className="flex flex-col gap-0.5">
+                  <span
+                    className={cn("font-medium", mode === "full-access" && "text-board-danger")}
+                  >
+                    {BOARD_ACCESS_SHORT[mode]}
                   </span>
-                </MenuRadioItem>
-              );
-            })}
+                  <span className="text-xs text-muted-foreground">
+                    {BOARD_ACCESS_LABELS[mode].description}
+                  </span>
+                </span>
+              </MenuRadioItem>
+            ))}
           </MenuRadioGroup>
         </MenuPopup>
       </Menu>
@@ -155,16 +168,18 @@ export function BoardAgentAccess({
             <AlertDialogTitle>Give your agent full access?</AlertDialogTitle>
             <AlertDialogDescription>
               Your agent can run any command and change any file on your computer without asking.
-              Cards other people write on this board reach it when you press Send.
             </AlertDialogDescription>
+            <p className="mt-2 flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground ring-1 ring-border ring-inset">
+              <LockIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+              What other people write on this board still reaches it only when you press Send.
+            </p>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+            <AlertDialogClose render={<Button variant="ghost" size="sm" />}>
               Cancel
             </AlertDialogClose>
             <Button
               size="sm"
-              variant="destructive"
               disabled={busy}
               onClick={() => {
                 setConfirming(false);

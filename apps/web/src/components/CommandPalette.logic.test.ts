@@ -1075,6 +1075,7 @@ describe("buildSimpleRootGroups", () => {
       ],
       actionItems: [
         item("action:go-to-boards", "Go to Boards"),
+        item("action:go-to-chats", "Go to Chats"),
         item("action:new-board", "New board"),
         item("action:settings", "Open settings"),
       ],
@@ -1082,7 +1083,7 @@ describe("buildSimpleRootGroups", () => {
     expect(groups.map((group) => [group.label, group.items.map((entry) => entry.title)])).toEqual([
       ["Needs you", ["Shorter checkout copy"]],
       ["Add to this board", ["Note", "My agent box"]],
-      ["Go to", ["Show the Plan", "Boards", "Settings"]],
+      ["Go to", ["Show the Plan", "Boards", "Chats", "Settings"]],
       ["This board", ["Zoom to fit"]],
       ["Actions", ["New board"]],
     ]);

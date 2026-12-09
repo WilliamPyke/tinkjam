@@ -28,6 +28,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatJoinWorkspaceRouteImport } from './routes/_chat.join-workspace'
 import { Route as ChatJoinRouteImport } from './routes/_chat.join'
 import { Route as ChatInboxRouteImport } from './routes/_chat.inbox'
+import { Route as ChatChatsRouteImport } from './routes/_chat.chats'
 import { Route as ChatAccountRouteImport } from './routes/_chat.account'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatTeamsTeamIdRouteImport } from './routes/_chat.teams.$teamId'
@@ -156,6 +157,11 @@ const ChatJoinRoute = ChatJoinRouteImport.update({
 const ChatInboxRoute = ChatInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatChatsRoute = ChatChatsRouteImport.update({
+  id: '/chats',
+  path: '/chats',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAccountRoute = ChatAccountRouteImport.update({
@@ -349,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/account': typeof ChatAccountRoute
+  '/chats': typeof ChatChatsRoute
   '/inbox': typeof ChatInboxRoute
   '/join': typeof ChatJoinRoute
   '/join-workspace': typeof ChatJoinWorkspaceRoute
@@ -403,6 +410,7 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/account': typeof ChatAccountRoute
+  '/chats': typeof ChatChatsRoute
   '/inbox': typeof ChatInboxRoute
   '/join': typeof ChatJoinRoute
   '/join-workspace': typeof ChatJoinWorkspaceRoute
@@ -460,6 +468,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/account': typeof ChatAccountRoute
+  '/_chat/chats': typeof ChatChatsRoute
   '/_chat/inbox': typeof ChatInboxRoute
   '/_chat/join': typeof ChatJoinRoute
   '/_chat/join-workspace': typeof ChatJoinWorkspaceRoute
@@ -518,6 +527,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/account'
+    | '/chats'
     | '/inbox'
     | '/join'
     | '/join-workspace'
@@ -572,6 +582,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/account'
+    | '/chats'
     | '/inbox'
     | '/join'
     | '/join-workspace'
@@ -628,6 +639,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/_chat/account'
+    | '/_chat/chats'
     | '/_chat/inbox'
     | '/_chat/join'
     | '/_chat/join-workspace'
@@ -824,6 +836,13 @@ declare module '@tanstack/react-router' {
       path: '/inbox'
       fullPath: '/inbox'
       preLoaderRoute: typeof ChatInboxRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/chats': {
+      id: '/_chat/chats'
+      path: '/chats'
+      fullPath: '/chats'
+      preLoaderRoute: typeof ChatChatsRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/account': {
@@ -1140,6 +1159,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 
 interface ChatRouteChildren {
   ChatAccountRoute: typeof ChatAccountRoute
+  ChatChatsRoute: typeof ChatChatsRoute
   ChatInboxRoute: typeof ChatInboxRoute
   ChatJoinRoute: typeof ChatJoinRoute
   ChatJoinWorkspaceRoute: typeof ChatJoinWorkspaceRoute
@@ -1159,6 +1179,7 @@ interface ChatRouteChildren {
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAccountRoute: ChatAccountRoute,
+  ChatChatsRoute: ChatChatsRoute,
   ChatInboxRoute: ChatInboxRoute,
   ChatJoinRoute: ChatJoinRoute,
   ChatJoinWorkspaceRoute: ChatJoinWorkspaceRoute,

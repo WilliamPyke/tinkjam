@@ -852,6 +852,7 @@ export function buildRootGroups(input: {
 // Simple's "Go to": the commands that only take the person somewhere.
 const SIMPLE_GO_TO_ACTIONS = new Set([
   "action:go-to-boards",
+  "action:go-to-chats",
   "action:new-chat",
   "action:settings",
   "action:whats-new",

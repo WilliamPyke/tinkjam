@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isGuestEnvironment } from "@t3tools/client-runtime/environment";
-import { Link, useLocation, useNavigate, useParams, useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import {
   InboxIcon,
   LaptopIcon,
@@ -15,7 +15,6 @@ import { cloneElement, type ComponentProps, type ReactElement, type ReactNode } 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { boardAccountsEnabled, useBoardAccount } from "~/guest/boardAccount";
 import { useInboxCount } from "~/guest/inbox";
-import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { cn } from "~/lib/utils";
 import { useShellMode } from "~/shellMode";
@@ -32,7 +31,6 @@ import { TinkjamMark } from "../TinkjamLogo";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardLinkElement, useOpenBoardId, useRecentBoards } from "./BoardsSection";
-import { startNewChat } from "./newChat";
 import { useSidebarComputer } from "./SidebarChrome";
 
 const tileClassName =
@@ -80,7 +78,6 @@ const Rule = () => <hr aria-hidden className="my-2 h-px w-5 shrink-0 border-0 bg
  */
 export default function SidebarFoldedRail() {
   const { toggleSidebar } = useSidebar();
-  const router = useRouter();
   const navigate = useNavigate();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -88,7 +85,6 @@ export default function SidebarFoldedRail() {
   const signedIn = useBoardAccount().status === "signed-in";
   const guestOnly = useGuestOnly();
   const hasComputer = useHasComputer();
-  const handleNewThread = useNewThreadHandler();
   const computer = useSidebarComputer();
   const recent = useRecentBoards();
   const openBoard = useOpenBoardId();
@@ -207,16 +203,14 @@ export default function SidebarFoldedRail() {
         <>
           <Rule />
           <RailTile
-            label={hasComputer ? "New chat" : "Connect a computer to chat with your agent"}
-            active={atChat}
+            label={hasComputer ? "Chats" : "Connect a computer to chat with your agent"}
+            active={atChat || pathname === "/chats"}
             render={
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasComputer) void startNewChat(router, handleNewThread);
-                  else openConnectComputer();
-                }}
-              />
+              hasComputer ? (
+                <Link to="/chats" />
+              ) : (
+                <button type="button" onClick={() => openConnectComputer()} />
+              )
             }
             data-rail="chat"
           >
