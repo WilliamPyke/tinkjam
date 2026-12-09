@@ -52,10 +52,13 @@ const invert = <K extends string>(codes: Readonly<Record<K, string>>) =>
 const KINDS = invert(KIND_CODES);
 const COLORS = invert(COLOR_CODES);
 
-/** The board's cards as a thumbnail draws them, sections first so they sit behind. */
+/**
+ * The board's cards as a thumbnail draws them, sections first so they sit behind. Comments on a
+ * reply and resolved comments are not on the canvas, so they never stretch the preview.
+ */
 function boardShapes(board: RoomBoard): ReadonlyArray<RoomBoardSummaryShape> {
   const notes = board.notes
-    .filter((note) => note.pinnedTo === undefined)
+    .filter((note) => note.pinnedTo === undefined && note.resolved !== true)
     .map((note): RoomBoardSummaryShape => {
       const size = roomBoardNoteSize(note);
       return {

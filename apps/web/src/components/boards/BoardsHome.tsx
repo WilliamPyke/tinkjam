@@ -612,6 +612,7 @@ function BoardTile({
         <div className="w-21 shrink-0 overflow-hidden rounded-lg border border-rule @lg:w-auto @lg:rounded-none @lg:border-0 @lg:border-b">
           <BoardThumbnail
             shapes={shapes}
+            scaled={board.kind !== "own" && board.kind !== "team"}
             paint={boardPaint(board.kind === "joined" ? board : { key: board.key })}
             seed={board.key}
             ratio="tile"

@@ -27,11 +27,13 @@ describe("board previews", () => {
           },
           { id: "s1", text: "Ideas", x: 0, y: 0, section: true, size: { w: 800, h: 400 } },
           { id: "c1", text: "On a reply", x: 5, y: 5, kind: "comment", pinnedTo: "message-1" },
+          { id: "c2", text: "Done with", x: 9_000, y: 9_000, kind: "comment", resolved: true },
         ],
       }),
     );
     expect(preview).not.toContain("Secret");
-    // The section first, behind the person's card, then the note; the pinned comment is not drawn.
+    // The section first, behind the person's card, then the note; comments on a reply, and
+    // resolved ones, are not drawn.
     expect(decodeBoardPreview(preview)).toEqual([
       { x: 0, y: 0, w: 99, h: 50, kind: "section" },
       { x: 0, y: 0, w: 25, h: 20, kind: "card" },

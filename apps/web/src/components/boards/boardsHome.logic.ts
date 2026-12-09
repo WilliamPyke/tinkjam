@@ -437,11 +437,11 @@ const SECTION: RoomBoardSize = { w: 640, h: 420 };
 /**
  * A team board's cards as a thumbnail draws them, as a machine's summary gives its own boards:
  * sections first so they sit behind, then the thread and member cards, then the notes. Comments
- * pinned to a reply are not on the canvas.
+ * pinned to a reply and resolved comments are not on the canvas.
  */
 export function teamBoardShapes(board: RoomBoard): ReadonlyArray<RoomBoardSummaryShape> {
   const notes = board.notes
-    .filter((note) => note.pinnedTo === undefined)
+    .filter((note) => note.pinnedTo === undefined && note.resolved !== true)
     .map((note): RoomBoardSummaryShape => {
       const size =
         note.section === true
@@ -485,11 +485,18 @@ const THUMBNAIL_MAX_SCALE = 0.25;
 
 /**
  * A board's cards fitted into a `width` by `height` thumbnail, keeping their proportions and
- * centred, with `padding` clear on every side. Nothing to draw gives no rectangles.
+ * centred, with `padding` clear on every side. Nothing to draw gives no rectangles. Cards in board
+ * pixels are drawn no bigger than zoomed out; a cloud board's preview, already scaled to its grid
+ * (`scaled`), fills the frame.
  */
 export function boardThumbnail(
   shapes: ReadonlyArray<RoomBoardSummaryShape>,
-  frame: { readonly width: number; readonly height: number; readonly padding: number },
+  frame: {
+    readonly width: number;
+    readonly height: number;
+    readonly padding: number;
+    readonly scaled?: boolean;
+  },
 ): ReadonlyArray<ThumbnailRect> {
   if (shapes.length === 0) return [];
   const minX = Math.min(...shapes.map((shape) => shape.x));
@@ -501,7 +508,7 @@ export function boardThumbnail(
   const scale = Math.min(
     innerWidth / Math.max(maxX - minX, 1),
     innerHeight / Math.max(maxY - minY, 1),
-    THUMBNAIL_MAX_SCALE,
+    frame.scaled === true ? Infinity : THUMBNAIL_MAX_SCALE,
   );
   const offsetX = frame.padding + (innerWidth - (maxX - minX) * scale) / 2;
   const offsetY = frame.padding + (innerHeight - (maxY - minY) * scale) / 2;
