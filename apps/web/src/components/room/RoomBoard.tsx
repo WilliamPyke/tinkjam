@@ -3944,13 +3944,11 @@ export function RoomBoard({
           : { x: lastRect.x + lastRect.width / 2, y: lastRect.y + lastRect.height / 2 },
     });
     if (paper && section === null) {
-      const touch = touchFirst();
       return boardCentreSpot(
         size,
         takenRects(),
         // On a touch screen the keyboard opens for it: it goes where the keyboard leaves in sight.
-        touch ? boardTypingRect(view, area, chromeCoverOf(surfaceRef.current)) : within,
-        touch,
+        touchFirst() ? boardTypingRect(view, area, chromeCoverOf(surfaceRef.current)) : within,
       );
     }
     return boardAddSpot(size, takenRects(), within, section);

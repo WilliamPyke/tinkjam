@@ -4798,14 +4798,13 @@ const NOTE_CASCADE_MAX = 40;
 
 /**
  * Where a toolbar note or task goes: the clear spot nearest the centre of the view, near it first,
- * else anywhere in view, else with `offView` (a phone, where a thread box can fill the screen) just
- * out of view for it to pan to, else on the centre, stepped down and right past any card there.
+ * else anywhere in view, else just out of view for the board to pan to; only with nothing clear
+ * anywhere near, on the centre, stepped down and right past any card there.
  */
 export function boardCentreSpot(
   size: RoomBoardSize,
   taken: ReadonlyArray<BoardRect>,
   view: BoardRect,
-  offView = false,
 ): BoardPoint {
   const middle = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
   const left = Math.max(view.x, middle.x - size.w * 1.5);
@@ -4827,7 +4826,8 @@ export function boardCentreSpot(
       ? searchBoardSpot(size, middle, taken, view)
       : null;
   if (inView !== null && inView.cover === 0) return inView.at;
-  const nearby = offView ? searchBoardSpot(size, middle, taken, undefined) : null;
+  // A full view, as a template's sections or a thread box on a phone, sends it just out of view.
+  const nearby = searchBoardSpot(size, middle, taken, undefined);
   if (nearby !== null && nearby.cover === 0) return nearby.at;
   const start = { x: Math.round(middle.x - size.w / 2), y: Math.round(middle.y - size.h / 2) };
   for (let step = 0; step < NOTE_CASCADE_MAX; step += 1) {
