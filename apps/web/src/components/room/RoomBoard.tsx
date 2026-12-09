@@ -769,7 +769,7 @@ const altShortcutHere = (target: EventTarget | null) =>
 // About what three clamped lines of a quote hold on a note of the default width.
 const QUOTE_CLAMP_LENGTH = 90;
 const BOARD_CODE_WINDOW_HINT =
-  "Adds a code window beside this agent box. Everyone in the room will see the files its agent changed and their diffs, updated after each reply.";
+  "Adds a code window beside this agent box. Everyone on the board will see the files its agent changed and their diffs, updated after each reply.";
 
 /**
  * What a line does: carries a card into a box's next prompt (`context`), every prompt (`pinned`),
@@ -8560,7 +8560,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAddPullRequest}>
                         <BoardTool
                           label="GitHub pull request"
-                          hint="Shows a GitHub pull request to the room, kept up to date by the board owner's GitHub sign-in."
+                          hint="Shows a GitHub pull request on the board, kept up to date by the board owner's GitHub sign-in."
                           disabled={cannotAddPullRequest !== null}
                           onClick={startPullRequest}
                         >
@@ -8586,7 +8586,7 @@ export function RoomBoard({
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Comment"
-                        hint="Comment: a pin where the room talks about something"
+                        hint="Comment: a pin where people talk about something"
                         variant={placingComment ? "default" : "ghost"}
                         aria-pressed={placingComment}
                         disabled={cannotAdd !== null}
@@ -8868,7 +8868,7 @@ export function RoomBoard({
         <div
           ref={surfaceRef}
           role="application"
-          aria-label="Room board"
+          aria-label="Board"
           // Focusable so a link pasted on the board lands as a card. Clipped, not hidden, so
           // focusing a card at the edge cannot scroll the board out from under the pointer.
           tabIndex={0}
