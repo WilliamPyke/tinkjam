@@ -22,6 +22,7 @@ pnpm slide-writing --out runs/slides --case partial-twelve --samples 1
 pnpm slide-writing --out runs/slides
 ```
 
+- `--via claude-cli` or `--via codex-cli` asks the signed-in CLI, with every tool off, and needs no key. The CLI adds its own harness prompt, which the API run does not have. With `codex-cli`, `--model` defaults to `gpt-6-luna`.
 - `--model` defaults to `claude-haiku-5-5`, the cheapest. `--samples` defaults to 2; a case fails when half or more of its samples fail.
 - Writes `results.json` (each reply, its notes and tokens) and `summary.md`.
 - Cost: 6 cases × 2 samples. Each prompt is 9,000 to 44,000 characters (about 2,500 to 11,000 tokens), and a reply up to a few thousand tokens; a full run is roughly 100,000 tokens on Haiku.

@@ -4,19 +4,27 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import {
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 import { buildSuggestionsPrompt } from "@t3tools/provider-core/server/textGenerationPrompts";
+import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { askClaudeCli, askCodexCli, VIAS, type Via } from "../shared/cli.ts";
 import { cases } from "./cases.ts";
 import { grade } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
-    model: { type: "string", default: "claude-haiku-5-5" },
+    model: { type: "string" },
+    via: { type: "string", default: "api" },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "3" },
   },
@@ -24,13 +32,26 @@ const { values } = NodeUtil.parseArgs({
 const out = values.out;
 const key = process.env.ANTHROPIC_API_KEY;
 const samples = Number(values.samples);
-const model = values.model;
+const via = VIAS.find((one) => one === values.via);
+// The small model each agent kind's suggesting run uses.
+const model =
+  values.model ??
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[
+    ProviderDriverKind.make(via === "codex-cli" ? "codex" : "claudeAgent")
+  ];
 const selected = cases.filter(
   (entry) => values.case === undefined || values.case.includes(entry.id),
 );
-if (out === undefined || key === undefined || !Number.isSafeInteger(samples) || samples < 1) {
+if (
+  out === undefined ||
+  via === undefined ||
+  model === undefined ||
+  (via === "api" && key === undefined) ||
+  !Number.isSafeInteger(samples) ||
+  samples < 1
+) {
   throw new Error(
-    "Set ANTHROPIC_API_KEY in the repo root .env, then: --out <dir> [--model <id>] [--case <id>] [--samples <n>].",
+    "Pass --out <dir> [--via api|claude-cli|codex-cli] [--model <id>] [--case <id>] [--samples <n>]. --via api needs ANTHROPIC_API_KEY in the repo root .env.",
   );
 }
 
@@ -46,7 +67,7 @@ const decodeReply = Schema.decodeUnknownSync(
 );
 const encodeRows = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const ask = Effect.fn("evaluateOwnSuggestions.ask")(function* (prompt: string) {
+const askApi = Effect.fn("evaluateOwnSuggestions.askApi")(function* (prompt: string) {
   const client = (yield* HttpClient.HttpClient).pipe(
     HttpClient.retryTransient({
       retryOn: "errors-and-responses",
@@ -55,7 +76,7 @@ const ask = Effect.fn("evaluateOwnSuggestions.ask")(function* (prompt: string) {
     }),
   );
   const response = yield* HttpClientRequest.post("https://api.anthropic.com/v1/messages").pipe(
-    HttpClientRequest.setHeaders({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+    HttpClientRequest.setHeaders({ "x-api-key": key ?? "", "anthropic-version": "2023-06-01" }),
     HttpClientRequest.bodyJson({
       model,
       max_tokens: 2_000,
@@ -74,6 +95,27 @@ const ask = Effect.fn("evaluateOwnSuggestions.ask")(function* (prompt: string) {
   };
 });
 
+// As the app asks: the agent's own structured output, `--json-schema` or `--output-schema`.
+const askCli = (via: Exclude<Via, "api">, input: ReturnType<typeof buildSuggestionsPrompt>) =>
+  Effect.promise(() => {
+    const schema = toJsonSchemaObject(input.outputSchema);
+    return via === "claude-cli"
+      ? askClaudeCli({ model, prompt: input.prompt, jsonSchema: schema })
+      : askCodexCli({
+          model,
+          prompt: input.prompt,
+          outputSchema: schema,
+          effort: DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+        });
+  }).pipe(
+    Effect.map(({ text, usage }) => ({
+      text,
+      tokens: usage.input + usage.output + usage.cacheWrite + usage.cacheRead,
+    })),
+  );
+const ask = (input: ReturnType<typeof buildSuggestionsPrompt>) =>
+  via === "api" ? askApi(input.prompt) : askCli(via, input);
+
 const summary = await Effect.runPromise(
   Effect.gen(function* () {
     NodeFS.mkdirSync(out, { recursive: true });
@@ -81,7 +123,7 @@ const summary = await Effect.runPromise(
       selected.flatMap((entry) => Array.from({ length: samples }, (_, n) => ({ entry, n }))),
       ({ entry, n }) =>
         // The prompt the app sends: the same builder the suggesting run uses.
-        Effect.map(ask(buildSuggestionsPrompt(entry).prompt), ({ text, tokens }) => {
+        Effect.map(ask(buildSuggestionsPrompt(entry)), ({ text, tokens }) => {
           const graded = grade(entry.expect, text, entry.items, entry.handled);
           return { id: entry.id, sample: n + 1, ...graded, tokens, reply: text };
         }),
@@ -96,7 +138,7 @@ const summary = await Effect.runPromise(
       return `| ${entry.id} | ${passed}/${own.length} | ${passed * 2 > own.length ? "pass" : "fail"} | ${notes} |`;
     });
     const report = [
-      `# Own suggestions, ${model}`,
+      `# Own suggestions, ${model} via ${via}`,
       "",
       "| Case | Samples passed | Case | Notes |",
       "| --- | --- | --- | --- |",

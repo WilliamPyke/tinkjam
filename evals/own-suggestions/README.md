@@ -21,11 +21,12 @@ pnpm own-suggestions --out runs/suggest --case nothing-to-do --samples 1
 pnpm own-suggestions --out runs/suggest
 ```
 
+- `--via claude-cli` or `--via codex-cli` asks the signed-in CLI as the app does, with the reply schema as `--json-schema` or `--output-schema`, and needs no key. With `codex-cli`, `--model` defaults to `gpt-6-luna` at low effort, the model and effort a Codex agent's suggesting run uses.
 - `--model` defaults to `claude-haiku-5-5`, the model a Claude agent's suggesting run uses. `--samples` defaults to 3; a case fails when half or more of its samples fail.
 - Writes `results.json` (each reply, its notes and tokens) and `summary.md`.
 - Cost: 5 cases × 3 samples. Each prompt is about 400 tokens and a reply at most a few hundred; a full run is roughly 10,000 tokens on Haiku.
 
-In the app the reply's shape is enforced by the agent's own structured output (`--json-schema` for Claude, `--output-schema` for Codex). This eval asks over the API with no schema, so "not JSON" here is stricter than the app.
+In the app the reply's shape is enforced by the agent's own structured output (`--json-schema` for Claude, `--output-schema` for Codex). Over the API this eval asks with no schema, so "not JSON" there is stricter than the app; a CLI run uses the schema. A Claude CLI run also gets the person's own CLAUDE.md and the date, as the app's run does.
 
 ## Add a case
 

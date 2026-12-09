@@ -71,7 +71,18 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { askClaudeCli, askCodexCli, type CliUsage, VIAS, type Via } from "../shared/cli.ts";
 import { proxyConfig } from "../shared/proxy.ts";
+import {
+  claudeContent,
+  claudeReplay,
+  codexOutput,
+  codexReplay,
+  decodeReply,
+  REPLAY_NOTE,
+  REPLY_SCHEMA,
+  withCoercedInputs,
+} from "./cli-replay.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import {
@@ -1510,6 +1521,8 @@ export const mockOutput = (sample: Sample, command: string) =>
         ?.output;
 
 type Config = {
+  /** `api`, the default, posts to the API or the proxy; a CLI runs each model on its own CLI. */
+  readonly via?: Via;
   readonly apiKey: string;
   readonly model: Model;
   readonly proxy?: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
@@ -1537,9 +1550,11 @@ const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   let output = typeof command === "string" ? cannedOutput(sample, command) : undefined;
   if (output === undefined) {
     const body = shellRequest(sample, call, config.shellModel);
-    const response = isPricedModel(config.shellModel)
-      ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
-      : yield* callCodex(config, shellResponsesRequest(body));
+    const response = onCli(config)
+      ? yield* callShellCli(body)
+      : isPricedModel(config.shellModel)
+        ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
+        : yield* callCodex(config, shellResponsesRequest(body));
     addUsage(sample.shellUsage, response.usage);
     output = shellOutput(response.content);
   }
@@ -1966,34 +1981,130 @@ const callCodex = Effect.fn("evaluateMcpToolUse.callCodex")(function* (
   if (!completed)
     return yield* Effect.die(new Error("Responses stream ended without response.completed."));
   const response = yield* decodeCodexResponse(completed.response);
-  return {
-    raw: response.output,
-    content: response.output.flatMap((item): Array<Block> => {
-      if (item.type === "message" && Array.isArray(item.content))
-        return item.content.map((part: Block) => text(valueText(part.text)));
-      if (item.type === "function_call" || item.type === "custom_tool_call")
-        return [
-          {
-            type: "tool_use",
-            id: item.call_id,
-            name: item.name,
-            input:
-              item.type === "custom_tool_call" ? item.input : JSON.parse(valueText(item.arguments)),
-          },
-        ];
-      return [];
+  return codexResponse(response.output, {
+    ...response.usage,
+    input_tokens: response.usage.input_tokens - response.usage.input_tokens_details.cached_tokens,
+    cache_read_input_tokens: response.usage.input_tokens_details.cached_tokens,
+  });
+});
+
+/** A Responses output as the content blocks the loop reads, keeping the raw items for replay. */
+const codexResponse = (
+  output: ReadonlyArray<Block>,
+  usage: {
+    readonly input_tokens: number;
+    readonly output_tokens: number;
+    readonly cache_creation_input_tokens?: number;
+    readonly cache_read_input_tokens?: number;
+  },
+) => ({
+  raw: output,
+  content: output.flatMap((item): Array<Block> => {
+    if (item.type === "message" && Array.isArray(item.content))
+      return item.content.map((part: Block) => text(valueText(part.text)));
+    if (item.type === "function_call" || item.type === "custom_tool_call")
+      return [
+        {
+          type: "tool_use",
+          id: item.call_id,
+          name: item.name,
+          input:
+            item.type === "custom_tool_call" ? item.input : JSON.parse(valueText(item.arguments)),
+        },
+      ];
+    return [];
+  }),
+  stop_reason: output.some(
+    (item) => item.type.endsWith("tool_call") || item.type === "function_call",
+  )
+    ? "tool_use"
+    : "end_turn",
+  usage,
+});
+
+const onCli = (config: Config) => config.via !== undefined && config.via !== "api";
+
+const apiUsage = (usage: CliUsage) => ({
+  input_tokens: usage.input,
+  output_tokens: usage.output,
+  cache_creation_input_tokens: usage.cacheWrite,
+  cache_read_input_tokens: usage.cacheRead,
+});
+
+/**
+ * One agent step on a signed-in CLI (see `cli-replay.ts`). `--safe-mode` keeps the person's own
+ * CLAUDE.md out, as the API replay drops captured user instructions.
+ */
+const callAgentCli = Effect.fn("evaluateMcpToolUse.callAgentCli")(function* (
+  config: Config,
+  sample: Sample,
+  messages: ReadonlyArray<ApiMessage>,
+  input: ReadonlyArray<Block> | undefined,
+  step: string,
+) {
+  if (input) {
+    const replay = codexReplay(codexRequest(sample.base, input));
+    const reply = yield* Effect.promise(() =>
+      askCodexCli({
+        model: config.model,
+        prompt: replay.prompt,
+        outputSchema: REPLY_SCHEMA,
+        effort: config.effort,
+        developerInstructions: REPLAY_NOTE,
+      }),
+    );
+    return codexResponse(
+      codexOutput(decodeReply(reply.structured), step, replay.freeform),
+      apiUsage(reply.usage),
+    );
+  }
+  const body = requestBody(sample, config.effort, messages);
+  const { system, prompt } = claudeReplay({ ...body, messages });
+  const reply = yield* Effect.promise(() =>
+    askClaudeCli({
+      model: config.model,
+      systemPrompt: system,
+      prompt,
+      jsonSchema: REPLY_SCHEMA,
+      effort: config.effort,
+      isolated: true,
+      firstMessage: true,
     }),
-    stop_reason: response.output.some(
-      (item) => item.type.endsWith("tool_call") || item.type === "function_call",
-    )
-      ? "tool_use"
-      : "end_turn",
-    usage: {
-      ...response.usage,
-      input_tokens: response.usage.input_tokens - response.usage.input_tokens_details.cached_tokens,
-      cache_read_input_tokens: response.usage.input_tokens_details.cached_tokens,
-    },
+  );
+  const { content, stop_reason } = claudeContent(reply.content ?? [], reply.structured, step);
+  return {
+    content: withCoercedInputs(content, body.tools),
+    stop_reason,
+    usage: apiUsage(reply.usage),
   };
+});
+
+/** The shell simulator on its model's signed-in CLI. */
+const callShellCli = Effect.fn("evaluateMcpToolUse.callShellCli")(function* (
+  body: ReturnType<typeof shellRequest>,
+) {
+  const prompt = body.messages
+    .flatMap((message) => message.content.map((block) => valueText(block.text)))
+    .join("\n\n");
+  const reply = yield* Effect.promise(() =>
+    isPricedModel(body.model as ShellModel)
+      ? askClaudeCli({
+          model: body.model,
+          systemPrompt: body.system,
+          prompt,
+          jsonSchema: SHELL_REPLY_SCHEMA,
+          effort: "low",
+          isolated: true,
+        })
+      : askCodexCli({
+          model: body.model,
+          instructions: body.system,
+          prompt,
+          outputSchema: SHELL_REPLY_SCHEMA,
+          effort: "low",
+        }),
+  );
+  return { content: [text(reply.text)], usage: apiUsage(reply.usage) };
 });
 
 // Concurrent runs share an organization's rate limits. Backing off for up to about 4 minutes
@@ -2101,9 +2212,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const extra = isCodex(config.model) ? 4 : 0;
   const maxSteps = testCase.maxSteps === undefined ? config.maxSteps : testCase.maxSteps + extra;
   for (let step = 0; step < maxSteps; step++) {
-    const response = input
-      ? yield* callCodex(config, codexRequest(base, input))
-      : yield* callModel(config.apiKey, requestBody(sample, config.effort, messages));
+    const response = onCli(config)
+      ? yield* callAgentCli(config, sample, messages, input, String(step))
+      : input
+        ? yield* callCodex(config, codexRequest(base, input))
+        : yield* callModel(config.apiKey, requestBody(sample, config.effort, messages));
     addUsage(usage, response.usage);
     if ("raw" in response) {
       input?.push(...response.raw);
@@ -2329,6 +2442,7 @@ const Flags = Schema.Struct({
   concurrency: PositiveInt,
   "max-steps": Schema.optional(PositiveInt),
   effort: Schema.optional(Schema.Literals(EFFORTS)),
+  via: Schema.Literals(VIAS),
   "shell-model": Schema.Literals([
     ...(Object.keys(PRICES) as Array<PricedModel>),
     ...PROXY_SHELL_MODELS,
@@ -2372,6 +2486,8 @@ const main = Effect.gen(function* () {
       "max-steps": string,
       effort: string,
       "shell-model": { ...string, default: "claude-haiku-5-5" },
+      // `claude-cli` or `codex-cli` runs the agent and the shell on signed-in CLIs, no key needed.
+      via: { ...string, default: "api" },
       // T3's text must work for every user, so the captured CLAUDE.md is dropped by default.
       "user-instructions": { ...string, default: "drop" },
       "dry-run": { type: "boolean", default: false },
@@ -2513,15 +2629,22 @@ const main = Effect.gen(function* () {
   }
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  if ((!apiKey && !codex) || out === undefined) {
+  const viaCli = flags.via !== "api";
+  if (viaCli && flags.via !== (codex ? "codex-cli" : "claude-cli")) {
+    return yield* Effect.die(
+      new Error(`${flags.model} runs on ${codex ? "codex-cli" : "claude-cli"}, not ${flags.via}.`),
+    );
+  }
+  if ((!apiKey && !codex && !viaCli) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used.";
     return yield* Effect.die(new Error(message));
   }
   const config: Config = {
+    via: flags.via,
     apiKey,
     model: flags.model,
-    ...(codex || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
+    ...(!viaCli && (codex || !isPricedModel(flags["shell-model"])) ? { proxy: proxyConfig() } : {}),
     effort,
     maxSteps: flags["max-steps"] ?? (codex ? 10 : 6),
     shellModel: flags["shell-model"],
@@ -2547,6 +2670,8 @@ const main = Effect.gen(function* () {
     ),
   );
   const inFlight = yield* Semaphore.make(flags.concurrency);
+  yield* fs.makeDirectory(out, { recursive: true });
+  const partialPath = path.join(out, "results.partial.jsonl");
   const runOne = (testCase: McpToolUseCase) => {
     const { id, kind, pattern } = testCase;
     const identity = { id, kind, pattern, role: testCase.setup.role };
@@ -2582,6 +2707,13 @@ const main = Effect.gen(function* () {
       }),
       Effect.tap((row) =>
         Effect.log(`${row.id}: ${"error" in row ? "ERROR" : row.pass ? "pass" : "FAIL"}`),
+      ),
+      // A long run keeps what it finished if it stops early.
+      Effect.tap((row) =>
+        encodeJson(row).pipe(
+          Effect.flatMap((line) => fs.writeFileString(partialPath, `${line}\n`, { flag: "a" })),
+          Effect.ignore,
+        ),
       ),
     );
   };
@@ -2619,7 +2751,7 @@ const main = Effect.gen(function* () {
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);
   const samples = flags.samples === undefined ? "2-3 (adaptive)" : flags.samples;
-  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
+  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort via ${flags.via}, user instructions ${flags["user-instructions"]}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
   const finished = new Set(rows.map((row) => row.id)).size;
   const stopped =
     regressions.length === 0
