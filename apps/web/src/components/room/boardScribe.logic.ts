@@ -7,6 +7,7 @@ import {
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardAssignee,
   type RoomBoardNote,
+  ScribeMeetingId,
 } from "@t3tools/contracts";
 import {
   BOARD_SECTION_PADDING,
@@ -16,6 +17,7 @@ import {
 } from "@t3tools/shared/boardLayout";
 import { ROOM_BOARD_NOTE_SIZE, roomBoardNoteSize } from "@t3tools/shared/roomBoard";
 import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
+import * as Schema from "effect/Schema";
 
 import type { BoardRect } from "./roomBoard.logic";
 
@@ -78,6 +80,7 @@ export function boardScribeName(note: Pick<ScribeMeetingNote, "title" | "date">)
 
 const COLUMNS = 4;
 const OLDER_MAX_COLUMNS = 6;
+const isMeetingId = Schema.is(ScribeMeetingId);
 
 export interface BoardScribePlan {
   /** The section first, then its cards, placed from the section's own corner at 0, 0. */
@@ -208,6 +211,8 @@ export function boardScribePlan(input: {
     y: 0,
     ...owned,
     section: true,
+    // So anyone on the board can find the meeting again; a note may name none a board takes.
+    ...(isMeetingId(note.meetingId) ? { meetingId: note.meetingId } : {}),
     size: layout.size,
   };
   const [someDecisions = [], someTasks = [], someShoutOuts = []] = layout.groups;

@@ -2103,6 +2103,7 @@ export function boardChangeOf(
     // Said either way, so hiding a page and undoing either clear it; only link cards say it.
     ...(value.kind === "link" ? { framed: value.framed === true } : {}),
     ...(value.section === true ? { section: true } : {}),
+    ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
     ...(value.kind === "task"

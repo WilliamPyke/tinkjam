@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ScribeMeeting, ScribeMeetingsListResult } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  RoomBoardNote,
+  ScribeMeeting,
+  ScribeMeetingsListResult,
+} from "@t3tools/contracts";
 import { type ScribeMeetingNote, parseScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -25,7 +30,7 @@ import {
   boardCallWatch,
   boardMeetingBlocked,
   boardMeetingLine,
-  boardMeetingRemembered,
+  boardSectionMeetingOf,
 } from "./boardMeetings.logic";
 
 /** Where the viewer's meetings come from, and whether one can go with a prompt of theirs. */
@@ -39,6 +44,7 @@ export interface BoardMeetingsSource {
 const MEETINGS_HELP =
   "Scribe records your calls and writes up the decisions and tasks. To add them to a board, run Tinkjam Sync on the computer where Scribe runs.";
 
+// Which meeting each section came from, by board, as this browser kept it before boards did.
 const SECTIONS_KEY = "t3code:board-meetings:v1";
 const OFFERED_KEY = "t3code:scribe-calls-offered:v1";
 const PromptMeeting = Schema.Struct({ meetingId: Schema.String, title: Schema.String });
@@ -53,28 +59,15 @@ const readSections = (): typeof SectionMeetings.Type => {
   }
 };
 
-/** The meeting a section on this board was made from, as this browser remembers it. */
+/** The meeting a section on this board was made from, or null when none is known. */
 export const boardSectionMeeting = (
+  section: RoomBoardNote,
   boardKey: string,
-  sectionId: string,
-): BoardPromptMeeting | null => readSections()[boardKey]?.[sectionId] ?? null;
-
-/** Remembers, in this browser, the meeting a section was made from. */
-export function rememberBoardSectionMeeting(
-  boardKey: string,
-  sectionId: string,
-  meeting: BoardPromptMeeting,
-) {
-  try {
-    setLocalStorageItem(
-      SECTIONS_KEY,
-      boardMeetingRemembered(readSections(), boardKey, sectionId, meeting),
-      SectionMeetings,
-    );
-  } catch {
-    // Blocked storage only means the section does not offer its meeting after a reload.
-  }
-}
+): BoardPromptMeeting | null =>
+  boardSectionMeetingOf(
+    section,
+    section.meetingId === undefined ? readSections()[boardKey]?.[section.id] : undefined,
+  );
 
 const readOffered = (): ReadonlyArray<string> => {
   try {

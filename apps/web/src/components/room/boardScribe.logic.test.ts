@@ -88,7 +88,12 @@ describe("boardScribePlan", () => {
       text: "Pricing sync, 12 Aug 2026",
       section: true,
       guestId: sam,
+      meetingId: MEETING.meetingId,
     });
+    // A note whose id the board would refuse still goes on, as a section of no meeting.
+    expect(plan({ note: { ...MEETING, meetingId: "a b" } }).cards[0]?.note).not.toHaveProperty(
+      "meetingId",
+    );
     expect(inside.map(({ note }) => [note.kind, note.text, note.done, note.assignee])).toEqual([
       [undefined, "Keep the free plan", undefined, undefined],
       [undefined, "Ship annual billing", undefined, undefined],
