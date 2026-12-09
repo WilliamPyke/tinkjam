@@ -1025,6 +1025,8 @@ A cloud board is kept by the board service instead of on your computer, so it op
 
 Everyone on a cloud board can edit it, rename it and copy its invite link from the header. The **here now** button there lists who is on the board. Anyone can **Leave board** from it. The person who made the board can also **Remove** someone, and **Delete board** deletes it for everyone; that cannot be undone. **Remove from my boards** on the home page or sidebar leaves a cloud board too; while its link sharing is on, its link brings you back.
 
+**Make a copy** in a cloud board's menu on the home page or sidebar makes a new board of your own, "Copy of" its name, and opens it: its cards, sections, lines, images, artifacts and slides as they are now, as your own cards. Comments, votes and reactions, agents and their conversations, and the people on the board stay behind; an agent's box becomes a grey note saying whose agent worked there. A copy of a workspace board goes in that workspace. Anyone who can edit a board can copy it; someone who can only look can when the board's maker turns on **Allow copies** in **Share**.
+
 A cloud board holds up to 50 people; people watching from the view link do not count. When it is full, someone new joining takes the place of the person who joined longest ago without signing in, more than a week ago, and has only looked since: added, changed, voted on and reacted to nothing, brought no agent, and does not have the board open now. That person is taken off the board as if removed and can join again from the link. When nobody is like that, the link says the board is full, and its owner can remove people who no longer need it from **Share**.
 
 ### Link sharing

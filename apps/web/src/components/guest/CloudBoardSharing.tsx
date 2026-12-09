@@ -168,7 +168,7 @@ export function CloudBoardSharing({
   readonly viewers: ReadonlyArray<string>;
   /** How many look on from the view link now. */
   readonly viewing: number;
-  /** Anyone who can see the board may make their own copy. */
+  /** People who only look at the board may make their own copy too. */
   readonly copies?: boolean;
   /** Who the links let in, as the host says; absent from an older host. */
   readonly sharing?: CloudBoardLinkSharing | undefined;
@@ -402,7 +402,7 @@ export function CloudBoardSharing({
           <span className="flex min-w-0 flex-col">
             <span className="text-sm font-semibold">Allow copies</span>
             <span className="text-xs text-muted-foreground">
-              Anyone who can see the board can make their own copy of it.
+              People who can only look can make their own copy. Anyone who can edit always can.
             </span>
           </span>
           <Switch

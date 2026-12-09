@@ -78,6 +78,47 @@ const board: RoomBoard = {
       },
     },
     {
+      id: "s1",
+      text: "Agenda",
+      x: 0,
+      y: 700,
+      kind: "artifact",
+      slide: true,
+      artifact: {
+        body: "<h1>Agenda</h1>",
+        guestId: maya,
+        byHand: true,
+        turnId: "e",
+        updatedAt: NOW,
+      },
+    },
+    { id: "s1-view", text: "Agenda", x: 600, y: 700, kind: "artifact", viewOf: "s1" },
+    {
+      id: "m",
+      text: "Bigger?",
+      x: 0,
+      y: 1000,
+      mark: { selector: "h1", tag: "h1", quote: "Agenda" },
+    },
+    {
+      id: "pic",
+      text: "Whiteboard photo",
+      x: 400,
+      y: 1000,
+      kind: "link",
+      url: "https://boards.tinkjam.com/api/cloud-boards/pictures/share-sample-00/p1",
+      image: { w: 800, h: 600 },
+    },
+    {
+      id: "f",
+      text: "Figma",
+      x: 800,
+      y: 1000,
+      kind: "link",
+      url: "https://figma.com/x",
+      framed: true,
+    },
+    {
       id: "box",
       text: "Copy helper",
       x: 800,
@@ -104,6 +145,7 @@ const board: RoomBoard = {
     { id: "n-box", from: "note:n", to: "note:box" },
     { id: "c-t", from: "note:c", to: "note:t" },
     { id: "card-t", from: `card:guest:${sam}`, to: "note:t" },
+    { id: "s1-m", from: "note:s1", to: "note:m", shape: "elbow", sentFor: { box: NOW } },
   ],
   agentTurns: [{ id: "turn-3", boxId: "box", guestId: sam, at: NOW, cards: [] }],
   start: "goals",
@@ -135,10 +177,13 @@ function sample(): CloudRoom {
 }
 
 describe("copying a board", () => {
-  it("is off until whoever made the board allows it, and then open to anyone who can see it", () => {
+  it("is open to whoever can edit the board, and to those who only look once its maker allows it", () => {
     const off = sample();
-    const samSeat = off.guests[1];
-    expect(copyRefusal(off, samSeat, false)?.reason).toBe("copies_off");
+    const samSeat = off.guests[1]!;
+    const samViewing = { ...samSeat, role: "viewer" as const };
+    expect(copyRefusal(off, off.guests[0], false), "its maker").toBeNull();
+    expect(copyRefusal(off, samSeat, false), "an editor").toBeNull();
+    expect(copyRefusal(off, samViewing, false)?.reason).toBe("copies_off");
     expect(copyRefusal(off, undefined, true)?.reason).toBe("copies_off");
     expect(viewFor(off, null).copies).toBeUndefined();
 
@@ -146,7 +191,7 @@ describe("copying a board", () => {
     const on = Result.getOrThrow(withCopies(off, true, true, AT));
     expect(viewFor(on, null).copies).toBe(true);
     expect(copyRefusal(on, undefined, true)).toBeNull();
-    expect(copyRefusal(on, on.guests[1], false)).toBeNull();
+    expect(copyRefusal(on, samViewing, false)).toBeNull();
     expect(copyRefusal(on, undefined, false)?.reason, "no seat, no view link").toBe("invalid");
     expect(copyRefusal(on, { ...on.guests[1]!, locked: true }, false)?.reason).toBe("invalid");
     expect(copyRefusal(null, undefined, true)?.reason).toBe("ended");
@@ -199,6 +244,59 @@ describe("copying a board", () => {
           ...mine,
         },
         {
+          id: "s1",
+          text: "Agenda",
+          x: 0,
+          y: 700,
+          kind: "artifact",
+          slide: true,
+          artifact: {
+            body: "<h1>Agenda</h1>",
+            guestId: copier,
+            byHand: true,
+            turnId: `copy:${AT}`,
+            updatedAt: AT,
+          },
+          ...mine,
+        },
+        {
+          id: "s1-view",
+          text: "Agenda",
+          x: 600,
+          y: 700,
+          kind: "artifact",
+          viewOf: "s1",
+          ...mine,
+        },
+        {
+          id: "m",
+          text: "Bigger?",
+          x: 0,
+          y: 1000,
+          mark: { selector: "h1", tag: "h1", quote: "Agenda" },
+          ...mine,
+        },
+        {
+          id: "pic",
+          text: "Whiteboard photo",
+          x: 400,
+          y: 1000,
+          kind: "link",
+          url: "https://boards.tinkjam.com/api/cloud-boards/pictures/share-sample-00/p1",
+          image: { w: 800, h: 600 },
+          ...mine,
+        },
+        {
+          id: "f",
+          text: "Figma",
+          x: 800,
+          y: 1000,
+          kind: "link",
+          url: "https://figma.com/x",
+          framed: true,
+          ...mine,
+        },
+        {
           id: "box",
           text: "Sam Okafor's agent worked here: Copy helper",
           x: 800,
@@ -211,6 +309,7 @@ describe("copying a board", () => {
       edges: [
         { id: "n-t", from: "note:n", to: "note:t" },
         { id: "n-box", from: "note:n", to: "note:box" },
+        { id: "s1-m", from: "note:s1", to: "note:m", shape: "elbow" },
       ],
       start: "goals",
     });
