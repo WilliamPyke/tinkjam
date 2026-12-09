@@ -235,10 +235,33 @@ function MenuRadioItem({
   className,
   children,
   hideIndicator: _hideIndicator = false,
+  variant = "default",
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   hideIndicator?: boolean;
+  /** `card`: a choice with a few words under its name, in its own ringed card with a radio. */
+  variant?: "default" | "card";
 }) {
+  if (variant === "card") {
+    return (
+      <MenuPrimitive.RadioItem
+        className={cn(
+          "flex cursor-pointer items-start gap-3 rounded-lg px-3 not-first:mt-1 py-2.5 text-ui-sm text-foreground ring-1 ring-border outline-none ring-inset data-checked:bg-primary/8 data-checked:ring-primary data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-accent data-checked:data-highlighted:bg-primary/12",
+          className,
+        )}
+        data-slot="menu-radio-item"
+        {...props}
+      >
+        <span className="min-w-0 flex-1">{children}</span>
+        <span
+          aria-hidden
+          className="mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full ring-1 ring-input ring-inset in-data-checked:bg-primary in-data-checked:ring-primary"
+        >
+          <span className="size-1.5 rounded-full bg-primary-foreground opacity-0 in-data-checked:opacity-100" />
+        </span>
+      </MenuPrimitive.RadioItem>
+    );
+  }
   return (
     <MenuPrimitive.RadioItem
       className={cn(
