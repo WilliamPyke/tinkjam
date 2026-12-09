@@ -2685,7 +2685,9 @@ export function RoomBoard({
       putBoardEdit(board, current, target, value, false, boardNoteWordsOnly(before, value)),
     );
     const change = boardNoteChange(target, value, before, over);
-    const guideStep = boardGuideStepOfChange(change, before === null);
+    // The guide ticks for what this person does, not for what the board does on the way to
+    // something else, as an ask's lines, or replays from history.
+    const guideStep = unrecorded.current ? null : boardGuideStepOfChange(change, before === null);
     let changedUnder = false;
     const sent = (retry: () => boolean) =>
       onChange(change, retry, () => {

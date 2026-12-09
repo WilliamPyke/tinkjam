@@ -4093,6 +4093,34 @@ describe("RoomBoard guide", () => {
   });
 });
 
+describe("RoomBoard guide steps", () => {
+  it("leaves Connect two cards unticked when an ask's lines come off as it fails to send", async () => {
+    await using _viewport = await boardSizedViewport();
+    const onPromptBox = vi.fn(async () => false);
+    const board = renderBoard(
+      [
+        { id: "idea", text: "Idea", x: 0, y: 0 },
+        { id: "box", text: "Review", x: 500, y: 0, kind: "thread" },
+      ],
+      undefined,
+      { onPromptBox },
+    );
+    await using screen = await board.screen;
+    const header = screen.container.querySelector('[data-board-item="note:idea"] > div');
+    if (header === null) throw new Error("The board did not draw the note");
+    await userEvent.click(header);
+    await userEvent.keyboard("{Alt>}a{/Alt}");
+    await userEvent.type(page.getByRole("textbox", { name: "What to ask" }), "Sum it up{Enter}");
+    await expect.element(page.getByText(/Could not send it/)).toBeInTheDocument();
+    // The line to the box went on and came off again, as part of the ask.
+    expect(board.onChange).toHaveBeenCalledWith(expect.objectContaining({ type: "edge.put" }));
+    const guide = JSON.parse(localStorage.getItem("t3code:board-guide:v2") ?? "{}") as {
+      readonly done?: ReadonlyArray<string>;
+    };
+    expect(guide.done ?? []).not.toContain("line");
+  });
+});
+
 describe("RoomBoard copy and paste", () => {
   const headerIn = (container: HTMLElement, id: string) => {
     const element = container.querySelector(`[data-board-item="note:${id}"] > div`);
