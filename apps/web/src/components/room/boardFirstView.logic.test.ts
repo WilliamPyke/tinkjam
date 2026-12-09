@@ -24,6 +24,18 @@ describe("the first view of a board", () => {
     });
   });
 
+  it("opens at exactly 100% when the cards fit at full size, though not with Fit's wide margin", () => {
+    const fits = [{ x: 0, y: 0, width: 1340, height: 700 }];
+    expect(fitBoardOnSurface(fits, area, covered, 72).zoom).toBeLessThan(1);
+    const { view, whole } = firstBoardView({ rects: fits, start: null, area, covered, margin: 72 });
+    expect(whole).toBe(true);
+    expect(view.zoom).toBe(1);
+    // Centred across, clear of the header and toolbar.
+    expect(view.x).toBe(50);
+    expect(view.y).toBeGreaterThanOrEqual(covered.top);
+    expect(view.y + 700).toBeLessThanOrEqual(area.height - covered.bottom);
+  });
+
   it("opens a board too big to read whole on its start, readable, from the board's top-left", () => {
     const { view, whole } = firstBoardView({
       rects: sample,

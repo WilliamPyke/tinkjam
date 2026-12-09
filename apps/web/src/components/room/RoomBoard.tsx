@@ -11589,9 +11589,12 @@ function BoardNote({
         className={cn(
           "resize-none bg-transparent outline-none placeholder:text-placeholder data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
           paper
-            ? // Paper reads like the designs' sticky notes: medium-weight words at the board's
-              // size. Words that do not fit at the smallest size fade at the bottom.
-              "cursor-default text-ui-sm leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%"
+            ? // Paper reads like a sticky note: medium-weight words, a note's at 15px and a task's
+              // at the board's size. Words that do not fit at the smallest size fade at the bottom.
+              cn(
+                "cursor-default leading-snug font-medium placeholder:text-paint-ink-muted focus:cursor-text data-[text-more]:mask-b-from-75%",
+                task ? "text-ui-sm" : "text-ui-md",
+              )
             : image !== null
               ? "shrink-0 cursor-grab overflow-hidden px-2.5 pt-1.75 pb-1.25 text-2xs leading-tight whitespace-nowrap text-muted-foreground focus:cursor-text"
               : linked !== null
