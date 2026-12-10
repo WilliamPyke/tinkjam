@@ -1471,8 +1471,10 @@ export class BoardRoom extends DurableObject<Env> {
     const hash = await hashSecret(bearerOf(request));
     const room = this.room;
     if (room === null) {
+      if (url.pathname === GUEST_EXPORT_ROUTE) return failureResponse(roomFailure("invalid"));
+      const waiting = machineGuestOf(this.trashed?.room ?? null, hash, "room", now);
       return failureResponse(
-        roomFailure(url.pathname === GUEST_EXPORT_ROUTE ? "invalid" : "ended"),
+        roomFailure(waiting !== undefined && canChange(waiting) ? "trashed" : "ended"),
       );
     }
     if (url.pathname === GUEST_EXPORT_ROUTE) {

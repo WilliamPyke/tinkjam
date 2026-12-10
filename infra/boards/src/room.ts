@@ -143,6 +143,11 @@ const FAILURES = {
   // As a machine answers for a room that ended, so a client forgets the board and a machine
   // joined to it stops posting.
   ended: { status: 410, message: "This board was deleted, or you are no longer on it." },
+  // Not `ended`: a machine joined to a board in the trash keeps its link for a restore.
+  trashed: {
+    status: 503,
+    message: "This board is in the trash. It works again if whoever made it restores it.",
+  },
   not_maker: { status: 403, message: "Only the person who made this board can do this." },
   signed_out: { status: 401, message: "Your sign-in ran out. Sign in again and try once more." },
   taken: { status: 409, message: "You are on this board as someone else already." },
