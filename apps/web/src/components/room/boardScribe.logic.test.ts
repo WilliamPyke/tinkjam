@@ -125,7 +125,7 @@ describe("boardScribePlan", () => {
         ).toBe(true);
       }
     }
-    expect(boardScribeSaid(made)).toEqual({
+    expect(boardScribeSaid(made, 130)).toEqual({
       type: "success",
       title: "Added 2 decisions, 4 tasks and shout-outs from Pricing sync",
     });
@@ -139,14 +139,14 @@ describe("boardScribePlan", () => {
       "Ship annual billing",
       "send the price list",
     ]);
-    expect(boardScribeSaid(made)).toEqual({
+    expect(boardScribeSaid(made, 130)).toEqual({
       type: "info",
       title: "Added 2 decisions and 1 task from Pricing sync",
-      description: "4 did not fit. The board holds 100 cards at most.",
+      description: "4 did not fit. The board holds 130 cards at most.",
     });
     const none = plan({ cardsLeft: 1 });
     expect(none.cards).toEqual([]);
-    expect(boardScribeSaid(none).title).toBe("Nothing was added from Pricing sync");
+    expect(boardScribeSaid(none, 130).title).toBe("Nothing was added from Pricing sync");
   });
 
   it("keeps to what an earlier Tinkjam takes on a board kept on a computer", () => {
@@ -166,13 +166,13 @@ describe("boardScribePlan", () => {
       true,
     );
     expect(made.leftOut).toBe(84 - inside.length);
-    expect(boardScribeSaid(made).description).toContain("kept on a computer");
+    expect(boardScribeSaid(made, 130).description).toContain("kept on a computer");
   });
 
   it("says so when a note has nothing to add", () => {
     const made = plan({ note: { ...MEETING, decisions: [], actionItems: [], shoutOuts: [] } });
     expect(made.cards).toEqual([]);
-    expect(boardScribeSaid(made).title).toBe("Nothing to add from Pricing sync");
+    expect(boardScribeSaid(made, 130).title).toBe("Nothing to add from Pricing sync");
     expect(boardScribeName({ title: "", date: "soon" })).toBe("Meeting");
   });
 });

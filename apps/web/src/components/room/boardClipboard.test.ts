@@ -21,6 +21,7 @@ const sam = GuestId.make("sam");
 const slide = (words: string) =>
   `<!doctype html><html><head><meta name="tinkjam" content="slide"><title>${words}</title></head><body><section>${words}</section></body></html>`;
 const ROOM: BoardRoomLeft = {
+  maxCards: 100,
   cards: 50,
   pages: 24,
   slides: 200,
@@ -129,6 +130,15 @@ describe("pasting a copy", () => {
       said: {
         title: "Pasted 3 of 4",
         description: "1 did not fit. The board holds 100 cards at most.",
+      },
+    },
+    {
+      name: "cards on a cloud board",
+      left: { ...ROOM, maxCards: 130, cards: 2 },
+      landed: ["Plan", "", "First"],
+      said: {
+        title: "Pasted 3 of 4",
+        description: "1 did not fit. The board holds 130 cards at most.",
       },
     },
     {

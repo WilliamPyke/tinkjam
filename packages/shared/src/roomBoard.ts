@@ -9,6 +9,7 @@ import {
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
+  ROOM_BOARD_AGENT_TURN_MAX_CARDS,
   ROOM_BOARD_MAX_PULL_REQUESTS,
   ROOM_BOARD_MAX_REACTIONS,
   ROOM_BOARD_MAX_REPLIES,
@@ -521,6 +522,7 @@ export function roomArtifactChangeWithinLimits(
   board: RoomBoard,
   next: RoomBoard,
   noteId: string,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): Result.Result<RoomBoard, string> {
   const before = roomBoardUsage(board);
   const after = roomBoardUsage(next);
@@ -530,7 +532,7 @@ export function roomArtifactChangeWithinLimits(
   if (after.pages > before.pages && after.pages > ROOM_BOARD_MAX_ARTIFACTS) {
     return Result.fail(ROOM_BOARD_PAGES_FULL);
   }
-  if (after.cards > before.cards && after.cards > ROOM_BOARD_MAX_NOTES) {
+  if (after.cards > before.cards && after.cards > maxCards) {
     return Result.fail(ROOM_BOARD_FULL);
   }
   if (after.shown > before.shown && after.shown > ROOM_BOARD_MAX_ARTIFACT_TOTAL) {
@@ -679,7 +681,7 @@ export function roomBoardWithAgentChange(
       cards = cards.map((card) =>
         card === step ? { ...card, after: agentCardState(note) } : card,
       );
-    } else if (cards.length < ROOM_BOARD_MAX_NOTES * 2) {
+    } else if (cards.length < ROOM_BOARD_AGENT_TURN_MAX_CARDS) {
       cards = [
         ...cards,
         {
@@ -1172,6 +1174,7 @@ export function roomBoardAfterAgentTurn(
   undone: boolean,
   author: GuestId | null,
   at: string,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): RoomBoardAgentTurnOutcome {
   const left: Array<string> = [];
   const torn: Array<{ readonly id: string; readonly why: RoomBoardAgentTurnTear }> = [];
@@ -1222,6 +1225,7 @@ export function roomBoardAfterAgentTurn(
           ],
         },
         gone.id,
+        maxCards,
       );
       if (Result.isFailure(back)) {
         tear(gone.id, "no-room");
@@ -1272,7 +1276,7 @@ export function roomBoardAfterAgentTurn(
         tear(step.id, "no-copy");
         continue;
       }
-      if (roomBoardUsage(next).cards >= ROOM_BOARD_MAX_NOTES) {
+      if (roomBoardUsage(next).cards >= maxCards) {
         tear(step.id, "no-room");
         continue;
       }
@@ -1403,8 +1407,9 @@ export const roomBoardAgentTurnTorn = (
   turn: RoomBoardAgentTurn,
   undone: boolean,
   author: GuestId | null,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): RoomBoardAgentTurnOutcome["torn"] =>
-  roomBoardAfterAgentTurn(board, ANY_ROOM_CARD, turn, undone, author, turn.at).torn;
+  roomBoardAfterAgentTurn(board, ANY_ROOM_CARD, turn, undone, author, turn.at, maxCards).torn;
 
 /**
  * Whether a person's Redo could ever do this undone turn again: never once it added a slide or
@@ -1668,6 +1673,7 @@ export function applyRoomBoardChange(
   author: GuestId | null,
   change: RoomBoardChange,
   at: string,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): Result.Result<RoomBoard, string> {
   if (change.type === "note.put") {
     const noteId = change.noteId;
@@ -1699,7 +1705,7 @@ export function applyRoomBoardChange(
       if (slide && usage !== undefined && usage.slides >= ROOM_BOARD_MAX_SLIDES) {
         return Result.fail(ROOM_BOARD_SLIDES_FULL);
       }
-      if (!slide && usage !== undefined && usage.cards >= ROOM_BOARD_MAX_NOTES) {
+      if (!slide && usage !== undefined && usage.cards >= maxCards) {
         return Result.fail(ROOM_BOARD_FULL);
       }
       const removed = existing === undefined ? removedComment(board, change.noteId, at) : undefined;
@@ -1900,6 +1906,7 @@ export function applyRoomBoardChange(
         board,
         withNote(board, note, { ...note, artifact: { ...previous, previous: shown } }),
         note.id,
+        maxCards,
       );
     }
     case "artifact.write": {
@@ -1927,6 +1934,7 @@ export function applyRoomBoardChange(
           changed: { at, ...person },
         }),
         note.id,
+        maxCards,
       );
     }
     // Anyone who may draw a line may copy along it. Nobody wrote a version, so `changed` stays.
@@ -1945,6 +1953,7 @@ export function applyRoomBoardChange(
         board,
         withNote(board, note, { ...own, ...(content === undefined ? {} : { artifact: content }) }),
         note.id,
+        maxCards,
       );
     }
     case "artifact.view": {
@@ -2063,7 +2072,7 @@ export function applyRoomBoardChange(
         if (roomBoardAgentTurnCards(part).length === 0) {
           return Result.fail("This turn did not change any of these cards.");
         }
-        const outcome = roomBoardAfterAgentTurn(board, scope, part, true, author, at);
+        const outcome = roomBoardAfterAgentTurn(board, scope, part, true, author, at, maxCards);
         const why = torn(outcome);
         if (why !== undefined) return Result.fail(why);
         // A turn with nothing left to take back is no longer offered.
@@ -2076,7 +2085,15 @@ export function applyRoomBoardChange(
         });
       }
       if ((turn.undone === true) === change.undone) return Result.succeed(board);
-      const outcome = roomBoardAfterAgentTurn(board, scope, turn, change.undone, author, at);
+      const outcome = roomBoardAfterAgentTurn(
+        board,
+        scope,
+        turn,
+        change.undone,
+        author,
+        at,
+        maxCards,
+      );
       const why = torn(outcome);
       if (why !== undefined) return Result.fail(why);
       const next = outcome.board;

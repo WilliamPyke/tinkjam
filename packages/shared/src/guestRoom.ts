@@ -2,6 +2,7 @@ import {
   GUEST_AGENT_PROMPT_MAX_LENGTH,
   GUEST_TURN_LIMIT,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
+  ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOX_PROGRESS_DETAIL_MAX_LENGTH,
   ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH,
@@ -121,6 +122,7 @@ export function roomBoardWithArtifactFilled(
   noteId: string,
   content: Omit<RoomArtifactContent, "previous">,
   shown?: RoomSlideStamps,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): RoomBoard {
   // A view takes nothing itself: the reply goes into the artifact it shows.
   const note = roomArtifactSource(board, noteId);
@@ -145,7 +147,7 @@ export function roomBoardWithArtifactFilled(
     artifact: roomArtifactAfterFill(note.artifact, fits),
   };
   const next = { ...board, notes: board.notes.map((other) => (other === note ? filled : other)) };
-  const kept = roomArtifactChangeWithinLimits(board, next, note.id);
+  const kept = roomArtifactChangeWithinLimits(board, next, note.id, maxCards);
   return Result.isSuccess(kept) ? kept.success : board;
 }
 
@@ -248,6 +250,7 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
   guestId: GuestId,
   posted: GuestTurnRequest,
   at: string,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): R {
   const turns = room.turns ?? [];
   if (turns.some((turn) => turn.guestId === guestId && turn.id === posted.id)) return room;
@@ -291,7 +294,7 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
     artifact === undefined || answered === undefined
       ? answered
       : slides !== undefined
-        ? roomBoardWithSlides(answered, artifact.noteId, { ...artifact, slides }, fill)
+        ? roomBoardWithSlides(answered, artifact.noteId, { ...artifact, slides }, fill, maxCards)
         : roomBoardWithArtifactFilled(
             answered,
             artifact.noteId,
@@ -301,6 +304,7 @@ export function roomAfterGuestTurn<R extends GuestRoom>(
               ...fill,
             },
             artifact.slidesRestored,
+            maxCards,
           );
   // A box's turn is the box's conversation, so it stays out of the room's own turns.
   if (box !== undefined && filled !== undefined) {
@@ -366,6 +370,7 @@ export function roomBoardAfterChange(
   change: RoomBoardChange,
   agent: RoomBoardAgentMark | undefined,
   at: string,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): Result.Result<RoomBoard, string> {
   const before = room.board ?? EMPTY_ROOM_BOARD;
   if (
@@ -378,7 +383,7 @@ export function roomBoardAfterChange(
   ) {
     return Result.fail(ROOM_BOX_NOT_YOURS);
   }
-  if (agent === undefined) return applyRoomBoardChange(before, scope, author, change, at);
+  if (agent === undefined) return applyRoomBoardChange(before, scope, author, change, at, maxCards);
   // A box's agent records its work under its own turns only, never another box's.
   if (before.agentTurns?.some((turn) => turn.id === agent.turnId && turn.boxId !== agent.boxId)) {
     return Result.fail(ROOM_AGENT_TURN_OTHER_BOX);
@@ -390,7 +395,8 @@ export function roomBoardAfterChange(
       return Result.fail(ROOM_AGENT_UNDO_NOT_YOURS);
     }
   }
-  return Result.flatMap(applyRoomBoardChange(before, scope, author, change, at), (changed) => {
+  const applied = applyRoomBoardChange(before, scope, author, change, at, maxCards);
+  return Result.flatMap(applied, (changed) => {
     const after = roomBoardWithAgentChange(before, changed, change, agent, at, author);
     // What an agent deletes it can always put back, while the board keeps its turn.
     const unkept =

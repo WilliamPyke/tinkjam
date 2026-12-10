@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off - Plain Cloudflare handlers, outside the Effect runtime.
 import {
   GUEST_HANDOFF_TTL_MS,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   type GuestAgentActivityRequest,
   type GuestId,
   type GuestTurnRequest,
@@ -173,7 +174,7 @@ export function postTurn(
 ): Result.Result<CloudRoom, RoomFailure> {
   const turn = guestTurnFromRequest(room, guestId, request);
   if (turn === null) return Result.fail(roomFailure("empty"));
-  const next = roomAfterGuestTurn(room, guestId, turn, now);
+  const next = roomAfterGuestTurn(room, guestId, turn, now, ROOM_CLOUD_BOARD_MAX_NOTES);
   return Result.succeed(next === room ? room : { ...next, updatedAt: now });
 }
 
@@ -212,6 +213,7 @@ function agentTarget(
     roomTitle: room.title,
     boxId,
     hasRoomCard: false,
+    maxCards: ROOM_CLOUD_BOARD_MAX_NOTES,
     // A cloud board has no owner: everyone on it is a person who joined.
     people: room.guests.map((guest) => ({ guestId: guest.id, name: guest.name })),
     me: guestId,
@@ -277,6 +279,7 @@ export function changeBoardAsAgent(
           change,
           agent,
           now,
+          ROOM_CLOUD_BOARD_MAX_NOTES,
         );
         if (Result.isFailure(applied)) return applied.failure;
         current = { ...current, board: applied.success, updatedAt: now };

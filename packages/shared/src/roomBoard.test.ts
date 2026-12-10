@@ -16,6 +16,7 @@ import {
   ROOM_BOARD_MAX_THREADS,
   ROOM_BOARD_MARK_SELECTOR_MAX_LENGTH,
   ROOM_BOARD_ROOM_BOX,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   ROOM_BOX_REPLY_MAX_LENGTH,
   ROOM_COMMENT_AGENT_REPLY_MAX_LENGTH,
   ROOM_COMMENT_MAX_REACTIONS,
@@ -23,6 +24,7 @@ import {
   RoomBoard,
   type RoomBoardAgentMark,
   RoomBoardChange,
+  RoomBoardAgentTurn,
   roomPullRequestOf,
   type RoomBoardNote,
 } from "@t3tools/contracts";
@@ -94,6 +96,12 @@ describe("roomBoardWithCards", () => {
 });
 
 const decodeBoard = Schema.decodeUnknownSync(RoomBoard);
+const decodeOlderSyncTurn = Schema.decodeUnknownSync(
+  Schema.Struct({
+    ...RoomBoardAgentTurn.fields,
+    cards: RoomBoardAgentTurn.fields.cards.check(Schema.isMaxLength(200)),
+  }),
+);
 const isRoomBoard = Schema.is(RoomBoard);
 const isRoomBoardChange = Schema.is(RoomBoardChange);
 
@@ -483,6 +491,29 @@ describe("applyRoomBoardChange", () => {
     expect(renamed.notes[0]).toMatchObject({ text: "The plan", kind: "artifact", artifact });
     const added = applied(filled, put("a6", { text: "Other" }));
     expect(added.notes.at(-1)?.artifact).toBeUndefined();
+  });
+
+  it("uses the host's card cap for sections and comments", () => {
+    const cards = ROOM_CLOUD_BOARD_MAX_NOTES;
+    const board = {
+      positions: {},
+      notes: Array.from({ length: cards - 2 }, (_, index) => ({
+        id: `card-${index}`,
+        text: "",
+        x: 0,
+        y: 0,
+      })),
+    };
+    const section = put("section", { section: true });
+    expect(apply(board, section)).toEqual(Result.fail(ROOM_BOARD_FULL));
+    const added = Result.getOrThrow(applyRoomBoardChange(board, scope, sam, section, at, cards));
+    const full = Result.getOrThrow(
+      applyRoomBoardChange(added, scope, sam, put("comment", { kind: "comment" }), at, cards),
+    );
+    expect(full.notes).toHaveLength(cards);
+    expect(applyRoomBoardChange(full, scope, sam, put("over"), at, cards)).toEqual(
+      Result.fail(ROOM_BOARD_FULL),
+    );
   });
 
   it("counts slides apart, and keeps what the pages and slides hold within the board's total", () => {
@@ -1658,6 +1689,26 @@ describe("an agent's turn on the board", () => {
       Array.from({ length: ROOM_BOARD_AGENT_TURNS_MAX }, (_, index) => `run:${index + 2}`),
     );
     expect(isRoomBoard(many)).toBe(true);
+  });
+
+  it("writes a turn an older Sync can decode after it touches more than 200 cards", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: Array.from({ length: 201 }, (_, index) => ({
+        id: `card-${index}`,
+        text: "Before",
+        x: 0,
+        y: 0,
+        ...(index < ROOM_CLOUD_BOARD_MAX_NOTES ? {} : { kind: "artifact", slide: true }),
+      })),
+    };
+    const updated = board.notes.reduce(
+      (current, note) => byAgent(current, put(note.id, { text: "After", x: 1 })),
+      board,
+    );
+    const turn = decodeOlderSyncTurn(updated.agentTurns?.[0]);
+    expect(turn.cards).toHaveLength(200);
+    expect(updated.notes.at(-1)?.text).toBe("After");
   });
 
   it("is taken back by the owner or whoever asked, leaving what someone changed since", () => {
