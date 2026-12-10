@@ -126,6 +126,7 @@ import {
   type BoardMenuRights,
   boardTidy,
   boardGroupPlaces,
+  boardSortSectionsByVotes,
   boardTidySection,
   boardPushedBelow,
   boardRoomBeside,
@@ -4370,6 +4371,59 @@ describe("selecting several cards", () => {
     expect(withFrame.dy).toBe(100 + size.h + 24 - 500);
     // Nothing in the way: nothing moves.
     expect(boardPushedBelow(section, section, below)).toEqual({ dy: 0, refs: [] });
+  });
+
+  it("sorts each section by votes in turn, laying out the next one where the last one pushed it", () => {
+    const card = (ref: string, x: number, y: number, votes = 0) => ({
+      ref,
+      rect: { x, y, width: 200, height: 120 },
+      votes,
+    });
+    const top = { ref: "note:top", rect: { x: 0, y: 0, width: 300, height: 300 }, locked: false };
+    const next = {
+      ref: "note:next",
+      rect: { x: 0, y: 340, width: 640, height: 420 },
+      locked: false,
+    };
+    const items = [
+      // Three cards in a narrow section: one column, so it grows down over the next section.
+      card("note:a", 40, 60),
+      card("note:b", 60, 90, 2),
+      card("note:c", 80, 120, 5),
+      card("note:low", 40, 400, 0),
+      card("note:high", 300, 420, 3),
+      card("note:outside", 900, 0, 9),
+    ];
+    const { places, sizes, locked } = boardSortSectionsByVotes([next, top], items);
+    expect(locked).toBe(0);
+    const grownTop = sizes.get("note:top");
+    if (grownTop === undefined) throw new Error("The top section did not grow");
+    expect(grownTop.w).toBe(300);
+    // Most votes first, top to bottom in its one column.
+    const ys = ["note:c", "note:b", "note:a"].map((ref) => places.get(ref)?.y ?? Number.NaN);
+    expect(ys).toEqual(ys.toSorted((l, r) => l - r));
+    // The next section moved below the grown one, and its cards were sorted where it is now.
+    const movedTo = places.get("note:next");
+    if (movedTo === undefined) throw new Error("The next section did not move");
+    expect(movedTo.y).toBeGreaterThanOrEqual(grownTop.h);
+    const high = places.get("note:high");
+    const low = places.get("note:low");
+    if (high === undefined || low === undefined) throw new Error("The next section's cards");
+    expect(high.x).toBeLessThan(low.x);
+    for (const at of [high, low]) {
+      expect(at.y).toBeGreaterThan(movedTo.y);
+      expect(at.y + 120).toBeLessThanOrEqual(movedTo.y + 420);
+    }
+    // A card in no section stays where it is.
+    expect(places.has("note:outside")).toBe(false);
+
+    // A locked section that would have to grow stays as it is; the others are still sorted.
+    const held = boardSortSectionsByVotes([next, { ...top, locked: true }], items);
+    expect(held.locked).toBe(1);
+    expect(["note:a", "note:b", "note:c", "note:next"].some((ref) => held.places.has(ref))).toBe(
+      false,
+    );
+    expect(held.places.get("note:high")?.x).toBeLessThan(held.places.get("note:low")?.x ?? 0);
   });
 
   it("makes room right of a card by pushing along only what a new card would cover", () => {

@@ -3,6 +3,7 @@ import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 import {
   ArchiveRestoreIcon,
   BotIcon,
+  BotMessageSquareIcon,
   ChevronDownIcon,
   ClipboardCopyIcon,
   CommandIcon,
@@ -27,7 +28,6 @@ import {
   SparklesIcon,
   SplineIcon,
   SquareDashedIcon,
-  SquareTerminalIcon,
   StickyNoteIcon,
   Undo2Icon,
   UserPlusIcon,
@@ -131,6 +131,8 @@ export interface BoardPowerProps {
   readonly onZoomBy: (factor: number) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onGroup?: (() => void) | undefined;
+  /** Makes the selection's plain notes tasks; absent when it has none or the board cannot. */
+  readonly onMakeTasks?: (() => void) | undefined;
   /** Lines the selection up or spaces it out. */
   readonly onArrange?: ((how: BoardArrangement) => void) | undefined;
   readonly onSelectAll?: (() => void) | undefined;
@@ -511,6 +513,13 @@ export function useBoardPower(props: BoardPowerProps): {
                   run,
                 }))
               : []),
+            ...has(props.onMakeTasks, (run) => ({
+              id: "make-tasks",
+              title: "Make tasks",
+              keywords: ["task", "to do", "plan", "turn into"],
+              icon: icon(ListTodoIcon),
+              run,
+            })),
           ]
         : []),
       ...(props.onView === undefined
@@ -526,16 +535,16 @@ export function useBoardPower(props: BoardPowerProps): {
                     ? "Show the Plan"
                     : view === "list"
                       ? "Show the list"
-                      : "Show Code",
+                      : "Show Chats",
               keywords:
                 view === "code"
-                  ? ["view", "switch", "code", "agents", "conversations"]
+                  ? ["view", "switch", "chats", "code", "agents", "conversations"]
                   : ["view", "switch", view === "plan" ? "kanban" : view],
               icon: icon(
                 view === "board"
                   ? LayoutGridIcon
                   : view === "code"
-                    ? SquareTerminalIcon
+                    ? BotMessageSquareIcon
                     : ListTodoIcon,
               ),
               run: () => props.onView?.(view),

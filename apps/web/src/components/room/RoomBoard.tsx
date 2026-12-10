@@ -57,6 +57,7 @@ import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   BotIcon,
+  BotMessageSquareIcon,
   ChevronDownIcon,
   CircleCheckIcon,
   CircleHelpIcon,
@@ -87,7 +88,6 @@ import {
   SplineIcon,
   SquareDashedIcon,
   SquareIcon,
-  SquareTerminalIcon,
   ThumbsUpIcon,
   Trash2Icon,
   TypeIcon,
@@ -242,8 +242,11 @@ import {
   boardCardBox,
   boardChangeOf,
   boardMovesTogether,
+  boardNoteAsTask,
+  boardNoteCanBeTask,
   boardNoteChange,
   boardNoteMoveOf,
+  boardSortSectionsByVotes,
   type BoardNoteMove,
   boardNoteWordsOnly,
   boardChangeOutgrowsOlderHosts,
@@ -1207,8 +1210,6 @@ const ACROSS_GRIPS = RESIZE_GRIPS.filter((grip) => grip.edges.y === undefined);
 
 const THREAD_DROP = "thread";
 const CLOUD_NO_AGENTS = "This board cannot run agents. Make a board on your computer to use them.";
-const CLOUD_NO_WINDOWS =
-  "This needs a board on a computer. Make a new board with On this computer switched on.";
 const OWN_AGENT_DROP = "own-agent";
 
 /**
@@ -3992,6 +3993,14 @@ export function RoomBoard({
           changeNote(note, (current) => ({ ...current, color }));
         }
       : undefined;
+  // A computer's older Tinkjam Sync keeps a note's kind whatever a change says, so only a cloud
+  // board makes notes tasks. Sent together, they are one step to undo.
+  const canMakeTasks = canEdit && cloud !== undefined && cards === undefined;
+  const makeTasks = (notes: ReadonlyArray<RoomBoardNote>) => {
+    for (const note of notes) {
+      if (boardNoteCanBeTask(note)) changeNote(note, boardNoteAsTask);
+    }
+  };
   const openImage = (url: string | undefined) => {
     if (url !== undefined) window.open(url, "_blank", "noopener,noreferrer");
   };
@@ -4088,27 +4097,21 @@ export function RoomBoard({
   const cannotAddDeck = cannotAdd ?? cannotAddSlides;
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;
-  // A cloud board has no machine to read code or pull requests from; its tools show disabled.
-  const noMachineWindows = cards === undefined && !holds.windows;
   const cannotAddCode =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : codeFull
-        ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
-        : null);
+    (codeFull
+      ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
+      : null);
   const pullRequestsFull =
     shown.notes.filter((note) => note.kind === "pull-request").length >=
     ROOM_BOARD_MAX_PULL_REQUESTS;
   const cannotAddPullRequest =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : pullRequestsFull
-        ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
-        : null);
+    (pullRequestsFull
+      ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
+      : null);
+  // A cloud board has no machine to read code or pull requests from, so it offers neither.
   const machineTools = cards === undefined && holds.windows;
-  const machineToolsShown = cards === undefined;
   const drawnRects = () => drawnRectsIn(surfaceRef.current);
   const takenRects = () =>
     boardTakenRects(
@@ -5410,6 +5413,7 @@ export function RoomBoard({
       note.section !== true &&
       note.textStyle === undefined,
   );
+  const taskable = canMakeTasks ? selectedNotes.filter(boardNoteCanBeTask) : [];
   const paintOf = (note: RoomBoardNote) =>
     note.shape === undefined ? (note.color ?? "yellow") : boardShapeFill(note);
   const firstColor = colorable[0] === undefined ? "yellow" : paintOf(colorable[0]);
@@ -5610,10 +5614,66 @@ export function RoomBoard({
     if (scope.kind === "cards") {
       tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
     }
-    // Offered only for a board without sections, where its cards are laid out as Tidy does.
-    if (scope.kind === "board") {
+    // A board with sections sorts inside each, as their places mean something.
+    if (scope.kind === "board" && shown.notes.some((note) => note.section === true)) {
+      sortSectionsByVotes();
+    } else if (scope.kind === "board") {
       const ids = [...boardVoteCardIds(shown, scope)];
       tidyItems(boardSelectionItems(shown, positions, ids.map(noteRef)), true);
+    }
+  };
+  // Every section sorted by votes, sent together as one step to undo.
+  const sortSectionsByVotes = () => {
+    if (!canEdit) return;
+    const drawn = [
+      ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
+        "[data-board-item]:not([data-board-pin])",
+      ) ?? []),
+    ].map((element) => ({
+      ref: element.dataset.boardItem ?? "",
+      rect: drawnRect(element),
+      section: element.hasAttribute("data-board-section"),
+    }));
+    const found = boardSelectionItems(
+      shown,
+      positions,
+      drawn.map(({ ref }) => ref),
+    );
+    const valueOf = new Map(found.map((item) => [boardEditKey(item.target), item]));
+    const laid = boardSortSectionsByVotes(
+      drawn.flatMap(({ ref, rect, section }) => {
+        const value = valueOf.get(ref)?.value;
+        return section && value !== undefined && "text" in value
+          ? [{ ref, rect, locked: value.locked === true }]
+          : [];
+      }),
+      drawn.flatMap(({ ref, rect, section }) => {
+        const value = valueOf.get(ref)?.value;
+        return section || value === undefined
+          ? []
+          : [{ ref, rect, votes: "text" in value ? boardVoteCount(value) : 0 }];
+      }),
+    );
+    if (laid.locked > 0) {
+      toastManager.add({
+        type: "info",
+        title:
+          laid.locked === 1
+            ? "A locked section stayed as it is"
+            : `${laid.locked} locked sections stayed as they are`,
+        description: "Unlock a section to make room in it.",
+      });
+    }
+    for (const ref of new Set([...laid.places.keys(), ...laid.sizes.keys()])) {
+      const item = valueOf.get(ref);
+      if (item === undefined) continue;
+      const at = laid.places.get(ref);
+      const size = laid.sizes.get(ref);
+      const now = "text" in item.value ? noteNow(item.value) : item.value;
+      send(
+        item.target,
+        settleBoardValue({ ...now, ...at, ...(size === undefined ? {} : { size }) }),
+      );
     }
   };
   const soleSection =
@@ -7442,6 +7502,9 @@ export function RoomBoard({
                   },
                 ]
               : []),
+        ...(canMakeTasks && boardNoteCanBeTask(note)
+          ? [{ label: "Make it a task", run: () => makeTasks([note]) }]
+          : []),
         ...(take === undefined ? [] : [{ label: "Take it to my agent", run: take }]),
         ...(task && canRunBoardTask(note, viewer) && runTargets.length > 0 && !taskBusy(note)
           ? [{ label: "Run with an agent", run: () => void openRun([note]) }]
@@ -7979,7 +8042,7 @@ export function RoomBoard({
             },
           ]),
       ...(conversation === undefined ? [] : [{ label: "Open conversation", run: conversation }]),
-      ...(inCode === undefined ? [] : [{ label: "Open in Code", run: inCode }]),
+      ...(inCode === undefined ? [] : [{ label: "Open in Chats", run: inCode }]),
     ];
   };
   /** The box has replied or changed the board at least once. */
@@ -8127,8 +8190,8 @@ export function RoomBoard({
                 onPointerDown={stopPointer}
                 onClick={actions.inCode}
               >
-                <SquareTerminalIcon />
-                Open in Code
+                <BotMessageSquareIcon />
+                Open in Chats
               </Button>
             )}
           </div>
@@ -8801,6 +8864,7 @@ export function RoomBoard({
       glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
+    onMakeTasks: taskable.length === 0 ? undefined : () => makeTasks(taskable),
     onArrange: canEdit ? arrangeSelection : undefined,
     onSelectAll: canEdit ? selectAll : undefined,
     onUndo: canEdit ? () => travelTold("undo") : undefined,
@@ -9276,7 +9340,7 @@ export function RoomBoard({
                       </MenuPopup>
                     </Menu>
                   ) : null}
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
                         <BoardTool
@@ -9290,7 +9354,7 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddPullRequest}>
                         <BoardTool
@@ -9388,7 +9452,7 @@ export function RoomBoard({
                           <LinkIcon />
                           Link
                         </MenuItem>
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddCode !== null}
                             onClick={() => addAndType(() => addCard({ kind: "code" }))}
@@ -9397,7 +9461,7 @@ export function RoomBoard({
                             Code window
                           </MenuItem>
                         ) : null}
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddPullRequest !== null}
                             onClick={startPullRequest}
@@ -10857,6 +10921,15 @@ export function RoomBoard({
                       },
                     ]
                   : []),
+                ...(taskable.length === 0
+                  ? []
+                  : [
+                      {
+                        label: taskable.length === 1 ? "Make it a task" : "Make tasks",
+                        icon: <ListTodoIcon />,
+                        run: () => makeTasks(taskable),
+                      },
+                    ]),
                 ...(selected.size > 1 && reactTo !== undefined
                   ? [
                       {
@@ -11306,6 +11379,7 @@ export function RoomBoard({
             ownerAssignable={ownerAssignable}
             canEdit={canEdit}
             cannotAdd={cannotAdd}
+            notesMakeTasks={canMakeTasks}
             boxOf={planBox}
             workerOf={(task) => {
               const worker = running.find((agent) => agent.taskId === task.id);

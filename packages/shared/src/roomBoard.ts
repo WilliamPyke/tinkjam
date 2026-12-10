@@ -244,6 +244,31 @@ function notePutKept(existing: RoomBoardNote | undefined, change: NotePut): Note
   return { ...rest, x: existing.x, y: existing.y };
 }
 
+/** A plain note or a task, which a change may turn into each other. */
+export const isRoomNoteOrTask = (note: RoomBoardNote) =>
+  (note.kind === undefined || note.kind === "task") &&
+  note.pinnedTo === undefined &&
+  note.section !== true &&
+  note.shape === undefined &&
+  note.textStyle === undefined &&
+  note.mark === undefined;
+
+/** The note as a task, without its colour, or as a plain note, without what made it a task. */
+function asKind(note: RoomBoardNote, kind: RoomBoardNote["kind"]): RoomBoardNote {
+  const {
+    kind: _kind,
+    color: _color,
+    done: _done,
+    status: _status,
+    due: _due,
+    order: _order,
+    priority: _priority,
+    assignee: _assignee,
+    ...rest
+  } = note;
+  return kind === "task" ? { ...rest, kind } : rest;
+}
+
 /** The note a `note.put` makes or leaves, or why the board does not take it. */
 function putNote(
   scope: RoomBoardScope,
@@ -252,7 +277,12 @@ function putNote(
   change: NotePut,
   at: string,
 ): Result.Result<RoomBoardNote, string> {
-  const kind = existing === undefined ? change.kind : existing.kind;
+  const changesKind =
+    existing !== undefined && change.changesKind === true && existing.kind !== change.kind;
+  if (changesKind && (!isRoomNoteOrTask(existing) || (change.kind ?? "task") !== "task")) {
+    return Result.fail("Only a note can become a task, and only a task a note.");
+  }
+  const kind = existing === undefined || changesKind ? change.kind : existing.kind;
   // The server never fetches a link; clients open it only in a new tab. The owner's server reads
   // a pull request window's, so it takes only a github.com pull request URL, as one spelling.
   if (existing === undefined && kind === "pull-request") {
@@ -355,7 +385,7 @@ function putNote(
   // An artifact's content, a task's answer and a thread box's turns come only from the owner's
   // server, never a change.
   const base: RoomBoardNote =
-    existing ??
+    (existing === undefined || !changesKind ? existing : asKind(existing, kind)) ??
     ({
       id: change.noteId,
       text: "",

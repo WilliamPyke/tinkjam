@@ -14,6 +14,7 @@ import {
   ArrowDownWideNarrowIcon,
   ArrowUpIcon,
   BotIcon,
+  BotMessageSquareIcon,
   EllipsisIcon,
   LinkIcon,
   ListIcon,
@@ -23,7 +24,6 @@ import {
   PlusIcon,
   ShapesIcon,
   SquareKanbanIcon,
-  SquareTerminalIcon,
   StickyNoteIcon,
   Trash2Icon,
   XIcon,
@@ -135,10 +135,10 @@ const VIEWS: ReadonlyArray<{
   { view: "board", title: "Board", icon: <ShapesIcon /> },
   { view: "plan", title: "Plan", icon: <SquareKanbanIcon /> },
   { view: "list", title: "List", icon: <ListIcon /> },
-  { view: "code", title: "Code", icon: <SquareTerminalIcon /> },
+  { view: "code", title: "Chats", icon: <BotMessageSquareIcon /> },
 ];
 
-/** Board | Plan | List | Code, in the board's header. */
+/** Board | Plan | List | Chats, in the board's header. */
 export function BoardViewSwitch({
   view,
   onView,
@@ -237,6 +237,7 @@ export function BoardPlan({
   ownerAssignable,
   canEdit,
   cannotAdd,
+  notesMakeTasks = false,
   boxOf,
   workerOf,
   history,
@@ -264,6 +265,8 @@ export function BoardPlan({
   readonly canEdit: boolean;
   /** Why no task can be added now, or null. */
   readonly cannotAdd: string | null;
+  /** Notes on the board can be made tasks there, which the empty Plan says. */
+  readonly notesMakeTasks?: boolean;
   readonly boxOf: (task: RoomBoardNote) => BoardPlanBox | undefined;
   /** Whose agent works on the task now, on their own machine. */
   readonly workerOf: (task: RoomBoardNote) => string | undefined;
@@ -705,6 +708,7 @@ export function BoardPlan({
                     when they are due. Every task you add here is a card on the board too.{" "}
                     <span className="pointer-coarse:hidden">Press C to add one.</span>
                     <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
+                    {notesMakeTasks ? " Or select notes on the board and choose Make tasks." : null}
                   </>
                 ) : (
                   <>
@@ -712,6 +716,7 @@ export function BoardPlan({
                     here is a card on the board too.{" "}
                     <span className="pointer-coarse:hidden">Press C to add one.</span>
                     <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
+                    {notesMakeTasks ? " Or select notes on the board and choose Make tasks." : null}
                   </>
                 )
               ) : layout === "list" ? (

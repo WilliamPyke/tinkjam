@@ -759,11 +759,10 @@ export function BoardVoteBanner({
     // Whoever ran it closes the results for everyone; the votes stay on the cards.
     if (ends) void link.send({ type: "vote.cancel" });
   };
-  // A whole board is sorted only without sections: with them, its cards' places mean something.
-  const sortable =
-    onSortByVotes !== undefined &&
-    total > 0 &&
-    (vote.scope.kind !== "board" || !board.notes.some((note) => note.section === true));
+  // A whole board with sections is sorted inside each section: its cards' places mean something.
+  const sortable = onSortByVotes !== undefined && total > 0;
+  const eachSection =
+    vote.scope.kind === "board" && board.notes.some((note) => note.section === true);
   return (
     <BoardFloat
       className="max-w-80 flex-col items-stretch gap-1 px-3 py-2 text-xs"
@@ -782,7 +781,7 @@ export function BoardVoteBanner({
       <div className="mt-1 flex gap-1.5">
         {sortable ? (
           <Button size="xs" variant="outline" onClick={() => onSortByVotes(vote.scope)}>
-            Sort by votes
+            {eachSection ? "Sort each section by votes" : "Sort by votes"}
           </Button>
         ) : null}
         <Button size="xs" variant="ghost" onClick={close}>

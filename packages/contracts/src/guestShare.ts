@@ -1807,6 +1807,12 @@ export const RoomBoardChange = Schema.Union([
      * predates it always does.
      */
     existing: Schema.optional(Schema.Literal(true)),
+    /**
+     * Makes a plain note a task (`kind: "task"`), or a task a plain note (no `kind`), keeping its
+     * words and place. Absent keeps the kind it had, as an older client's edit does. A machine
+     * that predates it ignores it, so clients offer it only on cloud boards.
+     */
+    changesKind: Schema.optional(Schema.Literal(true)),
   }),
   /**
    * Moves notes, as a selection dragged together does, writing only where each is: one change
