@@ -1062,14 +1062,17 @@ export interface RoomLive {
   readonly cursors: ReadonlyMap<GuestId, LiveCursor>;
   readonly views: ReadonlyMap<GuestId, LiveView>;
   readonly moves: ReadonlyMap<GuestId, ReadonlyArray<number>>;
-  /** When each person last asked everyone to come to their view. */
+  /** When each person last asked everyone to come to their view, shown while they are here. */
   readonly summons: ReadonlyMap<GuestId, number>;
+  /** The same, kept when they leave, so coming back does not let them ask again sooner. */
+  readonly asked: ReadonlyMap<GuestId, number>;
 }
 export const EMPTY_LIVE: RoomLive = {
   cursors: new Map(),
   views: new Map(),
   moves: new Map(),
   summons: new Map(),
+  asked: new Map(),
 };
 
 /**
@@ -1096,19 +1099,23 @@ export function moveCursor(
       until: now + CURSOR_TTL_MS,
     });
   }
-  const last = live.summons.get(guestId);
-  const summons =
+  const last = live.asked.get(guestId);
+  const asks =
     request.summon === true &&
     request.view !== undefined &&
     request.view !== null &&
-    (last === undefined || last <= now - ROOM_SUMMON_EVERY_MS)
-      ? new Map(live.summons).set(guestId, now)
-      : live.summons;
-  if (request.view === undefined) return Result.succeed({ ...live, cursors, moves, summons });
+    (last === undefined || last <= now - ROOM_SUMMON_EVERY_MS);
+  const summons = asks ? new Map(live.summons).set(guestId, now) : live.summons;
+  const asked = asks
+    ? new Map([...live.asked].filter(([, at]) => at > now - ROOM_SUMMON_EVERY_MS)).set(guestId, now)
+    : live.asked;
+  if (request.view === undefined) {
+    return Result.succeed({ ...live, cursors, moves, summons, asked });
+  }
   const views = new Map(live.views);
   if (request.view === null) views.delete(guestId);
   else views.set(guestId, { ...request.view, until: now + VIEW_TTL_MS });
-  return Result.succeed({ cursors, views, moves, summons });
+  return Result.succeed({ cursors, views, moves, summons, asked });
 }
 
 /** The room once a guest has no stream open: their pointer and view go. */
@@ -1129,7 +1136,7 @@ export function withoutPerson(live: RoomLive, guestId: GuestId): RoomLive {
   views.delete(guestId);
   moves.delete(guestId);
   summons.delete(guestId);
-  return { cursors, views, moves, summons };
+  return { cursors, views, moves, summons, asked: live.asked };
 }
 
 /** Everyone else's unexpired pointers and views, as `reader` gets them. */
