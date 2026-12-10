@@ -17,6 +17,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     items: [
       "Deleting a board you made while signed in moves it to Recently deleted on Boards. Nobody can open it there; you can restore it, with its links and people, for 30 days, or delete it forever.",
       "A new account now opens straight onto a board you can use and share. Tinkjam asks you to connect your computer with Tinkjam Sync when you first add your agent.",
+      "A board saved in Tinkjam now holds 130 cards, up from 100. Boards kept on a computer still hold 100.",
       "Make a copy no longer leaves a grey note where each agent box was.",
     ],
   },
