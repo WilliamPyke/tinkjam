@@ -670,14 +670,17 @@ export function roomBoardAgentView(
             ? { url: note.url }
             : {}),
           ...(slide === undefined ? {} : { slide: true as const }),
+          ...(note.locked === true ? { locked: true as const } : {}),
         };
       }),
     ],
     ...(decks.length === 0 ? {} : { decks }),
     ...(slides === undefined || slides.length === 0 ? {} : roomBoardAgentPages(board, slides)),
-    lines: lines
-      .slice(0, ROOM_BOARD_AGENT_VIEW_MAX_LINES)
-      .map((edge) => ({ from: idOfRef(edge.from), to: idOfRef(edge.to) })),
+    lines: lines.slice(0, ROOM_BOARD_AGENT_VIEW_MAX_LINES).map((edge) => ({
+      from: idOfRef(edge.from),
+      to: idOfRef(edge.to),
+      ...(edge.label === undefined ? {} : { label: edge.label }),
+    })),
     attachedToYou: [...attached].filter((ref) => shown.has(ref)).map(idOfRef),
     people: target.people.map((candidate) => ({
       name: candidate.name,
@@ -1117,6 +1120,10 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
         continue;
       }
     }
+    if (change.lineLabel !== undefined && change.lineTo === undefined) {
+      refuse("`lineLabel` labels the line `lineTo` draws: send both.");
+      continue;
+    }
     if (change.lineTo !== undefined) {
       const from = refOf(change.id);
       const to = refOf(change.lineTo);
@@ -1131,12 +1138,19 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
         );
         continue;
       }
-      const reason = yield* ops.apply({
-        type: "edge.put",
-        edgeId: yield* ops.uuid,
-        from,
-        to,
-      });
+      const label = change.lineLabel?.trim();
+      // A line already drawn between them takes the label; drawing it again changes nothing.
+      const drawn = (target.board.edges ?? []).find((edge) => edge.from === from && edge.to === to);
+      const reason =
+        drawn !== undefined && label !== undefined
+          ? yield* ops.apply({ type: "edge.label", edgeId: drawn.id, label })
+          : yield* ops.apply({
+              type: "edge.put",
+              edgeId: yield* ops.uuid,
+              from,
+              to,
+              ...(label === undefined || label === "" ? {} : { label }),
+            });
       if (reason !== undefined) {
         refuse(reason);
         continue;

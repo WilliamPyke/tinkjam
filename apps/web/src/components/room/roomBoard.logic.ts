@@ -961,10 +961,14 @@ export const clampBoardSize = (
 };
 
 /**
- * What of a change hosts from before the larger sizes or the longer texts refuse: a card's side
- * or its text. Such a host refuses the change, and the card goes back to what it had.
+ * What of a change hosts from before the larger sizes, the longer texts or line labels refuse: a
+ * card's side, its text, or a line's label. Such a host refuses the change, and the card or line
+ * goes back to what it had.
  */
-export const boardChangeOutgrowsOlderHosts = (change: RoomBoardChange): "size" | "text" | null => {
+export const boardChangeOutgrowsOlderHosts = (
+  change: RoomBoardChange,
+): "size" | "text" | "label" | null => {
+  if (change.type === "edge.label") return "label";
   const size =
     change.type === "card.resize" ? change : change.type === "note.put" ? change.size : undefined;
   if (size !== undefined && Math.max(size.w, size.h) > ROOM_BOARD_LEGACY_MAX_CARD_SIZE) {
@@ -1706,7 +1710,9 @@ const roomCopy = (board: RoomBoard, target: BoardTarget): BoardValue | undefined
 /** What the room's copy and an edit are compared on, in whatever order the server wrote it. */
 const valueKey = (value: BoardValue | undefined): string => {
   if (value === undefined || value === null) return String(value);
-  if ("from" in value) return `${value.from}>${value.to}${value.shape === "elbow" ? "|elbow" : ""}`;
+  if ("from" in value) {
+    return `${value.from}>${value.to}${value.shape === "elbow" ? "|elbow" : ""}${value.label === undefined ? "" : `|${value.label}`}`;
+  }
   if ("w" in value) return `${value.w}x${value.h}`;
   if (!("text" in value)) return `${value.x},${value.y}`;
   return JSON.stringify([
@@ -1722,6 +1728,7 @@ const valueKey = (value: BoardValue | undefined): string => {
     value.order ?? null,
     value.priority ?? null,
     value.framed === true,
+    value.locked === true,
   ]);
 };
 
@@ -1941,7 +1948,8 @@ function boardChangeReplaces(newer: RoomBoardChange, older: RoomBoardChange): bo
     change.type === "edge.put" ||
     change.type === "edge.remove" ||
     change.type === "edge.shape" ||
-    change.type === "edge.pin"
+    change.type === "edge.pin" ||
+    change.type === "edge.label"
       ? change.edgeId
       : undefined;
   const card = cardOf(newer);
@@ -1985,6 +1993,7 @@ const BOARD_FLUSHABLE: ReadonlySet<RoomBoardChange["type"]> = new Set<RoomBoardC
   "edge.remove",
   "edge.shape",
   "edge.pin",
+  "edge.label",
   "edge.resend",
   "artifact.copy",
   "artifact.view",
@@ -2137,7 +2146,8 @@ export const settleBoardValue = <Value extends BoardValue>(value: Value): Value 
 
 /**
  * The change that makes the room's copy of a card, note or arrow this value. A line that is
- * already there (`before`) only changes its shape.
+ * already there (`before`) changes its shape, else its label. A section's lock is sent only when
+ * it differs from `before`, so a move from a page that has not seen a lock never undoes it.
  */
 export function boardChangeOf(
   target: BoardTarget,
@@ -2155,7 +2165,9 @@ export function boardChangeOf(
   if (target.kind === "edge") {
     if (value === null || !("from" in value)) return { type: "edge.remove", edgeId: target.id };
     if (before !== undefined && before !== null && "from" in before) {
-      return { type: "edge.shape", edgeId: target.id, shape: value.shape ?? "curve" };
+      return (before.label ?? "") !== (value.label ?? "") && before.shape === value.shape
+        ? { type: "edge.label", edgeId: target.id, label: value.label ?? "" }
+        : { type: "edge.shape", edgeId: target.id, shape: value.shape ?? "curve" };
     }
     return {
       type: "edge.put",
@@ -2163,8 +2175,11 @@ export function boardChangeOf(
       from: value.from,
       to: value.to,
       ...(value.shape === undefined ? {} : { shape: value.shape }),
+      ...(value.label === undefined ? {} : { label: value.label }),
     };
   }
+  const wasLocked =
+    before !== undefined && before !== null && "text" in before && before.locked === true;
   if (value === null || !("text" in value)) return { type: "note.remove", noteId: target.id };
   return {
     type: "note.put",
@@ -2184,6 +2199,9 @@ export function boardChangeOf(
     // Said either way, so hiding a page and undoing either clear it; only link cards say it.
     ...(value.kind === "link" ? { framed: value.framed === true } : {}),
     ...(value.section === true ? { section: true } : {}),
+    ...(value.section === true && (value.locked === true) !== wasLocked
+      ? { locked: value.locked === true }
+      : {}),
     ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
@@ -4511,9 +4529,57 @@ export function boardSelectionItems(
       return at === undefined ? [] : [{ target, value: at }];
     }
     const note = board.notes.find((candidate) => candidate.id === target.id);
-    return note === undefined || note.kind === "comment" ? [] : [{ target, value: note }];
+    // A locked section stays out of the selection, so nothing moves or deletes it with the rest.
+    return note === undefined || note.kind === "comment" || note.locked === true
+      ? []
+      : [{ target, value: note }];
   });
 }
+
+/** A line in the selection, which holds it beside the cards it selects. */
+export const boardLineRef = (edgeId: string) => `line:${edgeId}`;
+
+/** The lines in a selection that are still on the board, by id. */
+export const boardSelectedLines = (
+  edges: ReadonlyArray<RoomBoardEdge>,
+  refs: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  new Set(edges.filter((edge) => refs.has(boardLineRef(edge.id))).map((edge) => edge.id));
+
+export const boardSelectionWithoutLines = (refs: ReadonlySet<string>): ReadonlySet<string> =>
+  [...refs].some((ref) => ref.startsWith("line:"))
+    ? new Set([...refs].filter((ref) => !ref.startsWith("line:")))
+    : refs;
+
+/**
+ * The selection with every line both of whose cards it holds, as a box drawn over cards, or
+ * Select all, picks up the lines between them in FigJam.
+ */
+export const boardSelectionWithLines = (
+  edges: ReadonlyArray<RoomBoardEdge>,
+  refs: ReadonlySet<string>,
+): ReadonlySet<string> => {
+  const lines = edges.filter((edge) => refs.has(edge.from) && refs.has(edge.to));
+  return lines.length === 0
+    ? refs
+    : new Set([...refs, ...lines.map((edge) => boardLineRef(edge.id))]);
+};
+
+/**
+ * Whether making a note `value` moves, resizes or deletes `note` while it is a locked section that
+ * stays locked, which the room refuses.
+ */
+export const boardMovesLockedSection = (
+  note: RoomBoardNote | undefined,
+  value: BoardValue,
+): boolean => {
+  if (note?.locked !== true) return false;
+  if (value === null) return true;
+  if (!("text" in value) || value.locked !== true) return false;
+  const was = note.size ?? BOARD_SECTION_SIZE;
+  const now = value.size ?? BOARD_SECTION_SIZE;
+  return value.x !== note.x || value.y !== note.y || was.w !== now.w || was.h !== now.h;
+};
 
 const SELECTION_BAR_GAP = 8;
 

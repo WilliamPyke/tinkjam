@@ -164,6 +164,11 @@ import {
   boardSelectionItems,
   boardSectionCardsToDelete,
   boardSelectionRemoval,
+  boardSelectionWithLines,
+  boardSelectionWithoutLines,
+  boardSelectedLines,
+  boardLineRef,
+  boardMovesLockedSection,
   boardThreadBoxes,
   boardUrlIn,
   boardViewportOf,
@@ -889,6 +894,14 @@ describe("resolveBoard", () => {
     expect(settleBoardEdits({ ...linked, notes: [page] }, framed)).toEqual(NO_BOARD_EDITS);
     expect(boardChangeOf(target, page)).toMatchObject({ framed: true });
     expect(boardChangeOf(target, link)).toMatchObject({ framed: false });
+    // A section's lock is said only when it changes, so a move from a page that has not seen
+    // someone's lock never unlocks it.
+    const section = { id: "n", text: "Plan", x: 0, y: 0, section: true as const };
+    const locked = { ...section, locked: true as const };
+    expect(boardChangeOf(target, locked, section)).toMatchObject({ locked: true });
+    expect(boardChangeOf(target, section, locked)).toMatchObject({ locked: false });
+    expect(boardChangeOf(target, { ...section, x: 9 }, section)).not.toHaveProperty("locked");
+    expect(boardChangeOf(target, { ...locked, text: "P" }, locked)).not.toHaveProperty("locked");
     expect(boardNoteSize(page)?.w).toBeGreaterThan(boardNoteSize(link)?.w ?? 0);
     expect(boardNoteSize({ ...page, size: { w: 300, h: 200 } })).toEqual({ w: 300, h: 200 });
   });
@@ -931,6 +944,22 @@ describe("resolveBoard", () => {
       shape: "elbow",
     });
     expect(boardChangeOf(arrow, value, elbow)).toMatchObject({ shape: "curve" });
+    // A label goes with a new line, and one already there changes only its label.
+    const labelled = { ...value, label: "then" };
+    expect(boardChangeOf(arrow, labelled, null)).toMatchObject({ type: "edge.put", label: "then" });
+    expect(boardChangeOf(arrow, labelled, value)).toEqual({
+      type: "edge.label",
+      edgeId: "e",
+      label: "then",
+    });
+    expect(boardChangeOf(arrow, value, labelled)).toEqual({
+      type: "edge.label",
+      edgeId: "e",
+      label: "",
+    });
+    const named = putBoardEdit(linked, NO_BOARD_EDITS, arrow, labelled, false);
+    expect(settleBoardEdits(linked, named)).toBe(named);
+    expect(settleBoardEdits({ ...stored, edges: [labelled] }, named)).toEqual({});
     // The new shape shows until the room's copy has it, and undo puts the old one back.
     const bent = putBoardEdit(linked, NO_BOARD_EDITS, arrow, elbow, false);
     expect(resolveBoard(linked, bent).edges).toEqual([elbow]);
@@ -1114,6 +1143,9 @@ describe("resolveBoard", () => {
       ),
     ).toBe(null);
     expect(boardChangeOutgrowsOlderHosts(boardChangeOf(size, { w: 1_601, h: 300 }))).toBe("size");
+    expect(boardChangeOutgrowsOlderHosts({ type: "edge.label", edgeId: "e", label: "x" })).toBe(
+      "label",
+    );
     // So does a text longer than they took.
     const long = (text: string) =>
       boardChangeOutgrowsOlderHosts(
@@ -3877,6 +3909,7 @@ describe("selecting several cards", () => {
       { id: "mine", text: "A", x: 10, y: 10 },
       { id: "sams", text: "B", x: 300, y: 10, guestId: sam },
       { id: "pin", text: "Why?", x: 50, y: 50, kind: "comment" },
+      { id: "kept", text: "Done", x: 0, y: 800, section: true, locked: true },
     ],
   };
   const positions = { thread: { x: 0, y: 400 } };
@@ -4284,7 +4317,8 @@ describe("selecting several cards", () => {
   });
 
   it("moves every selected card and note together, one change each, and leaves pins out", () => {
-    const refs = ["note:mine", "card:thread", "note:pin", "note:gone", "line:x"];
+    // A locked section never joins it, so nothing moves or deletes it with the rest.
+    const refs = ["note:mine", "card:thread", "note:pin", "note:gone", "line:x", "note:kept"];
     const items = boardSelectionItems(board, positions, refs);
     expect(items.map(({ target }) => boardEditKey(target))).toEqual(["note:mine", "card:thread"]);
     const moved = boardGroupMove(items, 25.4, -10);
@@ -4296,6 +4330,33 @@ describe("selecting several cards", () => {
     ]);
     expect(boardItemTarget("card:guest:sam")).toEqual({ kind: "card", id: "guest:sam" });
     expect(boardItemTarget("edge:e")).toBeNull();
+  });
+
+  it("takes the lines between the cards it holds, which Delete and a click on empty board drop", () => {
+    const edges = [
+      { id: "both", from: "note:mine", to: "note:sams" },
+      { id: "half", from: "note:mine", to: "card:thread" },
+      { id: "out", from: "note:pin", to: "note:kept" },
+    ];
+    const picked = boardSelectionWithLines(edges, new Set(["note:mine", "note:sams"]));
+    expect([...picked]).toEqual(["note:mine", "note:sams", boardLineRef("both")]);
+    expect([...boardSelectedLines(edges, picked)]).toEqual(["both"]);
+    // A line taken off the board meanwhile is no longer selected.
+    expect([...boardSelectedLines(edges.slice(1), picked)]).toEqual([]);
+    expect([...boardSelectionWithoutLines(picked)]).toEqual(["note:mine", "note:sams"]);
+    const none = new Set(["note:mine"]);
+    expect(boardSelectionWithLines(edges, none)).toBe(none);
+  });
+
+  it("never moves, resizes or deletes a locked section, unless the same change unlocks it", () => {
+    const section = board.notes.find((note) => note.id === "kept");
+    expect(boardMovesLockedSection(section, null)).toBe(true);
+    expect(boardMovesLockedSection(section, { ...section!, x: 5 })).toBe(true);
+    expect(boardMovesLockedSection(section, { ...section!, size: { w: 900, h: 420 } })).toBe(true);
+    expect(boardMovesLockedSection(section, { ...section!, text: "Shipped" })).toBe(false);
+    const { locked: _locked, ...unlocked } = section!;
+    expect(boardMovesLockedSection(section, { ...unlocked, x: 5 })).toBe(false);
+    expect(boardMovesLockedSection(board.notes[0], null)).toBe(false);
   });
 
   it("deletes only the notes the viewer may, and counts the ones it leaves", () => {

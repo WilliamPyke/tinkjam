@@ -48,7 +48,14 @@ const notes: ReadonlyArray<RoomBoardNote> = [
   { id: "l", text: "Docs", x: 1000, y: 400, kind: "link", url: "https://x.dev" },
 ];
 const edges = [
-  { id: "e1", from: "note:a", to: "note:t", shape: "elbow" as const, pinned: true as const },
+  {
+    id: "e1",
+    from: "note:a",
+    to: "note:t",
+    shape: "elbow" as const,
+    pinned: true as const,
+    label: "then",
+  },
   { id: "e2", from: "note:a", to: "note:b" },
   { id: "e3", from: "note:t", to: "note:l" },
 ];
@@ -85,7 +92,7 @@ describe("copying a selection", () => {
       { text: "Ship", kind: "task", rect: { x: 300, y: 80, width: 200, height: 150 } },
     ]);
     // The line to the agent box is left out with it, and the line keeps its shape, not its pin.
-    expect(copy.lines).toEqual([{ from: 1, to: 2, shape: "elbow" }]);
+    expect(copy.lines).toEqual([{ from: 1, to: 2, shape: "elbow", label: "then" }]);
     expect(considered.map(({ id }) => id)).toEqual(["s", "a", "t", "b", "c"]);
     expect(copied.map(({ id }) => id)).toEqual(["s", "a", "t"]);
   });
@@ -116,7 +123,12 @@ describe("pasting a copy", () => {
     expect(plan.cards[3]?.note).not.toHaveProperty("done");
     expect(plan.cards[1]?.page).toBe(`${slide("Intro")}<!-- renewed -->`);
     expect(plan.lines).toEqual([
-      expect.objectContaining({ from: `note:${ids[2]}`, to: `note:${ids[3]}`, shape: "elbow" }),
+      expect.objectContaining({
+        from: `note:${ids[2]}`,
+        to: `note:${ids[3]}`,
+        shape: "elbow",
+        label: "then",
+      }),
     ]);
     expect(boardPasteSaid(plan)).toBeNull();
     expect(boardPastePlan(copy, ROOM, null, newId).cards[0]?.note).not.toHaveProperty("guestId");
@@ -246,7 +258,7 @@ describe("the clipboard", () => {
         { text: "Bad image", kind: "link", url: PICTURE, image: { w: 0, h: 480 }, rect },
       ],
       lines: [
-        { from: 0, to: 7, shape: "elbow", id: "planted-line", guestId: "maya" },
+        { from: 0, to: 7, shape: "elbow", label: " Next ", id: "planted-line", guestId: "maya" },
         { from: 0, to: 1 },
         { from: 0, to: 0 },
         { from: 7, to: 99 },
@@ -262,7 +274,7 @@ describe("the clipboard", () => {
         { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
         { text: "", kind: "link", url: PICTURE, image: { w: 640, h: 480 }, rect },
       ],
-      lines: [{ from: 0, to: 1, shape: "elbow" }],
+      lines: [{ from: 0, to: 1, shape: "elbow", label: "Next" }],
     });
   });
 

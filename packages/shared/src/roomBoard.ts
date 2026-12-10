@@ -75,6 +75,8 @@ export const ROOM_BOARD_ARTIFACTS_FULL =
   "The pages and slides on this board hold as much text as it keeps. Remove some first.";
 /** Why a comment's spot cannot move to another slide: it follows the one it was added to. */
 const ROOM_SLIDE_ANCHOR_STAYS = "A comment stays on the slide it was added to.";
+export const ROOM_SECTION_LOCKED =
+  "This section is locked. Unlock it from its menu to move, resize or delete it.";
 export const ROOM_COMMENT_THREAD_FULL = `A comment thread holds ${ROOM_BOARD_MAX_REPLIES} replies. Start a new one.`;
 
 export const EMPTY_ROOM_BOARD: RoomBoard = { positions: {}, notes: [] };
@@ -225,6 +227,7 @@ function notePutKept(existing: RoomBoardNote | undefined, change: NotePut): Note
     size: _size,
     color: _color,
     framed: _framed,
+    locked: _locked,
     anchor: _anchor,
     done: _done,
     status: _status,
@@ -296,6 +299,12 @@ function putNote(
   if (existing === undefined && change.meetingId !== undefined && change.section !== true) {
     return Result.fail("Only a section can come from a meeting.");
   }
+  if (
+    change.locked === true &&
+    (existing === undefined ? change.section : existing.section) !== true
+  ) {
+    return Result.fail("Only a section can be locked.");
+  }
   if (change.color !== undefined && (kind !== undefined || pinned !== undefined)) {
     return Result.fail("Only a note or a section can have a colour.");
   }
@@ -360,6 +369,7 @@ function putNote(
     size: _size,
     color: _color,
     framed: _framed,
+    locked: _locked,
     mentions: _mentions,
     anchor: _anchor,
     soleWriter: _soleWriter,
@@ -393,6 +403,7 @@ function putNote(
   const size = change.size ?? base.size;
   const color = change.color ?? base.color;
   const framed = change.framed ?? base.framed === true;
+  const locked = change.locked ?? base.locked === true;
   const anchor = change.anchor ?? base.anchor;
   // A card edited since a prompt carried it goes with the next one again.
   const edited =
@@ -413,6 +424,7 @@ function putNote(
     ...(size === undefined ? {} : { size }),
     ...(color === undefined ? {} : { color }),
     ...(framed ? { framed: true } : {}),
+    ...(locked ? { locked: true } : {}),
     ...(mentions.length === 0 ? {} : { mentions }),
     ...(anchor === undefined ? {} : { anchor }),
     ...(soleWriter === undefined ? {} : { soleWriter }),
@@ -464,6 +476,7 @@ const sameNote = (left: RoomBoardNote, right: RoomBoardNote) =>
   left.y === right.y &&
   left.order === right.order &&
   left.framed === right.framed &&
+  left.locked === right.locked &&
   sameSize(left.size, right.size) &&
   sameAnchor(left.anchor, right.anchor);
 
@@ -943,6 +956,11 @@ function noteInState(
   };
 }
 
+/** Whether putting a locked section back in this state would move or resize it. */
+const movesLocked = (note: RoomBoardNote, state: Pick<RoomBoardNote, "x" | "y" | "size">) =>
+  note.locked === true &&
+  (state.x !== note.x || state.y !== note.y || !sameSize(state.size, note.size));
+
 /** Why taking back, or doing again, an agent's turn would leave part of it as it is. */
 export type RoomBoardAgentTurnTear =
   | "changed"
@@ -1197,6 +1215,7 @@ export function roomBoardAfterAgentTurn(
       const ref = roomBoardNoteRef(note.id);
       const stays =
         !isInState(note, step.after) ||
+        (step.before === undefined ? note.locked === true : movesLocked(note, step.before)) ||
         (step.before === undefined &&
           (note.reactions !== undefined ||
             note.color !== undefined ||
@@ -1261,8 +1280,9 @@ export function roomBoardAfterAgentTurn(
       const note = next.notes.find((candidate) => candidate.id === step.id);
       if (step.before !== undefined) {
         if (note === undefined) continue;
-        if (!isInState(note, step.before)) tear(note.id, "changed");
-        else if (
+        if (!isInState(note, step.before) || movesLocked(note, step.after)) {
+          tear(note.id, "changed");
+        } else if (
           (step.before.text !== step.after.text || note.section === true) &&
           goesToOthers(next, turn, note.id)
         ) {
@@ -1773,6 +1793,15 @@ export function applyRoomBoardChange(
         return Result.fail("Only whoever started this comment thread, or the owner, can edit it.");
       }
       if (
+        existing?.locked === true &&
+        change.locked !== false &&
+        (change.x !== existing.x ||
+          change.y !== existing.y ||
+          !sameSize(change.size ?? existing.size, existing.size))
+      ) {
+        return Result.fail(ROOM_SECTION_LOCKED);
+      }
+      if (
         existing === undefined &&
         change.anchor !== undefined &&
         board.notes.find((note) => note.id === change.anchor?.slide)?.kind !== "artifact"
@@ -1793,6 +1822,7 @@ export function applyRoomBoardChange(
       if (!isRoomCardOwnedBy(note, author)) {
         return Result.fail("Only the owner and whoever added this card can remove it.");
       }
+      if (note.locked === true) return Result.fail(ROOM_SECTION_LOCKED);
       const ref = roomBoardNoteRef(change.noteId);
       const kept = (board.removed ?? []).filter((entry) => !removedLongAgo(entry, at));
       // A view of the card going keeps what it showed: its content, or the source it followed.
@@ -1840,8 +1870,22 @@ export function applyRoomBoardChange(
             to: change.to,
             ...(author === null ? {} : { guestId: author }),
             ...(change.shape === undefined ? {} : { shape: change.shape }),
+            ...(change.label === undefined ? {} : { label: change.label }),
           },
         ],
+      });
+    }
+    // Anyone who may draw or remove a line may label it.
+    case "edge.label": {
+      const edge = board.edges?.find((candidate) => candidate.id === change.edgeId);
+      if (edge === undefined) return Result.fail("This arrow is not on the board.");
+      const label = change.label.trim();
+      if ((edge.label ?? "") === label) return Result.succeed(board);
+      const { label: _label, ...rest } = edge;
+      const next = label === "" ? rest : { ...rest, label };
+      return Result.succeed({
+        ...board,
+        edges: board.edges?.map((candidate) => (candidate === edge ? next : candidate)),
       });
     }
     // Anyone who may draw or remove a line may change how it is drawn.

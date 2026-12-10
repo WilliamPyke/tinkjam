@@ -1,3 +1,4 @@
+import { ROOM_BOARD_EDGE_LABEL_MAX_LENGTH } from "@t3tools/contracts";
 import {
   type CSSProperties,
   type PointerEvent,
@@ -12,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn } from "~/lib/utils";
 
 import {
   type BoardLineShape,
@@ -33,6 +35,22 @@ import {
 import { type BoardLiveDrag, useBoardLineEnd } from "./roomBoardLive";
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
+
+/** A press on a line: where, and the keys that add it to the selection. */
+export interface BoardLinePress {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly shiftKey: boolean;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+}
+
+// The box a label is drawn in, around the line's middle; the pill inside is as wide as its words.
+const LABEL_BOX = { width: 360, height: 40 };
+// How far a curve's middle moves with its control points, which sway together.
+const SWAY_AT_MIDDLE = 0.75;
+const LABEL_CLASS =
+  "max-w-full truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-sm leading-5 text-foreground shadow-xs";
 
 /** A line's end where someone, this person too, is dragging its card now, or where it is stored. */
 const liveEnd = (box: BoardBox, live: BoardLiveDrag | undefined): BoardBox =>
@@ -152,10 +170,11 @@ interface BoardEdgeLineProps {
   /** Whether a press on it selects it, for whoever may edit the board. */
   readonly selectable: boolean;
   /** Stable across renders: a line given a new one would draw again. */
-  readonly onSelect: (
-    id: string,
-    at: { readonly clientX: number; readonly clientY: number },
-  ) => void;
+  readonly onSelect: (id: string, press: BoardLinePress) => void;
+  /** A double-click on it or its label writes its label. Stable too. */
+  readonly onEditLabel?: ((id: string) => void) | undefined;
+  /** A few words drawn on a pill at its middle. */
+  readonly label?: string | undefined;
   /** Set while it is selected: a press on either end's handle moves that end. Stable too. */
   readonly onGrabEnd?:
     | ((id: string, end: BoardLineEnd, event: PointerEvent<SVGElement>) => void)
@@ -191,35 +210,37 @@ function focusBoardLines(
 
 /**
  * Which lines stand out: those on the cards selected or under the pointer (as one being dragged
- * is), and the line selected or under it. Put `ref` and the handlers on the element holding every
+ * is), and the lines selected or under it. Put `ref` and the handlers on the element holding every
  * line.
  */
 export function useBoardLineFocus(
   selected: ReadonlySet<string>,
-  selectedEdge: string | null,
+  selectedEdges: ReadonlySet<string>,
   lineCount: number,
 ) {
   const layer = useRef<HTMLDivElement | null>(null);
   const hovered = useRef<{ item: string | null; edge: string | null }>({ item: null, edge: null });
-  const shown = useRef({ key: "", edge: null as string | null, lines: 0 });
-  const focus = useStableCallback((key: string, edge: string | null, lines: number) => {
-    shown.current = { key, edge, lines };
+  const shown = useRef({ key: "", edges: "", lines: 0 });
+  const focus = useStableCallback((key: string, edges: string, lines: number) => {
+    shown.current = { key, edges, lines };
     const over = hovered.current;
     const refs = new Set(key === "" ? [] : key.split(" "));
     if (over.item !== null) refs.add(over.item);
-    const edgeIds = new Set([edge, over.edge].filter((id) => id !== null));
+    const edgeIds = new Set(edges === "" ? [] : edges.split(" "));
+    if (over.edge !== null) edgeIds.add(over.edge);
     focusBoardLines(layer.current, lines === 0 ? new Set<string>() : refs, edgeIds);
   });
   const selectedKey = [...selected].join(" ");
+  const edgesKey = [...selectedEdges].join(" ");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the selection's lines on the page, as hovering does, so no line re-renders for it
   useLayoutEffect(
-    () => focus(selectedKey, selectedEdge, lineCount),
-    [focus, selectedKey, selectedEdge, lineCount],
+    () => focus(selectedKey, edgesKey, lineCount),
+    [focus, selectedKey, edgesKey, lineCount],
   );
   const hover = (item: string | null, edge: string | null) => {
     if (hovered.current.item === item && hovered.current.edge === edge) return;
     hovered.current = { item, edge };
-    focus(shown.current.key, shown.current.edge, shown.current.lines);
+    focus(shown.current.key, shown.current.edges, shown.current.lines);
   };
   return {
     ref: layer,
@@ -260,6 +281,8 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
   obstacles,
   selectable,
   onSelect,
+  onEditLabel,
+  label,
   onGrabEnd,
   onPickEnd,
   over,
@@ -273,8 +296,9 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
   if (sides !== held) setHeld(sides);
   const slots = { from: fromSlot, to: toSlot };
   const elbow = shape === "elbow";
-  const { path } = boardLine(shape, start, end, { sides, slots }, around);
+  const { path, middle } = boardLine(shape, start, end, { sides, slots }, around);
   const group = useRef<SVGGElement>(null);
+  const labelBox = useRef<SVGForeignObjectElement>(null);
   const ghost = useRef<SVGPathElement>(null);
   const sway = useRef<Sway | null>(null);
   const spot = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
@@ -304,11 +328,16 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
     state.ends = { sides, slots };
     state.spot = spot;
     const draw = (rest: boolean) => {
-      const d = boardConnector(state.from, state.to, rest ? undefined : state, state.ends).path;
+      const drawn = boardConnector(state.from, state.to, rest ? undefined : state, state.ends);
+      const d = drawn.path;
       if (d === state.drawn) return;
       state.drawn = d;
       for (const line of group.current?.querySelectorAll("path") ?? []) line.setAttribute("d", d);
       ghost.current?.setAttribute("d", d);
+      const sway = rest ? 0 : SWAY_AT_MIDDLE;
+      const box = labelBox.current;
+      box?.setAttribute("x", String(drawn.middle.x + state.x * sway - LABEL_BOX.width / 2));
+      box?.setAttribute("y", String(drawn.middle.y + state.y * sway - LABEL_BOX.height / 2));
     };
     const stop = () => {
       if (state.frame !== 0) {
@@ -394,6 +423,11 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
           className="cursor-pointer"
           onPointerDown={stopPointer}
           onClick={(event) => onSelect(id, event)}
+          onDoubleClick={(event) => {
+            if (onEditLabel === undefined) return;
+            event.stopPropagation();
+            onEditLabel(id);
+          }}
         />
       ) : null}
       <path
@@ -412,6 +446,36 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
         strokeDasharray={dashed ? "7 6" : undefined}
         markerEnd={marker}
       />
+      {label === undefined ? null : (
+        <foreignObject
+          ref={labelBox}
+          x={middle.x - LABEL_BOX.width / 2}
+          y={middle.y - LABEL_BOX.height / 2}
+          width={LABEL_BOX.width}
+          height={LABEL_BOX.height}
+          className="overflow-visible"
+        >
+          <div className="flex h-full items-center justify-center">
+            <span
+              data-board-edge={selectable ? id : undefined}
+              data-board-line-label=""
+              className={cn(LABEL_CLASS, selectable && "pointer-events-auto cursor-pointer")}
+              onPointerDown={selectable ? stopPointer : undefined}
+              onClick={selectable ? (event) => onSelect(id, event) : undefined}
+              onDoubleClick={
+                onEditLabel === undefined
+                  ? undefined
+                  : (event) => {
+                      event.stopPropagation();
+                      onEditLabel(id);
+                    }
+              }
+            >
+              {label}
+            </span>
+          </div>
+        </foreignObject>
+      )}
       {over === null
         ? null
         : createPortal(
@@ -444,6 +508,62 @@ export const BoardEdgeLine = memo(function BoardEdgeLine({
     </g>
   );
 }, sameEdgeProps);
+
+/**
+ * The field a line's label is written in, at the line's middle: Enter or clicking away keeps it,
+ * Escape leaves it as it was, and empty takes it off.
+ */
+export function BoardLineLabelField({
+  at,
+  style,
+  initial,
+  onDone,
+  onCancel,
+}: {
+  readonly at: BoardPoint;
+  readonly style?: CSSProperties | undefined;
+  readonly initial: string;
+  readonly onDone: (text: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const [text, setText] = useState(initial);
+  // Enter or Escape moves focus to the board, whose blur must not finish it a second time.
+  const finished = useRef(false);
+  const finish = (keep: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
+    if (keep) onDone(text);
+    else onCancel();
+  };
+  return (
+    <input
+      aria-label="Line label"
+      ref={(input) => input?.focus({ preventScroll: true })}
+      value={text}
+      maxLength={ROOM_BOARD_EDGE_LABEL_MAX_LENGTH}
+      placeholder="Label"
+      data-board-overlay=""
+      className={cn(
+        LABEL_CLASS,
+        "absolute z-20 field-sizing-content max-w-90 min-w-24 -translate-x-1/2 -translate-y-1/2 text-center outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+      )}
+      style={{ left: at.x, top: at.y, ...style }}
+      onPointerDown={stopPointer}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false);
+        }
+      }}
+      onBlur={() => finish(true)}
+    />
+  );
+}
 
 /** A selected line's two ends, drawn above the cards, each a handle that moves that end. */
 function BoardLineEndHandles({

@@ -13,8 +13,11 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-10",
-    title: "Recently deleted, and a board from the start",
+    title: "Recently deleted, line labels, locked sections, and a board from the start",
     items: [
+      "Double-click a line, or choose Add label, to write a few words on it. Agents can label the lines they draw.",
+      "Drag a box round some cards and the lines between them are selected too, so Delete removes both. Shift-click a line to add it; Ctrl+A selects lines as well.",
+      "Lock section in a section's menu keeps it where it is: nobody, and no agent, can move, resize or delete it until someone unlocks it. The cards inside stay free to move. On boards saved in Tinkjam.",
       "Deleting a board you made while signed in moves it to Recently deleted on Boards. Nobody can open it there; you can restore it, with its links and people, for 30 days, or delete it forever.",
       "A new account now opens straight onto a board you can use and share. Tinkjam asks you to connect your computer with Tinkjam Sync when you first add your agent.",
       "A board saved in Tinkjam now holds 130 cards, up from 100. Boards kept on a computer still hold 100.",
