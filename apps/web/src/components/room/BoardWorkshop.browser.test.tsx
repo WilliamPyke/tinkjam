@@ -92,7 +92,17 @@ it("starts a timer for everyone, counts it down and says when time is up", async
     vote: null,
   });
   await expect.element(screen.getByRole("button", { name: "Timer, 3:00" })).toBeVisible();
-  await act(() => vi.advanceTimersByTime(1_000));
+  // Renders between ticks, as typing on the board makes, leave the tick on time.
+  for (let step = 0; step < 3; step++) {
+    await act(() => vi.advanceTimersByTime(400));
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <div className="@container/board" style={{ width: 1100 }}>
+          <BoardWorkshopTools link={link} selectedNotes={[]} />
+        </div>
+      </AppAtomRegistryProvider>,
+    );
+  }
   await expect.element(screen.getByRole("button", { name: "Timer, 2:59" })).toBeVisible();
   expect(oscillators).toHaveLength(0);
 

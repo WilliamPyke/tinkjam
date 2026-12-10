@@ -2341,6 +2341,8 @@ export interface BoardNoteMove {
 export function boardNoteMoveOf(change: RoomBoardChange): BoardNoteMove | undefined {
   if (change.type !== "note.put" || change.keeps !== "text") return undefined;
   if (NOTE_KEPT_WHEN_LEFT_OUT.some((field) => change[field] !== undefined)) return undefined;
+  // A restyle keeps the words too, but a batch of moves carries only places.
+  if (change.textStyle !== undefined || change.shape !== undefined) return undefined;
   return { noteId: change.noteId, x: change.x, y: change.y };
 }
 
