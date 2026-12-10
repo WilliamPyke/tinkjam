@@ -67,7 +67,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { replaceComposerContextReferences } from "./composerContextReferences.ts";
-import { sanitizeLinkedPrompt } from "./promptLinks.ts";
+import { plainLine, sanitizeLinkedPrompt } from "./promptLinks.ts";
 import { isRoomEmbedPersonFrameUrl, roomEmbedOf } from "./roomEmbed.ts";
 
 export const ROOM_BOARD_FULL = "This board has as many cards as it holds. Remove one first.";
@@ -511,6 +511,21 @@ function removedRecord(note: RoomBoardNote): RoomBoardNote | undefined {
     ...(note.guestId === undefined ? {} : { guestId: note.guestId }),
     reactions: note.reactions,
   };
+}
+
+/**
+ * The removed list with `entry` added, within its slots. A comment holds replies no change can send
+ * again, so reactions only ever push out reactions; a comment pushes out the oldest reactions first.
+ */
+function removedWith(
+  removed: ReadonlyArray<RemovedEntry>,
+  entry: RemovedEntry,
+): ReadonlyArray<RemovedEntry> {
+  if (removed.length < ROOM_BOARD_REMOVED_MAX) return [...removed, entry];
+  const reactions = removed.findIndex((candidate) => candidate.note.kind !== "comment");
+  if (reactions === -1)
+    return entry.note.kind === "comment" ? [...removed.slice(1), entry] : removed;
+  return [...removed.slice(0, reactions), ...removed.slice(reactions + 1), entry];
 }
 
 const withRemoved = (board: RoomBoard, removed: ReadonlyArray<RemovedEntry>): RoomBoard => {
@@ -1967,9 +1982,7 @@ export function applyRoomBoardChange(
         roomBoardWithEdges(
           withRemoved(
             { ...board, notes },
-            record === undefined
-              ? kept
-              : [...kept, { note: record, at }].slice(-ROOM_BOARD_REMOVED_MAX),
+            record === undefined ? kept : removedWith(kept, { note: record, at }),
           ),
           (edge) => edge.from !== ref && edge.to !== ref,
         ),
@@ -1999,6 +2012,7 @@ export function applyRoomBoardChange(
       }
       const refused = edgePutRefusal(board, scope, change.from, change.to);
       if (refused !== undefined) return Result.fail(refused);
+      const label = plainLine(change.label ?? "");
       return Result.succeed({
         ...board,
         edges: [
@@ -2009,7 +2023,7 @@ export function applyRoomBoardChange(
             to: change.to,
             ...(author === null ? {} : { guestId: author }),
             ...(change.shape === undefined ? {} : { shape: change.shape }),
-            ...(change.label === undefined ? {} : { label: change.label }),
+            ...(label === "" ? {} : { label }),
           },
         ],
       });
@@ -2018,7 +2032,8 @@ export function applyRoomBoardChange(
     case "edge.label": {
       const edge = board.edges?.find((candidate) => candidate.id === change.edgeId);
       if (edge === undefined) return Result.fail("This arrow is not on the board.");
-      const label = change.label.trim();
+      // Every agent on the board reads a label: characters nobody sees have no place in one.
+      const label = plainLine(change.label);
       if ((edge.label ?? "") === label) return Result.succeed(board);
       const { label: _label, ...rest } = edge;
       const next = label === "" ? rest : { ...rest, label };

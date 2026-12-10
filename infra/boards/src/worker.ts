@@ -272,6 +272,7 @@ import {
   EMPTY_WORKSHOP,
   nextWorkshopDue,
   settleWorkshop,
+  countWorkshopRequest,
   workshopEventFor,
   workshopRequest,
   type RoomWorkshop,
@@ -1372,12 +1373,16 @@ export class BoardRoom extends DurableObject<Env> {
         if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
         if (!this.isOnline(guest.id)) return failureResponse(roomFailure("inactive"));
         await this.settleWorkshop(Date.now());
-        const current = this.room ?? room;
+        const counted = countWorkshopRequest(this.workshop, guest.id, body.value.type, Date.now());
+        if (Result.isFailure(counted)) return failureResponse(counted.failure);
+        this.workshop = counted.success;
         const ending = body.value.type === "vote.end" || body.value.type === "vote.cancel";
         const manages =
           ending && this.workshop.vote !== null && this.workshop.vote.startedBy !== guest.id
-            ? await this.manages(current, guest)
+            ? await this.manages(this.room ?? room, guest)
             : false;
+        // Read after the lookup: results go on the board as it is, never on a copy from before.
+        const current = this.room ?? room;
         const next = workshopRequest(this.workshop, { guestId: guest.id, manages }, body.value, {
           now: Date.now(),
           board: current.board ?? EMPTY_ROOM_BOARD,
@@ -1471,8 +1476,10 @@ export class BoardRoom extends DurableObject<Env> {
     const hash = await hashSecret(bearerOf(request));
     const room = this.room;
     if (room === null) {
+      if (url.pathname === GUEST_EXPORT_ROUTE) return failureResponse(roomFailure("invalid"));
+      const waiting = machineGuestOf(this.trashed?.room ?? null, hash, "room", now);
       return failureResponse(
-        roomFailure(url.pathname === GUEST_EXPORT_ROUTE ? "invalid" : "ended"),
+        roomFailure(waiting !== undefined && canChange(waiting) ? "trashed" : "ended"),
       );
     }
     if (url.pathname === GUEST_EXPORT_ROUTE) {
@@ -2454,7 +2461,7 @@ export class BoardRoom extends DurableObject<Env> {
     }
     const index = await this.pictureIndex();
     const named = picturesIn((this.room ?? room).board, room.shareId);
-    const checked = checkNewPicture(index, bytes, named);
+    const checked = await this.checkPicture(index, bytes, named, this.deletedPictures(room));
     if (Result.isFailure(checked)) return failureResponse(checked.failure);
     const id = makePictureId();
     await this.storePicture(index, id, checked.success.type, bytes, checked.success.drop);
@@ -2476,6 +2483,7 @@ export class BoardRoom extends DurableObject<Env> {
     let index = await this.pictureIndex();
     // The pasted slides name them, so none of them is the one let go to make room.
     const named = new Set([...picturesIn((this.room ?? room).board, room.shareId), ...wanted]);
+    const deleted = this.deletedPictures(room);
     const kept: Array<string> = [];
     for (const id of wanted) {
       if (index[id] !== undefined) {
@@ -2485,7 +2493,7 @@ export class BoardRoom extends DurableObject<Env> {
       if (!allowRequest(this.recent, `picture:${guestId}`, PICTURE_RATE_LIMIT, Date.now())) break;
       const picture = await boardOf(this.env, body.value.from).picture(id);
       if (picture === null) continue;
-      const checked = checkNewPicture(index, picture.bytes, named);
+      const checked = await this.checkPicture(index, picture.bytes, named, deleted);
       if (Result.isFailure(checked)) {
         if (checked.failure.reason === "limit") break;
         continue;
@@ -2496,6 +2504,27 @@ export class BoardRoom extends DurableObject<Env> {
     }
     const result: CloudBoardPictureCopyResult = { ids: kept };
     return Response.json(result, { headers: NO_STORE });
+  }
+
+  /**
+   * `checkNewPicture`, counting images that cards in Recently deleted name as in use too. Those are
+   * read only when making room would let some image go.
+   */
+  private async checkPicture(
+    index: PictureIndex,
+    bytes: Uint8Array,
+    named: ReadonlySet<string>,
+    deleted: () => Promise<ReadonlySet<string>>,
+  ): Promise<ReturnType<typeof checkNewPicture>> {
+    const checked = checkNewPicture(index, bytes, named);
+    if (Result.isFailure(checked) || checked.success.drop.length === 0) return checked;
+    return checkNewPicture(index, bytes, new Set([...named, ...(await deleted())]));
+  }
+
+  /** The images cards in Recently deleted name, read once for one request when first needed. */
+  private deletedPictures(room: CloudRoom): () => Promise<ReadonlySet<string>> {
+    let read: Promise<ReadonlySet<string>> | undefined;
+    return () => (read ??= this.deletedCards.pictures(room.shareId, Date.now()));
   }
 
   /** Writes an image and the list naming it as one, then lets the `drop`ped ones go. */

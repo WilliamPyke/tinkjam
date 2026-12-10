@@ -16,6 +16,7 @@ import {
 import { roomArtifactSource } from "@t3tools/shared/roomBoard";
 
 import type { HistoryStorage } from "./deckHistory.ts";
+import { picturesIn } from "./pictures.ts";
 import { storageBatches } from "./room.ts";
 
 /**
@@ -305,6 +306,19 @@ export class DeletedCards {
       }
     }
     return { group, records };
+  }
+
+  /** This board's images that the cards kept name, so making room for a new one keeps them. */
+  async pictures(shareId: string, nowMs: number): Promise<ReadonlySet<string>> {
+    const keys = [...(await this.groups()).values()]
+      .filter((group) => nowMs - Date.parse(group.at) <= KEPT_MS)
+      .flatMap((group) => group.cards.map((card) => cardKey(group.id, card.id)));
+    const named = new Set<string>();
+    for (const batch of storageBatches(keys)) {
+      const read = await this.storage.get<DeletedCardRecord>([...batch]);
+      for (const id of picturesIn([...read.values()], shareId)) named.add(id);
+    }
+    return named;
   }
 
   /** Lets go of cards of a group, as they are on the board again. */

@@ -5,6 +5,7 @@ import {
   CLOUD_BOARD_TRASH_DAYS,
   type CloudBoardAccountBoard,
   GUEST_ROOM_BOARD_ROUTE,
+  GUEST_ROOM_UPDATES_ROUTE,
   GuestId,
   GuestShareId,
   ThreadId,
@@ -84,6 +85,7 @@ function accounts() {
 async function boardFixture() {
   const makerToken = makeSecret(SHARE);
   const guestToken = makeSecret(SHARE);
+  const machineToken = makeSecret(SHARE);
   const made = createRoom({
     shareId: GuestShareId.make(SHARE),
     threadId: ThreadId.make(`board-${SHARE}`),
@@ -111,6 +113,10 @@ async function boardFixture() {
     guests: joined.guests.map((guest) =>
       guest.id === "guest-grace" ? { ...guest, accountId: "account-grace" } : guest,
     ),
+    // Grace's computer joined, so her agent reads and writes the board through Sync.
+    machines: [
+      { guestId: GuestId.make("guest-grace"), hash: await hashSecret(machineToken), kind: "room" },
+    ],
     updatedAt: new Date(NOW - 1000).toISOString(),
   };
   const lists = accounts();
@@ -160,6 +166,7 @@ async function boardFixture() {
   return {
     makerToken,
     guestToken,
+    machineToken,
     storage,
     lists,
     env,
@@ -175,7 +182,8 @@ const shownTo = async (lists: ReturnType<typeof accounts>, account: string) =>
 describe("a cloud board its maker deletes", () => {
   it("waits in the trash, opened by nobody and listed only for its maker to restore", async () => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(NOW);
-    const { makerToken, guestToken, storage, lists, open, request, board } = await boardFixture();
+    const { makerToken, guestToken, machineToken, storage, lists, open, request, board } =
+      await boardFixture();
     const watching = await board.fetch(request(guestToken, STREAM_ROUTE));
     expect(watching.status).toBe(200);
 
@@ -190,9 +198,12 @@ describe("a cloud board its maker deletes", () => {
       const outline = await board.fetch(request(token, CLOUD_BOARD_OUTLINE_ROUTE));
       expect(outline.status).toBe(410);
     }
-    // A person's computer, their agent included, reads and writes nothing of it.
-    const agent = await board.fetch(request("share-trash-000.machine", GUEST_ROOM_BOARD_ROUTE));
-    expect(agent.status).toBe(410);
+    // A person's computer, their agent included, reads and writes nothing of it. Sync forgets a
+    // board that answers it ended, so a computer on it is told to try later, should it come back.
+    const agent = await board.fetch(request(machineToken, GUEST_ROOM_BOARD_ROUTE));
+    expect(agent.status).toBe(503);
+    const stranger = await board.fetch(request("share-trash-000.machine", GUEST_ROOM_BOARD_ROUTE));
+    expect(stranger.status).toBe(410);
     expect(await board.openAsAccount("account-ada")).toBeNull();
     expect(await board.outlineFor({ account: "account-grace" })).toBeNull();
 
@@ -212,15 +223,19 @@ describe("a cloud board its maker deletes", () => {
 
   it("comes back for everyone on it when its maker restores it", async () => {
     using now = vi.spyOn(Date, "now").mockReturnValue(NOW);
-    const { makerToken, guestToken, storage, lists, request, board } = await boardFixture();
+    const { makerToken, guestToken, machineToken, storage, lists, request, board } =
+      await boardFixture();
     await board.fetch(request(makerToken, CLOUD_BOARD_ROUTE, "DELETE"));
     now.mockReturnValue(NOW + 3 * DAY_MS);
+    const agent = () => board.fetch(request(machineToken, GUEST_ROOM_UPDATES_ROUTE));
+    expect((await agent()).status).toBe(503);
 
     expect(await board.restoreAsAccount("account-grace")).toMatchObject({ reason: "not_maker" });
     expect(await board.restoreAsAccount("account-ada")).toBeNull();
 
     const outline = await board.fetch(request(guestToken, CLOUD_BOARD_OUTLINE_ROUTE));
     expect(outline.status).toBe(200);
+    expect((await agent()).status).toBe(200);
     expect(await board.inTrash()).toBe(false);
     for (const account of ["account-ada", "account-grace"]) {
       const shown = await shownTo(lists, account);

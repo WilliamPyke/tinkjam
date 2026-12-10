@@ -1,6 +1,11 @@
 import {
+  CLOUD_DELETED_CARDS_ROUTE,
+  type CloudDeletedCards,
+  GUEST_BOARD_ROUTE,
   GUEST_BOARD_WORKSHOP_ROUTE,
   GuestId,
+  GuestShareId,
+  ThreadId,
   GuestStreamEvent,
   type GuestWorkshopRequest,
   type RoomBoard,
@@ -10,11 +15,14 @@ import {
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { checkAccess } from "./access.ts";
-import { sseFrame } from "./room.ts";
+import { checkAccess, STREAM_ROUTE } from "./access.ts";
+import { createRoom, joinRoom, roomOfChunks, sseFrame, type CloudRoom } from "./room.ts";
+import { hashSecret, makeSecret } from "./secrets.ts";
+import { BoardRoom } from "./worker.ts";
 import {
+  countWorkshopRequest,
   EMPTY_WORKSHOP,
   nextWorkshopDue,
   settleWorkshop,
@@ -26,7 +34,19 @@ import {
   type WorkshopFrom,
 } from "./workshop.ts";
 
+vi.mock("cloudflare:workers", () => ({
+  DurableObject: class {
+    readonly ctx: unknown;
+    readonly env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
+}));
+
 const NOW = 1_000_000;
+const NOW_ISO = "1970-01-01T00:16:40.000Z";
 const ada = GuestId.make("ada");
 const bea = GuestId.make("bea");
 const cai = GuestId.make("cai");
@@ -64,11 +84,9 @@ function request(
   now = NOW,
   board = BOARD,
 ) {
-  return workshopRequest(
-    live,
-    typeof from === "string" ? { guestId: from, manages: false } : from,
-    body,
-    { now, board, newId: () => `id-${++ids}` },
+  const by = typeof from === "string" ? { guestId: from, manages: false } : from;
+  return Result.flatMap(countWorkshopRequest(live, by.guestId, body.type, now), (counted) =>
+    workshopRequest(counted, by, body, { now, board, newId: () => `id-${++ids}` }),
   );
 }
 const take = (...args: Parameters<typeof request>) => Result.getOrThrow(request(...args));
@@ -378,5 +396,150 @@ describe("who may use the timer and votes", () => {
     expect(checkAccess("edit", GUEST_BOARD_WORKSHOP_ROUTE)).toBeNull();
     expect(checkAccess("view", GUEST_BOARD_WORKSHOP_ROUTE)?.reason).toBe("view_only");
     expect(checkAccess("link", GUEST_BOARD_WORKSHOP_ROUTE)?.reason).toBe("view_only");
+  });
+});
+
+/** A workspace board on its object: Ada made it, Grace is on it, and the workspace says Grace's role. */
+async function workspaceBoard(roleOf: (account: string) => Promise<string | null>) {
+  const share = "share-workshop-0";
+  const adaToken = makeSecret(share);
+  const graceToken = makeSecret(share);
+  const made = createRoom({
+    shareId: GuestShareId.make(share),
+    threadId: ThreadId.make(`board-${share}`),
+    title: undefined,
+    inviteHash: "invite-hash",
+    maker: { id: ada, name: "Ada", sessionHash: await hashSecret(adaToken) },
+    now: NOW_ISO,
+  });
+  const joined = Result.getOrThrow(
+    joinRoom(made, {
+      id: bea,
+      name: "Grace",
+      sessionHash: await hashSecret(graceToken),
+      inviteHash: "invite-hash",
+      now: NOW_ISO,
+    }),
+  );
+  const room: CloudRoom = {
+    ...joined,
+    workspaceId: "workspace-1",
+    guests: joined.guests.map((guest) =>
+      guest.id === bea ? { ...guest, accountId: "account-grace" } : guest,
+    ),
+    board: { positions: {}, notes: [note("one", 0, { text: "Card one" })] },
+  };
+  const kept = new Map<string, unknown>([["room", room]]);
+  const storage = {
+    get: async (key: string | ReadonlyArray<string>) =>
+      typeof key === "string"
+        ? structuredClone(kept.get(key))
+        : new Map(key.flatMap((one) => (kept.has(one) ? [[one, kept.get(one)] as const] : []))),
+    put: async (key: string | Record<string, unknown>, value?: unknown) => {
+      if (typeof key === "string") kept.set(key, structuredClone(value));
+      else for (const [one, item] of Object.entries(key)) kept.set(one, structuredClone(item));
+    },
+    delete: async (key: string | ReadonlyArray<string>) => {
+      for (const one of typeof key === "string" ? [key] : key) kept.delete(one);
+    },
+    list: async ({ prefix }: { readonly prefix: string }) =>
+      new Map([...kept].filter(([key]) => key.startsWith(prefix)).toSorted()),
+    getAlarm: async () => null,
+    setAlarm: async () => undefined,
+  };
+  const workspace = { roleOf };
+  let ready: Promise<unknown> = Promise.resolve();
+  const board = new BoardRoom(
+    {
+      storage,
+      blockConcurrencyWhile: (load: () => Promise<unknown>) => (ready = load()),
+    } as never,
+    { WORKSPACES: { idFromName: (name: string) => name, get: () => workspace } } as never,
+  );
+  await ready;
+  const send = (token: string, path: string, body?: unknown) =>
+    board.fetch(
+      new Request(`https://boards${path}?share=${share}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+  // Only someone with the board open takes part in a vote.
+  for (const token of [adaToken, graceToken]) {
+    expect((await send(token, STREAM_ROUTE)).status).toBe(200);
+  }
+  const vote = (token: string, body: GuestWorkshopRequest) =>
+    send(token, GUEST_BOARD_WORKSHOP_ROUTE, body);
+  expect(
+    (
+      await vote(adaToken, {
+        type: "vote.start",
+        prompt: "Which first?",
+        perPerson: 3,
+        scope: { kind: "board" },
+      })
+    ).status,
+  ).toBe(204);
+  expect((await vote(adaToken, { type: "vote.add", noteId: "one" })).status).toBe(204);
+  /** The board as its object last saved it. */
+  const saved = () => {
+    const count = kept.get("room:chunks");
+    const chunks = Array.from({ length: Number(count) }, (_, index) => kept.get(`room:${index}`));
+    return roomOfChunks(chunks.map(String)).board;
+  };
+  return { adaToken, graceToken, send, vote, saved };
+}
+
+describe("the timer and votes on a board's object", () => {
+  it("ends another's vote on the board as it is once the workspace says who may", async () => {
+    let asked: () => void = () => undefined;
+    const lookingUp = new Promise<void>((resolve) => (asked = resolve));
+    let answer: (role: string) => void = () => undefined;
+    let held: Promise<string | null> | null = null;
+    const { adaToken, graceToken, send, vote, saved } = await workspaceBoard(async () => {
+      if (held === null) return "owner";
+      asked();
+      return held;
+    });
+    held = new Promise<string | null>((resolve) => (answer = resolve));
+    const ending = vote(graceToken, { type: "vote.end" });
+    await lookingUp;
+    // Ada adds a card while the workspace is asked whether Grace owns it.
+    const added = await send(adaToken, GUEST_BOARD_ROUTE, {
+      type: "note.put",
+      noteId: "two",
+      text: "Card two",
+      x: 300,
+      y: 0,
+    });
+    expect(added.status).toBe(204);
+    answer("owner");
+    expect((await ending).status).toBe(204);
+
+    // Results on Ada's vote, and Ada's new card kept: not a copy of the board from before it.
+    expect(saved()?.notes.map((card) => [card.id, card.reactions?.length ?? 0])).toEqual([
+      ["one", 1],
+      ["two", 0],
+    ]);
+    const deleted = (await (
+      await send(adaToken, CLOUD_DELETED_CARDS_ROUTE)
+    ).json()) as CloudDeletedCards;
+    expect(deleted.groups).toEqual([]);
+  });
+
+  it("counts every request to end or cancel a vote, refused ones too", async () => {
+    let lookups = 0;
+    const { graceToken, vote } = await workspaceBoard(async () => {
+      lookups++;
+      return "member";
+    });
+    lookups = 0;
+    for (let index = 0; index < WORKSHOP_CONTROL_LIMIT.count; index++) {
+      const type = index % 2 === 0 ? "vote.end" : "vote.cancel";
+      expect((await vote(graceToken, { type })).status).toBe(403);
+    }
+    expect((await vote(graceToken, { type: "vote.end" })).status).toBe(429);
+    expect(lookups).toBe(WORKSHOP_CONTROL_LIMIT.count);
   });
 });

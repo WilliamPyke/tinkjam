@@ -78,10 +78,10 @@ export function pictureOfPath(path: string): { shareId: string; id: string } | n
 const pictureAddresses = (shareId: string) =>
   new RegExp(`${CLOUD_BOARD_PICTURES_ROUTE}/${shareId}/([A-Za-z0-9_-]{22})`, "g");
 
-/** The ids of this board's own images that anything on `board` names. */
-export function picturesIn(board: RoomBoard | undefined, shareId: string): ReadonlySet<string> {
-  if (board === undefined) return new Set();
-  const text = JSON.stringify(board);
+/** The ids of this board's own images that anything in `value` (a board, or cards) names. */
+export function picturesIn(value: unknown, shareId: string): ReadonlySet<string> {
+  if (value === undefined) return new Set();
+  const text = JSON.stringify(value);
   return new Set(Array.from(text.matchAll(pictureAddresses(shareId)), (match) => match[1] ?? ""));
 }
 

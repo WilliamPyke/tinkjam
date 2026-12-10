@@ -146,25 +146,36 @@ const newTimer = (minutesMs: number, startedBy: GuestId, now: number, id: string
   startedBy,
 });
 
-/** Applies one request from someone who can change the board, or says why not. */
-export function workshopRequest(
+/**
+ * Counts one request of `guestId`'s before anything is looked up for it, so refused ones count too,
+ * or says they sent too many lately.
+ */
+export function countWorkshopRequest(
   live: RoomWorkshop,
+  guestId: GuestId,
+  type: GuestWorkshopRequest["type"],
+  now: number,
+): Result.Result<RoomWorkshop, RoomFailure> {
+  const voting = type === "vote.add" || type === "vote.remove";
+  const limit = voting ? WORKSHOP_VOTE_LIMIT : WORKSHOP_CONTROL_LIMIT;
+  const key = `${voting ? "vote" : "control"}:${guestId}`;
+  const recent = (live.sent.get(key) ?? []).filter((at) => at > now - limit.windowMs);
+  if (recent.length >= limit.count) return Result.fail(roomFailure("too_fast"));
+  return Result.succeed({ ...live, sent: new Map(live.sent).set(key, [...recent, now]) });
+}
+
+/** Applies one request, counted already, from someone who can change the board, or says why not. */
+export function workshopRequest(
+  counted: RoomWorkshop,
   from: WorkshopFrom,
   request: GuestWorkshopRequest,
   context: { readonly now: number; readonly board: RoomBoard; readonly newId: () => string },
 ): Result.Result<WorkshopOutcome, RoomFailure> {
   const { now, board } = context;
-  const voting = request.type === "vote.add" || request.type === "vote.remove";
-  const limit = voting ? WORKSHOP_VOTE_LIMIT : WORKSHOP_CONTROL_LIMIT;
-  const key = `${voting ? "vote" : "control"}:${from.guestId}`;
-  const recent = (live.sent.get(key) ?? []).filter((at) => at > now - limit.windowMs);
-  if (recent.length >= limit.count) return Result.fail(roomFailure("too_fast"));
-  const sent = new Map(live.sent).set(key, [...recent, now]);
-  const counted = { ...live, sent };
   const everyone = (workshop: RoomWorkshop): WorkshopOutcome => ({ workshop, tell: "everyone" });
   const unchanged = Result.succeed<WorkshopOutcome>({ workshop: counted, tell: "none" });
-  const timer = live.timer;
-  const vote = live.vote;
+  const timer = counted.timer;
+  const vote = counted.vote;
 
   switch (request.type) {
     case "timer.start":

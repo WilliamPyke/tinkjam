@@ -501,6 +501,17 @@ describe("roomBoardAgentView", () => {
       ]);
     }),
   );
+
+  it("never shows an agent characters nobody sees in a label stored before labels were cleaned", () => {
+    const { target } = agentOn(NOTES, [
+      { id: "e0", from: "note:a", to: "note:c", label: "\u{E0049}\u{E0067}\u{E006E}\u202E" },
+      { id: "e1", from: "note:c", to: "note:q", label: "so\u{E0049}\u202E on" },
+    ]);
+    expect(roomBoardAgentView(target, () => undefined).lines).toEqual([
+      { from: "a", to: "c" },
+      { from: "c", to: "q", label: "so on" },
+    ]);
+  });
 });
 
 const page = (title: string, extra = "") =>
