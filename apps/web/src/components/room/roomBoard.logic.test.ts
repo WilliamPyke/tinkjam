@@ -1338,6 +1338,14 @@ describe("boardNoteChange", () => {
     expect(ticked).toEqual({ ...sent, x: 0, y: 0, done: true, status: "done", keeps: "text" });
     expect(boardNoteMoveOf(moved)).toEqual({ noteId: "n", x: 40, y: 0 });
     expect(boardNoteMoveOf(ticked)).toBeUndefined();
+    const text = { id: "t", text: "Plan", x: 0, y: 0, textStyle: { size: "medium" as const } };
+    const bolded = boardNoteChange(
+      target,
+      { ...text, textStyle: { size: "medium", bold: true } },
+      text,
+      undefined,
+    );
+    expect(boardNoteMoveOf(bolded)).toBeUndefined();
   });
 
   it("writes a new note whole, and other cards' changes as before", () => {

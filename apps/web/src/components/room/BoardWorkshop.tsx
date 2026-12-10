@@ -111,13 +111,15 @@ function useTimerClock(timer: RoomTimer | null, heardAt: number) {
   const left = timer === null ? 0 : boardTimerLeft(timer, heardAt, at);
   const phase = timer === null ? null : boardTimerPhase(timer, left);
   const wait = phase === null ? null : boardTimerNextTick(phase, left);
-  // After every render, so each tick arms the next. Paused, or with no timer, nothing ticks.
+  // Each tick arms the next. Paused, or with no timer, nothing ticks. Other renders leave it be,
+  // so a page re-rendering as someone types still ticks on time.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the countdown follows the browser's clock, once a second at most
   useEffect(() => {
     if (wait === null) return;
-    const tick = setTimeout(() => setNow(Date.now()), wait);
+    const due = Math.min(wait, Math.max(0, at + wait - Date.now()));
+    const tick = setTimeout(() => setNow(Date.now()), due);
     return () => clearTimeout(tick);
-  });
+  }, [wait, at]);
   return { left, phase };
 }
 
