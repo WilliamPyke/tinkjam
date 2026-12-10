@@ -64,6 +64,7 @@ export function guestShareView(
     ...(share.turns === undefined ? {} : { turns: share.turns }),
     ...(share.board === undefined ? {} : { board: share.board }),
     boardShapes: true,
+    boardMeeting: true,
     model,
   };
 }

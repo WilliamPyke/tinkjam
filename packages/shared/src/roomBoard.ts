@@ -2396,6 +2396,24 @@ export function applyRoomBoardChange(
       }
       return Result.succeed(board.start === note.id ? board : { ...rest, start: note.id });
     }
+    case "board.meeting": {
+      const { meeting: current, ...rest } = board;
+      if (change.meeting === null) {
+        if (current === undefined) return Result.succeed(board);
+        if (
+          author !== null &&
+          (current.guestId ?? null) !== author &&
+          scope.manages?.(author) !== true
+        ) {
+          return Result.fail("Only whoever takes notes from this meeting can unlink it.");
+        }
+        return Result.succeed(rest);
+      }
+      return Result.succeed({
+        ...rest,
+        meeting: { ...change.meeting, ...(author === null ? {} : { guestId: author }), at },
+      });
+    }
   }
 }
 

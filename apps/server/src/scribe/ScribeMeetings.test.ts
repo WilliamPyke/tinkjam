@@ -2,6 +2,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -10,6 +12,8 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+
+import type { ScribeSession } from "@t3tools/contracts";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
@@ -39,6 +43,44 @@ const world = Effect.gen(function* () {
   const sessionFile = path.join(home, ".local", "state", "scribe", "session.json");
   yield* fs.makeDirectory(vault, { recursive: true });
   yield* fs.makeDirectory(path.dirname(sessionFile), { recursive: true });
+
+  // Scribe's files as this server watches them: a test says when they change.
+  const sessionWrites = yield* Queue.unbounded<FileSystem.WatchEvent>();
+  const folderWrites = yield* Queue.unbounded<FileSystem.WatchEvent>();
+  const watching = { now: 0, recursive: new Array<boolean>() };
+  // Files whose reads wait on a download that never comes, as a cloud drive's can.
+  const hanging = {
+    files: new Set<string>(),
+    opened: new Array<string>(),
+    started: yield* Deferred.make<void>(),
+  };
+  const hangs = (file: string) => [...hanging.files].some((end) => file.endsWith(end));
+  const watchingFs: typeof fs = {
+    ...fs,
+    open: (file, options) =>
+      Effect.suspend(() => {
+        hanging.opened.push(file);
+        return hangs(file)
+          ? Effect.andThen(Deferred.succeed(hanging.started, undefined), Effect.never)
+          : fs.open(file, options);
+      }),
+    watch: (dir, options) =>
+      Stream.unwrap(
+        Effect.sync(() => {
+          watching.now += 1;
+          watching.recursive.push(options?.recursive === true);
+          return Stream.fromQueue(
+            dir === path.dirname(sessionFile) ? sessionWrites : folderWrites,
+          ).pipe(
+            Stream.ensuring(
+              Effect.sync(() => {
+                watching.now -= 1;
+              }),
+            ),
+          );
+        }),
+      ),
+  };
 
   const callIn = Effect.fn(function* (root: string, folder: string, input: Call = {}) {
     const dir = path.join(root, folder);
@@ -80,11 +122,16 @@ const world = Effect.gen(function* () {
   const run = <A, E>(
     use: Effect.Effect<A, E, ScribeMeetings.ScribeMeetings>,
     env: NodeJS.ProcessEnv = {},
-    options: { readonly platform?: NodeJS.Platform; readonly scribeFolder?: string } = {},
+    options: {
+      readonly platform?: NodeJS.Platform;
+      readonly scribeFolder?: string;
+      /** Reads never time out unless a test says: its clock jumps while real reads go on. */
+      readonly readTimeout?: Duration.Duration;
+    } = {},
   ) =>
     use.pipe(
       Effect.provide(
-        ScribeMeetings.layer.pipe(
+        ScribeMeetings.layerWithReadTimeout(options.readTimeout ?? Duration.infinity).pipe(
           Layer.provide(
             ServerSettings.layerTest(
               options.scribeFolder === undefined ? {} : { scribeFolder: options.scribeFolder },
@@ -92,6 +139,7 @@ const world = Effect.gen(function* () {
           ),
         ),
       ),
+      Effect.provideService(FileSystem.FileSystem, watchingFs),
       Effect.provideService(HostProcess.HomeDirectory, home),
       Effect.provideService(HostProcess.Environment, env),
       Effect.provideService(HostProcess.Platform, options.platform ?? "linux"),
@@ -100,7 +148,21 @@ const world = Effect.gen(function* () {
     use: (service: ScribeMeetings.ScribeMeetings["Service"]) => Effect.Effect<A>,
   ) => run(Effect.flatMap(ScribeMeetings.ScribeMeetings, use));
 
-  return { fs, path, home, vault, sessionFile, call, callIn, run, scribe };
+  return {
+    fs,
+    path,
+    home,
+    vault,
+    sessionFile,
+    call,
+    callIn,
+    run,
+    scribe,
+    sessionWrites,
+    folderWrites,
+    watching,
+    hanging,
+  };
 });
 
 const ENHANCED = [
@@ -133,6 +195,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           found: false,
           recording: false,
           meeting: null,
+          folder: false,
         });
       }),
     );
@@ -274,6 +337,39 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           [idOf(1), true],
           [idOf(2), false],
         ]);
+      }),
+    );
+
+    it.effect("lists a call whose file hangs from what else it reads, and waits on it once", () =>
+      Effect.gen(function* () {
+        const { path, call, run, hanging } = yield* world;
+        yield* call("2026-08-12-pricing-sync", { id: idOf(1), title: "Pricing sync" });
+        yield* call("2026-08-13-standup", { id: idOf(2), title: "Standup" });
+        const stuck = path.join("2026-08-12-pricing-sync", "notes.md");
+        hanging.files.add(stuck);
+
+        const { first, again } = yield* run(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const service = yield* ScribeMeetings.ScribeMeetings;
+              const listing = yield* service.list.pipe(Effect.forkScoped);
+              yield* Deferred.await(hanging.started);
+              yield* TestClock.adjust(ScribeMeetings.SCRIBE_READ_TIMEOUT);
+              const first = yield* Fiber.join(listing);
+              // That read still hangs: the next listing neither starts another nor waits on it.
+              return { first, again: yield* service.list };
+            }),
+          ),
+          {},
+          { readTimeout: ScribeMeetings.SCRIBE_READ_TIMEOUT },
+        );
+        // Its title was in the note that hangs: the folder's name stands in.
+        expect(first.meetings.map((meeting) => [meeting.meetingId, meeting.title])).toEqual([
+          [idOf(2), "Standup"],
+          [idOf(1), "pricing sync"],
+        ]);
+        expect(again).toEqual(first);
+        expect(hanging.opened.filter((file) => file.endsWith(stuck))).toHaveLength(1);
       }),
     );
 
@@ -553,6 +649,8 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           found: true,
           recording: true,
           meeting: { meetingId: idOf(1), title: "Pricing sync", finished: false },
+          startedAt: "2026-08-12T14:30:22-04:00",
+          folder: true,
         });
 
         // Scribe quit mid-call: its process is gone, so nothing records.
@@ -566,7 +664,12 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
 
         // A dictation is not a meeting; an earlier Scribe said `mode`.
         yield* write({ active: true, kind: "dictation", file: path.join(dir, "notes.md") });
-        expect(yield* session).toEqual({ found: true, recording: false, meeting: null });
+        expect(yield* session).toEqual({
+          found: true,
+          recording: false,
+          meeting: null,
+          folder: true,
+        });
         yield* write({ active: true, mode: "irl", file: path.join(dir, "transcript.md") });
         expect((yield* session).recording).toBe(true);
 
@@ -595,14 +698,29 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           "transcript.md",
         ]) {
           yield* write({ active: false, last_file });
-          expect(yield* session).toEqual({ found: true, recording: false, meeting: null });
+          expect(yield* session).toEqual({
+            found: true,
+            recording: false,
+            meeting: null,
+            folder: true,
+          });
         }
 
         // Half a file, or something that is not a session.
         yield* fs.writeFileString(sessionFile, '{"active": tr');
-        expect(yield* session).toEqual({ found: true, recording: false, meeting: null });
+        expect(yield* session).toEqual({
+          found: true,
+          recording: false,
+          meeting: null,
+          folder: true,
+        });
         yield* fs.writeFileString(sessionFile, '{"active": "yes"}');
-        expect(yield* session).toEqual({ found: true, recording: false, meeting: null });
+        expect(yield* session).toEqual({
+          found: true,
+          recording: false,
+          meeting: null,
+          folder: true,
+        });
       }),
     );
 
@@ -643,6 +761,66 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
         yield* TestClock.adjust("5 minutes");
         expect(yield* Queue.size(seen)).toBe(0);
       }),
+    );
+
+    it.effect(
+      "says at once when Scribe's files change, and stops watching once nobody listens",
+      () =>
+        Effect.gen(function* () {
+          const { fs, path, sessionFile, call, run, sessionWrites, folderWrites, watching } =
+            yield* world;
+          const dir = yield* call("2026-08-12-pricing-sync", {
+            id: idOf(1),
+            title: "Pricing sync",
+          });
+          const transcript = path.join(dir, "transcript.md");
+          const write = (state: object) => fs.writeFileString(sessionFile, JSON.stringify(state));
+          yield* write({ active: false, last_file: transcript });
+
+          const seen = yield* Queue.unbounded<ScribeSession>();
+          const listening = yield* run(
+            Effect.flatMap(ScribeMeetings.ScribeMeetings, (service) =>
+              service.sessionChanges.pipe(Stream.runForEach((state) => Queue.offer(seen, state))),
+            ),
+            {},
+            { platform: "darwin" },
+          ).pipe(Effect.forkScoped);
+          expect(yield* Queue.take(seen)).toMatchObject({ recording: false, folderVersion: 0 });
+          // The session file's folder alone; all of Scribe's folder, where the system can watch it.
+          expect(watching).toEqual({ now: 2, recursive: [false, true] });
+
+          // A call starts: it shows as soon as the session file settles, well before the next poll.
+          yield* write({
+            active: true,
+            kind: "meeting",
+            file: transcript,
+            started: "2026-08-12T14:30:22-04:00",
+            pid: process.pid,
+          });
+          yield* Queue.offer(sessionWrites, { _tag: "Update", path: "session.json" });
+          yield* TestClock.adjust(ScribeMeetings.SCRIBE_WATCH_SETTLE);
+          expect(yield* Queue.take(seen)).toMatchObject({
+            recording: true,
+            meeting: { meetingId: idOf(1) },
+            startedAt: "2026-08-12T14:30:22-04:00",
+            folderVersion: 0,
+          });
+
+          // The transcript growing, or a file the system keeps, says nothing; a new meeting does.
+          yield* Queue.offer(folderWrites, {
+            _tag: "Update",
+            path: path.join("2026-08-12-pricing-sync", "transcript.md"),
+          });
+          yield* Queue.offer(folderWrites, { _tag: "Create", path: ".DS_Store" });
+          yield* TestClock.adjust(ScribeMeetings.SCRIBE_WATCH_SETTLE);
+          yield* call("2026-08-13-standup", { id: idOf(2) });
+          yield* Queue.offer(folderWrites, { _tag: "Create", path: "2026-08-13-standup" });
+          yield* TestClock.adjust(ScribeMeetings.SCRIBE_WATCH_SETTLE);
+          expect(yield* Queue.take(seen)).toMatchObject({ recording: true, folderVersion: 1 });
+
+          yield* Fiber.interrupt(listening);
+          expect(watching.now).toBe(0);
+        }),
     );
   });
 });

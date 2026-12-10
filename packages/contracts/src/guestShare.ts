@@ -1693,6 +1693,21 @@ export const RoomBoardAgentChangeRequest = Schema.Struct({
 });
 export type RoomBoardAgentChangeRequest = typeof RoomBoardAgentChangeRequest.Type;
 
+/**
+ * The meeting a board takes notes from: one person's recording in their own Scribe, which only
+ * they can read. Everyone else sees who takes the notes. Another person's Scribe names the same
+ * call otherwise, so no one else's recording is matched to it.
+ */
+export const RoomBoardMeeting = Schema.Struct({
+  meetingId: ScribeMeetingId,
+  title: TrimmedString.check(Schema.isMaxLength(300)),
+  /** Who linked it and takes the notes. Absent: the owner. */
+  guestId: Schema.optional(GuestId),
+  /** When it was linked. */
+  at: IsoDateTime,
+});
+export type RoomBoardMeeting = typeof RoomBoardMeeting.Type;
+
 export const RoomBoard = Schema.Struct({
   positions: Schema.Record(Schema.String, RoomBoardPoint),
   notes: Schema.Array(RoomBoardNote),
@@ -1728,6 +1743,8 @@ export const RoomBoard = Schema.Struct({
       Schema.isMaxLength(ROOM_BOARD_REMOVED_MAX),
     ),
   ),
+  /** The meeting someone takes notes from here. Only `board.meeting` sets it. */
+  meeting: Schema.optional(RoomBoardMeeting),
 });
 export type RoomBoard = typeof RoomBoard.Type;
 
@@ -1976,6 +1993,21 @@ export const RoomBoardChange = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("board.start"),
     noteId: Schema.NullOr(RoomBoardNoteId),
+  }),
+  /**
+   * Links the sender's recording in Scribe to the board, making them its note-taker in place of
+   * whoever was, or with `null` unlinks it: for that note-taker, the room's owner and a cloud
+   * board's maker. A machine that predates it refuses it, so clients send it only where the
+   * board's keeper says it takes it.
+   */
+  Schema.Struct({
+    type: Schema.Literal("board.meeting"),
+    meeting: Schema.NullOr(
+      Schema.Struct({
+        meetingId: RoomBoardMeeting.fields.meetingId,
+        title: RoomBoardMeeting.fields.title,
+      }),
+    ),
   }),
 ]);
 export type RoomBoardChange = typeof RoomBoardChange.Type;

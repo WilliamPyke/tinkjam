@@ -13,6 +13,8 @@ import { type ScribeFileHead, readScribeFileHead } from "@t3tools/shared/scribeN
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,8 +33,20 @@ const SCRIBE_SESSION_FILE_ENV = "T3CODE_SCRIBE_SESSION_FILE";
 /** How much of a transcript one read gives. A few minutes of talk is a few thousand bytes. */
 export const SCRIBE_TRANSCRIPT_PART_BYTES = 60_000;
 
-/** How often Scribe's session file is read while someone listens: a small file, so a call that ends shows soon. */
+/**
+ * How often Scribe's session file is read while someone listens, besides each time its files
+ * change: some disks never say they changed.
+ */
 export const SCRIBE_SESSION_POLL = Duration.seconds(5);
+/** How long Scribe's files are let settle after they change before they are read: a save is several changes. */
+export const SCRIBE_WATCH_SETTLE = Duration.millis(300);
+/**
+ * How long one read of a Scribe file may take. A file a cloud drive keeps only online (OneDrive
+ * Files On-Demand) can hang on a download for hours: such a file counts as unreadable.
+ */
+export const SCRIBE_READ_TIMEOUT = Duration.seconds(2);
+// A hung read holds one of the few threads that every file read of this server shares.
+const HUNG_READS_MAX = 2;
 
 // Frontmatter sits at the top of a file: a transcript is never read past this.
 const HEAD_BYTES = 16_384;
@@ -43,6 +57,8 @@ const CONFIG_MAX_BYTES = 262_144;
 const SCAN_FOLDERS_MAX = 400;
 // The names Scribe keeps for itself at the top of its folder.
 const RESERVED = new Set(["assets", "trash"]);
+// Written many times a minute while a call records, and nothing a listing or session shows.
+const QUIET_FILES = new Set(["transcript.md"]);
 const DATED = /^\d{4}-\d{2}-\d{2}(?!\d)/;
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const NEWLINE = 0x0a;
@@ -58,6 +74,7 @@ const SessionFile = Schema.Struct({
   last_file: Schema.optional(Schema.NullOr(Schema.String)),
   last_ended: Schema.optional(Schema.NullOr(Schema.String)),
   pid: Schema.optional(Schema.NullOr(Schema.Number)),
+  started: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(SessionFile));
 
@@ -148,13 +165,14 @@ export class ScribeMeetings extends Context.Service<
     readonly session: Effect.Effect<ScribeSession>;
     /**
      * `session` now and then each time it changes: a call starting, ending, or getting its
-     * enhanced note. Reads the session file only while something listens.
+     * enhanced note, and each time Scribe's folder changes. Watches Scribe's files, and reads
+     * them, only while something listens.
      */
     readonly sessionChanges: Stream.Stream<ScribeSession>;
   }
 >()("t3/scribe/ScribeMeetings") {}
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.Duration) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -171,6 +189,41 @@ const make = Effect.gen(function* () {
   const sessionFile =
     env[SCRIBE_SESSION_FILE_ENV] ?? path.join(home, ".local", "state", "scribe", "session.json");
 
+  // Files with a read under way, and how many such reads outlasted the timeout.
+  const reading = new Set<string>();
+  let hung = 0;
+  /**
+   * `read`, or `unread` once it takes too long. A hung read goes on by itself, and nothing reads
+   * that file again until it ends; while a few hang, no other read starts. Untraced: every read
+   * of a Scribe file goes through it, many per listing.
+   */
+  const guarded = Effect.fnUntraced(function* <A>(file: string, read: Effect.Effect<A>, unread: A) {
+    if (reading.has(file) || hung >= HUNG_READS_MAX) return unread;
+    reading.add(file);
+    const state = { ended: false, late: false };
+    const fiber = yield* read.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          state.ended = true;
+          reading.delete(file);
+          if (state.late) hung -= 1;
+        }),
+      ),
+      Effect.forkDetach,
+    );
+    const done = Duration.isFinite(readTimeout)
+      ? yield* Fiber.await(fiber).pipe(Effect.timeoutOption(readTimeout))
+      : Option.some(yield* Fiber.await(fiber));
+    if (Option.isNone(done)) {
+      if (!state.ended) {
+        state.late = true;
+        hung += 1;
+      }
+      return unread;
+    }
+    return Exit.isSuccess(done.value) ? done.value.value : unread;
+  });
+
   const fileOfSize = (file: string, max: number) =>
     fs.stat(file).pipe(
       Effect.map((info) => info.type === "File" && Number(info.size) <= max),
@@ -186,7 +239,11 @@ const make = Effect.gen(function* () {
 
   const configuredDir = Effect.gen(function* () {
     if (!(yield* fileOfSize(configFile, CONFIG_MAX_BYTES))) return null;
-    const toml = yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => ""));
+    const toml = yield* guarded(
+      configFile,
+      fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => "")),
+      "",
+    );
     const dir = fileDirIn(toml);
     return dir === null ? null : absolute(dir);
   });
@@ -252,9 +309,13 @@ const make = Effect.gen(function* () {
 
   // Untraced: one listing reads the top of up to three files per call.
   const head = Effect.fnUntraced(function* (file: string) {
-    const bytes = yield* Effect.scoped(
-      Effect.flatMap(fs.open(file, { flag: "r" }), (opened) => opened.readAlloc(HEAD_BYTES)),
-    ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    const bytes = yield* guarded(
+      file,
+      Effect.scoped(
+        Effect.flatMap(fs.open(file, { flag: "r" }), (opened) => opened.readAlloc(HEAD_BYTES)),
+      ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+      Option.none<Uint8Array>(),
+    );
     return Option.isNone(bytes) ? null : readScribeFileHead(new TextDecoder().decode(bytes.value));
   });
 
@@ -342,7 +403,11 @@ const make = Effect.gen(function* () {
 
   const noteOf = Effect.fnUntraced(function* (file: { path: string; size: number } | null) {
     if (file === null || file.size > NOTE_MAX_BYTES) return null;
-    const note = yield* fs.readFileString(file.path).pipe(Effect.orElseSucceed(() => null));
+    const note = yield* guarded(
+      file.path,
+      fs.readFileString(file.path).pipe(Effect.orElseSucceed(() => null)),
+      null,
+    );
     return note === null || note.length > SCRIBE_NOTE_MAX_CHARS ? null : note;
   });
 
@@ -373,11 +438,15 @@ const make = Effect.gen(function* () {
     const bytes =
       length <= 0
         ? Option.none<Uint8Array>()
-        : yield* Effect.scoped(
-            Effect.flatMap(fs.open(call.transcriptFile.path, { flag: "r" }), (opened) =>
-              opened.readAlloc(length, { position: BigInt(start) }),
-            ),
-          ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+        : yield* guarded(
+            call.transcriptFile.path,
+            Effect.scoped(
+              Effect.flatMap(fs.open(call.transcriptFile.path, { flag: "r" }), (opened) =>
+                opened.readAlloc(length, { position: BigInt(start) }),
+              ),
+            ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+            Option.none<Uint8Array>(),
+          );
     const read = Option.getOrElse(bytes, () => new Uint8Array());
     const lastLine = read.lastIndexOf(NEWLINE);
     // A line longer than a whole part would never end here, so it is taken as it is.
@@ -399,30 +468,42 @@ const make = Effect.gen(function* () {
   });
 
   /** The call a path in the session file is of: the folder that holds it, when it is a call. */
-  const callOf = Effect.fnUntraced(function* (file: string | null | undefined) {
-    if (file == null || !path.isAbsolute(file)) return null;
-    const root = yield* vault;
-    const dir = root === null ? null : yield* inside(root, path.dirname(file));
-    return root === null || dir === null ? null : yield* callIn(root, path.relative(root, dir));
+  const callOf = Effect.fnUntraced(function* (
+    root: string | null,
+    file: string | null | undefined,
+  ) {
+    if (root === null || file == null || !path.isAbsolute(file)) return null;
+    const dir = yield* inside(root, path.dirname(file));
+    return dir === null ? null : yield* callIn(root, path.relative(root, dir));
   });
 
   const session = Effect.gen(function* () {
-    const none: ScribeSession = { found: false, recording: false, meeting: null };
+    const root = yield* vault;
+    const none: ScribeSession = {
+      found: false,
+      recording: false,
+      meeting: null,
+      folder: root !== null,
+    };
     const info = yield* fs.stat(sessionFile).pipe(Effect.option);
     if (Option.isNone(info) || info.value.type !== "File") return none;
     const idle: ScribeSession = { ...none, found: true };
     if (Number(info.value.size) > SESSION_MAX_BYTES) return idle;
-    const text = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => ""));
+    const text = yield* guarded(
+      sessionFile,
+      fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => "")),
+      "",
+    );
     const state = decodeSession(text);
     if (Option.isNone(state)) return idle;
-    const { active, kind, mode, file, last_file, last_ended, pid } = state.value;
+    const { active, kind, mode, file, last_file, last_ended, pid, started } = state.value;
     // Scribe that quit or crashed mid-call leaves its session saying it records.
     if (active === true && pid != null && !isProcessAlive(pid)) {
-      const last = yield* callOf(file);
+      const last = yield* callOf(root, file);
       return { ...idle, meeting: last?.meeting ?? null };
     }
     if (active !== true) {
-      const last = yield* callOf(last_file);
+      const last = yield* callOf(root, last_file);
       return {
         ...idle,
         meeting: last?.meeting ?? null,
@@ -432,17 +513,61 @@ const make = Effect.gen(function* () {
     // Earlier Scribe wrote `mode`: conference and irl are meetings, the rest dictations.
     const meeting = kind == null ? mode === "conference" || mode === "irl" : kind === "meeting";
     if (!meeting) return idle;
-    const call = yield* callOf(file);
+    const call = yield* callOf(root, file);
     // The file may still name its call under the name it had before a rename.
-    return { ...idle, recording: true, meeting: call?.meeting ?? null };
+    return {
+      ...idle,
+      recording: true,
+      meeting: call?.meeting ?? null,
+      ...(started == null ? {} : { startedAt: started.slice(0, 64) }),
+    };
   }).pipe(Effect.withSpan("ScribeMeetings.session"));
 
-  const sessionChanges = Stream.tick(SCRIBE_SESSION_POLL).pipe(
-    Stream.mapEffect(() => session),
-    Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+  // A place that cannot be watched, or stops being watched, is left to the poll.
+  const changesIn = (dir: string, recursive: boolean) =>
+    fs.watch(dir, { recursive }).pipe(Stream.catchCause(() => Stream.empty));
+
+  const sessionChanges = Stream.unwrap(
+    Effect.gen(function* () {
+      const root = yield* vault;
+      let folderVersion = 0;
+      const sessionName = path.basename(sessionFile);
+      const sessionWrites = changesIn(path.dirname(sessionFile), false).pipe(
+        Stream.filter((event) => path.basename(event.path) === sessionName),
+      );
+      // Linux watches each folder below on its own, so only the top is watched there.
+      const folderWrites =
+        root === null
+          ? Stream.empty
+          : changesIn(root, platform !== "linux").pipe(
+              Stream.filter((event) => {
+                const names = event.path.split(/[/\\]/);
+                return (
+                  !names.some((name) => name.startsWith(".")) &&
+                  !QUIET_FILES.has(names.at(-1)?.toLowerCase() ?? "")
+                );
+              }),
+              Stream.tap(() =>
+                Effect.sync(() => {
+                  folderVersion += 1;
+                }),
+              ),
+            );
+      return Stream.merge(
+        Stream.tick(SCRIBE_SESSION_POLL),
+        Stream.merge(sessionWrites, folderWrites).pipe(Stream.debounce(SCRIBE_WATCH_SETTLE)),
+      ).pipe(
+        Stream.mapEffect(() => Effect.map(session, (now) => ({ ...now, folderVersion }))),
+        Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+      );
+    }),
   );
 
   return ScribeMeetings.of({ list, read, context, transcript, session, sessionChanges });
 });
 
-export const layer = Layer.effect(ScribeMeetings, make);
+export const layer = Layer.effect(ScribeMeetings, make(SCRIBE_READ_TIMEOUT));
+
+/** `layer` whose reads wait this long, for tests whose clock jumps while a read is under way. */
+export const layerWithReadTimeout = (readTimeout: Duration.Duration) =>
+  Layer.effect(ScribeMeetings, make(readTimeout));

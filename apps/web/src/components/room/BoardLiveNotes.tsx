@@ -136,9 +136,10 @@ function useTabLock(name: string | null): boolean {
 }
 
 /**
- * Live notes on a board, once the person turns them on here: their own agent keeps a section up to
- * date from each call Scribe records, until it ends or they stop it. Each update sends the new
- * transcript and the cards live notes wrote that nobody changed since, and no other card.
+ * Live notes on a board: while the person takes notes from a call they linked here, their own
+ * agent keeps a section up to date from it, until it ends or they stop it. Turned on for the
+ * board, each call Scribe records is linked by itself. Each update sends the new transcript and
+ * the cards live notes wrote that nobody changed since, and no other card.
  */
 export function useBoardLiveNotes(input: {
   readonly computerId: EnvironmentId | null;
@@ -146,19 +147,20 @@ export function useBoardLiveNotes(input: {
   readonly agentThreadId: ThreadId | undefined;
   readonly session: ScribeSession | null;
   readonly host: BoardLiveNotesHost | undefined;
+  /** The call the person linked here and takes notes from, or null. */
+  readonly follow: BoardPromptMeeting | null;
 }): {
   /** Live notes can run here: the person's computer and agent can take them. */
   readonly available: boolean;
+  /** Turned on for the board: each call Scribe records is linked here by itself. */
   readonly on: boolean;
-  /** The call Scribe records now, when live notes are off and could start on it. */
-  readonly recording: BoardPromptMeeting | null;
   /** Asks the person to turn live notes on; it changes nothing until they confirm. */
   readonly turnOn: () => void;
   readonly turnOff: () => void;
   readonly notice: ReactNode;
   readonly dialog: ReactNode;
 } {
-  const { computerId, agentThreadId, session, host } = input;
+  const { computerId, agentThreadId, session, host, follow } = input;
   const key = storeKey(host?.boardKey ?? "");
   const updateLiveNotes = useAtomCommand(scribeEnvironment.updateLiveNotes, {
     reportFailure: false,
@@ -177,14 +179,16 @@ export function useBoardLiveNotes(input: {
   });
   const transientNow = useRef(transient);
   const [confirming, setConfirming] = useState(false);
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const revealNext = useRef(false);
   const open = useRef(true);
-  const held = useTabLock(stored.on && ready !== null ? `tinkjam-live-notes:${key}` : null);
+  const held = useTabLock(follow !== null && ready !== null ? `tinkjam-live-notes:${key}` : null);
 
+  // Only the call linked here: another one Scribe records is no business of this board's.
   const recordingMeeting =
-    session?.recording === true && session.meeting !== null
-      ? { meetingId: session.meeting.meetingId, title: session.meeting.title }
+    session?.recording === true &&
+    session.meeting !== null &&
+    session.meeting.meetingId === follow?.meetingId
+      ? { meetingId: session.meeting.meetingId, title: session.meeting.title || follow.title }
       : null;
   const run = stored.run === null ? null : { ...liveNotesResumed(stored.run), ...transient };
 
@@ -262,8 +266,7 @@ export function useBoardLiveNotes(input: {
   );
 
   const tick = useStableCallback(() => {
-    if (ready === null || !held || !open.current) return;
-    if (!readLocalStorageValue(key, LIVE_NOTES_OFF, LiveNotesStored).on) return;
+    if (ready === null || !held || !open.current || follow === null) return;
     const now = runNow();
     const fresh = liveNotesToStart(now, recordingMeeting);
     if (fresh !== null) {
@@ -299,7 +302,7 @@ export function useBoardLiveNotes(input: {
     }).then((result) => answer(asked, cardOf, result));
   });
 
-  const looking = held && stored.on && ready !== null;
+  const looking = held && follow !== null && ready !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paces calls to the person's own computer while live notes are on in this tab; the clock is outside React
   useEffect(() => {
     if (!looking) return;
@@ -404,93 +407,12 @@ export function useBoardLiveNotes(input: {
   );
   const thisCall = run !== null && run.meetingId === recordingMeeting?.meetingId;
   const ending =
-    run !== null && run.stopped === null && liveNotesRecording(session, run.meetingId) === false;
-  const offer =
-    ready !== null &&
-    !stored.on &&
-    recordingMeeting !== null &&
-    !dismissed.has(recordingMeeting.meetingId)
-      ? recordingMeeting
-      : null;
-
-  const notice: ReactNode =
-    ready === null ? (
-      stored.on ? (
-        bar({
-          state: "unreachable",
-          title: "Live notes are on",
-          line:
-            config == null
-              ? "Your computer is not connected, so they are not running."
-              : !takesLiveNotes
-                ? "Update Tinkjam Sync on your computer to run them."
-                : "Your agent is not on this board, so they are not running.",
-          actions: turnOffButton,
-        })
-      ) : null
-    ) : !stored.on ? (
-      offer === null ? null : (
-        <div
-          className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
-          data-live-notes-offer={offer.meetingId}
-        >
-          <NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-          <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            Scribe is recording {offer.title === "" ? "a call" : `"${offer.title}"`}.
-          </p>
-          <Button size="compact" onClick={() => setConfirming(true)}>
-            Take live notes
-          </Button>
-          <Button
-            size="compact"
-            variant="ghost"
-            onClick={() => setDismissed((current) => new Set(current).add(offer.meetingId))}
-          >
-            Not now
-          </Button>
-        </div>
-      )
-    ) : !held ? (
-      bar({
-        state: "elsewhere",
-        title: "Live notes are on",
-        line: "They run in another tab of this board.",
-        actions: turnOffButton,
-      })
-    ) : run !== null && run.stopped === null && (thisCall || ending) ? (
-      bar({
-        state: "running",
-        title: "Your agent is taking live notes",
-        line: `${liveNotesSectionTitle(run.title)}. ${statusOf(run, ending)}`,
-        actions: (
-          <>
-            <Button size="compact" variant="ghost" onClick={showSection}>
-              Show
-            </Button>
-            <Button size="compact" variant="outline" onClick={stopCall}>
-              Stop
-            </Button>
-          </>
-        ),
-      })
-    ) : run !== null && run.stopped !== null && thisCall ? (
-      bar({
-        state: "stopped",
-        title: "Live notes are on",
-        line: `${liveNotesSectionTitle(run.title)}. ${STOPPED[run.stopped]}`,
-        actions: (
-          <>
-            {run.stopped === "stopped" ? (
-              <Button size="compact" variant="outline" onClick={resumeCall}>
-                Resume
-              </Button>
-            ) : null}
-            {turnOffButton}
-          </>
-        ),
-      })
-    ) : (
-      bar({
+    run !== null &&
+    run.stopped === null &&
+    run.meetingId === follow?.meetingId &&
+    liveNotesRecording(session, run.meetingId) === false;
+  const waiting = stored.on
+    ? bar({
         state: "waiting",
         title: "Live notes are on",
         line:
@@ -499,22 +421,80 @@ export function useBoardLiveNotes(input: {
             : "Your agent takes notes here when Scribe records a call.",
         actions: turnOffButton,
       })
-    );
+    : null;
+
+  const notice: ReactNode =
+    ready === null
+      ? stored.on
+        ? bar({
+            state: "unreachable",
+            title: "Live notes are on",
+            line:
+              config == null
+                ? "Your computer is not connected, so they are not running."
+                : !takesLiveNotes
+                  ? "Update Tinkjam Sync on your computer to run them."
+                  : "Your agent is not on this board, so they are not running.",
+            actions: turnOffButton,
+          })
+        : null
+      : follow === null
+        ? waiting
+        : !held
+          ? bar({
+              state: "elsewhere",
+              title: "Your agent is taking live notes",
+              line: "They run in another tab of this board.",
+              actions: null,
+            })
+          : run !== null && run.stopped === null && (thisCall || ending)
+            ? bar({
+                state: "running",
+                title: "Your agent is taking live notes",
+                line: `${liveNotesSectionTitle(run.title)}. ${statusOf(run, ending)}`,
+                actions: (
+                  <>
+                    <Button size="compact" variant="ghost" onClick={showSection}>
+                      Show
+                    </Button>
+                    <Button size="compact" variant="outline" onClick={stopCall}>
+                      Stop
+                    </Button>
+                  </>
+                ),
+              })
+            : run !== null && run.stopped !== null && thisCall
+              ? bar({
+                  state: "stopped",
+                  title: "Live notes",
+                  line: `${liveNotesSectionTitle(run.title)}. ${STOPPED[run.stopped]}`,
+                  actions: (
+                    <>
+                      {run.stopped === "stopped" ? (
+                        <Button size="compact" variant="outline" onClick={resumeCall}>
+                          Resume
+                        </Button>
+                      ) : null}
+                      {stored.on ? turnOffButton : null}
+                    </>
+                  ),
+                })
+              : waiting;
 
   const dialog =
     ready === null ? null : (
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Take live notes on this board?</AlertDialogTitle>
+            <AlertDialogTitle>Take live notes on every call?</AlertDialogTitle>
             <AlertDialogDescription>
               While Scribe records a call on your computer, your agent reads the transcript about
               once a minute and keeps one section of this board up to date: tasks, decisions, open
               questions and key points. Each update runs your agent, on your own plan.
             </AlertDialogDescription>
             <AlertDialogDescription>
-              Only the transcript and the notes it wrote go to your agent, never other cards. It
-              starts by itself each time Scribe records, until you turn it off.
+              Only the transcript and the notes it wrote go to your agent, never other cards. Each
+              call Scribe records is linked to this board by itself, until you turn it off.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -532,7 +512,6 @@ export function useBoardLiveNotes(input: {
   return {
     available: ready !== null,
     on: stored.on,
-    recording: ready !== null && !stored.on ? recordingMeeting : null,
     turnOn: () => setConfirming(true),
     turnOff,
     notice,

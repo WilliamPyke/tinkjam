@@ -1874,6 +1874,46 @@ describe("where new visitors start", () => {
   });
 });
 
+describe("the meeting a board takes notes from", () => {
+  const maya = GuestId.make("guest:maya");
+  const sam = GuestId.make("guest:sam");
+  const ana = GuestId.make("guest:ana");
+  const scope: RoomBoardScope = {
+    hasCard: () => false,
+    hasPerson: () => true,
+    manages: (guestId) => guestId === maya,
+  };
+  const at = "2026-12-10T15:00:00.000Z";
+  const link = (
+    on: RoomBoard,
+    author: GuestId | null,
+    meeting: { meetingId: string; title: string } | null,
+  ) => applyRoomBoardChange(on, scope, author, { type: "board.meeting", meeting }, at);
+  const empty: RoomBoard = { positions: {}, notes: [] };
+
+  it("makes whoever links a recording its note-taker, and lets another take over", () => {
+    const sams = Result.getOrThrow(link(empty, sam, { meetingId: "call-1", title: "Pricing" }));
+    expect(sams.meeting).toEqual({ meetingId: "call-1", title: "Pricing", guestId: sam, at });
+    const anas = Result.getOrThrow(link(sams, ana, { meetingId: "call-9", title: "Pricing" }));
+    expect(anas.meeting).toEqual({ meetingId: "call-9", title: "Pricing", guestId: ana, at });
+    // The owner's link names no one.
+    expect(Result.getOrThrow(link(anas, null, { meetingId: "c", title: "" })).meeting).toEqual({
+      meetingId: "c",
+      title: "",
+      at,
+    });
+  });
+
+  it("is unlinked only by its note-taker, the owner or the board's maker", () => {
+    const sams = Result.getOrThrow(link(empty, sam, { meetingId: "call-1", title: "Pricing" }));
+    expect(Result.isFailure(link(sams, ana, null))).toBe(true);
+    for (const author of [sam, maya, null]) {
+      expect("meeting" in Result.getOrThrow(link(sams, author, null))).toBe(false);
+    }
+    expect(Result.getOrThrow(link(empty, ana, null))).toBe(empty);
+  });
+});
+
 describe("running a task in a thread box", () => {
   const scope: RoomBoardScope = { hasCard: () => false, hasPerson: () => true };
   const sam = GuestId.make("guest:sam");

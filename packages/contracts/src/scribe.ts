@@ -69,6 +69,15 @@ export const ScribeSession = Schema.Struct({
   meeting: Schema.NullOr(ScribeMeeting),
   /** When the last session ended, as Scribe wrote it. Present only when idle. */
   endedAt: Schema.optional(Bounded(64)),
+  /** When the call being recorded started, as Scribe wrote it. Present only while recording. */
+  startedAt: Schema.optional(Bounded(64)),
+  /** Scribe's folder is on this computer. Absent from an earlier Tinkjam Sync. */
+  folder: Schema.optional(Schema.Boolean),
+  /**
+   * Goes up each time Scribe's folder changes while the session is listened to, so a listing of
+   * it can be read again. Absent from an earlier Tinkjam Sync.
+   */
+  folderVersion: Schema.optional(NonNegativeInt),
 });
 export type ScribeSession = typeof ScribeSession.Type;
 

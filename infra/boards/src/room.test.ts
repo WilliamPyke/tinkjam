@@ -407,6 +407,28 @@ describe("cloud room", () => {
     });
   });
 
+  it("shows everyone who takes notes from a meeting, and lets only them or the maker unlink it", () => {
+    const meeting = (body: unknown) =>
+      decodeChange(JSON.stringify({ type: "board.meeting", meeting: body }));
+    const other = GuestId.make("guest-two");
+    const room = Result.getOrThrow(join(newRoom(), "guest-two"));
+    const linked = Result.getOrThrow(
+      changeBoard(room, other, meeting({ meetingId: "call-1", title: "Pricing sync" }), NOW),
+    );
+    expect(viewFor(linked, linked.guests[0]!).board?.meeting).toEqual({
+      meetingId: "call-1",
+      title: "Pricing sync",
+      guestId: other,
+      at: NOW,
+    });
+    expect(() => meeting({ meetingId: "../call", title: "x" })).toThrow();
+    const third = Result.getOrThrow(join(linked, "guest-three"));
+    const refused = changeBoard(third, GuestId.make("guest-three"), meeting(null), NOW);
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({ reason: "rejected" });
+    const unlinked = Result.getOrThrow(changeBoard(linked, maker, meeting(null), NOW));
+    expect(unlinked.board?.meeting).toBeUndefined();
+  });
+
   it("refuses a note's text typed over text someone else changed since", () => {
     const room = Result.getOrThrow(changeBoard(newRoom(), maker, notePut("note-1"), NOW));
     const cal = GuestId.make("guest-two");
