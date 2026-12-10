@@ -915,6 +915,7 @@ describe("cloud room", () => {
       keepTaskIndex(previous: CloudRoom | null, room: CloudRoom): Promise<void>;
       previewLater(): void;
       noteDeckChange(): Promise<void>;
+      noteDeletedCards(): Promise<void>;
     };
     object.room = before;
     object.deleted = false;
@@ -935,6 +936,7 @@ describe("cloud room", () => {
     object.keepTaskIndex = async () => undefined;
     object.previewLater = () => undefined;
     object.noteDeckChange = async () => undefined;
+    object.noteDeletedCards = async () => undefined;
     await object.saveChange(before, after);
     expect(object.room?.title).toBe("Newer title");
   });

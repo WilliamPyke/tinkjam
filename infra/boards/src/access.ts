@@ -16,6 +16,9 @@ import {
   CLOUD_DECK_RESTORE_ROUTE,
   CLOUD_DECK_SAVE_ROUTE,
   CLOUD_DECK_VERSION_ROUTE,
+  CLOUD_DELETED_CARDS_ROUTE,
+  CLOUD_DELETED_RESTORE_ROUTE,
+  CLOUD_DELETED_UNDO_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
   GUEST_BOARD_EDITING_ROUTE,
@@ -74,6 +77,10 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [CLOUD_DECK_RESTORE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [CLOUD_DECK_COPY_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [CLOUD_DECK_FORGET_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  // Cards deleted from the board: only for someone who can change it.
+  [CLOUD_DELETED_CARDS_ROUTE]: { method: "GET", maxBytes: 0 },
+  [CLOUD_DELETED_RESTORE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  [CLOUD_DELETED_UNDO_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
 };
 
 /**
