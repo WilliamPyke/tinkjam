@@ -197,8 +197,9 @@ function SignedInAccount({
         </p>
         <p className="text-ui-sm text-muted-foreground">
           There is no one-step way to delete all your Tinkjam data yet. To remove it now, delete
-          each board you made from its menu on the boards home. That deletes it for everyone. Then
-          leave the boards other people made; your cards there keep your name.
+          each board you made from its menu on the boards home, then choose Delete forever for it
+          under Recently deleted. That deletes it for everyone. Then leave the boards other people
+          made; your cards there keep your name.
         </p>
       </Section>
     </div>

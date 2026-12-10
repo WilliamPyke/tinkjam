@@ -16,13 +16,14 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { CloudIcon } from "lucide-react";
 import { type FormEvent, useEffect, useEffectEvent, useState } from "react";
 
 import { isCommandPaletteOpen, openCommandPalette } from "~/commandPaletteBus";
+import { readBoardAccountProfile } from "~/guest/boardAccount";
 import {
   cloudBoardHandoff,
   createCloudBoard,
@@ -33,6 +34,7 @@ import {
 } from "~/guest/cloudBoards";
 import { cloudBoardsOrigin } from "~/guest/cloudBoardsHost";
 import { type JoinedGuestShare, guestShareLocation, rememberGuestShare } from "~/guest/guestShares";
+import { clearWelcomeDraft, readWelcomeDraft } from "~/guest/welcomeDraft";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { registerCommands } from "~/shortcuts/dispatcher";
@@ -78,6 +80,7 @@ import { nameBoardOnOpen } from "./BoardTitle";
 import {
   BLANK_BOARD_TEMPLATE,
   BOARD_TEMPLATES,
+  STARTER_BOARD_TEMPLATES,
   type BoardTemplate,
   boardTemplateChanges,
   boardTemplateShapes,
@@ -392,13 +395,15 @@ function useBringAgentToNewBoard() {
  * comes along.
  */
 function useCreateCloudBoard() {
-  const navigate = useNavigate();
+  const router = useRouter();
   const bringAgent = useBringAgentToNewBoard();
   return async (
     template: BoardTemplate = BLANK_BOARD_TEMPLATE,
     name: string | null = knownBoardName(),
     title: string | null = null,
+    firstBoardFor?: string,
   ): Promise<boolean> => {
+    const from = router.state.location.href;
     const changes = cloudBoardTemplateChanges(template, randomUUID);
     if (changes === null) {
       toastManager.add({
@@ -412,7 +417,11 @@ function useCreateCloudBoard() {
       appAtomRegistry.set(cloudNameAtom, template);
       return false;
     }
-    const created = await createCloudBoard({ name, title: newBoardTitle(template, title) });
+    const created = await createCloudBoard({
+      name,
+      title: newBoardTitle(template, title),
+      ...(firstBoardFor === undefined ? {} : { accountId: firstBoardFor }),
+    });
     if (typeof created === "string") {
       toastManager.add({ type: "error", title: "Could not start a board", description: created });
       return false;
@@ -423,12 +432,49 @@ function useCreateCloudBoard() {
     if (notes > 0) fitRoomBoardOnOpen(`guest:${created.shareId}`, notes);
     if (title === null) nameBoardOnOpen(ref, newBoardTitle(template, title));
     // Straight onto the new board, wherever it was started from; its template lands there live.
-    void navigate(guestShareLocation(created));
+    if (
+      firstBoardFor === undefined ||
+      (router.state.location.href === from && readBoardAccountProfile()?.userId === firstBoardFor)
+    ) {
+      void router.navigate({
+        ...guestShareLocation(created),
+        replace: firstBoardFor !== undefined,
+      });
+    }
     void putOnCloudBoard(created, changes).then((complete) => {
       if (!complete) toastTemplateMissing();
     });
-    void bringAgent(created);
+    if (firstBoardFor === undefined) void bringAgent(created);
     return true;
+  };
+}
+
+const FIRST_BOARD_TEMPLATE = BOARD_TEMPLATES.find((template) => template.id === "project-kickoff")!;
+
+export function useStartFirstBoard() {
+  const createCloudBoard = useCreateCloudBoard();
+  return async () => {
+    const account = readBoardAccountProfile();
+    if (account === null || appAtomRegistry.get(newBoardWaitingAtom)) return false;
+    appAtomRegistry.set(newBoardWaitingAtom, true);
+    try {
+      const draft = readWelcomeDraft(STARTER_BOARD_TEMPLATES.map((template) => template.id));
+      const template =
+        STARTER_BOARD_TEMPLATES.find((choice) => choice.id === draft.templateId) ??
+        FIRST_BOARD_TEMPLATE;
+      const typedName = draft.name?.trim();
+      if (account.name === null && typedName) rememberBoardName(typedName);
+      const created = await createCloudBoard(
+        template,
+        account.name ?? (typedName || "Teammate"),
+        newBoardTitle(template, draft.title.trim() || null),
+        account.userId,
+      );
+      if (created && readBoardAccountProfile()?.userId === account.userId) clearWelcomeDraft();
+      return created;
+    } finally {
+      appAtomRegistry.set(newBoardWaitingAtom, false);
+    }
   };
 }
 

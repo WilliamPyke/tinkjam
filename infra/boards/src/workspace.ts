@@ -439,6 +439,28 @@ export function lockOutAccount(
   };
 }
 
+/**
+ * A board back from the trash, with everyone its workspace took out meanwhile locked out, as the
+ * workspace would have done had it listed the board then. `memberIds`: its members now.
+ */
+export function withLeftMembersLockedOut(
+  room: CloudRoom,
+  workspaceId: string,
+  memberIds: ReadonlySet<string>,
+): CloudRoom {
+  let next = room;
+  for (const guest of room.guests) {
+    if (
+      guest.accountId === undefined ||
+      guest.workspaceMemberId === undefined ||
+      memberIds.has(guest.workspaceMemberId)
+    ) {
+      continue;
+    }
+    next = lockOutAccount(next, guest.accountId, workspaceId)?.room ?? next;
+  }
+  return next;
+}
 /** Times a board that failed a step is asked again before it is left to its next open. */
 export const BOARD_WORK_ATTEMPTS = 5;
 

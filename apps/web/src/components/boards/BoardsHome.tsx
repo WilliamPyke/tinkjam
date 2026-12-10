@@ -23,6 +23,7 @@ import { type MouseEvent, useEffect, useId, useLayoutEffect, useState } from "re
 
 import { isElectron } from "~/env";
 import {
+  accountTrashAtom,
   type BoardAccountState,
   boardAccountsEnabled,
   refreshAccountBoards,
@@ -50,6 +51,7 @@ import { serverEnvironment } from "~/state/server";
 import { readTeamBoard } from "~/teams/teams";
 
 import { BOARD_PERSON_COLORS } from "../room/roomBoard.logic";
+import { returnsFromBoardSignUp } from "../clerk/authRedirect";
 import { AvatarStack } from "../ui/avatar";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
@@ -68,8 +70,9 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardsWelcome, StartBoardForm } from "./BoardsWelcome";
 import { HomeCard } from "./HomeCard";
 import { boardsWithWaitingAgents, ownBoardKey } from "./waitingAgents.logic";
-import { FirstRun, useFirstRunSteps } from "./FirstRun";
+import { FirstRun } from "./FirstRun";
 import { ConnectComputerNudge } from "./ConnectComputerNudge";
+import { RecentlyDeleted } from "./RecentlyDeleted";
 import { ViewedBoards } from "./ViewedBoards";
 import { SignInNudge } from "./SignInNudge";
 import { BoardThumbnail } from "./BoardThumbnail";
@@ -84,6 +87,7 @@ import {
   boardsInScope,
   homeContent,
   listHomeBoards,
+  shouldStartFirstBoard,
   sortHomeBoards,
   teamBoardShapes,
 } from "./boardsHome.logic";
@@ -139,6 +143,7 @@ export function BoardsHome() {
   const sources = useHomeBoardSources();
   const joined = useAtomValue(guestSharesAtom);
   const account = useBoardAccount();
+  const trashed = useAtomValue(accountTrashAtom);
   const accountSettled = useAccountSettled(account);
   const [sort, setSort] = useState(readSort);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the account's boards and workspaces again from the board service each time the home opens
@@ -151,6 +156,7 @@ export function BoardsHome() {
   const scope = useWorkspaceScope();
   const workspace = workspaces?.find((candidate) => candidate.id === scope) ?? null;
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const hasComputer = useHasComputer();
   const startNewBoard = useStartNewBoard();
   const waiting = useNewBoardWaiting();
   const [query, setQuery] = useState("");
@@ -168,9 +174,13 @@ export function BoardsHome() {
   const [welcomed, setWelcomed] = useState(false);
   // The home is only drawn at "/": any other address is a page still loading.
   const leaving = useLocation({ select: (location) => location.pathname !== "/" });
+  const fromSignUp = useLocation({
+    select: (location) => location.pathname === "/" && returnsFromBoardSignUp(location.searchStr),
+  });
   const content = homeContent({
-    // A board only looked at from a view link (the sample) leaves the welcome in place.
-    boards: all.length,
+    // A board only looked at from a view link (the sample) leaves the welcome in place. One in
+    // Recently deleted does not: that is where it is restored from.
+    boards: all.length + trashed.length,
     workspaces: workspaces?.length ?? 0,
     machinesLoaded: bootstrapped,
     accountLoaded: accountSettled,
@@ -184,7 +194,15 @@ export function BoardsHome() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app shell, which draws the sidebar around this page, whether the home has boards to list
   useLayoutEffect(() => noteHomeShown(content), [content]);
   const alone = useFirstRunFocusOffered() && content !== "boards";
-  const firstRunSteps = useFirstRunSteps();
+  const startFirstBoard = shouldStartFirstBoard({
+    fromSignUp: fromSignUp && alone,
+    signedIn: account.status === "signed-in",
+    accountBoardsRead: account.status === "signed-in" && account.listed && !account.listFailed,
+    machinesLoaded: bootstrapped,
+    boards: all.length,
+    workspaces: workspaces?.length ?? null,
+    hasComputer,
+  });
   // One summary request per machine, for its most recent boards; every tile there shares it.
   const threadIdsByEnvironment = new Map<string, Array<ThreadId>>();
   for (const board of all) {
@@ -220,7 +238,7 @@ export function BoardsHome() {
     />
   );
   // The first run and the welcome alone on the page keep the whole window, without a top bar.
-  const paged = content !== "welcome" || (!alone && !firstRunSteps);
+  const paged = content !== "welcome" || !alone;
 
   if (!paged) {
     return (
@@ -231,7 +249,7 @@ export function BoardsHome() {
         data-boards-home
       >
         {isElectron ? <WorkspacePageHeader electron /> : null}
-        {firstRunSteps ? <FirstRun /> : <BoardsWelcome />}
+        {startFirstBoard ? <FirstRun /> : <BoardsWelcome />}
       </SidebarInset>
     );
   }
@@ -419,6 +437,7 @@ export function BoardsHome() {
               <WorkspaceCards workspaces={workspaces} scope={scope} boards={all} />
             )}
             {searching ? null : <ViewedBoards />}
+            {searching ? null : <RecentlyDeleted boards={trashed} nowMs={nowMs} />}
           </div>
         )}
       </div>

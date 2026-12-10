@@ -1,6 +1,25 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec10 = [
+  {
+    title: "Recently deleted",
+    text: "Deleting a board you made while signed in moves it to Recently deleted on Boards. Nobody can open it there; you can restore it, with its links and people, for 30 days, or delete it forever.",
+  },
+  {
+    title: "Start on a board",
+    text: "A new account now opens straight onto a board you can use and share. Tinkjam asks you to connect your computer with Tinkjam Sync when you first add your agent.",
+  },
+  {
+    title: "Room for 130 cards",
+    text: "A board saved in Tinkjam now holds 130 cards, up from 100. Boards kept on a computer still hold 100.",
+  },
+  {
+    title: "Copies leave agents out",
+    text: "Make a copy no longer leaves a grey note where each agent box was.",
+  },
+];
+
 const dec9 = [
   {
     title: "Agents keep the board tidy",
@@ -838,6 +857,7 @@ const entries = [
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
       <nav class="changelog__dates" aria-label="Dates">
+        <a href="#10-december">10 December</a>
         <a href="#9-december">9 December</a>
         <a href="#8-december">8 December</a>
         <a href="#7-december">7 December</a>
@@ -855,6 +875,18 @@ const entries = [
         <a href="#17-november">17 November</a>
         <a href="#earlier-this-week">Earlier this week</a>
       </nav>
+
+      <h2 id="10-december">10 December</h2>
+      <ul class="changelog__list">
+        {
+          dec10.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2 id="9-december">9 December</h2>
       <ul class="changelog__list">

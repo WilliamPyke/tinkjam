@@ -1,4 +1,5 @@
 import {
+  CLOUD_BOARD_TRASH_DAYS,
   type CloudBoardAccountBoard,
   ROOM_BOARD_NOTE_COLORS,
   ROOM_BOARD_SUMMARY_MAX_SHAPES,
@@ -388,6 +389,41 @@ export function boardTimeLabel(iso: string, nowMs: number): string | null {
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}${year}`;
 }
 
+/** A board in Recently deleted, with the days left before it is deleted for good. */
+export interface TrashedBoard {
+  readonly shareId: string;
+  readonly title: string;
+  readonly daysLeft: number;
+}
+
+/**
+ * The boards in Recently deleted, last deleted first. A board's last day counts as one left: it
+ * goes during that day.
+ */
+export function trashedBoardsShown(
+  boards: ReadonlyArray<{
+    readonly shareId: string;
+    readonly title: string;
+    readonly deletedAt?: string | undefined;
+  }>,
+  nowMs: number,
+): ReadonlyArray<TrashedBoard> {
+  const deletedMs = (board: (typeof boards)[number]) => Date.parse(board.deletedAt ?? "") || nowMs;
+  return boards
+    .toSorted((left, right) => deletedMs(right) - deletedMs(left))
+    .map((board) => ({
+      shareId: board.shareId,
+      title: board.title.trim() || UNTITLED_BOARD,
+      daysLeft: Math.min(
+        CLOUD_BOARD_TRASH_DAYS,
+        Math.max(
+          1,
+          Math.ceil((deletedMs(board) + CLOUD_BOARD_TRASH_DAYS * DAY_MS - nowMs) / DAY_MS),
+        ),
+      ),
+    }));
+}
+
 /**
  * What the home shows: placeholders while it cannot yet know whether the person has boards (the
  * account's list or this device's machines still loading), the welcome when they have none, and
@@ -415,6 +451,26 @@ export function homeContent(input: {
 }
 
 export type HomeContent = "boards" | "loading" | "unavailable" | "welcome";
+
+export function shouldStartFirstBoard(input: {
+  readonly fromSignUp: boolean;
+  readonly signedIn: boolean;
+  readonly accountBoardsRead: boolean;
+  readonly machinesLoaded: boolean;
+  readonly boards: number;
+  readonly workspaces: number | null;
+  readonly hasComputer: boolean;
+}): boolean {
+  return (
+    input.fromSignUp &&
+    input.signedIn &&
+    input.accountBoardsRead &&
+    input.machinesLoaded &&
+    input.boards === 0 &&
+    input.workspaces === 0 &&
+    !input.hasComputer
+  );
+}
 
 /**
  * Whether the home has the window to itself, with no sidebar beside it: where that is offered,

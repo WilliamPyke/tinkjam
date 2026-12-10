@@ -11,6 +11,7 @@ import {
   roomPullRequestOf,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   SCRIBE_PROMPT_MEETINGS_MAX,
   ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_MAX_THREADS,
@@ -145,7 +146,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
-import { openConnectComputer } from "../ConnectComputerDialog";
 import { holdSendingBoardChange } from "../guest/BoardSyncNote";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
@@ -1702,6 +1702,7 @@ export function RoomBoard({
   readonly marksStart?: boolean | undefined;
 }) {
   const board = room?.board ?? EMPTY_ROOM_BOARD;
+  const maxCards = cloud === undefined ? ROOM_BOARD_MAX_NOTES : ROOM_CLOUD_BOARD_MAX_NOTES;
   const [pickedView, pickView] = useBoardViewMode(viewMode, onViewChange);
   // The agent picked in the Code view, by its box; none until this person picks one.
   const [codeAgent, setCodeAgent] = useState<string | null>(null);
@@ -2825,7 +2826,7 @@ export function RoomBoard({
   // Everything one agent turn did, taken back or done again in one change.
   const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
     if (onChange === undefined) return false;
-    const torn = boardAgentTurnTorn(shown, turn, undone, viewer);
+    const torn = boardAgentTurnTorn(shown, turn, undone, viewer, maxCards);
     if (torn !== undefined) {
       toastManager.add({
         type: "info",
@@ -2834,7 +2835,15 @@ export function RoomBoard({
       });
       return false;
     }
-    const outcome = roomBoardAfterAgentTurn(shown, ANY_CARD, turn, undone, viewer, turn.at);
+    const outcome = roomBoardAfterAgentTurn(
+      shown,
+      ANY_CARD,
+      turn,
+      undone,
+      viewer,
+      turn.at,
+      maxCards,
+    );
     const left = outcome.left;
     const lines = boardAgentTurnLinesLine(outcome);
     void queueChange(`agent-turn:${turn.id}`, () =>
@@ -3587,7 +3596,7 @@ export function RoomBoard({
         (inGroup(target) ? selectedNotes : [note]).map(noteNow),
         viewer,
         randomUUID,
-      ).slice(0, Math.max(0, ROOM_BOARD_MAX_NOTES - roomBoardUsage(shown).cards));
+      ).slice(0, Math.max(0, maxCards - roomBoardUsage(shown).cards));
       if (copies.length > 0) {
         // The copies start over their originals, which stay behind to snap to.
         const box = drawnBounds(copies.map(({ from }) => noteRef(from)));
@@ -3828,7 +3837,7 @@ export function RoomBoard({
     );
   };
   const usage = roomBoardUsage(shown);
-  const full = usage.cards >= ROOM_BOARD_MAX_NOTES;
+  const full = usage.cards >= maxCards;
   const artifactsFull = usage.pages >= ROOM_BOARD_MAX_ARTIFACTS;
   const threadsFull =
     shown.notes.filter((note) => note.kind === "thread").length >= ROOM_BOARD_MAX_THREADS;
@@ -3839,7 +3848,7 @@ export function RoomBoard({
       : !canEdit
         ? "This link lets you look at the board, not change it"
         : full
-          ? `The board holds ${ROOM_BOARD_MAX_NOTES} cards at most. Delete one to add another.`
+          ? `The board holds ${maxCards} cards at most. Delete one to add another.`
           : null;
   const cannotAddLine =
     room === null || !canEdit
@@ -4634,7 +4643,8 @@ export function RoomBoard({
       pageOf: (note) => slideBodyOf(note) ?? roomArtifactSource(shown, note.id)?.artifact?.body,
     });
   const roomLeft = (): BoardRoomLeft => ({
-    cards: ROOM_BOARD_MAX_NOTES - usage.cards,
+    maxCards,
+    cards: maxCards - usage.cards,
     pages: ROOM_BOARD_MAX_ARTIFACTS - usage.pages,
     slides: ROOM_BOARD_MAX_SLIDES - usage.slides,
     characters: ROOM_BOARD_MAX_ARTIFACT_TOTAL - usage.shown,
@@ -4974,7 +4984,7 @@ export function RoomBoard({
     ];
     const { cards: added, ...plan } = boardScribePlan({
       note: meeting,
-      cardsLeft: ROOM_BOARD_MAX_NOTES - usage.cards,
+      cardsLeft: maxCards - usage.cards,
       viewer,
       people: assignable,
       // A board on someone's computer may be kept by an earlier Tinkjam.
@@ -4986,7 +4996,7 @@ export function RoomBoard({
       (bounds, taken) =>
         boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
     );
-    toastManager.add(boardScribeSaid(plan));
+    toastManager.add(boardScribeSaid(plan, maxCards));
   });
   // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
   const addMarkdownFile = (file: File, pointer: BoardPoint | null, otherwise: () => void) => {
@@ -5705,10 +5715,7 @@ export function RoomBoard({
   const threadCount = shown.notes.filter((note) => note.kind === "thread").length;
   const boxesLeft =
     cannotAddThread === null
-      ? Math.max(
-          0,
-          Math.min(ROOM_BOARD_MAX_THREADS - threadCount, ROOM_BOARD_MAX_NOTES - usage.cards),
-        )
+      ? Math.max(0, Math.min(ROOM_BOARD_MAX_THREADS - threadCount, maxCards - usage.cards))
       : 0;
   const openRun = (notes: ReadonlyArray<RoomBoardNote>) => {
     const { tasks } = runTasksOf(notes);
@@ -10863,18 +10870,16 @@ export function RoomBoard({
             onPick={setCodeAgent}
             offer={codeOffer}
             onOffer={
-              codeOffer === "connect"
-                ? openConnectComputer
-                : codeOffer === "away" || codeOffer === "bring"
-                  ? bringAgent
-                  : codeOffer === "add"
-                    ? () => {
-                        const id = flushSync(() =>
-                          addCard({ kind: "thread" }, freeSpot("thread", undefined, false)),
-                        );
-                        if (id !== null) setCodeAgent(id);
-                      }
-                    : undefined
+              codeOffer === "connect" || codeOffer === "away" || codeOffer === "bring"
+                ? bringAgent
+                : codeOffer === "add"
+                  ? () => {
+                      const id = flushSync(() =>
+                        addCard({ kind: "thread" }, freeSpot("thread", undefined, false)),
+                      );
+                      if (id !== null) setCodeAgent(id);
+                    }
+                  : undefined
             }
             onShowOnBoard={(boxId) => {
               pickView("board");

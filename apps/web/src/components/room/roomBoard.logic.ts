@@ -4976,8 +4976,9 @@ export const boardAgentTurnTorn = (
   turn: RoomBoardAgentTurn,
   undone: boolean,
   viewer: GuestId | null,
+  maxCards?: number,
 ): string | undefined =>
-  roomBoardAgentTurnTornLine(roomBoardAgentTurnTorn(board, turn, undone, viewer), undone);
+  roomBoardAgentTurnTornLine(roomBoardAgentTurnTorn(board, turn, undone, viewer, maxCards), undone);
 
 /** What an undo of an agent's turn did to its lines other than put them back, in a line. */
 export function boardAgentTurnLinesLine(

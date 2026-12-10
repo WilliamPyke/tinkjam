@@ -5,20 +5,18 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { BotIcon, LaptopIcon } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { environmentCatalog } from "~/connection/catalog";
-import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { detectSyncOs } from "~/syncDownloads";
 
-import { artAgentFor, type ArtAgent } from "./brand/agentArt";
-import { ArtCard, ArtConnector, BrandArtPanel, LaptopGlyph } from "./brand/BrandArtPanel";
-import { Copyright, SplitHeading, SplitScreen, splitLinkClassName } from "./brand/SplitScreen";
+import { artAgentFor } from "./brand/agentArt";
+import { splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
-import { SyncInstallAction, SyncSetup, SyncSteps, WaitingForSync } from "./connect/GetSync";
+import { SyncSetup } from "./connect/GetSync";
 import {
   type AgentState,
   type BringAgentComputer,
@@ -68,7 +66,7 @@ export function ConnectComputerDialogHost() {
 }
 
 function ConnectComputerDialogBody() {
-  const { list, connected, another } = useConnectFlow(false);
+  const { list, connected, another } = useConnectFlow();
   const done = (
     <Button render={<Link to="/" onClick={closeConnectComputer} />}>Go to my boards</Button>
   );
@@ -221,8 +219,6 @@ function useAddComputersComingOnline(computers: ReadonlyArray<BringAgentComputer
   }, [newlyOnlineKey]);
 }
 
-const NO_COMPUTERS: ReadonlySet<EnvironmentId> = new Set();
-
 const readyIds = (computers: ReadonlyArray<BringAgentComputer>) =>
   new Set(
     computers
@@ -230,27 +226,13 @@ const readyIds = (computers: ReadonlyArray<BringAgentComputer>) =>
       .map((computer) => computer.environmentId),
   );
 
-interface ConnectComputerFlowProps {
-  /** Top right of the page, such as a way to close it. */
-  readonly corner: ReactNode;
-  /** A line above the heading, such as which step of a first run this is. */
-  readonly eyebrow?: string;
-  readonly onSkip: () => void;
-  /** What to do next once a computer is connected. */
-  readonly done: ReactNode;
-  /** A computer connected before this opened counts as the one set up. */
-  readonly countConnected?: boolean;
-}
-
 /** The person's computers while they connect one: the list, and the one that just connected. */
-function useConnectFlow(countConnected: boolean) {
+function useConnectFlow() {
   const list = useYourComputers({ active: true, pollEveryMs: DISCOVERY_REFRESH_MS });
   useAddComputersComingOnline(list.computers);
   // The computers already connected when this opened, once the account has said: a computer
   // that connects after that is the one just set up.
-  const [before, setBefore] = useState<ReadonlySet<EnvironmentId> | null>(
-    countConnected ? NO_COMPUTERS : null,
-  );
+  const [before, setBefore] = useState<ReadonlySet<EnvironmentId> | null>(null);
   if (before === null && !list.loading) setBefore(readyIds(list.computers));
   const connected =
     before === null
@@ -261,124 +243,6 @@ function useConnectFlow(countConnected: boolean) {
   return { list, connected, another: () => setBefore(readyIds(list.computers)) };
 }
 
-/** Getting Tinkjam Sync, then the computer it connected and its agents, as a full page. */
-export function ConnectComputerFlow(props: ConnectComputerFlowProps) {
-  const { list, connected, another } = useConnectFlow(props.countConnected === true);
-  return connected === undefined ? (
-    <GetSyncScreen list={list} flow={props} />
-  ) : (
-    <ConnectedScreen computer={connected} flow={props} onAnother={another} />
-  );
-}
-
-function GetSyncScreen({
-  list,
-  flow,
-}: {
-  readonly list: ReturnType<typeof useYourComputers>;
-  readonly flow: ConnectComputerFlowProps;
-}) {
-  const [os, setOs] = useState(detectSyncOs);
-  const removeComputer = useRemoveComputer();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  const { computers, withAccount, signedIn } = list;
-  return (
-    <SplitScreen
-      corner={flow.corner}
-      footer={<Copyright />}
-      art={
-        <BrandArtPanel headline={{ kind: "bring" }}>
-          <ComputerCard name="Your computer" line="Tinkjam Sync not found yet" />
-          <ArtConnector tone="waiting" />
-          <AgentCard agent={null} chip="Not connected" faded>
-            Your agent will show up here, as a box on the board.
-          </AgentCard>
-        </BrandArtPanel>
-      }
-    >
-      <StepEyebrow>{flow.eyebrow}</StepEyebrow>
-      <SplitHeading>Connect your computer</SplitHeading>
-      <p className="mt-2 text-ui-sm text-muted-foreground">
-        Tinkjam Sync lets your own agent work on the board.
-      </p>
-      {os === null ? (
-        <div className="mt-6 flex flex-col gap-3 text-ui-sm" data-sync-other-device>
-          <p>
-            Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC, sign
-            in, and connect it from there.
-          </p>
-          <CopyAppLink />
-        </div>
-      ) : (
-        <>
-          <div className="mt-7">
-            <SyncInstallAction os={os} onChoose={setOs} />
-          </div>
-          <div className="mt-9">
-            <SyncSteps os={os} />
-          </div>
-          <div className="mt-6 flex flex-col gap-3">
-            {!withAccount ? (
-              <div>
-                <Button
-                  variant="outline"
-                  render={<Link to="/settings/connections" onClick={flow.onSkip} />}
-                >
-                  Add my computer
-                </Button>
-              </div>
-            ) : !signedIn ? (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ui-sm text-muted-foreground">
-                Sign in here with the same account, so your boards find your computer.
-                <Button size="sm" variant="outline" onClick={openAuthPrompt}>
-                  Sign in
-                </Button>
-              </p>
-            ) : list.failed ? (
-              <ComputersNotLoaded onRetry={list.refresh} />
-            ) : list.loading ? (
-              <ComputersLoading />
-            ) : (
-              <WaitingForSync />
-            )}
-          </div>
-        </>
-      )}
-      <p className="mt-6 text-ui-sm text-muted-foreground">
-        <button
-          type="button"
-          className={cn(splitLinkClassName, "inline-flex min-h-10 items-center")}
-          onClick={flow.onSkip}
-        >
-          Skip for now
-        </button>
-        . You can connect it later in Settings.
-      </p>
-      {computers.length > 0 ? (
-        <section className="mt-9 flex flex-col gap-2" data-your-computers>
-          <h2 className="text-xs font-medium text-muted-foreground">Your computers</h2>
-          <ul className="flex flex-col gap-2">
-            {computers.map((computer) => (
-              <ComputerRow
-                key={computer.environmentId}
-                computer={computer}
-                thisComputer={list.primaryIds.has(computer.environmentId)}
-                onRetry={() => list.retry(computer)}
-                onRemove={
-                  list.primaryIds.has(computer.environmentId)
-                    ? null
-                    : () => removeComputer.remove(computer)
-                }
-                removeQuestion={removeComputer.question(computer.name)}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </SplitScreen>
-  );
-}
-
 const AGENT_STATE_TEXT: Record<AgentState, string> = {
   ready: "Ready",
   checking: "Checking…",
@@ -387,77 +251,6 @@ const AGENT_STATE_TEXT: Record<AgentState, string> = {
   "turned-off": "Turned off",
   "not-installed": "Not installed",
 };
-
-function ConnectedScreen({
-  computer,
-  flow,
-  onAnother,
-}: {
-  readonly computer: BringAgentComputer;
-  readonly flow: ConnectComputerFlowProps;
-  readonly onAnother: () => void;
-}) {
-  const providers = useEnvironmentProviders().get(computer.environmentId) ?? [];
-  const agents = computerAgentStates(providers);
-  const readyArt = agents
-    .filter((agent) => agent.state === "ready")
-    .map((agent) => artAgentFor(agent.driver))
-    .filter((agent): agent is ArtAgent => agent !== null);
-  const firstReady = agents.find((agent) => agent.state === "ready");
-  return (
-    <SplitScreen
-      corner={flow.corner}
-      footer={<Copyright />}
-      art={
-        <BrandArtPanel
-          headline={readyArt.length > 0 ? { kind: "on", agents: readyArt } : { kind: "bring" }}
-        >
-          <ComputerCard name={computer.name} line="Connected" connected />
-          <ArtConnector tone="connected" />
-          {firstReady === undefined ? null : (
-            <AgentCard
-              agent={artAgentFor(firstReady.driver)}
-              name={artAgentFor(firstReady.driver)?.name ?? firstReady.name}
-              chip="Ready"
-            >
-              Send me something from any board and I'll start.
-            </AgentCard>
-          )}
-        </BrandArtPanel>
-      }
-    >
-      <span
-        aria-hidden
-        className="inline-flex size-9 items-center justify-center rounded-lg bg-success/14 text-success-foreground"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-6"
-        >
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
-      </span>
-      <SplitHeading className="mt-5.5">You're connected</SplitHeading>
-      <p className="mt-2 text-ui-sm wrap-anywhere text-muted-foreground" data-computer-connected>
-        {computer.name}
-      </p>
-      <div className="mt-6.5">
-        <ConnectedAgents computer={computer} />
-      </div>
-      <div className="mt-7.5 flex flex-wrap items-center gap-x-4.5 gap-y-3">
-        {flow.done}
-        <button type="button" className={splitLinkClassName} onClick={onAnother}>
-          Connect another computer
-        </button>
-      </div>
-    </SplitScreen>
-  );
-}
 
 /** The agents on a computer that just connected, each with how it is, and what to do when none is ready. */
 function ConnectedAgents({ computer }: { readonly computer: BringAgentComputer }) {
@@ -530,66 +323,6 @@ function ConnectedAgents({ computer }: { readonly computer: BringAgentComputer }
         </p>
       ) : null}
     </>
-  );
-}
-
-/** Which step of a first run a page is, above its heading. */
-export function StepEyebrow({ children }: { readonly children: string | undefined }) {
-  return children === undefined ? null : (
-    <p className="mb-2 text-xs font-medium text-muted-foreground">{children}</p>
-  );
-}
-
-function ComputerCard({
-  name,
-  line,
-  connected = false,
-}: {
-  readonly name: string;
-  readonly line: string;
-  readonly connected?: boolean;
-}) {
-  return (
-    <ArtCard className="bottom-30 left-13 w-57.5 p-4">
-      <LaptopGlyph className="h-5 w-6 text-muted-foreground" />
-      <div className="mt-3 truncate text-ui-sm font-medium">{name}</div>
-      <div className={connected ? "font-medium text-success-foreground" : "text-muted-foreground"}>
-        {line}
-      </div>
-    </ArtCard>
-  );
-}
-
-function AgentCard({
-  agent,
-  name = "Your agent",
-  chip,
-  faded = false,
-  children,
-}: {
-  readonly agent: ArtAgent | null;
-  readonly name?: string;
-  readonly chip: string;
-  readonly faded?: boolean;
-  readonly children: string;
-}) {
-  return (
-    <ArtCard className={faded ? "right-12 bottom-28 w-70 opacity-75" : "right-12 bottom-28 w-70"}>
-      <div className="flex items-center gap-2 border-b border-rule px-3 py-2 font-medium">
-        {agent === null ? null : <img src={agent.icon} alt="" className="size-4" />}
-        {name}
-        <span
-          className={
-            faded
-              ? "ms-auto font-mono text-2xs text-faint"
-              : "ms-auto font-mono text-2xs text-success-foreground"
-          }
-        >
-          {chip}
-        </span>
-      </div>
-      <p className={faded ? "p-3 text-muted-foreground" : "p-3"}>{children}</p>
-    </ArtCard>
   );
 }
 

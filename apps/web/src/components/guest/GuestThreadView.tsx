@@ -1158,6 +1158,8 @@ function GuestThreadSession({
   );
   // Can only look at a cloud board: no tools, no agent, no pointer, and the host refuses changes.
   const viewOnly = cloud && view.viewOnly === true;
+  const openBringAgent =
+    roomCloud?.agents === true && !viewOnly ? () => setBringingAgent(true) : undefined;
   // The one guest of a link made before several could join cannot sign a note, so has no board.
   // Someone looking on from a view link is nobody on the board, so it names nobody as them.
   const boardViewer = guestId ?? (viewOnly ? LINK_VIEWER : undefined);
@@ -1297,11 +1299,7 @@ function GuestThreadSession({
                   ? () => changeAgentFolder(machine)
                   : undefined
               }
-              bringAgent={
-                roomCloud?.agents === true && machine == null
-                  ? () => setBringingAgent(true)
-                  : undefined
-              }
+              bringAgent={machine == null ? openBringAgent : undefined}
               ownBoxHandle={ownBox}
               ownerAssignable={!cloud}
               onToggleChat={
@@ -1418,7 +1416,7 @@ function GuestThreadSession({
                     computers={computers}
                     on={on}
                     onChoose={choose}
-                    onBring={roomCloud?.agents === true ? () => setBringingAgent(true) : undefined}
+                    onBring={openBringAgent}
                     onStartOver={machines.length > 0 ? () => startOver(boxId) : undefined}
                   />
                 );

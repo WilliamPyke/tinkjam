@@ -21,6 +21,12 @@ export type BringAgentComputerStatus =
   | "unsupported"
   | "gone";
 
+/** Offer installation once the computer list is known, or on request when a computer may exist. */
+export function bringAgentSetup(computers: number, loading: boolean, failed: boolean) {
+  if (computers > 0 || failed) return "optional";
+  return loading ? "loading" : "install";
+}
+
 export interface BringAgentComputer {
   readonly environmentId: EnvironmentId;
   readonly name: string;

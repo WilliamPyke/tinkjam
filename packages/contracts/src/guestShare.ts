@@ -263,6 +263,10 @@ const RoomBoardNoteText = Schema.String.check(
   }),
 );
 export const ROOM_BOARD_MAX_NOTES = 100;
+/** The cloud host rewrites and streams full boards. Keep this within its storage test's budget. */
+export const ROOM_CLOUD_BOARD_MAX_NOTES = 130;
+/** Older Sync builds decode both turn records and undo selections with this limit. */
+export const ROOM_BOARD_AGENT_TURN_MAX_CARDS = 200;
 /** How far from the board's origin a card or note can sit, in board pixels. */
 export const ROOM_BOARD_MAX_COORDINATE = 100_000;
 
@@ -1143,7 +1147,7 @@ export const RoomBoardAgentTurn = Schema.Struct({
       before: Schema.optional(RoomBoardAgentCardState),
       after: RoomBoardAgentCardState,
     }),
-  ).check(Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2)),
+  ).check(Schema.isMaxLength(ROOM_BOARD_AGENT_TURN_MAX_CARDS)),
   /** The lines it drew. */
   edges: Schema.optional(
     Schema.Array(
@@ -1498,7 +1502,7 @@ export const RoomBoardAgentUndoInput = Schema.Struct({
   ),
   cards: Schema.optional(
     Schema.Array(RoomBoardAgentCardId)
-      .check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_AGENT_TURN_MAX_CARDS))
       .annotate({
         description:
           "Only these cards of that turn, with the lines it drew or removed at them; never slides or sections it moved, added or deleted. Absent: all of it.",
@@ -1840,7 +1844,7 @@ export const RoomBoardChange = Schema.Union([
     cards: Schema.optional(
       Schema.Array(RoomBoardNoteId).check(
         Schema.isMinLength(1),
-        Schema.isMaxLength(ROOM_BOARD_MAX_NOTES * 2),
+        Schema.isMaxLength(ROOM_BOARD_AGENT_TURN_MAX_CARDS),
       ),
     ),
   }),

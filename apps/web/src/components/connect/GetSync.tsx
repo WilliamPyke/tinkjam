@@ -15,7 +15,7 @@ import { syncStepCopy } from "./syncSteps";
  * Tinkjam Sync for the chosen computer as the one button: its download, or its install command to
  * copy where a download would not open. The other systems are links that switch to them.
  */
-export function SyncInstallAction({
+function SyncInstallAction({
   os,
   onChoose,
   size = "pill",
@@ -198,58 +198,5 @@ export function SetupStep({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1 pt-px text-ui-sm">{children}</div>
     </li>
-  );
-}
-
-/** The steps for the chosen computer, the first marked as where to start. */
-export function SyncSteps({ os }: { readonly os: SyncOs }) {
-  const install = SYNC_INSTALLS[os];
-  const steps = syncStepCopy(os, install);
-  return (
-    <ol className="flex flex-col border-b border-border">
-      {steps.map((step, index) => (
-        <li key={step.text} className="flex gap-3 border-t border-border py-3.5 text-foreground">
-          <span
-            aria-hidden
-            className={cn(
-              "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-sm font-mono text-2xs font-medium",
-              index === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
-            )}
-          >
-            {index + 1}
-          </span>
-          <span className="flex min-w-0 flex-col gap-1.5 pt-0.5">
-            <span className="text-ui-sm font-medium">{step.text}</span>
-            {step.note === undefined ? null : (
-              <span className="text-ui-sm text-muted-foreground">{step.note}</span>
-            )}
-            {index === 0 && install.method === "command" ? (
-              <code
-                className="font-mono text-ui-sm wrap-anywhere text-muted-foreground select-all"
-                data-sync-command
-              >
-                {install.command}
-              </code>
-            ) : null}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/**
- * The page is looking for the computer, so nobody reloads it after approving it. The line itself
- * takes the app's stepped status pulse, and it holds still under reduced motion.
- */
-export function WaitingForSync() {
-  return (
-    <p
-      role="status"
-      className="text-ui-sm text-muted-foreground motion-safe:animate-status-pulse"
-      data-waiting-for-computer
-    >
-      Waiting for Tinkjam Sync on this computer
-    </p>
   );
 }

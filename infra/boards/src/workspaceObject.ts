@@ -243,6 +243,22 @@ export class BoardWorkspace extends DurableObject<WorkspaceEnv> {
     );
   }
 
+  /**
+   * A board its maker restored from the trash: listed again while they are still in and there is
+   * room, answering with the member ids now. Null when the workspace was deleted meanwhile.
+   */
+  async takeBack(
+    account: string,
+    board: CloudWorkspaceBoard,
+  ): Promise<Answer<ReadonlyArray<string>> | null> {
+    const state = await this.state();
+    if (state === null) return null;
+    const refused = await this.checkAdd(account, board.shareId);
+    if (refused !== null) return { failure: refused };
+    await this.addBoard(account, board);
+    return { value: state.members.map((member) => member.memberId) };
+  }
+
   /** The board's new preview, from the board itself. */
   async setBoardPreview(shareId: string, preview: string): Promise<void> {
     const listed = await this.ctx.storage.get<CloudWorkspaceBoard>(BOARD_PREFIX + shareId);

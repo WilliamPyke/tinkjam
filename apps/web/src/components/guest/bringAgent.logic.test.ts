@@ -6,6 +6,7 @@ import {
   agentsChecked,
   boxComputer,
   bringAgentComputers,
+  bringAgentSetup,
   computersAwaitingReconnect,
   computersBackOnline,
   noAgentMessage,
@@ -15,6 +16,14 @@ import {
 
 const id = (value: string) => EnvironmentId.make(value);
 const LINKED_AT = "2026-11-17T12:00:00.000Z";
+
+it("shows install steps only for an empty computer list that finished loading", () => {
+  expect(bringAgentSetup(0, true, false)).toBe("loading");
+  expect(bringAgentSetup(0, false, false)).toBe("install");
+  expect(bringAgentSetup(1, true, false)).toBe("optional");
+  expect(bringAgentSetup(1, false, false)).toBe("optional");
+  expect(bringAgentSetup(0, false, true)).toBe("optional");
+});
 
 describe("steadyDiscovered", () => {
   const computer = (

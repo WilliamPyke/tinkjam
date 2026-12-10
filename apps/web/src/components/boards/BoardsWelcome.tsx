@@ -11,8 +11,10 @@ import { clearWelcomeDraft, keepWelcomeDraft, readWelcomeDraft } from "~/guest/w
 import type { WelcomeDraft } from "~/guest/welcomeDraft.logic";
 import { cn } from "~/lib/utils";
 import { sampleBoardHref } from "~/sampleBoard";
+import { useHasComputer } from "~/state/environments";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { openConnectComputer } from "../ConnectComputerDialog";
 import { BoardBackdrop } from "../room/BoardChrome";
 import { boardTouchFirst } from "../room/roomBoard.logic";
 import { TinkjamWordmark } from "../TinkjamLogo";
@@ -41,6 +43,7 @@ const STARTER_IDS = STARTER_BOARD_TEMPLATES.map((choice) => choice.id);
  */
 export function BoardsWelcome() {
   const account = useBoardAccount();
+  const hasComputer = useHasComputer();
   const cloud = cloudBoardsOrigin() !== null;
   const sample = cloud ? sampleBoardHref() : null;
   const alone = useFirstRunFocusOffered();
@@ -86,8 +89,17 @@ export function BoardsWelcome() {
                 account.status === "signed-out" ? (
                   <WelcomeSignIn />
                 ) : account.status === "signed-in" ? (
-                  <div className="pointer-coarse:px-1.5">
+                  <div className="flex flex-wrap items-center gap-2 pointer-coarse:px-1.5">
                     <CreateWorkspaceButton />
+                    {hasComputer ? null : (
+                      <InlineButton
+                        tone="accent"
+                        touchTarget="padded"
+                        onClick={openConnectComputer}
+                      >
+                        Connect a computer
+                      </InlineButton>
+                    )}
                   </div>
                 ) : null
               ) : null}

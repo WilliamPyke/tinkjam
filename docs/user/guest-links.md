@@ -142,9 +142,10 @@ whole paste, duplicate or cut.
 - Agent boxes, code and pull request windows (live views of someone's computer), and comment
   threads and comments on replies (conversations) are not copied, and the board says what it left
   out. A cut leaves cards that are someone else's, and pages Undo could not bring back.
-- A board takes 100 cards, 24 pages and 200 slides. When a paste does not all fit, the board says
-  how many came in and why the rest did not. A very large copy, such as most of a board's pages,
-  pastes only in the browser it was copied in.
+- A cloud board holds 130 cards. A board kept on someone's computer holds 100. Both hold up to
+  24 pages and 200 slides. When a paste does not all fit, the board says how many came in and why
+  the rest did not. A very large copy, such as most of a board's pages, pastes only in the
+  browser it was copied in.
 - Pasting text copied anywhere else makes a note of it, and pasting a link makes a link card.
 
 Delete (or Backspace) removes the selected cards you may delete after you confirm; cards that are
@@ -844,8 +845,8 @@ Only decisions, action items and shout-outs come onto the board. The rest of the
 transcript stay in Scribe on your computer, and dropping a transcript does nothing. No agent is
 started and nothing is sent to an agent.
 
-A board holds 100 cards. When a meeting does not fit, decisions and action items go down first
-and the board says how many were left out. A line longer than a note holds is cut and ends in
+A cloud board holds 130 cards. A board kept on someone's computer holds 100. When a meeting
+does not fit, decisions and action items go down first and the board says how many were left out. A line longer than a note holds is cut and ends in
 "…". On a board kept on someone's computer, lines are cut at 280 characters and the section is
 kept small enough for an older Tinkjam there, so a very long meeting may not fit whole.
 
@@ -1025,9 +1026,9 @@ in the joined thread's header opens it, and their own boxes run on that machine.
 
 A cloud board is kept by the board service instead of on your computer, so it opens and can be shared while every computer is off. **New board** makes a cloud board. To keep one on your computer instead, turn on **On this computer** when you choose a template; that computer must be on for others to open the board. New board remembers the place you last chose in this browser.
 
-Everyone on a cloud board can edit it, rename it and copy its invite link from the header. The **here now** button there lists who is on the board. Anyone can **Leave board** from it. The person who made the board can also **Remove** someone, and **Delete board** deletes it for everyone; that cannot be undone. **Remove from my boards** on the home page or sidebar leaves a cloud board too; while its link sharing is on, its link brings you back.
+Everyone on a cloud board can edit it, rename it and copy its invite link from the header. The **here now** button there lists who is on the board. Anyone can **Leave board** from it. The person who made the board can also **Remove** someone, and **Delete board** deletes it for everyone. Signed in, a deleted board goes to **Recently deleted** on the boards home for 30 days. Nobody can open it meanwhile, by link or from Tinkjam Sync, and its maker can **Restore** it with its links and everyone on it, or **Delete forever** at once. After 30 days it is deleted for good, with its images and history. A board deleted while signed out is deleted for good at once. **Remove from my boards** on the home page or sidebar leaves a cloud board too; while its link sharing is on, its link brings you back.
 
-**Make a copy** in a cloud board's menu on the home page or sidebar makes a new board of your own, "Copy of" its name, and opens it: its cards, sections, lines, images, artifacts and slides as they are now, as your own cards. Comments, votes and reactions, agents and their conversations, and the people on the board stay behind; an agent's box becomes a grey note saying whose agent worked there. A copy of a workspace board goes in that workspace. Anyone who can edit a board can copy it; someone who can only look can when the board's maker turns on **Allow copies** in **Share**.
+**Make a copy** in a cloud board's menu on the home page or sidebar makes a new board of your own, "Copy of" its name, and opens it: its cards, sections, lines, images, artifacts and slides as they are now, as your own cards. Comments, votes and reactions, agent boxes and their conversations, and the people on the board stay behind. A copy of a workspace board goes in that workspace. Anyone who can edit a board can copy it; someone who can only look can when the board's maker turns on **Allow copies** in **Share**.
 
 A cloud board holds up to 50 people; people watching from the view link do not count. When it is full, someone new joining takes the place of the person who joined longest ago without signing in, more than a week ago, and has only looked since: added, changed, voted on and reacted to nothing, brought no agent, and does not have the board open now. That person is taken off the board as if removed and can join again from the link. When nobody is like that, the link says the board is full, and its owner can remove people who no longer need it from **Share**.
 
@@ -1041,7 +1042,7 @@ In the list of people they also switch someone between **Can edit** and **Can vi
 
 Without signing in, your cloud boards live in this browser only. **Sign in** on the boards home keeps them with your account instead: the boards you make or join while signed in, and the ones this browser already had, show on every device where you sign in, and open there as the same person on the board. Signing out takes your boards, the ones this browser had before you signed in included, and your name off that browser; they stay with your account, so the next person to use it sees nothing of yours.
 
-Signed in, the menu under your picture has **Your account**: the name everyone on your boards sees, your picture and sign-in details, and **Sign out**. Boards you are already on keep the name you joined them with. Deleting all your data in one step is not there yet; delete the boards you made, and leave the others, from each board's menu on the home.
+Signed in, the menu under your picture has **Your account**: the name everyone on your boards sees, your picture and sign-in details, and **Sign out**. Boards you are already on keep the name you joined them with. Deleting all your data in one step is not there yet; delete the boards you made, and leave the others, from each board's menu on the home. Deleted boards wait in **Recently deleted** for 30 days; **Delete forever** there removes one at once.
 
 ### Workspaces
 
@@ -1058,6 +1059,8 @@ Type `@` in a note, a task, a comment or a reply to pick someone on the board, o
 Signed in, the bell on the boards home and in a board's header is your inbox. It shows when someone mentions you, gives you a task, replies to a comment you started, asks to edit a board you manage, or changes what you can do. Choose an item to open its board on that card, or the Plan with that task open; **Mark all read** clears the count. Items stay for 30 days. A board with something new for you has a dot on the home. **My tasks** on the home lists every task given to you, by board.
 
 Someone signed in who can only view a board can choose **Ask for edit access**, with a short note if they like. Whoever made the board, and the owners of its workspace, get it in their inbox with **Approve** and **Decline**; approving lets them edit at once, on the page they have open. One request per person per board can wait at a time. On a board kept on a computer, mentions show, but nothing goes to an inbox.
+
+When you sign up from Boards, Tinkjam opens a board you can edit and share right away. To add your agent, choose **Agent box** and follow the Tinkjam Sync steps if you need to connect your computer. You can also choose **Connect a computer** in the sidebar.
 
 A cloud board has no agent of its own. Each person brings theirs. When you make a cloud board and this browser has one computer connected, your agent comes along by itself, so **Agent box** and **Ask an agent** work at once. Otherwise, or on a board someone invited you to, choose **Agent box**, **Ask an agent** or **Attach my agent**. **Bring your agent** lists your computers with whether each is online; choose **Bring my agent** on one and your agent's box appears in the middle of your view, ready for your first prompt, in no project or the project you pick (the next time, the one you picked last). Your agent boxes then run on that computer, and only you can prompt them. A box whose person is not on the board shows **Offline**.
 
