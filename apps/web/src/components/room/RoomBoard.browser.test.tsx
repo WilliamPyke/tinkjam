@@ -522,7 +522,7 @@ describe("RoomBoard view", () => {
     expect(list.element().tabIndex).toBe(0);
   });
 
-  it("lists the agents in Code, this person's first, and takes no words for someone else's", async () => {
+  it("lists the agents in Chats, this person's first, and takes no words for someone else's", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     // Wide enough that the list shows each agent's name and state, not folded to faces.
     await using _viewport = await boardSizedViewport(1400, 800);
@@ -590,7 +590,7 @@ describe("RoomBoard view", () => {
       .toHaveAttribute("aria-checked", "true");
   });
 
-  it("shows the artifact an agent is connected to beside it in Code, and another when picked", async () => {
+  it("shows the artifact an agent is connected to beside it in Chats, and another when picked", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
@@ -650,7 +650,7 @@ describe("RoomBoard view", () => {
     expect(board.onChange).not.toHaveBeenCalled();
   });
 
-  it("shows a deck an agent is connected to as one artifact in Code, all its slides in a column", async () => {
+  it("shows a deck an agent is connected to as one artifact in Chats, all its slides in a column", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
@@ -2471,10 +2471,22 @@ describe("RoomBoard keys and pointer", () => {
       await expect.element(older.getByRole("button", { name: "Note", exact: true })).toBeVisible();
       expect(older.container.querySelector('[data-board-tool="shape"]')).toBeNull();
       expect(older.container.querySelector('button[aria-label="Text"]')).toBeNull();
+      // A computer can read code and pull requests for the board; a cloud board cannot.
+      await expect.element(older.getByRole("button", { name: "Code", exact: true })).toBeVisible();
+      await expect
+        .element(older.getByRole("button", { name: "GitHub pull request" }))
+        .toBeVisible();
     }
     const board = renderBoard([], undefined, { cloud: { agents: false } });
     const { onChange } = board;
     await using screen = await board.screen;
+    await expect.element(screen.getByRole("button", { name: "Shape", exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Code", exact: true }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "GitHub pull request" }))
+      .not.toBeInTheDocument();
     const layerOf = () => {
       const layer = screen.container.querySelector<HTMLElement>('[data-board-place="shape"]');
       if (layer === null) throw new Error("The Shape tool did not wait for the board");
@@ -2537,6 +2549,13 @@ describe("RoomBoard keys and pointer", () => {
     const more = screen.getByRole("button", { name: "More tools" });
 
     await userEvent.click(more);
+    await expect.element(page.getByRole("menuitem", { name: "Link" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Code window" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "GitHub pull request" }))
+      .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
     await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
     expect(puts(board.onChange)[0]).toMatchObject({ shape: "rectangle" });

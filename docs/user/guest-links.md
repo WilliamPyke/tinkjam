@@ -941,7 +941,8 @@ from an agent box, or choose **New code window** on the box. It updates each tim
 ends; **Last turn only** narrows it to that turn. Everyone in the room sees the file list. A diff
 is read from the machine that ran the agent, so the diffs of a guest's box open only on that
 guest's own machine. A board holds up to 6 code windows, a window lists up to 50 files, and a very
-large file says it is too large to show.
+large file says it is too large to show. Code windows and GitHub pull request windows are read from
+a computer, so only a board kept on one offers them.
 
 ### Pull request windows
 
@@ -996,11 +997,15 @@ narrow what shows, and each column sorts by its own order, priority or due date.
 Ctrl-click cards to pick several, then **Move to** moves them together. **List** shows the same
 tasks as rows. The address keeps which view is open, so a link to the Plan opens the Plan.
 
-**Code** in the board's header lists every agent on the board, yours first and then each other
+On a cloud board, **Make it a task** in a note's menu turns the note into a task in To do, with its
+words and place. Select several notes and choose **Make tasks** to turn them all; Undo turns them
+back into notes.
+
+**Chats** in the board's header lists every agent on the board, yours first and then each other
 person's under their name, with what it is doing now. Pick one of yours to work in its whole
 conversation, as when it is open beside the board. Someone else's agent shows only what its box
 shows everyone, and takes no prompt from you: only its person sends it work. **Go to it on the
-board** returns to its box, and **Open in Code** on a box or in **Agents** brings you here.
+board** returns to its box, and **Open in Chats** on a box or in **Agents** brings you here.
 
 ### See where everyone's code is
 

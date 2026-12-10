@@ -3,6 +3,7 @@ import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 import {
   ArchiveRestoreIcon,
   BotIcon,
+  BotMessageSquareIcon,
   ChevronDownIcon,
   ClipboardCopyIcon,
   CommandIcon,
@@ -27,7 +28,6 @@ import {
   SparklesIcon,
   SplineIcon,
   SquareDashedIcon,
-  SquareTerminalIcon,
   StickyNoteIcon,
   Undo2Icon,
   UserPlusIcon,
@@ -535,16 +535,16 @@ export function useBoardPower(props: BoardPowerProps): {
                     ? "Show the Plan"
                     : view === "list"
                       ? "Show the list"
-                      : "Show Code",
+                      : "Show Chats",
               keywords:
                 view === "code"
-                  ? ["view", "switch", "code", "agents", "conversations"]
+                  ? ["view", "switch", "chats", "code", "agents", "conversations"]
                   : ["view", "switch", view === "plan" ? "kanban" : view],
               icon: icon(
                 view === "board"
                   ? LayoutGridIcon
                   : view === "code"
-                    ? SquareTerminalIcon
+                    ? BotMessageSquareIcon
                     : ListTodoIcon,
               ),
               run: () => props.onView?.(view),

@@ -14,6 +14,7 @@ import {
   ArrowDownWideNarrowIcon,
   ArrowUpIcon,
   BotIcon,
+  BotMessageSquareIcon,
   EllipsisIcon,
   LinkIcon,
   ListIcon,
@@ -23,7 +24,6 @@ import {
   PlusIcon,
   ShapesIcon,
   SquareKanbanIcon,
-  SquareTerminalIcon,
   StickyNoteIcon,
   Trash2Icon,
   XIcon,
@@ -135,10 +135,10 @@ const VIEWS: ReadonlyArray<{
   { view: "board", title: "Board", icon: <ShapesIcon /> },
   { view: "plan", title: "Plan", icon: <SquareKanbanIcon /> },
   { view: "list", title: "List", icon: <ListIcon /> },
-  { view: "code", title: "Code", icon: <SquareTerminalIcon /> },
+  { view: "code", title: "Chats", icon: <BotMessageSquareIcon /> },
 ];
 
-/** Board | Plan | List | Code, in the board's header. */
+/** Board | Plan | List | Chats, in the board's header. */
 export function BoardViewSwitch({
   view,
   onView,

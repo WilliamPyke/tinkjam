@@ -57,6 +57,7 @@ import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   BotIcon,
+  BotMessageSquareIcon,
   ChevronDownIcon,
   CircleCheckIcon,
   CircleHelpIcon,
@@ -87,7 +88,6 @@ import {
   SplineIcon,
   SquareDashedIcon,
   SquareIcon,
-  SquareTerminalIcon,
   ThumbsUpIcon,
   Trash2Icon,
   TypeIcon,
@@ -1207,8 +1207,6 @@ const ACROSS_GRIPS = RESIZE_GRIPS.filter((grip) => grip.edges.y === undefined);
 
 const THREAD_DROP = "thread";
 const CLOUD_NO_AGENTS = "This board cannot run agents. Make a board on your computer to use them.";
-const CLOUD_NO_WINDOWS =
-  "This needs a board on a computer. Make a new board with On this computer switched on.";
 const OWN_AGENT_DROP = "own-agent";
 
 /**
@@ -4093,27 +4091,21 @@ export function RoomBoard({
   const cannotAddDeck = cannotAdd ?? cannotAddSlides;
   const codeFull =
     shown.notes.filter((note) => note.kind === "code").length >= ROOM_BOARD_MAX_CODE_WINDOWS;
-  // A cloud board has no machine to read code or pull requests from; its tools show disabled.
-  const noMachineWindows = cards === undefined && !holds.windows;
   const cannotAddCode =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : codeFull
-        ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
-        : null);
+    (codeFull
+      ? `The board holds ${ROOM_BOARD_MAX_CODE_WINDOWS} code windows at most. Delete one to add another.`
+      : null);
   const pullRequestsFull =
     shown.notes.filter((note) => note.kind === "pull-request").length >=
     ROOM_BOARD_MAX_PULL_REQUESTS;
   const cannotAddPullRequest =
     cannotAdd ??
-    (noMachineWindows
-      ? CLOUD_NO_WINDOWS
-      : pullRequestsFull
-        ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
-        : null);
+    (pullRequestsFull
+      ? `The board holds ${ROOM_BOARD_MAX_PULL_REQUESTS} pull request windows at most. Delete one to add another.`
+      : null);
+  // A cloud board has no machine to read code or pull requests from, so it offers neither.
   const machineTools = cards === undefined && holds.windows;
-  const machineToolsShown = cards === undefined;
   const drawnRects = () => drawnRectsIn(surfaceRef.current);
   const takenRects = () =>
     boardTakenRects(
@@ -7969,7 +7961,7 @@ export function RoomBoard({
             },
           ]),
       ...(conversation === undefined ? [] : [{ label: "Open conversation", run: conversation }]),
-      ...(inCode === undefined ? [] : [{ label: "Open in Code", run: inCode }]),
+      ...(inCode === undefined ? [] : [{ label: "Open in Chats", run: inCode }]),
     ];
   };
   /** The box has replied or changed the board at least once. */
@@ -8117,8 +8109,8 @@ export function RoomBoard({
                 onPointerDown={stopPointer}
                 onClick={actions.inCode}
               >
-                <SquareTerminalIcon />
-                Open in Code
+                <BotMessageSquareIcon />
+                Open in Chats
               </Button>
             )}
           </div>
@@ -9254,7 +9246,7 @@ export function RoomBoard({
                       </MenuPopup>
                     </Menu>
                   ) : null}
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
                         <BoardTool
@@ -9268,7 +9260,7 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {machineToolsShown ? (
+                  {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddPullRequest}>
                         <BoardTool
@@ -9366,7 +9358,7 @@ export function RoomBoard({
                           <LinkIcon />
                           Link
                         </MenuItem>
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddCode !== null}
                             onClick={() => addAndType(() => addCard({ kind: "code" }))}
@@ -9375,7 +9367,7 @@ export function RoomBoard({
                             Code window
                           </MenuItem>
                         ) : null}
-                        {machineToolsShown ? (
+                        {machineTools ? (
                           <MenuItem
                             disabled={cannotAddPullRequest !== null}
                             onClick={startPullRequest}
