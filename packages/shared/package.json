@@ -215,6 +215,10 @@
       "types": "./src/roomBoard.ts",
       "import": "./src/roomBoard.ts"
     },
+    "./roomVote": {
+      "types": "./src/roomVote.ts",
+      "import": "./src/roomVote.ts"
+    },
     "./roomEmbed": {
       "types": "./src/roomEmbed.ts",
       "import": "./src/roomEmbed.ts"

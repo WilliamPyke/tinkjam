@@ -55,6 +55,7 @@ import {
   GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
   GUEST_BOARD_SEQ_PARAM,
+  GUEST_BOARD_WORKSHOP_ROUTE,
   GUEST_EXPORT_ROUTE,
   GUEST_HANDOFF_ROUTE,
   GUEST_ROOM_ACTIVITY_ROUTE,
@@ -68,6 +69,7 @@ import {
   GuestCursorRequest,
   GuestEditingRequest,
   GuestId,
+  GuestWorkshopRequest,
   GuestPresentRequest,
   GuestRedeemRequest,
   GuestShareId,
@@ -259,6 +261,15 @@ import {
   withoutStream,
   type RoomShows,
 } from "./presenting.ts";
+import {
+  EMPTY_WORKSHOP,
+  nextWorkshopDue,
+  settleWorkshop,
+  workshopEventFor,
+  workshopRequest,
+  type RoomWorkshop,
+  type WorkshopOutcome,
+} from "./workshop.ts";
 import { hashSecret, isShareId, makeSecret, makeViewSecret, shareOfSecret } from "./secrets.ts";
 import {
   lockOutAccount,
@@ -344,6 +355,7 @@ function boardChangeFromOf(url: URL): BoardChangeFrom | null {
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(GuestCursorRequest));
 const decodePresent = Schema.decodeUnknownOption(Schema.fromJsonString(GuestPresentRequest));
 const decodeEditing = Schema.decodeUnknownOption(Schema.fromJsonString(GuestEditingRequest));
+const decodeWorkshop = Schema.decodeUnknownOption(Schema.fromJsonString(GuestWorkshopRequest));
 const decodeTurn = Schema.decodeUnknownOption(Schema.fromJsonString(GuestTurnRequest));
 const decodeActivity = Schema.decodeUnknownOption(Schema.fromJsonString(GuestAgentActivityRequest));
 const decodeAgentChange = Schema.decodeUnknownOption(
@@ -872,6 +884,10 @@ export class BoardRoom extends DurableObject<Env> {
   /** Ends a presentation whose presenter did not come back in time. */
   private awayTimer: ReturnType<typeof setTimeout> | null = null;
   private editors: RoomEditors = EMPTY_EDITORS;
+  /** The board's timer and vote, live only. */
+  private workshop: RoomWorkshop = EMPTY_WORKSHOP;
+  /** Wakes when the timer runs out, to end a vote that ends with it, and when it goes. */
+  private workshopTimer: ReturnType<typeof setTimeout> | null = null;
   private agents: AgentsLive = EMPTY_AGENTS;
   private agentsShown = "";
   private readonly recent = new Map<string, ReadonlyArray<number>>();
@@ -1320,6 +1336,29 @@ export class BoardRoom extends DurableObject<Env> {
       }
       case GUEST_BOARD_EDITING_ROUTE:
         return this.edit(await request.text(), guest.id);
+      case GUEST_BOARD_WORKSHOP_ROUTE: {
+        const body = decodeWorkshop(await request.text());
+        if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
+        if (!this.isOnline(guest.id)) return failureResponse(roomFailure("inactive"));
+        await this.settleWorkshop(Date.now());
+        const current = this.room ?? room;
+        const ending = body.value.type === "vote.end" || body.value.type === "vote.cancel";
+        const manages =
+          ending && this.workshop.vote !== null && this.workshop.vote.startedBy !== guest.id
+            ? await this.manages(current, guest)
+            : false;
+        const next = workshopRequest(this.workshop, { guestId: guest.id, manages }, body.value, {
+          now: Date.now(),
+          board: current.board ?? EMPTY_ROOM_BOARD,
+          newId: () => crypto.randomUUID(),
+        });
+        if (Result.isFailure(next)) return failureResponse(next.failure);
+        await this.applyWorkshop(next.success, guest.id);
+        // Taking part, as presenting or voting on a card is; the same room when it was already.
+        if (next.success.tell !== "none")
+          await this.save(withSeatUsed(this.room ?? current, guest.id));
+        return noContent();
+      }
     }
     return failureResponse(roomFailure("unavailable"));
   }
@@ -1717,6 +1756,60 @@ export class BoardRoom extends DurableObject<Env> {
     // The page's own moves go only to the others, but it hears who is there when it comes in.
     this.tellEditors(next.success.decks, next.success.joined === null ? from.id : null);
     return noContent();
+  }
+
+  /**
+   * Takes a change to the timer or vote: a vote that ended keeps its results on the board, then
+   * whoever should hear of it is told, and the host wakes when the timer next changes by itself.
+   */
+  private async applyWorkshop(outcome: WorkshopOutcome, sender: GuestId | null): Promise<void> {
+    this.workshop = outcome.workshop;
+    const room = this.room;
+    if (outcome.revealed !== undefined && room !== null && room.board !== outcome.revealed.board) {
+      await this.saveChange(
+        room,
+        { ...room, board: outcome.revealed.board, updatedAt: nowIso() },
+        outcome.revealed.author,
+      );
+    }
+    if (outcome.tell !== "none") {
+      const now = Date.now();
+      const frames = new Map<string, string>();
+      for (const stream of this.streams) {
+        if (outcome.tell === "sender" && stream.guestId !== sender) continue;
+        // Someone looking on from the view link has no votes: one frame serves them all.
+        const key = stream.viewHash === null ? stream.guestId : "";
+        let frame = frames.get(key);
+        if (frame === undefined) {
+          frame = sseFrame(workshopEventFor(this.workshop, stream.guestId, now));
+          frames.set(key, frame);
+        }
+        this.send(stream, frame);
+      }
+    }
+    this.keepWorkshopTimer();
+  }
+
+  /** What the timer did by itself since: a vote that ends with it ends, and a finished one goes. */
+  private async settleWorkshop(now: number): Promise<void> {
+    if (this.room === null) return;
+    const settled = settleWorkshop(this.workshop, this.room.board ?? EMPTY_ROOM_BOARD, now);
+    if (settled.tell !== "none") await this.applyWorkshop(settled, null);
+  }
+
+  private keepWorkshopTimer() {
+    if (this.workshopTimer !== null) clearTimeout(this.workshopTimer);
+    this.workshopTimer = null;
+    const now = Date.now();
+    const at = nextWorkshopDue(this.workshop, now);
+    if (at === null || this.closed) return;
+    this.workshopTimer = setTimeout(
+      () => {
+        this.workshopTimer = null;
+        void this.settleWorkshop(Date.now()).then(() => this.keepWorkshopTimer());
+      },
+      Math.max(0, at - now),
+    );
   }
 
   /** Tells everyone with one of `decks` open in the slide editor who has it open now. */
@@ -2585,6 +2678,8 @@ export class BoardRoom extends DurableObject<Env> {
     // A timer can be late on a board nobody had open: nobody new sees a presentation past its wait.
     this.shows = withoutAwayPast(this.shows, now).shows;
     this.send(stream, sseFrame(presentingEventFor(this.shows, stream.id)));
+    // Always, so a page that reconnects forgets a timer or vote its host no longer has.
+    this.send(stream, sseFrame(workshopEventFor(this.workshop, stream.guestId, now)));
     if (!wasOnline) this.broadcast(this.presence(), stream);
     this.heartbeat ??= setInterval(() => this.ping(), HEARTBEAT_MS);
     // WebKit holds back the end of a long first event until the stream is written to again.

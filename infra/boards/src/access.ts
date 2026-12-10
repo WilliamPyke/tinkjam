@@ -21,6 +21,7 @@ import {
   GUEST_BOARD_EDITING_ROUTE,
   GUEST_BOARD_PRESENT_ROUTE,
   GUEST_BOARD_ROUTE,
+  GUEST_BOARD_WORKSHOP_ROUTE,
   GUEST_HANDOFF_ROUTE,
   GUEST_ROUTE_PREFIX,
   ROOM_BOARD_CHANGE_MAX_BYTES,
@@ -59,6 +60,8 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [GUEST_BOARD_CURSOR_ROUTE]: { method: "POST", maxBytes: ROOM_CURSOR_MAX_BYTES },
   [GUEST_BOARD_PRESENT_ROUTE]: { method: "POST", maxBytes: PRESENT_MAX_BODY_BYTES },
   [GUEST_BOARD_EDITING_ROUTE]: { method: "POST", maxBytes: EDITING_MAX_BODY_BYTES },
+  // A vote's chosen cards are at most a board's cards' ids.
+  [GUEST_BOARD_WORKSHOP_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [GUEST_HANDOFF_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   // An image's own bytes, not JSON: only for someone who can change the board.
   [CLOUD_BOARD_PICTURES_ROUTE]: { method: "POST", maxBytes: CLOUD_BOARD_PICTURE_MAX_BYTES },

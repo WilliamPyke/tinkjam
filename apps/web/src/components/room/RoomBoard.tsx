@@ -42,6 +42,7 @@ import {
   type RoomCodeState,
   type RoomCursor,
   type RoomSummon,
+  type RoomVoteScope,
   type RoomViewport,
   type ThreadGuest,
   type ThreadGuestMessage,
@@ -418,6 +419,8 @@ import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace } from "./BoardFaces";
 import { BoardAlignMenu } from "./BoardAlign";
 import { useBoardSummons } from "./BoardSummon";
+import { BoardTimer, BoardVoteBanner, BoardVoteLayer, BoardVoteStart } from "./BoardWorkshop";
+import type { BoardWorkshopLink } from "./boardWorkshop.logic";
 import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
@@ -1407,6 +1410,7 @@ export function RoomBoard({
   onCursor,
   livePresent,
   liveEdit,
+  workshop,
   onUseNote,
   ownerCode,
   onTakeTask,
@@ -1515,6 +1519,8 @@ export function RoomBoard({
   readonly livePresent?: LivePresentLink | undefined;
   /** Who else has a deck open in the slide editor, where the host passes it on. */
   readonly liveEdit?: LiveEditLink | undefined;
+  /** The board's shared timer and dot voting: a cloud board's only. */
+  readonly workshop?: BoardWorkshopLink | undefined;
   /** Puts a card's text in this person's message box for the thread. It sends nothing. */
   readonly onUseNote: ((text: string) => void) | undefined;
   /** Where the owner's code is, once known. */
@@ -5456,6 +5462,19 @@ export function RoomBoard({
     );
   };
   const sortSectionByVotes = (section: RoomBoardNote) => tidySection(section, true);
+  // A computer's older Tinkjam Sync has no timer or votes; only a cloud board's host keeps them.
+  const workshopLink = cloud === undefined ? undefined : workshop;
+  const [voteClosed, setVoteClosed] = useState<string | null>(null);
+  const sortVoteByVotes = (scope: RoomVoteScope) => {
+    const section =
+      scope.kind === "section"
+        ? shown.notes.find((note) => note.id === scope.sectionId)
+        : undefined;
+    if (section !== undefined) sortSectionByVotes(section);
+    if (scope.kind === "cards") {
+      tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
+    }
+  };
   const soleSection =
     selected.size === 1 ? selectedNotes.find((note) => note.section === true) : undefined;
   // A slide's own bar is drawn at the board's zoom, too small to use when zoomed far out.
@@ -8680,6 +8699,12 @@ export function RoomBoard({
               </div>
             ) : null}
             <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
+              {workshopLink === undefined ? null : (
+                <div className="flex shrink-0 items-center gap-1">
+                  <BoardTimer link={workshopLink} />
+                  <BoardVoteStart link={workshopLink} selectedNotes={selectedNotes} />
+                </div>
+              )}
               {cards !== undefined || room === null || suggestions === undefined ? null : (
                 <BoardSuggestionsTray
                   suggestions={suggestions}
@@ -8792,6 +8817,15 @@ export function RoomBoard({
               </BoardFloat>
             )}
             {summons.prompt}
+            {workshopLink === undefined ? null : (
+              <BoardVoteBanner
+                link={workshopLink}
+                board={shown}
+                closed={voteClosed}
+                onClose={setVoteClosed}
+                onSortByVotes={canEdit ? sortVoteByVotes : undefined}
+              />
+            )}
             <PresentingNotices
               link={livePresent}
               decks={slideDecks}
@@ -10541,6 +10575,14 @@ export function RoomBoard({
                     </g>
                   )}
                 </svg>
+                {workshopLink === undefined ? null : (
+                  <BoardVoteLayer
+                    link={workshopLink}
+                    board={shown}
+                    surfaceRef={surfaceRef}
+                    closed={voteClosed}
+                  />
+                )}
                 <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
                 <AgentCursorsLayer
                   activity={agentActivity}
