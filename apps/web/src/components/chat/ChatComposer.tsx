@@ -51,6 +51,7 @@ import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
@@ -227,8 +228,11 @@ import { pendingDraftWork } from "./pendingDraftWork";
 import { RoomArtifactContextChip } from "./RoomBoardContextChips";
 import {
   dropRoomArtifactDraft,
+  dropRoomBoardCardDraft,
   dropRoomTaskDraft,
+  focusedRoomBoardCardDraft,
   useRoomArtifactDraft,
+  useRoomBoardCardDraft,
   useRoomTaskDraft,
 } from "./roomTaskDraft";
 import { importComposerThreadAttachment } from "./composerThreadImport";
@@ -236,7 +240,13 @@ import { observeResize } from "~/lib/observeResize";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
-import { BuildingIcon, ListTodoIcon, PanelsTopLeftIcon, PlayIcon } from "lucide-react";
+import {
+  BuildingIcon,
+  ListTodoIcon,
+  PanelsTopLeftIcon,
+  PlayIcon,
+  PresentationIcon,
+} from "lucide-react";
 import { Button } from "../ui/button";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
@@ -2475,7 +2485,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const roomTask = useRoomTaskDraft(routeThreadRef);
   const roomArtifact = useRoomArtifactDraft(routeThreadRef);
+  const boardCardKey = threadKey(routeThreadRef);
+  const boardCard = useRoomBoardCardDraft(boardCardKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a card opened from the board moves DOM focus here once
+  useEffect(() => {
+    if (boardCard?.focus !== true) return;
+    focusedRoomBoardCardDraft(boardCardKey, boardCard);
+    window.requestAnimationFrame(() => composerEditorRef.current?.focusAtEnd());
+  }, [boardCard, boardCardKey]);
   const roomBannerItems: readonly ComposerBannerStackItem[] = [
+    // Ask's words for the same card: Send goes through the board with it.
+    ...(boardCard === undefined
+      ? []
+      : [
+          {
+            id: "room-board-card",
+            variant: "info" as const,
+            icon: boardCard.slide ? <PresentationIcon /> : <PanelsTopLeftIcon />,
+            title: boardCard.title === "" ? "Edit this page" : `Edit "${boardCard.title}"`,
+            description: boardCard.slide
+              ? "Your message goes with this slide, and the reply rewrites it on the board."
+              : "Your message goes with this page, and the reply rewrites it on the board.",
+            dismissLabel: "Send without it",
+            onDismiss: () => dropRoomBoardCardDraft(boardCardKey, boardCard),
+          },
+        ]),
     ...(roomTask === undefined
       ? []
       : [

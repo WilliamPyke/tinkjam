@@ -104,6 +104,44 @@ export function withRoomArtifact(
   };
 }
 
+/**
+ * A page or slide opened from a board into the composer of one of this person's own agents there,
+ * by `threadKey`. Send then goes through the board, as its Ask with that card does: the card goes
+ * along, and the reply rewrites it. It sends nothing; the board drops it when it closes.
+ */
+export interface RoomBoardCardDraft {
+  readonly title: string;
+  readonly slide: boolean;
+  readonly send: (text: string) => Promise<boolean>;
+  /** Focus goes to the composer once it shows it. */
+  readonly focus: boolean;
+}
+
+const useRoomBoardCardDrafts = create<Readonly<Record<string, RoomBoardCardDraft>>>(() => ({}));
+
+export function takeRoomBoardCardToDraft(key: string, card: RoomBoardCardDraft) {
+  useRoomBoardCardDrafts.setState({ ...useRoomBoardCardDrafts.getState(), [key]: card }, true);
+}
+
+/** Drops the card waiting in that composer; with `card`, only while it is still that one. */
+export function dropRoomBoardCardDraft(key: string, card?: RoomBoardCardDraft) {
+  const { [key]: dropped, ...rest } = useRoomBoardCardDrafts.getState();
+  if (dropped !== undefined && (card === undefined || dropped === card)) {
+    useRoomBoardCardDrafts.setState(rest, true);
+  }
+}
+
+export function focusedRoomBoardCardDraft(key: string, card: RoomBoardCardDraft) {
+  if (useRoomBoardCardDrafts.getState()[key] !== card) return;
+  takeRoomBoardCardToDraft(key, { ...card, focus: false });
+}
+
+export const readRoomBoardCardDraft = (key: string): RoomBoardCardDraft | undefined =>
+  useRoomBoardCardDrafts.getState()[key];
+
+export const useRoomBoardCardDraft = (key: string): RoomBoardCardDraft | undefined =>
+  useRoomBoardCardDrafts((drafts) => drafts[key]);
+
 /** Ties the thread's draft to a task. Call it after the task's text is in the draft. */
 export function takeRoomTaskToDraft(task: RoomTaskDraft) {
   watchDrafts();
