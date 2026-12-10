@@ -1074,6 +1074,62 @@ function withLinesBack(
   return edges.length === (board.edges?.length ?? 0) ? board : { ...board, edges };
 }
 
+/**
+ * Deleted cards put back by `person` as they were kept, at their old places, with those of `lines`
+ * that touch them and can be drawn again by `withLinesBack`'s rules. A card already on the board
+ * stays as it is; one past the board's limits stays off, counted in `full`.
+ */
+export function roomBoardWithCardsBack(
+  board: RoomBoard,
+  scope: RoomBoardScope,
+  person: GuestId | null,
+  cards: ReadonlyArray<RoomBoardNote>,
+  lines: ReadonlyArray<RoomBoardEdge>,
+  maxCards = ROOM_BOARD_MAX_NOTES,
+): {
+  readonly board: RoomBoard;
+  readonly back: ReadonlyArray<string>;
+  readonly full: number;
+  readonly lines: number;
+} {
+  let next = board;
+  const back: Array<string> = [];
+  let full = 0;
+  for (const card of cards) {
+    if (next.notes.some((note) => note.id === card.id)) continue;
+    const added = roomArtifactChangeWithinLimits(
+      next,
+      { ...next, notes: [...next.notes, card] },
+      card.id,
+      maxCards,
+    );
+    if (Result.isFailure(added)) full++;
+    else {
+      next = added.success;
+      back.push(card.id);
+    }
+  }
+  const refs = new Set(back.map(roomBoardNoteRef));
+  const ids = new Set(back);
+  // Undo's own record of these cards is spent: they are back.
+  if (next.removed?.some((entry) => ids.has(entry.note.id)) === true) {
+    next = withRemoved(
+      next,
+      next.removed.filter((entry) => !ids.has(entry.note.id)),
+    );
+  }
+  const drawn = next.edges?.length ?? 0;
+  next = withLinesBack(
+    next,
+    scope,
+    lines.filter((line) => refs.has(line.from) || refs.has(line.to)),
+    person,
+    [],
+    [],
+  );
+  return { board: next, back, full, lines: (next.edges?.length ?? 0) - drawn };
+}
+
 /** An artifact's page swapped with the version it replaced, as `artifact.restore` does. */
 function withPageSwapped(board: RoomBoard, note: RoomBoardNote): RoomBoard {
   const current = note.artifact;

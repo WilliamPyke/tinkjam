@@ -1,5 +1,6 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
+  type CloudDeletedRestoreResult,
   type GuestId,
   ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
@@ -495,6 +496,8 @@ import {
   writeBoardClipEvent,
 } from "./boardClipboard";
 import { useBoardPower } from "./BoardPower";
+import { useBoardRecentlyDeleted } from "./BoardRecentlyDeleted";
+import { type BoardDeletedCards, cardCount, deletedNotFit } from "./boardRecentlyDeleted.logic";
 import { boardKeyLabel } from "./boardShortcuts";
 import { BoardCode } from "./BoardCode";
 import { useBoardCodeArtifactPicks } from "./BoardCodeArtifact";
@@ -1467,6 +1470,7 @@ export function RoomBoard({
   uploadSlidePicture,
   copySlidePictures,
   slideHistory,
+  deletedCards,
   shapes = false,
 }: {
   /**
@@ -1665,6 +1669,8 @@ export function RoomBoard({
     | undefined;
   /** A deck's saved versions, by `ROOM_LOOSE_DECK` or its section's id; absent where none are kept. */
   readonly slideHistory?: ((deckId: string) => SlideDeckHistory) | undefined;
+  /** Cards deleted from the board lately, to restore; absent where none are kept. */
+  readonly deletedCards?: BoardDeletedCards | undefined;
   /**
    * The viewer has no agent on this board yet: Thread, Ask an agent, Run with an agent and
    * Attach my agent open this instead, which says how to bring one.
@@ -3292,6 +3298,65 @@ export function RoomBoard({
       }
     },
   );
+  // Cards a restore put back, shown once the board host's change has brought them.
+  const [revealing, setRevealing] = useState<ReadonlyArray<string> | null>(null);
+  const restoreStepOf = (restore: string, cards: number): BoardHistoryItem => ({
+    restored: { restore, cards },
+    seen: boardAgentTurnsSeen(shown),
+  });
+  // A restore from Recently deleted, taken back or done again by the board host.
+  const travelRestore = useStableCallback(
+    (
+      item: Extract<BoardHistoryItem, { readonly restored: unknown }>,
+      direction: "undo" | "redo",
+    ) => {
+      setHistory((current) =>
+        direction === "undo"
+          ? { ...current, undo: current.undo.slice(0, -1) }
+          : { ...current, redo: current.redo.slice(0, -1) },
+      );
+      if (deletedCards === undefined) return;
+      const skipped = (problem: string) =>
+        toastManager.add({
+          type: "info",
+          title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
+          description: problem,
+        });
+      const step = item.restored;
+      if ("restore" in step) {
+        void deletedCards.undo(step.restore).then((answer) => {
+          if ("problem" in answer) return skipped(answer.problem);
+          const { group, cards, kept } = answer.value;
+          if (group !== null && cards.length > 0) {
+            const redo: BoardHistoryItem = { restored: { group, cards }, seen: item.seen };
+            setHistory((current) => ({ ...current, redo: boardHistoryWith(current.redo, redo) }));
+          }
+          toastManager.add({
+            type: "info",
+            title:
+              cards.length === 0 ? "Nothing to undo" : `Deleted ${cardCount(cards.length)} again`,
+            ...(kept === 0
+              ? {}
+              : { description: `Left ${cardCount(kept)} that someone changed since.` }),
+          });
+        });
+        return;
+      }
+      void deletedCards.restore(step.group, step.cards).then((answer) => {
+        if ("problem" in answer) return skipped(answer.problem);
+        const undo = restoreStepOf(answer.value.restore, answer.value.cards.length);
+        setHistory((current) => ({ ...current, undo: boardHistoryWith(current.undo, undo) }));
+        setRevealing(answer.value.cards);
+        toastManager.add({
+          type: "info",
+          title: `Restored ${cardCount(answer.value.cards.length)}`,
+          ...(deletedNotFit(answer.value.full) === null
+            ? {}
+            : { description: deletedNotFit(answer.value.full) }),
+        });
+      });
+    },
+  );
   // Agent turns Undo found someone had changed since: passed over, not asked about again.
   const skippedTurns = useRef(new Set<string>());
   // What the undo or redo under way did, for `travelTold` to say.
@@ -3376,6 +3441,10 @@ export function RoomBoard({
     }
     if ("pages" in item) {
       travelPages(item, now, direction);
+      return true;
+    }
+    if ("restored" in item) {
+      travelRestore(item, direction);
       return true;
     }
     const steps = boardEntryWithAttached(
@@ -3515,6 +3584,32 @@ export function RoomBoard({
       (current) => (back === "undo" ? current.undo : current.redo).at(-1) === pushed,
     );
     return went;
+  });
+  /** A restore from the panel: one step this person can undo, and the cards shown. */
+  const restoredFromPanel = (result: CloudDeletedRestoreResult) => {
+    const item = restoreStepOf(result.restore, result.cards.length);
+    setHistory((current) => ({ undo: boardHistoryWith(current.undo, item), redo: [] }));
+    setRevealing(result.cards);
+    const notFit = deletedNotFit(result.full);
+    const toast = toastManager.add({
+      type: "success",
+      title: `Restored ${cardCount(result.cards.length)}`,
+      ...(notFit === null ? {} : { description: notFit }),
+      actionProps: {
+        children: "Undo",
+        onClick: () => {
+          toastManager.close(toast);
+          travelBack("undo", item);
+        },
+      },
+    });
+    offerHistoryStep(toast, (current) => current.undo.at(-1) === item);
+  };
+  const recentlyDeleted = useBoardRecentlyDeleted({
+    source: canEdit && !viewOnly ? deletedCards : undefined,
+    viewer,
+    onRestored: restoredFromPanel,
+    finalFocus: () => surfaceRef.current,
   });
   /** Makes a change of the slide editor's as one step named for its own Undo; null when none. */
   const markSlideStep = (change: () => void): string | null => {
@@ -6191,6 +6286,18 @@ export function RoomBoard({
     setFollowing(null);
     setView(fitBoardOnSurface(rects, area, chromeCoverOf(surfaceRef.current), FIT_MARGIN));
   };
+  const showRestored = useStableCallback((ids: ReadonlyArray<string>) => {
+    setRevealing(null);
+    showCards(ids);
+  });
+  const restoredHere =
+    revealing !== null && revealing.every((id) => shown.notes.some((note) => note.id === id));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restored cards arrive from the board host around its answer, and are shown once they are drawn
+  useEffect(() => {
+    if (!restoredHere || revealing === null) return;
+    const frame = window.requestAnimationFrame(() => showRestored(revealing));
+    return () => window.cancelAnimationFrame(frame);
+  }, [restoredHere, revealing, showRestored]);
   // Stable, as a toast's Show keeps it after the view has moved on.
   const showBox = useStableCallback((boxId: string) => {
     const ref = boardBoxRef(boxId);
@@ -8537,6 +8644,7 @@ export function RoomBoard({
   const power = useBoardPower({
     surfaceRef,
     onBoard: !planShown,
+    onRecentlyDeleted: recentlyDeleted.open,
     onAddTemplate:
       canEdit && cards === undefined && !viewOnly
         ? () => {
@@ -8643,6 +8751,7 @@ export function RoomBoard({
         data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
+        {recentlyDeleted.panel}
         <Dialog open={templatePickerOpen} onOpenChange={setTemplatePickerOpen}>
           <DialogPopup finalFocus={() => surfaceRef.current}>
             <DialogHeader>

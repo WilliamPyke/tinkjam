@@ -234,6 +234,13 @@ import {
   type StoredPicture,
 } from "./pictures.ts";
 import { DeckHistory } from "./deckHistory.ts";
+import { DeletedCards } from "./deletedCards.ts";
+import {
+  DELETED_CARDS_ROUTES,
+  DELETED_CHANGE_LIMIT,
+  DELETED_READ_LIMIT,
+  deletedCardsRoute,
+} from "./deletedCardsRoutes.ts";
 import {
   DECK_HISTORY_CHANGE_LIMIT,
   DECK_HISTORY_READ_LIMIT,
@@ -914,6 +921,12 @@ export class BoardRoom extends DurableObject<Env> {
     () => !this.closed,
   );
   private historyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Cards deleted from the board lately, kept in its storage beside it. */
+  private readonly deletedCards = new DeletedCards(
+    this.ctx.storage,
+    () => crypto.randomUUID(),
+    () => !this.closed,
+  );
   /** Joins go one at a time, so two at once on a full board never free the same seat. */
   private joining: Promise<unknown> = Promise.resolve();
 
@@ -1110,6 +1123,24 @@ export class BoardRoom extends DurableObject<Env> {
           ),
         saveChange: (before, next) => this.saveChange(before, next, guest.id),
         newId: () => crypto.randomUUID(),
+        now: () => Date.now(),
+        answer: (body) => Response.json(body, { headers: NO_STORE }),
+        refuse: failureResponse,
+      });
+    }
+    if (DELETED_CARDS_ROUTES.has(url.pathname)) {
+      return deletedCardsRoute(request, url, {
+        deleted: this.deletedCards,
+        guest,
+        room: () => this.room ?? room,
+        allow: (kind) =>
+          allowRequest(
+            this.recent,
+            `deleted-${kind}:${guest.id}`,
+            kind === "read" ? DELETED_READ_LIMIT : DELETED_CHANGE_LIMIT,
+            Date.now(),
+          ),
+        saveChange: (before, next) => this.saveChange(before, next, guest.id),
         now: () => Date.now(),
         answer: (body) => Response.json(body, { headers: NO_STORE }),
         refuse: failureResponse,
@@ -2181,6 +2212,7 @@ export class BoardRoom extends DurableObject<Env> {
     const deliveries = inboxDeliveries(before, next, { at, newId: () => crypto.randomUUID() });
     await this.save(next);
     await this.noteDeckChange(before, next, author);
+    await this.noteDeletedCards(before, next, author);
     const told = await this.deliver(next, deliveries);
     const current = this.room ?? next;
     const kept = withNotified(withInboxAt(current, told, at), deliveries, at);
@@ -2206,6 +2238,18 @@ export class BoardRoom extends DurableObject<Env> {
         void this.keepDeckHistory(true);
       },
       Math.max(1_000, due - Date.now()),
+    );
+  }
+
+  /** Keeps the cards a change took off the board, to bring back from Recently deleted. */
+  private async noteDeletedCards(before: CloudRoom, next: CloudRoom, author: GuestId) {
+    if (this.closed || before.board === next.board) return;
+    const name = next.guests.find((guest) => guest.id === author)?.name ?? "Someone";
+    await this.deletedCards.record(
+      before.board ?? EMPTY_ROOM_BOARD,
+      next.board ?? EMPTY_ROOM_BOARD,
+      { id: author, name },
+      Date.now(),
     );
   }
 

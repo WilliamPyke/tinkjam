@@ -66,7 +66,10 @@ function renderBoard(
     cloud,
     guests,
     uploadPicture,
+    deletedCards,
   }: {
+    /** Cards deleted lately, as a cloud board keeps them; absent, as on someone's computer. */
+    readonly deletedCards?: ComponentProps<typeof RoomBoard>["deletedCards"];
     /** Keeps an image with the board, as a cloud board does; absent, as on someone's computer. */
     readonly uploadPicture?: ComponentProps<typeof RoomBoard>["uploadSlidePicture"];
     /** Renders the app's command menu around the board, as the app does. */
@@ -123,6 +126,7 @@ function renderBoard(
         renderConversation={renderConversation}
         {...(cards === undefined ? {} : { cards })}
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
+        {...(deletedCards === undefined ? {} : { deletedCards })}
       />
     </RoomLiveContext>
   );
@@ -2176,6 +2180,67 @@ describe("RoomBoard keys and pointer", () => {
       position: { x: 100, y: 100 },
     });
     await vi.waitFor(() => expect(area().scrollTop).toBe(0));
+  });
+
+  it("restores deleted cards from Recently deleted, and undoes the restore", async () => {
+    const restore = vi.fn(async (_group: string, cards?: ReadonlyArray<string>) => ({
+      value: { restore: "restore-1", cards: cards ?? ["a", "b"], full: 0, lines: 0 },
+    }));
+    const undo = vi.fn(async () => ({ value: { group: "group-2", cards: ["a", "b"], kept: 0 } }));
+    const deletedCards = {
+      list: async () => ({
+        value: {
+          groups: [
+            {
+              id: "group-1",
+              at: "2026-12-01T10:00:00.000Z",
+              by: "Sam",
+              byId: GuestId.make("guest-sam"),
+              cards: [
+                { id: "a", kind: "note" as const, label: "Launch brief" },
+                { id: "b", kind: "slide" as const, label: "" },
+              ],
+            },
+          ],
+        },
+      }),
+      restore,
+      undo,
+    };
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T10:05:00.000Z"));
+    const board = renderBoard([], undefined, { deletedCards });
+    await using screen = await board.screen;
+    using add = vi.spyOn(toastManager, "add");
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Recently deleted…" }));
+    const group = page.getByRole("region", { name: "Sam deleted 2 cards" });
+    await expect.element(group).toBeVisible();
+    await expect.element(group.getByText("5 minutes ago")).toBeVisible();
+    await expect.element(group.getByText("Untitled slide")).toBeVisible();
+
+    await userEvent.click(group.getByRole("button", { name: "Restore Launch brief" }));
+    expect(restore).toHaveBeenCalledWith("group-1", ["a"]);
+    await expect.element(group).not.toBeInTheDocument();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Restored 1 card" }));
+
+    // Undo takes the restore back on the board host, and Redo restores the same cards again.
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith("restore-1"));
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Deleted 2 cards again" })),
+    );
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(restore).toHaveBeenLastCalledWith("group-2", ["a", "b"]));
+  });
+
+  it("has no Recently deleted where the board keeps no deleted cards", async () => {
+    const board = renderBoard([]);
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await expect.element(page.getByRole("menuitem", { name: "Getting started" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Recently deleted…" }))
+      .not.toBeInTheDocument();
   });
 
   it("brings the hidden first-run guide back from the board menu, and ticks a step once the board takes the note", async () => {

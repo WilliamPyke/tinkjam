@@ -27,7 +27,8 @@ const UNREACHABLE = "Could not reach Tinkjam. Try again.";
 const VIEW_ONLY = "You can look at this board, but not change it.";
 const TOO_FAST = "Too many requests at once. Try again in a minute.";
 
-async function ask<A, E>(
+/** A request of the board host for someone who can change the board, answered or with why not. */
+export async function askCloudBoard<A, E>(
   share: JoinedGuestShare,
   route: string,
   schema: Schema.Codec<A, E>,
@@ -65,22 +66,25 @@ export function cloudDeckHistory(share: JoinedGuestShare, deck: string): SlideDe
   const named = (version: string) => ({ deck, version });
   return {
     list: () =>
-      ask(share, CLOUD_DECK_HISTORY_ROUTE, CloudDeckHistory, {
+      askCloudBoard(share, CLOUD_DECK_HISTORY_ROUTE, CloudDeckHistory, {
         params: { [CLOUD_DECK_HISTORY_DECK_PARAM]: deck },
       }),
     version: (version) =>
-      ask(share, CLOUD_DECK_VERSION_ROUTE, CloudDeckVersionSlides, {
+      askCloudBoard(share, CLOUD_DECK_VERSION_ROUTE, CloudDeckVersionSlides, {
         params: {
           [CLOUD_DECK_HISTORY_DECK_PARAM]: deck,
           [CLOUD_DECK_HISTORY_VERSION_PARAM]: version,
         },
       }),
-    save: (name) => ask(share, CLOUD_DECK_SAVE_ROUTE, CloudDeckHistory, { body: { deck, name } }),
+    save: (name) =>
+      askCloudBoard(share, CLOUD_DECK_SAVE_ROUTE, CloudDeckHistory, { body: { deck, name } }),
     restore: (version) =>
-      ask(share, CLOUD_DECK_RESTORE_ROUTE, CloudDeckRestoreResult, { body: named(version) }),
+      askCloudBoard(share, CLOUD_DECK_RESTORE_ROUTE, CloudDeckRestoreResult, {
+        body: named(version),
+      }),
     copy: (version) =>
-      ask(share, CLOUD_DECK_COPY_ROUTE, CloudDeckCopyResult, { body: named(version) }),
+      askCloudBoard(share, CLOUD_DECK_COPY_ROUTE, CloudDeckCopyResult, { body: named(version) }),
     forget: (version) =>
-      ask(share, CLOUD_DECK_FORGET_ROUTE, CloudDeckHistory, { body: named(version) }),
+      askCloudBoard(share, CLOUD_DECK_FORGET_ROUTE, CloudDeckHistory, { body: named(version) }),
   };
 }
