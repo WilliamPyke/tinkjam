@@ -6404,6 +6404,16 @@ export function RoomBoard({
   };
   const boardMeetings = useBoardMeetings({
     source: cards === undefined && canEdit ? meetings : undefined,
+    boardKey: viewKey ?? shareId ?? title,
+    link:
+      cards !== undefined
+        ? undefined
+        : {
+            meeting: shown.meeting,
+            viewer,
+            nameOf: (guestId) => boardPersonOwnName(people, guestId),
+            send: onChange,
+          },
     onAdd: (note) => landScribe(note, null),
     onAsk: onPromptBox === undefined || meetings?.canAsk !== true ? undefined : askAboutMeeting,
     liveNotes:
@@ -9150,6 +9160,7 @@ export function RoomBoard({
               </div>
             ) : null}
             <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[50rem]/board:flex-none">
+              {boardMeetings.control}
               {workshopLink === undefined ? null : (
                 <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
               )}

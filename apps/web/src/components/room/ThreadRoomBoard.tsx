@@ -232,9 +232,10 @@ export function ThreadRoomBoard({
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const providers = useEnvironmentProviders().get(threadRef.environmentId) ?? NO_PROVIDERS;
   // The computer keeps the board: one from before shapes would keep them as notes.
-  const keepsShapes =
-    useEnvironment(threadRef.environmentId)?.serverConfig?.environment.capabilities.boardShapes ===
-    true;
+  const keeper = useEnvironment(threadRef.environmentId)?.serverConfig?.environment.capabilities;
+  const keepsShapes = keeper?.boardShapes === true;
+  // One from before keeps no link to a meeting, so the owner's stays in their browser.
+  const keepsMeeting = keeper?.boardMeeting === true;
   // As guests see it, so what the owner sends names them the way the room does.
   const ownerName = useEnvironmentSettings(
     threadRef.environmentId,
@@ -638,6 +639,7 @@ export function ThreadRoomBoard({
                 computerId: threadRef.environmentId,
                 canAsk: canPrompt,
                 agentThreadId: threadRef.threadId,
+                boardMeeting: keepsMeeting,
               }}
               stopBox={canPrompt ? stopBox : undefined}
               resumeBox={canPrompt ? resumeBox : undefined}

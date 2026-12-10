@@ -121,8 +121,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           threadAutoSettlementScope: true,
           scribeMeetings: true,
           scribeLiveNotes: true,
+          scribeSessionWatch: true,
           scribeFolderSetting: true,
           boardShapes: true,
+          boardMeeting: true,
         });
       }
     }),
