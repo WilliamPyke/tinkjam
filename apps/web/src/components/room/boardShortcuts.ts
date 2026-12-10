@@ -15,6 +15,7 @@ type BoardKeyAction =
   | "zoom-in"
   | "zoom-out"
   | "group"
+  | "find"
   | "next-card"
   | "previous-card"
   | "shortcuts";
@@ -49,6 +50,7 @@ export function boardKeyAction(event: BoardKeyEvent): BoardKeyAction | null {
     if (event.key === "=" || event.key === "+") return "zoom-in";
     if (event.key === "-" && !event.shiftKey) return "zoom-out";
     if (event.code === "KeyG" && !event.shiftKey) return "group";
+    if (event.code === "KeyF" && !event.shiftKey) return "find";
     return null;
   }
   if (event.key === "Tab") return event.shiftKey ? "previous-card" : "next-card";
@@ -148,6 +150,12 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
       { label: "Duplicate", keys: [{ key: "D", mod: true }] },
       { label: "Duplicate while dragging", keys: [{ key: "Drag", alt: true }] },
       { label: "Group in a section", keys: [{ key: "G", mod: true }] },
+      { label: "Align right", keys: [{ key: "D", alt: true }] },
+      { label: "Align top", keys: [{ key: "W", alt: true }] },
+      { label: "Align bottom", keys: [{ key: "S", alt: true }] },
+      { label: "Align horizontal centres", keys: [{ key: "H", alt: true }] },
+      { label: "Distribute horizontally", keys: [{ key: "H", alt: true, shift: true }] },
+      { label: "Distribute vertically", keys: [{ key: "V", alt: true, shift: true }] },
       {
         label: "Move a little, move more",
         keys: [{ key: "Arrows" }, { key: "Arrows", shift: true }],
@@ -178,6 +186,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
     title: "Menus and agents",
     shortcuts: [
       { label: "Command menu", keys: [{ key: "K", mod: true }] },
+      { label: "Find a card", keys: [{ key: "F", mod: true }] },
       { label: "Card menu", keys: [{ key: "F10", shift: true }, { key: "Menu" }] },
       { label: "Ask an agent about the selection", keys: [{ key: "A", alt: true }] },
       { label: "Agents on this board", keys: [{ key: "G", alt: true }] },

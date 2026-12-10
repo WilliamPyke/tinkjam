@@ -63,6 +63,8 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
+import { boardArrangeKeyLabel, boardArrangementsFor } from "./BoardAlign";
+import type { BoardArrangement } from "./boardAlign.logic";
 import { BoardFloat } from "./BoardChrome";
 import {
   boardAskQuery,
@@ -125,6 +127,8 @@ export interface BoardPowerProps {
   readonly onZoomBy: (factor: number) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onGroup?: (() => void) | undefined;
+  /** Lines the selection up or spaces it out. */
+  readonly onArrange?: ((how: BoardArrangement) => void) | undefined;
   readonly onSelectAll?: (() => void) | undefined;
   readonly onUndo?: (() => void) | undefined;
   readonly onRedo?: (() => void) | undefined;
@@ -469,6 +473,16 @@ export function useBoardPower(props: BoardPowerProps): {
               icon: icon(MousePointer2Icon),
               run,
             })),
+            ...boardArrangementsFor(props.onArrange === undefined ? 0 : props.selection.size).map(
+              ({ how, label, icon: Icon, key }): BoardCommand => ({
+                id: `arrange-${how}`,
+                title: label,
+                keywords: ["align", "distribute", "space", "line up", "even"],
+                ...(key === undefined ? {} : { shortcut: boardArrangeKeyLabel(key) }),
+                icon: <Icon className="size-4 text-icon-muted" />,
+                run: () => props.onArrange?.(how),
+              }),
+            ),
             ...(props.selection.size > 0
               ? has(props.onGroup, (run) => ({
                   id: "group",
@@ -846,6 +860,8 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(props.selection.size > 0 ? props.onGroup : undefined);
       case "shortcuts":
         return run(openSheet);
+      case "find":
+        return run(() => openCommandPalette());
       case "next-card":
       case "previous-card": {
         // Tab steps through cards only from the board with a card selected; else it moves focus.

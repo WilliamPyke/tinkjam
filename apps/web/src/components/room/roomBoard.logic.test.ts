@@ -2186,9 +2186,14 @@ describe("cursorSender", () => {
     cursor.look({ ...view, zoom: 2 });
     vi.advanceTimersByTime(200);
     expect(sent.slice(1)).toEqual([{ at: null }, { at: null, view: { ...view, zoom: 2 } }]);
+    // Asking everyone over goes at once, with the view to come to though it has not changed.
+    expect(cursor.summon()).toBe(true);
+    expect(sent.slice(3)).toEqual([{ at: null, view: { ...view, zoom: 2 }, summon: true }]);
     cursor.close();
     cursor.close();
-    expect(sent.slice(3)).toEqual([{ at: null, view: null }]);
+    expect(sent.slice(4)).toEqual([{ at: null, view: null }]);
+    expect(cursor.summon()).toBe(false);
+    expect(sent).toHaveLength(5);
   });
 
   it("sends a drag with the pointer, where it landed once, then a pointer without it", () => {

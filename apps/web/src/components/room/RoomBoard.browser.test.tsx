@@ -1171,6 +1171,58 @@ describe("RoomBoard selection", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("lines the selection up from its menu or a key, each as one step to undo", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "a", text: "First", x: 600, y: 500 },
+      { id: "b", text: "Second", x: 900, y: 520 },
+      { id: "c", text: "Third", x: 620, y: 700 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.keyboard("{Shift>}");
+    for (const id of ["a", "b", "c"]) {
+      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (header === null) throw new Error(`The board did not draw note ${id}`);
+      await userEvent.click(header);
+    }
+    await userEvent.keyboard("{/Shift}");
+    const moved = () =>
+      onChange.mock.calls.flatMap(([change]) =>
+        change.type === "note.put" ? [{ id: change.noteId, x: change.x, y: change.y }] : [],
+      );
+    await userEvent.click(screen.getByRole("button", { name: "Align", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Align left" }));
+    await vi.waitFor(() => expect(moved()).toHaveLength(2));
+    expect(moved().toSorted((one, two) => one.id.localeCompare(two.id))).toEqual([
+      { id: "b", x: 600, y: 520 },
+      { id: "c", x: 600, y: 700 },
+    ]);
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(moved()).toHaveLength(4));
+    expect(
+      moved()
+        .slice(2)
+        .toSorted((one, two) => one.id.localeCompare(two.id)),
+    ).toEqual([
+      { id: "b", x: 900, y: 520 },
+      { id: "c", x: 620, y: 700 },
+    ]);
+
+    // Alt+W lines them up along the top, as in FigJam.
+    await userEvent.keyboard("{Alt>}w{/Alt}");
+    await vi.waitFor(() => expect(moved()).toHaveLength(6));
+    expect(
+      moved()
+        .slice(4)
+        .toSorted((one, two) => one.id.localeCompare(two.id)),
+    ).toEqual([
+      { id: "b", x: 900, y: 500 },
+      { id: "c", x: 620, y: 500 },
+    ]);
+  });
+
   it("selects with a drag box on the empty board, replacing the selection unless Shift is held", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
@@ -4184,6 +4236,63 @@ describe("RoomBoard writing together", () => {
   });
 });
 
+describe("RoomBoard bring everyone here", () => {
+  it("asks before going to the view of someone who brought everyone, and Escape stops following", async () => {
+    const live = createRoomLiveStore();
+    const ada = GuestId.make("ada");
+    const guests = [{ id: ada, name: "Ada", joinedAt: "2026-12-01T10:00:00.000Z" }];
+    const board = (summons: ReadonlyArray<{ guestId: GuestId; at: number }>) => (
+      <RoomLiveContext value={live}>
+        <RoomBoard
+          title="Launch"
+          room={{
+            messages: [],
+            guests,
+            board: { positions: {}, notes: [{ id: "a", text: "Hi", x: 0, y: 0 }] },
+          }}
+          cloud={{ agents: false }}
+          online={[ada]}
+          messages={[]}
+          viewer={null}
+          ownerName={undefined}
+          cursorLayer={
+            <RoomCursors
+              cursors={[{ guestId: ada, x: 2000, y: 1500 }]}
+              views={[{ guestId: ada, x: 2000, y: 1500, zoom: 1 }]}
+              summons={summons}
+              guests={guests}
+              ownerName="Ann"
+            />
+          }
+          onOpenThread={() => {}}
+          onOpenReply={() => {}}
+          onChange={async () => true}
+          onCursor={() => {}}
+          onUseNote={undefined}
+        />
+      </RoomLiveContext>
+    );
+    await using screen = await render(board([{ guestId: ada, at: 1 }]), {
+      container: sizedContainer(),
+    });
+    const ask = screen.getByText("Ada wants to show you something");
+    await expect.element(ask).toBeVisible();
+    // Nothing moves until they choose: dismissed, the same ask does not come back.
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await expect.element(ask).not.toBeInTheDocument();
+    await screen.rerender(board([{ guestId: ada, at: 1 }]));
+    await expect.element(ask).not.toBeInTheDocument();
+
+    await screen.rerender(board([{ guestId: ada, at: 2 }]));
+    await userEvent.click(screen.getByRole("button", { name: "Go to Ada's view" }));
+    await expect.element(ask).not.toBeInTheDocument();
+    const stop = screen.getByRole("button", { name: "Stop following", exact: true });
+    await expect.element(stop).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(stop).not.toBeInTheDocument();
+  });
+});
+
 describe("RoomBoard live lines", () => {
   it("bends a line to follow a card someone else is dragging", async () => {
     const live = createRoomLiveStore();
@@ -4334,6 +4443,37 @@ describe("RoomBoard command menu", () => {
     await expect.element(input).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(menu).not.toBeInTheDocument();
+  });
+
+  it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const board = renderBoard(
+      [
+        { id: "near", text: "Near", x: 0, y: 0 },
+        { id: "far", text: "Faraway plan", x: 6000, y: 4000 },
+      ],
+      undefined,
+      { withCommandMenu: true },
+    );
+    await using screen = await board.screen;
+    const input = page.getByPlaceholder("Search commands, projects, and threads...");
+    const far = () => {
+      const element = screen.container.querySelector<HTMLElement>('[data-board-item="note:far"]');
+      if (element === null) throw new Error("The board did not draw the far note");
+      return element.getBoundingClientRect();
+    };
+    const area = screen.getByRole("application", { name: "Board", exact: true });
+    await userEvent.click(area, { position: { x: 700, y: 600 } });
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("Faraway");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("1 selected")).toBeVisible();
+    const shown = area.element().getBoundingClientRect();
+    await vi.waitFor(() => {
+      expect(far().left).toBeGreaterThanOrEqual(shown.left);
+      expect(far().right).toBeLessThanOrEqual(shown.right);
+    });
   });
 });
 

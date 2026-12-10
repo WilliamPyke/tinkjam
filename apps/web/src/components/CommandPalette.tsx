@@ -2627,7 +2627,9 @@ function OpenCommandPaletteDialog(props: {
       ? "Project name"
       : (remoteProjectInputPlaceholder(addProjectCloneFlow) ??
         (simpleShell && paletteMode === "root"
-          ? "Search boards and commands..."
+          ? boardEntries.finds.length > 0
+            ? "Search cards, boards and commands..."
+            : "Search boards and commands..."
           : getCommandPaletteInputPlaceholder(paletteMode)));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const hasHighlightedBrowseItem = highlightedItemValue?.startsWith("browse:") ?? false;

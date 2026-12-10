@@ -77,11 +77,19 @@ Menu key does the same for the selected card). When cards are
 small on screen, the buttons on a note's header fold into one **…** menu, so the rest of the
 header is free to grab.
 
+With two or more cards selected, **Align** in the selection's bar lines them up by their left,
+right, top or bottom edges or their middles, or spaces three or more out with even gaps. Alt+D,
+Alt+W, Alt+S and Alt+H (Option on a Mac) align right, top, bottom and horizontal centres, and
+Alt+Shift+H and Alt+Shift+V space them out. Ctrl+F (Cmd+F on a Mac) on the board opens the
+command menu to find a card by its words: pick one to go to it and select it.
+
 Everyone with the board open sees the others' pointers on it, each with its owner's name. Yours
 shows only while your pointer is over the board. A card someone is dragging or resizing moves for
 everyone as they do it, outlined in their pointer's colour. Click a name on a pointer, or **Follow** on a
 guest's card, to see what they see as they move around; panning or zooming yourself, or **Stop
-following**, ends it.
+following**, ends it. On a board in the cloud, **Bring everyone here** in the list of who is on the
+board asks everyone else to come to your view: each of them chooses to go or not, and Esc stops
+following.
 
 Besides notes, add a **Task**, which anyone can tick off and assign to someone in the room, or a
 **Link**: type or paste an address, or paste one on the board or into an empty note. A link to a
