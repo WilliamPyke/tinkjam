@@ -21,6 +21,7 @@ import { useCommandPaletteStore } from "../../commandPaletteStore";
 // The host loads the palette on first open; loading it up front keeps that off each test's clock.
 import "../CommandPalette";
 import { CommandPalette } from "../CommandPaletteHost";
+import { readRoomBoardCardDraft } from "../chat/roomTaskDraft";
 import { toastManager } from "../ui/toast";
 
 import { AGENT_EFFECTS_MAX, AGENT_LINGER_MS, AGENT_STEP_MS } from "./AgentCursors";
@@ -58,6 +59,8 @@ function renderBoard(
     onOpenConversation,
     onPromptBox,
     renderConversation,
+    boxThreadKey,
+    bringAgent,
     edges = [],
     takes = async () => true,
     withCommandMenu = false,
@@ -85,6 +88,8 @@ function renderBoard(
     readonly onOpenConversation?: ComponentProps<typeof RoomBoard>["onOpenConversation"];
     readonly onPromptBox?: ComponentProps<typeof RoomBoard>["onPromptBox"];
     readonly renderConversation?: ComponentProps<typeof RoomBoard>["renderConversation"];
+    readonly boxThreadKey?: ComponentProps<typeof RoomBoard>["boxThreadKey"];
+    readonly bringAgent?: ComponentProps<typeof RoomBoard>["bringAgent"];
     readonly edges?: ReadonlyArray<RoomBoardEdge>;
     /** What the room says to each change; it takes every one by default. */
     readonly takes?: (change: RoomBoardChange) => Promise<boolean>;
@@ -124,6 +129,8 @@ function renderBoard(
         onOpenConversation={onOpenConversation}
         onPromptBox={onPromptBox}
         renderConversation={renderConversation}
+        boxThreadKey={boxThreadKey}
+        bringAgent={bringAgent}
         {...(cards === undefined ? {} : { cards })}
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
         {...(deletedCards === undefined ? {} : { deletedCards })}
@@ -731,6 +738,196 @@ describe("RoomBoard view", () => {
     expect(pane.element().querySelector("[data-code-artifact-line]")).toBeNull();
     await expect.element(pane.getByRole("button", { name: "Present" })).toBeInTheDocument();
     expect(board.onChange).not.toHaveBeenCalled();
+  });
+
+  it("opens a page in Chats on a double-click, waiting in the prompt of the agent that rewrites it", async () => {
+    // Opening Chats puts it in the address: put back after.
+    using _page = visit(window.location.pathname);
+    await using _viewport = await boardSizedViewport(1400, 800);
+    const at = "2026-12-08T10:00:00.000Z";
+    const written = (id: string, text: string, x: number): RoomBoardNote => ({
+      id,
+      text,
+      x,
+      y: 400,
+      kind: "artifact",
+      artifact: { body: `The ${text} words`, turnId: "t", updatedAt: at },
+    });
+    const onPromptBox = vi.fn(async () => true);
+    const board = renderBoard(
+      [
+        { id: "mine", text: "Review", x: 0, y: 0, kind: "thread" },
+        // Used last, so a page no agent works on opens beside it.
+        {
+          id: "recent",
+          text: "Idle",
+          x: 600,
+          y: 0,
+          kind: "thread",
+          thread: { turns: [{ id: "t2", prompt: "Hello", reply: "Hi", at }] },
+        },
+        written("web", "Web Landing", 0),
+        written("mobile", "Mobile Landing", 600),
+      ],
+      undefined,
+      {
+        onPromptBox,
+        renderConversation: (boxId) => <p>{`The ${boxId} conversation`}</p>,
+        boxThreadKey: (boxId) => `thread-${boxId}`,
+        containerSize: { width: 1400, height: 800 },
+        edges: [{ id: "e1", from: "note:mine", to: "note:web" }],
+      },
+    );
+    await using screen = await board.screen;
+    const views = screen.getByRole("radiogroup", { name: "View" });
+    const cardOf = (id: string) => {
+      const card = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (card === null) throw new Error(`The board did not draw ${id}`);
+      return card;
+    };
+    await userEvent.dblClick(cardOf("web"));
+    await expect
+      .element(views.getByRole("radio", { name: "Chats" }))
+      .toHaveAttribute("aria-checked", "true");
+    await expect.element(screen.getByText("The mine conversation")).toBeInTheDocument();
+    const pane = screen.getByRole("complementary", { name: "Page" });
+    await expect.element(pane.getByText("The Web Landing words")).toBeInTheDocument();
+    const waiting = readRoomBoardCardDraft("thread-mine");
+    expect(waiting).toMatchObject({ title: "Web Landing", slide: false, focus: true });
+    // Nothing goes until they press Send, and then as the board's Ask on that page does.
+    expect(onPromptBox).not.toHaveBeenCalled();
+    expect(board.onChange).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(await waiting?.send("Make it shorter")).toBe(true);
+    });
+    expect(onPromptBox).toHaveBeenCalledWith(
+      "mine",
+      expect.objectContaining({ text: "Make it shorter", cards: [], artifactId: "web" }),
+    );
+
+    // A page no agent works on: beside the agent used last, its line drawn only once it goes.
+    await userEvent.click(views.getByRole("radio", { name: "Board" }));
+    await userEvent.dblClick(cardOf("mobile"));
+    await expect.element(screen.getByText("The recent conversation")).toBeInTheDocument();
+    await expect.element(pane.getByText("The Mobile Landing words")).toBeInTheDocument();
+    expect(readRoomBoardCardDraft("thread-mine")).toBeUndefined();
+    const next = readRoomBoardCardDraft("thread-recent");
+    expect(next).toMatchObject({ title: "Mobile Landing", slide: false });
+    expect(board.onChange).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(await next?.send("Write it")).toBe(true);
+    });
+    expect(onPromptBox).toHaveBeenLastCalledWith(
+      "recent",
+      expect.objectContaining({ text: "Write it", cards: [], artifactId: "mobile" }),
+    );
+    expect(board.onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "edge.put", from: "note:recent", to: "note:mobile" }),
+    );
+  });
+
+  it("opens a slide in Chats as its deck from its double-click or its menu, not the slide editor", async () => {
+    // Opening Chats puts it in the address: put back after.
+    using _page = visit(window.location.pathname);
+    await using _viewport = await boardSizedViewport(1400, 800);
+    const at = "2026-12-08T10:00:00.000Z";
+    const slide = (id: string, title: string, index: number): RoomBoardNote => ({
+      id,
+      text: "",
+      x: 32 + index * (BOARD_SLIDE_CARD_SIZE.w + 24),
+      y: 500,
+      kind: "artifact",
+      size: BOARD_SLIDE_CARD_SIZE,
+      artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: at },
+    });
+    const onPromptBox = vi.fn(async () => true);
+    const board = renderBoard(
+      [
+        { id: "mine", text: "Review", x: 0, y: 0, kind: "thread" },
+        {
+          id: "deck",
+          text: "Pitch",
+          x: 0,
+          y: 440,
+          section: true,
+          size: { w: 3 * (BOARD_SLIDE_CARD_SIZE.w + 24) + 64, h: BOARD_SLIDE_CARD_SIZE.h + 120 },
+        },
+        slide("a", "Launch", 0),
+        slide("b", "Plan", 1),
+        slide("c", "Costs", 2),
+      ],
+      undefined,
+      {
+        onPromptBox,
+        renderConversation: () => <p>A conversation</p>,
+        boxThreadKey: (boxId) => `thread-${boxId}`,
+        containerSize: { width: 1400, height: 800 },
+        edges: [{ id: "e1", from: "note:mine", to: "note:a" }],
+      },
+    );
+    await using screen = await board.screen;
+    const third = screen.getByRole("group", { name: "Slide 3", exact: true });
+    await userEvent.dblClick(third);
+    const pane = screen.getByRole("complementary", { name: "Page" });
+    await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
+    expect(
+      [...pane.element().querySelectorAll("[data-code-slide]")].map((row) =>
+        row.getAttribute("data-code-slide"),
+      ),
+    ).toEqual(["a", "b", "c"]);
+    expect(document.querySelector("[data-slide-editor]")).toBeNull();
+    expect(readRoomBoardCardDraft("thread-mine")).toMatchObject({ slide: true });
+    await act(async () => {
+      expect(await readRoomBoardCardDraft("thread-mine")?.send("Cut the costs")).toBe(true);
+    });
+    expect(onPromptBox).toHaveBeenCalledWith(
+      "mine",
+      expect.objectContaining({ text: "Cut the costs", artifactId: "c" }),
+    );
+
+    // Its menu opens it the same way, and still offers the slide editor.
+    const views = screen.getByRole("radiogroup", { name: "View" });
+    await userEvent.click(views.getByRole("radio", { name: "Board" }));
+    await userEvent.click(screen.getByRole("group", { name: "Slide 2", exact: true }), {
+      button: "right",
+    });
+    await expect.element(page.getByRole("menuitem", { name: "Edit slide" })).toBeInTheDocument();
+    await userEvent.click(page.getByRole("menuitem", { name: "Open in Chats" }));
+    await expect
+      .element(views.getByRole("radio", { name: "Chats" }))
+      .toHaveAttribute("aria-checked", "true");
+    await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
+  });
+
+  it("brings this person's agent first when they have none on the board, and opens nothing", async () => {
+    // Opening Chats puts it in the address: put back after.
+    using _page = visit(window.location.pathname);
+    await using _viewport = await boardSizedViewport(1400, 800);
+    const bringAgent = vi.fn();
+    const board = renderBoard(
+      [
+        {
+          id: "web",
+          text: "Web Landing",
+          x: 0,
+          y: 400,
+          kind: "artifact",
+          artifact: { body: "The words", turnId: "t", updatedAt: "2026-12-08T10:00:00.000Z" },
+        },
+      ],
+      undefined,
+      { onPromptBox: vi.fn(async () => true), bringAgent, boxThreadKey: (boxId) => boxId },
+    );
+    await using screen = await board.screen;
+    const card = screen.container.querySelector('[data-board-item="note:web"]');
+    if (card === null) throw new Error("The board did not draw the page");
+    await userEvent.dblClick(card);
+    expect(bringAgent).toHaveBeenCalledTimes(1);
+    await expect
+      .element(
+        screen.getByRole("radiogroup", { name: "View" }).getByRole("radio", { name: "Board" }),
+      )
+      .toHaveAttribute("aria-checked", "true");
   });
 });
 
@@ -3156,7 +3353,8 @@ describe("RoomBoard slides", () => {
         screen.getByRole("group", { name: "Slide 2", exact: true }).getByText("Who it is for"),
       )
       .toBeVisible();
-    await userEvent.dblClick(first);
+    await userEvent.click(first);
+    await userEvent.click(first.getByRole("button", { name: "Edit", exact: true }));
     await expect.element(page.getByRole("heading", { name: "Pitch" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "New slide" }));
     await vi.waitFor(() =>
@@ -3256,7 +3454,9 @@ describe("RoomBoard slides", () => {
     ]);
     const { onChange } = board;
     await using screen = await board.screen;
-    await userEvent.dblClick(screen.getByRole("group", { name: "Slide 2", exact: true }));
+    const second = screen.getByRole("group", { name: "Slide 2", exact: true });
+    await userEvent.click(second);
+    await userEvent.click(second.getByRole("button", { name: "Edit", exact: true }));
     const doneButton = page.getByRole("button", { name: "Done" });
     await expect.element(doneButton).toBeVisible();
     const inEditor = doneButton.element();

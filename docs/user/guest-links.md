@@ -1006,6 +1006,9 @@ person's under their name, with what it is doing now. Pick one of yours to work 
 conversation, as when it is open beside the board. Someone else's agent shows only what its box
 shows everyone, and takes no prompt from you: only its person sends it work. **Go to it on the
 board** returns to its box, and **Open in Chats** on a box or in **Agents** brings you here.
+Double-click a page or slide, or choose **Open in Chats** in its menu, to open it here beside your
+agent that works on it. It waits in that agent's message box: your next message goes with it, and
+the reply rewrites it on the board. Nothing is sent until you press Send.
 
 ### See where everyone's code is
 
