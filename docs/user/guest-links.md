@@ -131,7 +131,7 @@ beside the last. It works on this board or another one, in another tab or anothe
 Ctrl+X cuts: it copies, then deletes what you copied that you may delete. One Undo takes back a
 whole paste, duplicate or cut.
 
-- Notes, tasks, links, sections, pages and slides are copied. A section comes with the cards in
+- Notes, tasks, shapes, text, links, sections, pages and slides are copied. A section comes with the cards in
   it, each in its place; select only some cards in a section to copy just those. A line between
   two copied cards comes too. Copies are new cards: a task starts afresh, and a page or slide has
   only what it shows now, without its earlier versions, comments or who asked an agent for it.
@@ -161,6 +161,14 @@ colour it like a note. A section itself never goes to an agent; a line from it c
 inside (see below). Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards
 on it asks whether to keep them where they are or delete them too. Enter or clicking away saves a section's, agent box's or artifact's title;
 Escape puts back the one it had.
+
+**Shapes and text** sit beside notes in the toolbar. **Shape** offers a rectangle, rounded
+rectangle, ellipse, diamond, triangle, speech bubble and arrow: click the board to place one, or
+drag to draw it at a size. Double-click a shape to write in it, colour it from the selection bar,
+and hold Shift while resizing to keep its proportions. **Text** is words with no card behind them:
+it grows as you type, and you can make it wider from its sides. Select it to pick its size, bold
+and colour. Lines meet a shape at its outline. On a board kept on a computer, both need a recent
+Tinkjam Sync; an older one leaves them out of the toolbar.
 
 Ctrl+Z (Cmd+Z on a Mac) undoes your own last change on the board, and Ctrl+Shift+Z or Ctrl+Y
 redoes it; the arrows in the toolbar do the same. Undo covers moving and resizing cards, a note's
@@ -360,8 +368,8 @@ page"; each line shows its cards. Each browser remembers its own last visit.
 
 ### Keys, the command menu and export
 
-The board takes FigJam's keys while you are not typing: N adds a note, T a task, S a section, L draws
-a line, V selects, and H (or holding Space) drags the view around. Shift+1 fits everything, Shift+2
+The board takes FigJam's keys while you are not typing: N adds a note, T a task, S a section, R a
+rectangle, O an ellipse, Shift+T text, L draws a line, V selects, and H (or holding Space) drags the view around. Shift+1 fits everything, Shift+2
 zooms to the selection, and Shift+0 zooms to 100%; the zoom percentage offers the same three.
 Ctrl+G groups the selection in a section, and Tab steps through the cards once one is selected.
 Press ? for the full list. Ctrl+K (Cmd+K on a Mac) opens the command menu with the board's own

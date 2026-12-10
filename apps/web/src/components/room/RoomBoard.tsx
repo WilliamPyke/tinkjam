@@ -34,7 +34,9 @@ import {
   type RoomBoardEdge,
   type RoomBoardImage,
   type RoomBoardReactionEmoji,
+  type RoomBoardShape,
   type RoomBoardSize,
+  type RoomBoardTextStyle,
   type RoomBoardViewport,
   type RoomTaskStatus,
   type RoomCodeState,
@@ -540,6 +542,20 @@ import {
 import { useBoardPinch } from "./roomBoardPinch";
 import { BoardSection } from "./RoomBoardSection";
 import {
+  BoardShapeCard,
+  BoardShapeDraw,
+  BoardShapeTool,
+  BoardTextStyleControls,
+  boardShapeFill,
+} from "./RoomBoardShape";
+import {
+  BOARD_NEW_TEXT_SIZE,
+  boardEvenResize,
+  boardNewShapeOrText,
+  boardTextWidthSize,
+  isBoardShapeOrText,
+} from "./boardShape.logic";
+import {
   BOARD_SNAP_SCREEN_PX,
   type BoardSnapTargets,
   boardRectsBounds,
@@ -944,7 +960,7 @@ function BoardTool({
   );
 }
 
-type ArmedCardTool = "note" | "task" | "section";
+type ArmedCardTool = "note" | "task" | "section" | "shape" | "text";
 
 /**
  * What a picked tool waits for, above the toolbar and the zoom corner. A keyboard stops it with
@@ -1118,7 +1134,8 @@ function ResizeHandle({
   readonly className: string;
   /** The small corner drawn on a bottom corner's grip, placed on the card's own corner. */
   readonly mark: string | undefined;
-  readonly onResize: (from: BoardRect, dx: number, dy: number) => void;
+  /** `even`: Shift is held, for even proportions. */
+  readonly onResize: (from: BoardRect, dx: number, dy: number, even: boolean) => void;
   readonly onEnd: () => void;
 }) {
   const start = useRef<{ readonly x: number; readonly y: number; from: BoardRect } | null>(null);
@@ -1155,7 +1172,7 @@ function ResizeHandle({
       onPointerMove={(event) => {
         const held = start.current;
         if (held === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        onResize(held.from, event.clientX - held.x, event.clientY - held.y);
+        onResize(held.from, event.clientX - held.x, event.clientY - held.y, event.shiftKey);
       }}
       onPointerUp={release}
       onPointerCancel={release}
@@ -1166,6 +1183,8 @@ function ResizeHandle({
     </div>
   );
 }
+
+const ACROSS_GRIPS = RESIZE_GRIPS.filter((grip) => grip.edges.y === undefined);
 
 const THREAD_DROP = "thread";
 const CLOUD_NO_AGENTS = "This board cannot run agents. Make a board on your computer to use them.";
@@ -1433,7 +1452,13 @@ export function RoomBoard({
   uploadSlidePicture,
   copySlidePictures,
   slideHistory,
+  shapes = false,
 }: {
+  /**
+   * The board keeps shapes and plain text, so its tools offer them. A cloud board always does;
+   * one a Sync from before them keeps would keep them as notes.
+   */
+  readonly shapes?: boolean | undefined;
   readonly title: string;
   /** Null when the thread is not shared, so there is no room to arrange a board for. */
   readonly room: BoardRoom | null;
@@ -1661,6 +1686,7 @@ export function RoomBoard({
 }) {
   const board = room?.board ?? EMPTY_ROOM_BOARD;
   const maxCards = cloud === undefined ? ROOM_BOARD_MAX_NOTES : ROOM_CLOUD_BOARD_MAX_NOTES;
+  const keepsShapes = cards === undefined && (cloud !== undefined || shapes);
   const [pickedView, pickView] = useBoardViewMode(viewMode, onViewChange);
   // The agent picked in the Code view, by its box; none until this person picks one.
   const [codeAgent, setCodeAgent] = useState<string | null>(null);
@@ -1927,6 +1953,8 @@ export function RoomBoard({
   const [placingComment, setPlacingComment] = useState(false);
   // Choosing Note, Task or Section, then clicking the board, adds that card there.
   const [armedTool, setArmedTool] = useState<ArmedCardTool | null>(null);
+  // The shape the Shape tool places, once someone picked one.
+  const [armedShape, setArmedShape] = useState<RoomBoardShape>("rectangle");
   const [openComment, setOpenComment] = useState<string | null>(null);
   // A thread started here and not written yet: only this person sees it, and closing drops it.
   // `on` is the card it was dropped on, which a line from it joins once it is written.
@@ -3547,6 +3575,7 @@ export function RoomBoard({
     from: BoardRect,
     dx: number,
     dy: number,
+    even = false,
   ) => {
     if (!canEdit) return;
     const now = noteNow(note);
@@ -3556,14 +3585,19 @@ export function RoomBoard({
     // An image keeps its own shape the same way.
     const image = note.kind === "link" ? note.image : undefined;
     const slide = slideBodyOf(note) !== undefined;
-    const shaped = slide || image !== undefined;
+    const evenShape = even && note.shape !== undefined;
+    const shaped = slide || image !== undefined || evenShape;
     const size = slide
       ? boardSlideCardSize(
           edges.x === undefined ? boardSlideCardWidthFor(next.size.h) : next.size.w,
         )
       : image !== undefined
         ? boardImageCardSize(image, { size: next.size, byWidth: edges.x !== undefined })
-        : next.size;
+        : evenShape
+          ? boardEvenResize(from, edges, next.size)
+          : note.textStyle !== undefined
+            ? boardTextWidthSize(next.size.w)
+            : next.size;
     hold(
       { kind: "note", id: note.id },
       {
@@ -3736,6 +3770,17 @@ export function RoomBoard({
     );
     scheduleTypingSave(target, current);
     sendDrag();
+  };
+  const leaveNoteText = (target: BoardTarget) => {
+    if (justAdded.current === target.id) justAdded.current = null;
+    release(() => letGo(target));
+  };
+  // Escape in a new note nobody wrote in takes it away again.
+  const escapeNoteText = (target: BoardTarget) => {
+    const note = shown.notes.find((each) => each.id === target.id);
+    if (justAdded.current !== target.id || note?.text !== "") return;
+    justAdded.current = null;
+    send(target, null);
   };
   // Escape in a title: back to what was stored, sending nothing unless a pause already saved some.
   const revertText = (target: BoardTarget) => {
@@ -4063,7 +4108,9 @@ export function RoomBoard({
     return boardAddSpot(size, takenRects(), within, section);
   };
   const newNote = (
-    fields: Partial<Pick<RoomBoardNote, "kind" | "url" | "text" | "mark">>,
+    fields: Partial<
+      Pick<RoomBoardNote, "kind" | "url" | "text" | "mark" | "shape" | "textStyle" | "size">
+    >,
     at: BoardPoint,
     pointed = false,
   ) => {
@@ -4076,7 +4123,13 @@ export function RoomBoard({
       ...(fields.kind === undefined ? {} : { kind: fields.kind }),
       ...(fields.url === undefined ? {} : { url: fields.url }),
       ...(fields.mark === undefined ? {} : { mark: fields.mark }),
-      ...(fields.kind !== undefined || noteColor === null ? {} : { color: noteColor }),
+      ...(fields.shape === undefined ? {} : { shape: fields.shape }),
+      ...(fields.textStyle === undefined ? {} : { textStyle: fields.textStyle }),
+      ...(fields.size === undefined ? {} : { size: fields.size }),
+      // A sticky takes the colour this person last gave one; a shape or text starts plain.
+      ...(fields.kind !== undefined || noteColor === null || isBoardShapeOrText(fields)
+        ? {}
+        : { color: noteColor }),
     });
     send({ kind: "note", id }, value);
     lastCard.current = noteRef(id);
@@ -4084,7 +4137,7 @@ export function RoomBoard({
       justAdded.current = id;
       agentActivity.store.setDown(id);
     }
-    const size = boardNewNoteSize(fields.kind, fields.url);
+    const size = fields.size ?? boardNewNoteSize(fields.kind, fields.url);
     const rect = { x: value.x, y: value.y, width: size.w, height: size.h };
     // A card put where a finger pointed stays under it: the keyboard, once it opens, moves the board.
     if (touchFirst() && (fields.kind === undefined || fields.kind === "task")) {
@@ -4601,7 +4654,15 @@ export function RoomBoard({
     };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
-  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null) => {
+  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null, shape = armedShape) => {
+    if (tool === "shape" || tool === "text") {
+      const fields = boardNewShapeOrText(tool, shape);
+      const size = fields.size ?? BOARD_NEW_TEXT_SIZE;
+      const wanted =
+        at === null ? freeSpot(undefined, size) : boardPointedSpot(size, at, seenRect(), []);
+      addAndType(() => (!canEdit || full ? null : newNote(fields, wanted)));
+      return;
+    }
     const size =
       tool === "section"
         ? BOARD_SECTION_SIZE
@@ -5159,12 +5220,31 @@ export function RoomBoard({
   };
   // Plain notes in the selection, which its colour control recolours together.
   const colorable = selectedNotes.filter(
-    (note) => note.kind === undefined && note.pinnedTo === undefined && note.section !== true,
+    (note) =>
+      note.kind === undefined &&
+      note.pinnedTo === undefined &&
+      note.section !== true &&
+      note.textStyle === undefined,
   );
-  const firstColor = colorable[0]?.color ?? "yellow";
-  const sharedColor = colorable.every((note) => (note.color ?? "yellow") === firstColor)
+  const paintOf = (note: RoomBoardNote) =>
+    note.shape === undefined ? (note.color ?? "yellow") : boardShapeFill(note);
+  const firstColor = colorable[0] === undefined ? "yellow" : paintOf(colorable[0]);
+  const sharedColor = colorable.every((note) => paintOf(note) === firstColor)
     ? firstColor
     : undefined;
+  const selectedText = selectedNotes.flatMap((note) =>
+    note.textStyle === undefined ? [] : [note.textStyle],
+  );
+  const restyleText = (change: (style: RoomBoardTextStyle) => RoomBoardTextStyle) => {
+    for (const note of selectedNotes) {
+      if (note.textStyle === undefined) continue;
+      changeNote(note, (current) =>
+        current.textStyle === undefined
+          ? current
+          : { ...current, textStyle: change(current.textStyle) },
+      );
+    }
+  };
   const colorSelection = (color: RoomBoardNoteColor) => {
     setNoteColor(color);
     for (const note of colorable) changeNote(note, (current) => ({ ...current, color }));
@@ -6542,6 +6622,34 @@ export function RoomBoard({
     const at = pointerOnBoard(event);
     if (armedTool !== null && at !== null) addToolCard(armedTool, at);
   };
+  const pickShapeTool = (shape: RoomBoardShape, event: MouseEvent<HTMLElement>) => {
+    setArmedShape(shape);
+    if (event.detail === 0) return addToolCard("shape", null, shape);
+    closeComment();
+    setLineTool(false);
+    stopLinking();
+    setPlacingComment(false);
+    setArmedTool("shape");
+    surfaceRef.current?.focus({ preventScroll: true });
+  };
+  // A click places a shape of the size it starts at; a drag draws it as big as the drag.
+  const placeShape = (place: { readonly at: BoardPoint } | { readonly rect: BoardRect }) => {
+    setArmedTool(null);
+    if ("at" in place) return addToolCard("shape", place.at);
+    const { rect } = place;
+    addAndType(() =>
+      !canEdit || full
+        ? null
+        : newNote(
+            {
+              ...boardNewShapeOrText("shape", armedShape),
+              size: clampBoardSize({ w: rect.width, h: rect.height }),
+            },
+            { x: rect.x, y: rect.y },
+            true,
+          ),
+    );
+  };
   // On click, not on press: the press's own focus change would take the caret out of the field.
   const placeComment = (event: MouseEvent<HTMLElement>) =>
     placeCommentAt(pointerOnBoard(event), dataAt(event.clientX, event.clientY, "boardItem"));
@@ -7012,11 +7120,14 @@ export function RoomBoard({
               })),
             ]
           : undefined,
-      onReact: section || reactTo === undefined ? undefined : (emoji) => reactTo(note, emoji),
+      onReact:
+        section || reactTo === undefined || isBoardShapeOrText(note)
+          ? undefined
+          : (emoji) => reactTo(note, emoji),
       color:
-        plain && pickColor !== undefined
+        plain && note.textStyle === undefined && pickColor !== undefined
           ? {
-              value: note.color,
+              value: note.shape === undefined ? note.color : boardShapeFill(note),
               section,
               onPick: section
                 ? (color) => changeNote(note, (current) => ({ ...current, color }))
@@ -8351,6 +8462,13 @@ export function RoomBoard({
             cards === undefined
               ? (atPointer?: boolean) => addToolCard("section", toolPoint(atPointer))
               : undefined,
+          ...(keepsShapes
+            ? {
+                onAddShape: (shape: RoomBoardShape, atPointer?: boolean) =>
+                  addToolCard("shape", toolPoint(atPointer), shape),
+                onAddText: (atPointer?: boolean) => addToolCard("text", toolPoint(atPointer)),
+              }
+            : {}),
           onAddLink: (url: string | null) =>
             url === null ? startLinkDraft() : selectAdded(addLink(url)),
         }
@@ -8647,6 +8765,31 @@ export function RoomBoard({
                           onClick={(event) => pickCardTool("section", event)}
                         >
                           <SquareDashedIcon />
+                        </BoardTool>
+                      </WhyNot>
+                    </span>
+                  ) : null}
+                  {keepsShapes ? (
+                    // Like Section, off the narrow board's bar, which has room for the main few.
+                    <span className="contents @max-xl/board:hidden">
+                      <WhyNot reason={cannotAdd}>
+                        <BoardShapeTool
+                          armed={armedTool === "shape" ? armedShape : null}
+                          disabled={cannotAdd !== null}
+                          side={toolsAlongBottom ? "top" : "right"}
+                          onPick={pickShapeTool}
+                        />
+                      </WhyNot>
+                      <WhyNot reason={cannotAdd}>
+                        <BoardTool
+                          label="Text"
+                          hint="Text: words with no card behind them"
+                          variant={armedTool === "text" ? "default" : "ghost"}
+                          aria-pressed={armedTool === "text"}
+                          disabled={cannotAdd !== null}
+                          onClick={(event) => pickCardTool("text", event)}
+                        >
+                          <TypeIcon />
                         </BoardTool>
                       </WhyNot>
                     </span>
@@ -9842,6 +9985,34 @@ export function RoomBoard({
                 })}
                 {shown.notes.map((note) => {
                   if (note.kind === "comment" || note.section === true) return null;
+                  if (note.kind === undefined && isBoardShapeOrText(note)) {
+                    return (
+                      <BoardShapeCard
+                        key={note.id}
+                        note={note}
+                        canEdit={canEdit}
+                        handles={
+                          <ItemHandles
+                            from={noteRef(note.id)}
+                            link={link}
+                            across={note.textStyle !== undefined}
+                            onResize={
+                              canEdit
+                                ? (edges, from, dx, dy, even) =>
+                                    resizeNote(note, edges, from, dx, dy, even)
+                                : undefined
+                            }
+                            onEnd={() => leaveNoteText({ kind: "note", id: note.id })}
+                          />
+                        }
+                        onMove={dragNote}
+                        onDrop={dropNote}
+                        onBlur={leaveNoteText}
+                        onEscape={escapeNoteText}
+                        onText={writeNote}
+                      />
+                    );
+                  }
                   // A live view shows, restores and edits the artifact it follows.
                   const artifactSource =
                     note.viewOf === undefined ? undefined : roomArtifactSource(shown, note.id);
@@ -9938,17 +10109,9 @@ export function RoomBoard({
                       }
                       onMove={dragNote}
                       onDrop={dropNote}
-                      onBlur={(target) => {
-                        if (justAdded.current === target.id) justAdded.current = null;
-                        release(() => letGo(target));
-                      }}
+                      onBlur={leaveNoteText}
                       onRevert={revertText}
-                      onEscape={(target) => {
-                        const note = shown.notes.find((each) => each.id === target.id);
-                        if (justAdded.current !== target.id || note?.text !== "") return;
-                        justAdded.current = null;
-                        send(target, null);
-                      }}
+                      onEscape={escapeNoteText}
                       onText={writeNote}
                       onTick={tickTask}
                       onPasteLink={full ? undefined : pasteLinkInto}
@@ -10333,6 +10496,9 @@ export function RoomBoard({
               {canEdit && cards === undefined && colorable.length > 0 ? (
                 <NoteColorPicker color={sharedColor} onPick={colorSelection} />
               ) : null}
+              {canEdit && selectedText[0] !== undefined ? (
+                <BoardTextStyleControls style={selectedText[0]} onChange={restyleText} />
+              ) : null}
             </SelectionBar>
           )}
           {slideEditor !== null && slideEditorDeck !== undefined && canEdit
@@ -10501,7 +10667,13 @@ export function RoomBoard({
               onClick={placeComment}
             />
           ) : null}
-          {armedTool === null ? null : (
+          {armedTool === null ? null : armedTool === "shape" ? (
+            <BoardShapeDraw
+              toBoard={(clientX, clientY) => pointerOnBoard({ clientX, clientY })}
+              zoom={view.zoom}
+              onPlace={placeShape}
+            />
+          ) : (
             <div
               aria-hidden
               data-board-overlay
@@ -10528,7 +10700,9 @@ export function RoomBoard({
           ) : null}
           {armedTool === null ? null : (
             <BoardToolHint data-board-place-hint onCancel={() => setArmedTool(null)}>
-              {touchFirst() ? "Tap" : "Click"} the board where the {armedTool} goes.
+              {armedTool === "shape"
+                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the shape.`
+                : `${touchFirst() ? "Tap" : "Click"} the board where the ${armedTool} goes.`}
             </BoardToolHint>
           )}
           {lineTool ? (
@@ -11111,6 +11285,7 @@ function ItemHandles({
   from,
   link,
   frame = false,
+  across = false,
   onResize,
   onEnd,
 }: {
@@ -11118,8 +11293,10 @@ function ItemHandles({
   readonly link: LinkHandlers | undefined;
   /** A section's: its frame moves it, so its sides resize it by their outer few pixels only. */
   readonly frame?: boolean;
+  /** Resized only across, by its sides, as plain text whose words decide its height. */
+  readonly across?: boolean;
   readonly onResize:
-    | ((edges: BoardResizeEdges, from: BoardRect, dx: number, dy: number) => void)
+    | ((edges: BoardResizeEdges, from: BoardRect, dx: number, dy: number, even: boolean) => void)
     | undefined;
   readonly onEnd: (edges: BoardResizeEdges) => void;
 }) {
@@ -11131,7 +11308,7 @@ function ItemHandles({
       {link === undefined || !frame ? null : <LinkHandle from={from} link={link} side="top" near />}
       {onResize === undefined ? null : (
         <BoardScaled>
-          {RESIZE_GRIPS.map((grip) => (
+          {(across ? ACROSS_GRIPS : RESIZE_GRIPS).map((grip) => (
             <ResizeHandle
               key={grip.name}
               className={cn(
@@ -11141,7 +11318,7 @@ function ItemHandles({
                 grip.className,
               )}
               mark={grip.mark}
-              onResize={(rect, dx, dy) => onResize(grip.edges, rect, dx, dy)}
+              onResize={(rect, dx, dy, even) => onResize(grip.edges, rect, dx, dy, even)}
               onEnd={() => onEnd(grip.edges)}
             />
           ))}

@@ -52,9 +52,12 @@ import {
   type RoomBoardMark,
   type RoomBoardMention,
   type RoomBoardNote,
+  type RoomBoardNoteColor,
   type RoomBoardReaction,
   type RoomBoardReactionEmoji,
   type RoomBoardSize,
+  type RoomBoardTextSize,
+  type RoomBoardTextStyle,
   type RoomBoxModel,
   type RoomSlideAnchor,
   type RoomTaskStatus,
@@ -235,6 +238,7 @@ function notePutKept(existing: RoomBoardNote | undefined, change: NotePut): Note
     order: _order,
     priority: _priority,
     assignee: _assignee,
+    textStyle: _textStyle,
     ...rest
   } = change;
   return { ...rest, x: existing.x, y: existing.y };
@@ -305,6 +309,24 @@ function putNote(
   ) {
     return Result.fail("Only a section can be locked.");
   }
+  const plain = kind === undefined && pinned === undefined && existing?.section !== true;
+  if (
+    existing === undefined &&
+    (change.shape !== undefined || change.textStyle !== undefined) &&
+    (!plain || change.section === true || change.mark !== undefined)
+  ) {
+    return Result.fail("A shape or plain text is a card of its own, not a card of another kind.");
+  }
+  if (existing === undefined && change.shape !== undefined && change.textStyle !== undefined) {
+    return Result.fail("A card is a shape or plain text, not both.");
+  }
+  if (
+    existing !== undefined &&
+    change.textStyle !== undefined &&
+    existing.textStyle === undefined
+  ) {
+    return Result.fail("Only plain text has a text style.");
+  }
   if (change.color !== undefined && (kind !== undefined || pinned !== undefined)) {
     return Result.fail("Only a note or a section can have a colour.");
   }
@@ -356,6 +378,7 @@ function putNote(
         : { mark: change.mark }),
       ...(kind === "comment" ? { createdAt: at } : {}),
       ...(change.section === true ? { section: true } : {}),
+      ...(change.shape === undefined ? {} : { shape: change.shape }),
       ...(change.meetingId === undefined ? {} : { meetingId: change.meetingId }),
       ...(kind === "artifact" && change.slide === true ? { slide: true } : {}),
     } satisfies RoomBoardNote);
@@ -373,6 +396,7 @@ function putNote(
     mentions: _mentions,
     anchor: _anchor,
     soleWriter: _soleWriter,
+    textStyle: _textStyle,
     ...rest
   } = base;
   // Kept only while every word is the same person's: someone else's edit ends it for good.
@@ -405,6 +429,7 @@ function putNote(
   const framed = change.framed ?? base.framed === true;
   const locked = change.locked ?? base.locked === true;
   const anchor = change.anchor ?? base.anchor;
+  const textStyle = change.textStyle ?? base.textStyle;
   // A card edited since a prompt carried it goes with the next one again.
   const edited =
     existing !== undefined &&
@@ -427,6 +452,7 @@ function putNote(
     ...(locked ? { locked: true } : {}),
     ...(mentions.length === 0 ? {} : { mentions }),
     ...(anchor === undefined ? {} : { anchor }),
+    ...(textStyle === undefined ? {} : { textStyle }),
     ...(soleWriter === undefined ? {} : { soleWriter }),
   };
   // Moving or resizing a card is not changing it, for whoever catches up on the board later.
@@ -449,7 +475,14 @@ const sameContent = (left: RoomBoardNote, right: RoomBoardNote) =>
   left.assignee?.guestId === right.assignee?.guestId &&
   (left.assignee === undefined) === (right.assignee === undefined) &&
   left.color === right.color &&
+  sameTextStyle(left.textStyle, right.textStyle) &&
   sameMentions(left.mentions, right.mentions);
+
+const sameTextStyle = (
+  left: RoomBoardNote["textStyle"],
+  right: RoomBoardNote["textStyle"],
+): boolean =>
+  left?.size === right?.size && left?.bold === right?.bold && left?.color === right?.color;
 
 const REMOVED_KEPT_MS = 24 * 60 * 60 * 1000;
 type RemovedEntry = NonNullable<RoomBoard["removed"]>[number];
@@ -2634,16 +2667,52 @@ const NOTE_SIZES: Partial<Record<NonNullable<RoomBoardNote["kind"]>, RoomBoardSi
   task: ROOM_BOARD_TASK_SIZE,
 };
 
+/** How wide new plain text is. */
+export const ROOM_BOARD_TEXT_WIDTH = 240;
+/** Plain text's type size at each of its sizes, in board pixels; its lines are 1.375 of it. */
+export const ROOM_BOARD_TEXT_PX: Readonly<Record<RoomBoardTextSize, number>> = {
+  small: 16,
+  medium: 24,
+  large: 40,
+  huge: 64,
+};
+/** How big a new shape is. */
+export const ROOM_BOARD_SHAPE_SIZE: RoomBoardSize = { w: 200, h: 200 };
+/** A shape's fill until someone picks one. */
+export const ROOM_BOARD_SHAPE_COLOR: RoomBoardNoteColor = "blue";
+
+/** About how tall plain text runs at its width, for where nothing can measure it. */
+export function roomBoardTextHeight(
+  note: Pick<RoomBoardNote, "size"> & {
+    readonly text?: string | undefined;
+    readonly textStyle: RoomBoardTextStyle;
+  },
+): number {
+  const px = ROOM_BOARD_TEXT_PX[note.textStyle.size];
+  const perLine = Math.max(1, Math.floor((note.size?.w ?? ROOM_BOARD_TEXT_WIDTH) / (px * 0.55)));
+  const lines = (note.text ?? "")
+    .split(/\r?\n/)
+    .reduce((total, line) => total + Math.max(1, Math.ceil(line.length / perLine)), 0);
+  return Math.ceil(lines * px * 1.375);
+}
+
 /** A card's size as the board draws it, or about, until someone resizes it. */
 export const roomBoardNoteSize = (
-  note: Pick<RoomBoardNote, "kind" | "size" | "section">,
+  note: Pick<RoomBoardNote, "kind" | "size" | "section" | "textStyle"> & {
+    readonly text?: string | undefined;
+  },
 ): RoomBoardSize =>
-  note.size ??
-  (note.section === true
-    ? ROOM_BOARD_SECTION_SIZE
-    : note.kind === undefined
-      ? ROOM_BOARD_NOTE_SIZE
-      : (NOTE_SIZES[note.kind] ?? ROOM_BOARD_NOTE_SIZE));
+  note.textStyle !== undefined
+    ? {
+        w: note.size?.w ?? ROOM_BOARD_TEXT_WIDTH,
+        h: roomBoardTextHeight({ ...note, textStyle: note.textStyle }),
+      }
+    : (note.size ??
+      (note.section === true
+        ? ROOM_BOARD_SECTION_SIZE
+        : note.kind === undefined
+          ? ROOM_BOARD_NOTE_SIZE
+          : (NOTE_SIZES[note.kind] ?? ROOM_BOARD_NOTE_SIZE)));
 
 /**
  * The cards in a section: those whose middle is inside it, as dragging it carries them. Never

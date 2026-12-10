@@ -31,6 +31,7 @@ import {
   type RoomBoardReaction,
   type RoomBoardReactionEmoji,
   type RoomBoardReply,
+  type RoomBoardShape,
   type RoomBoardSize,
   type RoomBoardViewport,
   type RoomBoxProgress,
@@ -48,13 +49,16 @@ import {
   isRoomEdgePinnedForSomeoneElse,
   ROOM_BOARD_NOTE_SIZE,
   ROOM_BOARD_SECTION_SIZE,
+  ROOM_BOARD_SHAPE_SIZE,
   ROOM_BOARD_TASK_SIZE,
+  ROOM_BOARD_TEXT_WIDTH,
   roomArtifactSource,
   roomBoardAgentTurnTorn,
   roomBoardAgentTurnTornLine,
   type RoomBoardAgentTurnOutcome,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
+  roomBoardTextHeight,
   roomBoxIdOfRef,
   roomBoxReply,
   roomCardEditor,
@@ -87,6 +91,7 @@ import {
 } from "./boardSnapshot.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { boardVotable } from "./boardVotes.logic";
+import { boardShapeOutlinePoint } from "./boardShape.logic";
 
 /** Where the board is scrolled to and how far it is zoomed. `x`/`y` are screen pixels. */
 export interface BoardView {
@@ -840,14 +845,16 @@ export function boardNoteRect(note: RoomBoardNote): BoardRect {
   return {
     x: note.x,
     y: note.y,
-    width: size?.w ?? NOTE_WIDTH,
+    width: size?.w ?? boardGrownWidth(note),
     height:
       size?.h ??
-      (note.pinnedTo !== undefined
-        ? COMMENT_HEIGHT
-        : note.kind === "task"
-          ? ROOM_BOARD_TASK_SIZE.h
-          : NOTE_HEIGHT),
+      (note.textStyle !== undefined
+        ? roomBoardTextHeight({ ...note, textStyle: note.textStyle })
+        : note.pinnedTo !== undefined
+          ? COMMENT_HEIGHT
+          : note.kind === "task"
+            ? ROOM_BOARD_TASK_SIZE.h
+            : NOTE_HEIGHT),
   };
 }
 
@@ -916,6 +923,8 @@ export function boardCommentLineTo(board: RoomBoard, under: string | null): stri
 export interface BoardBox extends BoardPoint {
   readonly width: number;
   readonly height: number;
+  /** A shape's outline, which lines meet instead of the box. */
+  readonly outline?: RoomBoardShape | undefined;
 }
 
 /** How big an artifact card is until someone resizes it. */
@@ -1044,28 +1053,40 @@ export function resizeBoardRect(
 /** Resize grips keep their size on screen as the board zooms: from half to 4 times board pixels. */
 export const boardGripScale = (zoom: number): number => Math.min(4, Math.max(0.5, 1 / zoom));
 
-/** The size a note shows at, or undefined for one that grows with its text. */
+/** How wide a card that grows with its text is: plain text as wide as it was made. */
+const boardGrownWidth = (note: Pick<RoomBoardNote, "size" | "textStyle">): number =>
+  note.textStyle === undefined ? NOTE_WIDTH : (note.size?.w ?? ROOM_BOARD_TEXT_WIDTH);
+
+/**
+ * The size a note shows at, or undefined for one that grows with its text. Plain text always
+ * grows, at its own width.
+ */
 export const boardNoteSize = (
-  note: Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "framed">,
+  note: Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "framed"> &
+    Partial<Pick<RoomBoardNote, "shape" | "textStyle">>,
 ): RoomBoardSize | undefined =>
-  note.size ??
-  (note.section === true
-    ? ROOM_BOARD_SECTION_SIZE
-    : note.kind === "artifact"
-      ? BOARD_ARTIFACT_SIZE
-      : note.kind === "thread"
-        ? BOARD_THREAD_BOX_SIZE
-        : note.kind === "code"
-          ? BOARD_CODE_WINDOW_SIZE
-          : note.kind === "pull-request"
-            ? BOARD_PULL_REQUEST_SIZE
-            : note.kind === "link"
-              ? note.url !== undefined && boardEmbedOf(note.url)?.embedUrl !== undefined
-                ? BOARD_EMBED_SIZE
-                : note.framed === true
-                  ? BOARD_PAGE_SIZE
-                  : BOARD_LINK_SIZE
-              : undefined);
+  note.textStyle !== undefined
+    ? undefined
+    : (note.size ??
+      (note.shape !== undefined
+        ? ROOM_BOARD_SHAPE_SIZE
+        : note.section === true
+          ? ROOM_BOARD_SECTION_SIZE
+          : note.kind === "artifact"
+            ? BOARD_ARTIFACT_SIZE
+            : note.kind === "thread"
+              ? BOARD_THREAD_BOX_SIZE
+              : note.kind === "code"
+                ? BOARD_CODE_WINDOW_SIZE
+                : note.kind === "pull-request"
+                  ? BOARD_PULL_REQUEST_SIZE
+                  : note.kind === "link"
+                    ? note.url !== undefined && boardEmbedOf(note.url)?.embedUrl !== undefined
+                      ? BOARD_EMBED_SIZE
+                      : note.framed === true
+                        ? BOARD_PAGE_SIZE
+                        : BOARD_LINK_SIZE
+                    : undefined));
 
 /** A card's box: at its given size, else its width and `drawnHeight`, or a row's height. */
 export const boardCardBox = (
@@ -1093,7 +1114,10 @@ export const boardPinScale = (zoom: number): number =>
  * its height, else a guess. A comment pin's depends on the zoom it is drawn at.
  */
 export function boardNoteBox(
-  note: BoardPoint & Partial<Pick<RoomBoardNote, "kind" | "size" | "url" | "section">>,
+  note: BoardPoint &
+    Partial<Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "shape" | "textStyle">> & {
+      readonly text?: string;
+    },
   zoom = 1,
   drawnHeight?: number,
 ): BoardBox {
@@ -1105,8 +1129,16 @@ export function boardNoteBox(
   return {
     x: note.x,
     y: note.y,
-    width: size?.w ?? NOTE_WIDTH,
-    height: size?.h ?? drawnHeight ?? (note.kind === "task" ? ROOM_BOARD_TASK_SIZE.h : NOTE_HEIGHT),
+    width: size?.w ?? boardGrownWidth(note),
+    height:
+      size?.h ??
+      drawnHeight ??
+      (note.textStyle !== undefined
+        ? roomBoardTextHeight({ ...note, textStyle: note.textStyle })
+        : note.kind === "task"
+          ? ROOM_BOARD_TASK_SIZE.h
+          : NOTE_HEIGHT),
+    ...(note.shape === undefined ? {} : { outline: note.shape }),
   };
 }
 
@@ -1447,6 +1479,10 @@ function facingSlots(
 
 const inward = (way: BoardPoint): BoardPoint => ({ x: -way.x, y: -way.y });
 
+/** A line's end on a shape's own outline, not its box. */
+const onOutline = (box: BoardBox, side: BoardSide, point: BoardPoint): BoardPoint =>
+  box.outline === undefined ? point : boardShapeOutlinePoint(box.outline, box, side, point);
+
 /**
  * Where a line starts and where its tip stops, just short of the far box, with the ways it leaves
  * (`out`) and the far side faces (`into`): by the sides `boardConnectorSides` picks or `ends.sides`.
@@ -1463,8 +1499,8 @@ export function boardLineEnds(from: BoardBox, to: BoardBox, ends?: BoardLineEnds
           ? "to"
           : undefined;
   const [fromSlot, toSlot] = facingSlots(from, to, fromSide, toSide, ends?.slots, outer);
-  const start = boardSidePoint(from, fromSide, fromSlot);
-  const tip = boardSidePoint(to, toSide, toSlot);
+  const start = onOutline(from, fromSide, boardSidePoint(from, fromSide, fromSlot));
+  const tip = onOutline(to, toSide, boardSidePoint(to, toSide, toSlot));
   const out = outer === "from" ? inward(SIDE_OUT[fromSide]) : SIDE_OUT[fromSide];
   const into = outer === "to" ? inward(SIDE_OUT[toSide]) : SIDE_OUT[toSide];
   const arrowGap = Math.min(ARROW_GAP, Math.hypot(tip.x - start.x, tip.y - start.y) / 2);
@@ -1719,6 +1755,9 @@ const valueKey = (value: BoardValue | undefined): string => {
     value.priority ?? null,
     value.framed === true,
     value.locked === true,
+    value.textStyle === undefined
+      ? null
+      : [value.textStyle.size, value.textStyle.bold === true, value.textStyle.color ?? null],
   ]);
 };
 
@@ -2192,6 +2231,8 @@ export function boardChangeOf(
     ...(value.section === true && (value.locked === true) !== wasLocked
       ? { locked: value.locked === true }
       : {}),
+    ...(value.shape === undefined ? {} : { shape: value.shape }),
+    ...(value.textStyle === undefined ? {} : { textStyle: value.textStyle }),
     ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
@@ -4166,6 +4207,8 @@ export function boardDuplicates(
           ...(note.size === undefined ? {} : { size: note.size }),
           ...(note.color === undefined ? {} : { color: note.color }),
           ...(note.framed === true ? { framed: true as const } : {}),
+          ...(note.shape === undefined ? {} : { shape: note.shape }),
+          ...(note.textStyle === undefined ? {} : { textStyle: note.textStyle }),
         },
       },
     ];

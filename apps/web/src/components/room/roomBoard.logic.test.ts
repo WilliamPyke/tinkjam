@@ -100,6 +100,7 @@ import {
   boardHistoryPages,
   boardHistoryQueues,
   boardLineSlots,
+  boardLineEnds,
   boardLineControlSpot,
   boardLineRedrawRefusal,
   boardHistoryRemember,
@@ -136,6 +137,7 @@ import {
   boardNoteSize,
   boardNewestReplyAt,
   boardNoteBox,
+  boardNoteRect,
   boardOwnBoxFor,
   boardPointedSpot,
   boardSidePoint,
@@ -210,6 +212,7 @@ import {
   zoomBoardAt,
   zoomBoardStep,
 } from "./roomBoard.logic";
+import { boardEvenResize } from "./boardShape.logic";
 
 describe("zoomBoardAt", () => {
   it("keeps the board point under the cursor where it is, within the zoom limits", () => {
@@ -1763,6 +1766,51 @@ describe("boardConnector", () => {
       y: artifact.height / 2,
     });
     expect(boardNoteBox({ x: 0, y: 0 }, 1, 90).height).toBe(90);
+  });
+
+  it("meets a shape at its outline, wherever along its side a line attaches", () => {
+    const size = { w: 200, h: 100 };
+    const far = boardCardBox({ x: 600, y: 400 });
+    // A turn keeps each end where it attaches: a quarter down the right side, the far top's middle.
+    const turn = { sides: ["right", "top"], slots: { from: 0.25, to: 0.5 } } as const;
+    const diamond = boardNoteBox({ x: 0, y: 0, size, shape: "diamond" });
+    expect(diamond).toMatchObject({ width: 200, height: 100, outline: "diamond" });
+    // A diamond's side middles are its points, on its box; a quarter down, the line comes in.
+    expect(boardLineEnds(diamond, far, { sides: ["right", "top"] }).start).toEqual({
+      x: 200,
+      y: 50,
+    });
+    expect(boardLineEnds(diamond, far, turn).start).toEqual({ x: 150, y: 25 });
+    const ellipse = boardNoteBox({ x: 0, y: 0, size, shape: "ellipse" });
+    const curve = boardLineEnds(ellipse, far, turn).start;
+    expect(curve.x).toBeCloseTo(200 - 200 * (0.5 - Math.sqrt(0.75) / 2));
+    expect(curve.y).toBe(25);
+    // A triangle's sides slope in: a line into the middle of one ends there, not at its box.
+    const triangle = boardNoteBox({ x: 600, y: 0, size, shape: "triangle" });
+    const card = boardCardBox({ x: 0, y: 400 });
+    expect(boardLineEnds(card, triangle, { sides: ["top", "left"] }).end.x).toBeGreaterThan(640);
+    // A rectangle meets its box, as a card does.
+    const rectangle = boardNoteBox({ x: 0, y: 0, size, shape: "rectangle" });
+    expect(boardLineEnds(rectangle, far, turn).start).toEqual({ x: 200, y: 25 });
+  });
+
+  it("gives plain text its own width and the height its words run to", () => {
+    const text = { id: "h", text: "Launch", x: 0, y: 0, textStyle: { size: "large" } } as const;
+    expect(boardNoteRect(text)).toEqual({ x: 0, y: 0, width: 240, height: 55 });
+    // Its stored height is never its own: the words decide, or what the page measured.
+    const wide = { ...text, size: { w: 400, h: 120 } };
+    expect(boardNoteRect(wide)).toEqual({ x: 0, y: 0, width: 400, height: 55 });
+    expect(boardNoteBox(wide, 1, 70)).toMatchObject({ width: 400, height: 70 });
+    expect(boardNoteSize(wide)).toBeUndefined();
+  });
+
+  it.each([
+    ["a corner, further across", { x: "end", y: "end" }, { w: 300, h: 120 }, { w: 300, h: 150 }],
+    ["a side", { x: "end" }, { w: 300, h: 100 }, { w: 300, h: 150 }],
+    ["its bottom", { y: "end" }, { w: 200, h: 160 }, { w: 320, h: 160 }],
+    ["smaller than a shape goes", { x: "start", y: "end" }, { w: 100, h: 50 }, { w: 240, h: 120 }],
+  ] as const)("keeps a shape's proportions with Shift, dragged by %s", (_, edges, wanted, size) => {
+    expect(boardEvenResize({ width: 200, height: 100 }, edges, wanted)).toEqual(size);
   });
 
   it("follows the swaying belly without moving its ends", () => {
@@ -4006,7 +4054,7 @@ describe("selecting several cards", () => {
     expect(boardGroupPlaces([left, middle], [section, right])).toEqual([]);
   });
 
-  it("duplicates notes, tasks and links as the viewer's own, and nothing else", () => {
+  it("duplicates notes, tasks, links, shapes and text as the viewer's own, and nothing else", () => {
     const notes: ReadonlyArray<RoomBoardNote> = [
       { id: "n", text: "Idea", x: 0, y: 0, guestId: sam, color: "green", size: { w: 200, h: 150 } },
       {
@@ -4026,6 +4074,8 @@ describe("selecting several cards", () => {
       { id: "c", text: "Why?", x: 0, y: 0, kind: "comment" },
       { id: "s", text: "Plan", x: 0, y: 0, section: true },
       { id: "p", text: "On a reply", x: 0, y: 0, pinnedTo: "message:1" },
+      { id: "o", text: "Yes?", x: 30, y: 0, shape: "diamond", size: { w: 200, h: 200 } },
+      { id: "h", text: "Title", x: 40, y: 0, textStyle: { size: "huge", bold: true } },
     ];
     let next = 0;
     const copies = boardDuplicates(notes, null, () => `copy-${next++}`);
@@ -4038,6 +4088,21 @@ describe("selecting several cards", () => {
       {
         from: "l",
         note: { id: "copy-2", text: "Docs", x: 20, y: 0, kind: "link", url: "https://x.dev" },
+      },
+      {
+        from: "o",
+        note: {
+          id: "copy-3",
+          text: "Yes?",
+          x: 30,
+          y: 0,
+          size: { w: 200, h: 200 },
+          shape: "diamond",
+        },
+      },
+      {
+        from: "h",
+        note: { id: "copy-4", text: "Title", x: 40, y: 0, textStyle: { size: "huge", bold: true } },
       },
     ]);
     expect(boardDuplicates(notes.slice(0, 1), sam, () => "mine")[0]?.note.guestId).toBe(sam);

@@ -33,7 +33,7 @@ import {
   useThreadShell,
   useThreadVisibleTurnItems,
 } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
+import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
@@ -232,6 +232,10 @@ export function ThreadRoomBoard({
         );
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const providers = useEnvironmentProviders().get(threadRef.environmentId) ?? NO_PROVIDERS;
+  // The computer keeps the board: one from before shapes would keep them as notes.
+  const keepsShapes =
+    useEnvironment(threadRef.environmentId)?.serverConfig?.environment.capabilities.boardShapes ===
+    true;
   // As guests see it, so what the owner sends names them the way the room does.
   const ownerName = useEnvironmentSettings(
     threadRef.environmentId,
@@ -577,6 +581,7 @@ export function ThreadRoomBoard({
               room={room}
               shareId={roomId}
               viewKey={roomBoardViewKey(threadRef)}
+              shapes={keepsShapes}
               view={view}
               onViewChange={onView}
               onToggleChat={() => (chat === null ? openPanel() : closePanel())}

@@ -63,6 +63,7 @@ export function guestShareView(
     messages: share.messages.map(({ sentAs: _sentAs, ...message }) => message),
     ...(share.turns === undefined ? {} : { turns: share.turns }),
     ...(share.board === undefined ? {} : { board: share.board }),
+    boardShapes: true,
     model,
   };
 }

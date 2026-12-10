@@ -1,4 +1,5 @@
 import type { RoomBoard, RoomBoardNoteColor } from "@t3tools/contracts";
+import { ROOM_BOARD_SHAPE_COLOR } from "@t3tools/shared/roomBoard";
 
 import {
   type BoardPoint,
@@ -38,6 +39,11 @@ export function minimapItems(
   const drawn = notes.map((note, index): MinimapItem => {
     const item = { ...noteRects[index]!, id: `note:${note.id}` };
     if (note.section === true) return { ...item, tone: "section", color: note.color };
+    // Plain text shows as a grey block, as a line of words does from afar.
+    if (note.textStyle !== undefined) return { ...item, tone: "paint", color: "grey" };
+    if (note.shape !== undefined) {
+      return { ...item, tone: "paint", color: note.color ?? ROOM_BOARD_SHAPE_COLOR };
+    }
     return note.kind === undefined
       ? { ...item, tone: "paint", color: note.color }
       : { ...item, tone: "window" };

@@ -1,5 +1,6 @@
 import type { RoomBoardNote } from "@t3tools/contracts";
 
+import { BOARD_SHAPE_NAMES } from "./boardShape.logic";
 import type { BoardRect } from "./roomBoard.logic";
 
 /** How many board commands the command menu remembers as used lately. */
@@ -40,12 +41,17 @@ const KIND_NAMES: Readonly<Record<NonNullable<RoomBoardNote["kind"]>, string>> =
 
 /** What kind of card a note is, as the command menu says it. */
 export const boardCardKindName = (
-  note: Pick<RoomBoardNote, "kind" | "section" | "image">,
+  note: Pick<RoomBoardNote, "kind" | "section" | "image"> &
+    Partial<Pick<RoomBoardNote, "shape" | "textStyle">>,
 ): string =>
   note.section === true
     ? "Section"
     : note.kind === undefined
-      ? "Note"
+      ? note.shape !== undefined
+        ? BOARD_SHAPE_NAMES[note.shape]
+        : note.textStyle !== undefined
+          ? "Text"
+          : "Note"
       : note.image !== undefined
         ? "Image"
         : KIND_NAMES[note.kind];
@@ -57,7 +63,8 @@ const CARD_LABEL_LENGTH = 80;
  * names an artifact that has no text, as the board names it ("Slide 3").
  */
 export function boardCardLabel(
-  note: Pick<RoomBoardNote, "kind" | "section" | "text" | "url" | "image">,
+  note: Pick<RoomBoardNote, "kind" | "section" | "text" | "url" | "image"> &
+    Partial<Pick<RoomBoardNote, "shape" | "textStyle">>,
   untitled?: string,
 ) {
   const line =

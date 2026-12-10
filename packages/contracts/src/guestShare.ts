@@ -881,6 +881,33 @@ export const ROOM_BOARD_NOTE_COLORS = [
 export const RoomBoardNoteColor = Schema.Literals(ROOM_BOARD_NOTE_COLORS);
 export type RoomBoardNoteColor = typeof RoomBoardNoteColor.Type;
 
+/** The outlines a shape can have. */
+export const ROOM_BOARD_SHAPES = [
+  "rectangle",
+  "rounded",
+  "ellipse",
+  "diamond",
+  "triangle",
+  "speech",
+  "arrow",
+] as const;
+export const RoomBoardShape = Schema.Literals(ROOM_BOARD_SHAPES);
+export type RoomBoardShape = typeof RoomBoardShape.Type;
+
+/** How big plain text is, smallest first. */
+export const ROOM_BOARD_TEXT_SIZES = ["small", "medium", "large", "huge"] as const;
+export const RoomBoardTextSize = Schema.Literals(ROOM_BOARD_TEXT_SIZES);
+export type RoomBoardTextSize = typeof RoomBoardTextSize.Type;
+
+/** How plain text looks, always written whole. */
+export const RoomBoardTextStyle = Schema.Struct({
+  size: RoomBoardTextSize,
+  bold: Schema.optional(Schema.Literal(true)),
+  /** Its ink, as the deep shade of a note's colour. Absent: the board's own ink. */
+  color: Schema.optional(RoomBoardNoteColor),
+});
+export type RoomBoardTextStyle = typeof RoomBoardTextStyle.Type;
+
 /**
  * A card someone added to the board: a note unless `kind` names another card. A note with
  * `pinnedTo` comments on that message. An artifact's, thread box's, code window's or pull request
@@ -958,6 +985,18 @@ export const RoomBoardNote = Schema.Struct({
    * free. A client that predates it moves it like any other.
    */
   locked: Schema.optional(Schema.Literal(true)),
+  /**
+   * A shape: this outline, filled with its `color`, with its `text` in the middle. Set when it is
+   * added, never after. Not a `kind`, so a client or Sync that predates it reads the board and
+   * shows a note.
+   */
+  shape: Schema.optional(RoomBoardShape),
+  /**
+   * Plain text: its words with no card behind them, as wide as its `size.w` (whose `h` is not
+   * used) and as tall as they run. Set when it is added; a later change restyles it. Not a
+   * `kind`, as `shape` is not.
+   */
+  textStyle: Schema.optional(RoomBoardTextStyle),
   /**
    * The Scribe meeting a section was made from, so anyone on the board can find it again. Only a
    * section has one, set when it is added, never after. A copy of the board leaves it out.
@@ -1709,7 +1748,7 @@ export const RoomBoardChange = Schema.Union([
   }),
   /**
    * Adds the note, or replaces the one with this id; `kind`, `url`, `pinnedTo`, `quote`, `mark`,
-   * `image`, `section` and `meetingId` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
+   * `image`, `section`, `shape` and `meetingId` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
    * and `color` stay as they were, so an older client's edit keeps them; a null `assignee`, `due` or
    * `priority` clears it. `status` sets `done` too, and the two must agree when both are sent.
    */
@@ -1741,6 +1780,10 @@ export const RoomBoardChange = Schema.Union([
     meetingId: RoomBoardNote.fields.meetingId,
     slide: RoomBoardNote.fields.slide,
     image: RoomBoardNote.fields.image,
+    /** Stays as added, as `section` does. */
+    shape: RoomBoardNote.fields.shape,
+    /** Plain text's look. Absent keeps the one it had. */
+    textStyle: RoomBoardNote.fields.textStyle,
     /** Absent keeps those it had whose `@Name` the text still has. */
     mentions: RoomBoardNote.fields.mentions,
     /**

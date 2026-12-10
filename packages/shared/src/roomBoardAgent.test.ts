@@ -6,6 +6,7 @@ import {
   RoomBoardAgentArrangeInput,
   type RoomBoardAgentArrangeOp,
   type RoomBoardAgentSlidesInput,
+  RoomBoardAgentView,
   type RoomBoardChange,
   type RoomBoardEdge,
   type RoomBoardNote,
@@ -371,8 +372,10 @@ describe("roomBoardAgentArrange", () => {
   });
 });
 
+const decodeAgentView = Schema.decodeUnknownSync(RoomBoardAgentView);
+
 describe("roomBoardAgentView", () => {
-  it.effect("gives each card's size, colour and a link's address, never an image's", () =>
+  it.effect("gives each card's size, colour, shape and link address, never an image's", () =>
     Effect.gen(function* () {
       const { target } = yield* arrange(
         [],
@@ -399,9 +402,20 @@ describe("roomBoardAgentView", () => {
             kind: "comment",
             anchor: { slide: "n", x: 40, y: 60 },
           },
+          { id: "d", text: "Ship?", x: 0, y: 1200, shape: "diamond", size: { w: 200, h: 200 } },
+          {
+            id: "h",
+            text: "Launch",
+            x: 300,
+            y: 1200,
+            textStyle: { size: "large", color: "blue" },
+            color: "pink",
+          },
         ],
       );
       const view = roomBoardAgentView(target, () => undefined);
+      // A Sync from before shapes and plain text decodes the view as it is.
+      expect(decodeAgentView(view)).toEqual(view);
       expect(view.cards.slice(2)).toEqual([
         {
           id: "n",
@@ -435,6 +449,28 @@ describe("roomBoardAgentView", () => {
           y: 500,
           w: 480,
           h: 360,
+        },
+        {
+          id: "d",
+          kind: "diamond shape",
+          text: "Ship?",
+          by: "the owner",
+          x: 0,
+          y: 1200,
+          w: 200,
+          h: 200,
+        },
+        // Plain text's ink, never a note colour it does not show.
+        {
+          id: "h",
+          kind: "text",
+          text: "Launch",
+          by: "the owner",
+          x: 300,
+          y: 1200,
+          w: 240,
+          h: 55,
+          color: "blue",
         },
       ]);
       expect(view.cards[0]).toMatchObject({ id: "thread", w: 320, h: 420 });
