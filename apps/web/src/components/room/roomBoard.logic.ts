@@ -7,6 +7,7 @@ import {
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
+  ROOM_BOARD_MOVE_MAX_NOTES,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_MIN_CARD_SIZE,
   ROOM_BOARD_QUOTE_MAX_LENGTH,
@@ -1984,11 +1985,15 @@ function boardChangeReplaces(newer: RoomBoardChange, older: RoomBoardChange): bo
   const card = cardOf(newer);
   if (card !== undefined && card === cardOf(older)) {
     if (newer.type === "note.remove") return true;
-    // One that keeps a note's words, or the rest of it, leaves an earlier change of that part.
+    // One that keeps a note's words, or the rest of it, leaves an earlier change of that part,
+    // unless it leaves out what the earlier one changed.
     if (newer.type === "note.put") {
       if (older.type === "card.move") return newer.keeps !== "rest";
       return (
-        older.type === "note.put" && (newer.keeps === undefined || newer.keeps === older.keeps)
+        older.type === "note.put" &&
+        (newer.keeps === undefined ||
+          (newer.keeps === older.keeps &&
+            NOTE_KEPT_WHEN_LEFT_OUT.every((field) => older[field] === undefined || field in newer)))
       );
     }
     return newer.type === older.type;
@@ -2018,6 +2023,7 @@ const BOARD_FLUSHABLE: ReadonlySet<RoomBoardChange["type"]> = new Set<RoomBoardC
   "card.resize",
   "note.put",
   "note.remove",
+  "notes.move",
   "edge.put",
   "edge.remove",
   "edge.shape",
@@ -2274,11 +2280,39 @@ export const boardNoteWordsOnly = (from: BoardValue | undefined, value: BoardVal
   "text" in value &&
   noteRestKey(from) === noteRestKey(value);
 
+type NotePut = Extract<RoomBoardChange, { type: "note.put" }>;
+
+// What the room keeps as it has it when a note's change leaves it out.
+const NOTE_KEPT_WHEN_LEFT_OUT = [
+  "size",
+  "color",
+  "framed",
+  "locked",
+  "anchor",
+  "done",
+  "status",
+  "due",
+  "order",
+  "priority",
+  "assignee",
+] as const satisfies ReadonlyArray<keyof NotePut>;
+
+/** `change` without what it says the same as `was`, which the room then keeps as it has it. */
+function onlyWhatChanged(change: NotePut, was: RoomBoardChange): NotePut {
+  if (was.type !== "note.put") return change;
+  let left = change;
+  for (const field of NOTE_KEPT_WHEN_LEFT_OUT) {
+    if (JSON.stringify(change[field]) !== JSON.stringify(was[field])) continue;
+    const { [field]: _same, ...rest } = left;
+    left = rest;
+  }
+  return left;
+}
+
 /**
- * The change that makes the room's copy of a note this value, changing only what changed since
- * `before`: a move, resize or recolour keeps the words, and words keep the rest, so neither puts
- * back what someone else changed meanwhile. `over` is the text typing went over, which a cloud
- * board checks is still there.
+ * The change that makes the room's copy of a note this value, saying only what changed since
+ * `before`, so none puts back what someone changed meanwhile, nor adds back a note they removed.
+ * `over` is the text typing went over, which a cloud board checks is still there.
  */
 export function boardNoteChange(
   target: BoardTarget,
@@ -2293,8 +2327,52 @@ export function boardNoteChange(
   const sameWords =
     before.text === change.text &&
     JSON.stringify(before.mentions ?? []) === JSON.stringify(change.mentions ?? []);
-  if (sameWords && over === undefined) return { ...change, keeps: "text" };
-  return boardNoteWordsOnly(before, value) ? { ...checked, keeps: "rest" } : checked;
+  if (sameWords && over === undefined) {
+    const changed = onlyWhatChanged(change, boardChangeOf(target, before));
+    return { ...changed, keeps: "text", existing: true };
+  }
+  const edit = { ...checked, existing: true } as const;
+  return boardNoteWordsOnly(before, value) ? { ...edit, keeps: "rest" } : edit;
+}
+
+/** Where a `note.put` puts its note. */
+export interface BoardNoteMove {
+  readonly noteId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Where a change puts a note, when that is all it changes. */
+export function boardNoteMoveOf(change: RoomBoardChange): BoardNoteMove | undefined {
+  if (change.type !== "note.put" || change.keeps !== "text") return undefined;
+  if (NOTE_KEPT_WHEN_LEFT_OUT.some((field) => change[field] !== undefined)) return undefined;
+  return { noteId: change.noteId, x: change.x, y: change.y };
+}
+
+/**
+ * Moves sent together as a cloud board takes them: one change for each `ROOM_BOARD_MOVE_MAX_NOTES`
+ * of them, a lone one as its own `change`.
+ */
+export function boardMovesTogether<
+  Item extends { readonly change: RoomBoardChange; readonly move: BoardNoteMove },
+>(
+  items: ReadonlyArray<Item>,
+): ReadonlyArray<{ readonly items: ReadonlyArray<Item>; readonly change: RoomBoardChange }> {
+  const parts: Array<{ readonly items: ReadonlyArray<Item>; readonly change: RoomBoardChange }> =
+    [];
+  for (let start = 0; start < items.length; start += ROOM_BOARD_MOVE_MAX_NOTES) {
+    const part = items.slice(start, start + ROOM_BOARD_MOVE_MAX_NOTES);
+    const [first] = part;
+    if (first === undefined) continue;
+    parts.push({
+      items: part,
+      change:
+        part.length === 1
+          ? first.change
+          : { type: "notes.move", moves: part.map((item) => item.move) },
+    });
+  }
+  return parts;
 }
 
 /**
@@ -4719,6 +4797,23 @@ function movedBack(now: BoardValue, from: BoardValue, to: BoardValue): BoardValu
   return { ...now, x: to.x, y: to.y };
 }
 
+const sameWords = (left: RoomBoardNote, right: RoomBoardNote) =>
+  left.text === right.text &&
+  JSON.stringify(left.mentions ?? []) === JSON.stringify(right.mentions ?? []);
+
+/**
+ * A note as it is now with the words `to` had, when the step only changed its words and the note
+ * still says what `from` did, however it was moved or recoloured since.
+ */
+function wordsBack(now: BoardValue, from: BoardValue, to: BoardValue): BoardValue | undefined {
+  if (now === null || from === null || to === null) return undefined;
+  if (!("text" in now) || !("text" in from) || !("text" in to)) return undefined;
+  if (sameWords(from, to) || !sameWords(now, from) || !boardNoteWordsOnly(from, to)) {
+    return undefined;
+  }
+  return withWordsOf(now, to);
+}
+
 /**
  * The changes that take an entry back (`undo`) or make it again (`redo`), or null when the board
  * has moved on: someone changed one of its cards since, or a card added has gained what an agent
@@ -4739,6 +4834,12 @@ export function boardHistoryChanges(
     const placed = movedBack(now, from, to);
     if (placed !== undefined) {
       changes.push({ target, value: placed });
+      continue;
+    }
+    // Typing goes back while the note still says what was typed, over anyone's move since.
+    const worded = wordsBack(now, from, to);
+    if (worded !== undefined) {
+      changes.push({ target, value: worded });
       continue;
     }
     // An undo that took a first colour off left yellow, which redo has to know as its start.

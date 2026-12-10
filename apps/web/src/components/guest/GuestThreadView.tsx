@@ -224,6 +224,7 @@ const BOARD_CHANGES_SENT_AGAIN: ReadonlySet<RoomBoardChange["type"]> = new Set<
 >([
   "note.put",
   "note.remove",
+  "notes.move",
   "card.move",
   "card.resize",
   "edge.put",

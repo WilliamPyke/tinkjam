@@ -1384,6 +1384,40 @@ describe("RoomBoard clicks", () => {
     await expect.element(text()).toHaveFocus();
   });
 
+  it("moves a selection in one change on a cloud board, and in one a card on a computer", async () => {
+    const movesOf = (change: RoomBoardChange | undefined) =>
+      change?.type === "notes.move"
+        ? change.moves.toSorted((l, r) => l.noteId.localeCompare(r.noteId))
+        : [];
+    {
+      // The board host counts changes: a whole board moved at once stays one.
+      const board = renderBoard(notes, undefined, { cloud: { agents: true } });
+      const { onChange } = board;
+      await using screen = await board.screen;
+      await selectWithShift(screen.container, ["a", "b"]);
+      await userEvent.keyboard("{ArrowRight}");
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+      expect(movesOf(onChange.mock.calls[0]?.[0])).toEqual([
+        { noteId: "a", x: 4, y: 0 },
+        { noteId: "b", x: 304, y: 0 },
+      ]);
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+      expect(movesOf(onChange.mock.calls[1]?.[0])).toEqual([
+        { noteId: "a", x: 0, y: 0 },
+        { noteId: "b", x: 300, y: 0 },
+      ]);
+    }
+    // A computer's Tinkjam Sync may predate the one change, so it takes each.
+    const board = renderBoard(notes);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await selectWithShift(screen.container, ["a", "b"]);
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.calls.map(([change]) => change.type)).toEqual(["note.put", "note.put"]);
+  });
+
   it("drags a card from outside the selection alone, and makes it the selection", async () => {
     const board = renderBoard(notes);
     const { onChange } = board;
@@ -4129,6 +4163,12 @@ describe("RoomBoard writing together", () => {
     // Each save keeps the rest as the room has it, so none puts the note back or unpaints it.
     for (const change of sent)
       expect(change).toMatchObject({ keeps: "rest", textWas: expect.any(String) });
+    // Undo takes back only the words, leaving the note where they put it, in their colour.
+    const typed = sent.length;
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(sent).toHaveLength(typed + 1));
+    expect(sent.at(-1)).toMatchObject({ text: "Gamma", x: 130, color: "pink", keeps: "rest" });
+    expect(card()?.style.left).toBe("130px");
   });
 
   it("names everyone typing in a note, one whose text is too long to send among them", async () => {

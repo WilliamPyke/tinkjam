@@ -489,11 +489,29 @@ type RemovedEntry = NonNullable<RoomBoard["removed"]>[number];
 const removedLongAgo = (entry: RemovedEntry, at: string) =>
   Date.parse(at) - Date.parse(entry.at) > REMOVED_KEPT_MS;
 
-/** A comment thread removed lately that a `note.put` of its id brings back. */
-const removedComment = (board: RoomBoard, noteId: string, at: string) => {
+/**
+ * A card removed lately that a `note.put` of its id brings back: a comment thread whole, another
+ * card's reactions.
+ */
+const removedNote = (board: RoomBoard, noteId: string, at: string) => {
   const entry = board.removed?.find((candidate) => candidate.note.id === noteId);
   return entry === undefined || removedLongAgo(entry, at) ? undefined : entry.note;
 };
+
+/** What the board keeps of a removed card for undo: a comment thread whole, another's reactions. */
+function removedRecord(note: RoomBoardNote): RoomBoardNote | undefined {
+  if (note.kind === "comment") return note;
+  if (note.reactions === undefined || note.reactions.length === 0) return undefined;
+  return {
+    id: note.id,
+    text: "",
+    x: note.x,
+    y: note.y,
+    ...(note.kind === undefined ? {} : { kind: note.kind }),
+    ...(note.guestId === undefined ? {} : { guestId: note.guestId }),
+    reactions: note.reactions,
+  };
+}
 
 const withRemoved = (board: RoomBoard, removed: ReadonlyArray<RemovedEntry>): RoomBoard => {
   if (removed.length > 0) return { ...board, removed };
@@ -1693,6 +1711,8 @@ function edgePutRefusal(
 }
 
 const ROOM_COMMENT_REACTIONS_FULL = "This comment has as many reactions as it holds.";
+/** Why an edit of a card someone removed meanwhile changes nothing. */
+export const ROOM_BOARD_NOTE_GONE = "This card is not on the board.";
 const ROOM_LINE_NOT_YOURS =
   "This line takes its card to someone else's agent. Only they can pin it or send it again.";
 
@@ -1753,6 +1773,9 @@ export function applyRoomBoardChange(
     }
     case "note.put": {
       const existing = board.notes.find((note) => note.id === change.noteId);
+      if (existing === undefined && change.existing === true) {
+        return Result.fail(ROOM_BOARD_NOTE_GONE);
+      }
       const slide = change.kind === "artifact" && change.slide === true;
       const usage = existing === undefined ? roomBoardUsage(board) : undefined;
       if (slide && usage !== undefined && usage.slides >= ROOM_BOARD_MAX_SLIDES) {
@@ -1761,8 +1784,8 @@ export function applyRoomBoardChange(
       if (!slide && usage !== undefined && usage.cards >= maxCards) {
         return Result.fail(ROOM_BOARD_FULL);
       }
-      const removed = existing === undefined ? removedComment(board, change.noteId, at) : undefined;
-      if (removed !== undefined && change.kind === "comment") {
+      const removed = existing === undefined ? removedNote(board, change.noteId, at) : undefined;
+      if (removed?.kind === "comment" && change.kind === "comment") {
         if (!isRoomCardOwnedBy(removed, author)) {
           return Result.fail("Only whoever added this comment, or the owner, can bring it back.");
         }
@@ -1840,6 +1863,18 @@ export function applyRoomBoardChange(
         return Result.fail("A comment can only point at a slide on the board.");
       }
       return Result.map(putNote(scope, author, existing, change, at), (note) => {
+        // Undo puts a card back with the reactions it had, which no change can send.
+        if (
+          removed !== undefined &&
+          removed.kind === note.kind &&
+          removed.reactions !== undefined &&
+          isRoomCardOwnedBy(removed, author)
+        ) {
+          return withRemoved(
+            { ...board, notes: [...board.notes, { ...note, reactions: removed.reactions }] },
+            (board.removed ?? []).filter((entry) => entry.note.id !== removed.id),
+          );
+        }
         if (existing === undefined) return { ...board, notes: [...board.notes, note] };
         // A note stays its author's whoever edits it.
         return sameNote(existing, note)
@@ -1855,7 +1890,10 @@ export function applyRoomBoardChange(
       }
       if (note.locked === true) return Result.fail(ROOM_SECTION_LOCKED);
       const ref = roomBoardNoteRef(change.noteId);
-      const kept = (board.removed ?? []).filter((entry) => !removedLongAgo(entry, at));
+      const kept = (board.removed ?? []).filter(
+        (entry) => !removedLongAgo(entry, at) && entry.note.id !== change.noteId,
+      );
+      const record = removedRecord(note);
       // A view of the card going keeps what it showed: its content, or the source it followed.
       const notes = board.notes.flatMap((other): ReadonlyArray<RoomBoardNote> => {
         if (other.id === change.noteId) return [];
@@ -1873,11 +1911,25 @@ export function applyRoomBoardChange(
         roomBoardWithEdges(
           withRemoved(
             { ...board, notes },
-            note.kind === "comment" ? [...kept, { note, at }].slice(-ROOM_BOARD_REMOVED_MAX) : kept,
+            record === undefined
+              ? kept
+              : [...kept, { note: record, at }].slice(-ROOM_BOARD_REMOVED_MAX),
           ),
           (edge) => edge.from !== ref && edge.to !== ref,
         ),
       );
+    }
+    case "notes.move": {
+      const to = new Map(change.moves.map((move) => [move.noteId, move]));
+      let moved = false;
+      const notes = board.notes.map((note) => {
+        const place = to.get(note.id);
+        if (place === undefined || note.locked === true) return note;
+        if (note.x === place.x && note.y === place.y) return note;
+        moved = true;
+        return { ...note, x: place.x, y: place.y };
+      });
+      return Result.succeed(moved ? { ...board, notes } : board);
     }
     case "edge.put": {
       const edges = board.edges ?? [];
