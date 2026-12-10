@@ -1059,6 +1059,8 @@ Signed in, the bell on the boards home and in a board's header is your inbox. It
 
 Someone signed in who can only view a board can choose **Ask for edit access**, with a short note if they like. Whoever made the board, and the owners of its workspace, get it in their inbox with **Approve** and **Decline**; approving lets them edit at once, on the page they have open. One request per person per board can wait at a time. On a board kept on a computer, mentions show, but nothing goes to an inbox.
 
+When you sign up from Boards, Tinkjam opens a board you can edit and share right away. To add your agent, choose **Agent box** and follow the Tinkjam Sync steps if you need to connect your computer. You can also choose **Connect a computer** in the sidebar.
+
 A cloud board has no agent of its own. Each person brings theirs. When you make a cloud board and this browser has one computer connected, your agent comes along by itself, so **Agent box** and **Ask an agent** work at once. Otherwise, or on a board someone invited you to, choose **Agent box**, **Ask an agent** or **Attach my agent**. **Bring your agent** lists your computers with whether each is online; choose **Bring my agent** on one and your agent's box appears in the middle of your view, ready for your first prompt, in no project or the project you pick (the next time, the one you picked last). Your agent boxes then run on that computer, and only you can prompt them. A box whose person is not on the board shows **Offline**.
 
 ### Connect your computer with Tinkjam Sync

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  boardHomeSignUpRedirect,
   parseSignInPageRequest,
   resolveClerkSignInProps,
   signInFromBoard,
@@ -11,6 +12,16 @@ import {
   keepSignInPageRequest,
   readSignInPageRequest,
 } from "./signInPageRequest";
+
+describe("boardHomeSignUpRedirect", () => {
+  it("marks sign-ups from home and preserves the return address of invitations and settings", () => {
+    const origin = "https://app.example.org";
+    expect(boardHomeSignUpRedirect("/", origin)).toBe(`${origin}/?first-board=1`);
+    for (const from of ["/guest?share=abc", "/join-workspace#code", "/settings/connections"]) {
+      expect(boardHomeSignUpRedirect(from, origin)).toBeUndefined();
+    }
+  });
+});
 
 describe("resolveClerkSignInProps", () => {
   it("removes a Clerk virtual pathname and callback params while preserving the desktop route", () => {

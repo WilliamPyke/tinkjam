@@ -31,6 +31,19 @@ export interface SignInPageRequest extends ClerkSignInProps {
   readonly withSignUp: boolean;
 }
 
+const FIRST_BOARD_PARAM = "first-board";
+
+/** Only a sign-up from the boards home starts a board. Invites and pairing keep their return URL. */
+export function boardHomeSignUpRedirect(from: string, origin: string): string | undefined {
+  const url = new URL(from, origin);
+  if (url.origin !== origin || url.pathname !== "/" || url.hash !== "") return undefined;
+  url.searchParams.set(FIRST_BOARD_PARAM, "1");
+  return url.toString();
+}
+
+export const returnsFromBoardSignUp = (search: string) =>
+  new URLSearchParams(search).get(FIRST_BOARD_PARAM) === "1";
+
 const sameOriginUrl = (value: unknown, origin: string): string | undefined => {
   if (typeof value !== "string") return undefined;
   try {

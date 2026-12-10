@@ -41,7 +41,7 @@ import {
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
-import { type BringAgentComputer, agentsChecked } from "./bringAgent.logic";
+import { type BringAgentComputer, agentsChecked, bringAgentSetup } from "./bringAgent.logic";
 import { ComputerRow, ComputersLoading, ComputersNotLoaded } from "./ComputerRow";
 import { useRemoveComputer, useYourComputers } from "./yourComputers";
 
@@ -242,7 +242,7 @@ export function BringAgentDialog({
   // On a phone nobody is about to press Connect, so nothing stands in for a computer to come.
   const waitingForFirst = withAccount && signedIn && !list.failed;
   const phone = onPhoneOrTablet();
-  const setupInline = size !== "compact" || computers.length === 0;
+  const setupPlacement = bringAgentSetup(computers.length, list.loading, list.failed);
   return (
     <Dialog
       open={open}
@@ -267,9 +267,8 @@ export function BringAgentDialog({
         <DialogHeader>
           <DialogTitle>Bring your agent to this board</DialogTitle>
           <DialogDescription>
-            Optional: the board works without an agent. Yours runs on your own computer, under your
-            own Claude, Codex or other AI account. Only you can start it. Everyone on the board sees
-            what it makes.
+            Your agent runs on your computer and connects to this board through Tinkjam Sync.
+            Everyone on the board can see its replies.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -322,7 +321,7 @@ export function BringAgentDialog({
                   })}
                 </ul>
               </section>
-            ) : !phone && (list.loading || waitingForFirst) ? (
+            ) : list.loading || (!phone && waitingForFirst) ? (
               <section className="flex flex-col gap-2">
                 <h3 className="text-sm font-semibold">Your computers</h3>
                 {list.loading ? (
@@ -348,22 +347,20 @@ export function BringAgentDialog({
                 )}
               </div>
             )}
-            {setupInline ? (
+            {setupPlacement === "install" ? (
               setup
-            ) : (
+            ) : setupPlacement === "optional" ? (
               <Collapsible open={anotherOpen} onOpenChange={setAnotherOpen}>
                 <CollapsiblePanel>
                   <div id="bring-agent-another">{setup}</div>
                 </CollapsiblePanel>
               </Collapsible>
-            )}
+            ) : null}
           </div>
         </DialogPanel>
         <DialogFooter variant="bare">
           <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t pt-4">
-            {setupInline ? (
-              <span />
-            ) : (
+            {setupPlacement === "optional" ? (
               <button
                 type="button"
                 aria-expanded={anotherOpen}
@@ -372,8 +369,10 @@ export function BringAgentDialog({
                 className="rounded-md text-sm font-semibold text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 data-bring-agent-another
               >
-                Connect another computer
+                {computers.length > 0 ? "Connect another computer" : "Connect a computer"}
               </button>
+            ) : (
+              <span />
             )}
             <DialogClose render={<Button variant="ghost" />}>Not now</DialogClose>
           </div>

@@ -144,7 +144,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
-import { openConnectComputer } from "../ConnectComputerDialog";
 import { holdSendingBoardChange } from "../guest/BoardSyncNote";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
@@ -10578,18 +10577,16 @@ export function RoomBoard({
             onPick={setCodeAgent}
             offer={codeOffer}
             onOffer={
-              codeOffer === "connect"
-                ? openConnectComputer
-                : codeOffer === "away" || codeOffer === "bring"
-                  ? bringAgent
-                  : codeOffer === "add"
-                    ? () => {
-                        const id = flushSync(() =>
-                          addCard({ kind: "thread" }, freeSpot("thread", undefined, false)),
-                        );
-                        if (id !== null) setCodeAgent(id);
-                      }
-                    : undefined
+              codeOffer === "connect" || codeOffer === "away" || codeOffer === "bring"
+                ? bringAgent
+                : codeOffer === "add"
+                  ? () => {
+                      const id = flushSync(() =>
+                        addCard({ kind: "thread" }, freeSpot("thread", undefined, false)),
+                      );
+                      if (id !== null) setCodeAgent(id);
+                    }
+                  : undefined
             }
             onShowOnBoard={(boxId) => {
               pickView("board");
