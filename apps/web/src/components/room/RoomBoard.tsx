@@ -419,8 +419,8 @@ import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace } from "./BoardFaces";
 import { BoardAlignMenu } from "./BoardAlign";
 import { useBoardSummons } from "./BoardSummon";
-import { BoardTimer, BoardVoteBanner, BoardVoteLayer, BoardVoteStart } from "./BoardWorkshop";
-import type { BoardWorkshopLink } from "./boardWorkshop.logic";
+import { BoardVoteBanner, BoardVoteLayer, BoardWorkshopTools } from "./BoardWorkshop";
+import { type BoardWorkshopLink, boardVoteCardIds } from "./boardWorkshop.logic";
 import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
@@ -991,7 +991,7 @@ function BoardToolHint({
     <p
       {...props}
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-28 z-30 flex justify-center px-4",
+        "pointer-events-none absolute inset-x-0 bottom-32 z-30 flex justify-center px-4",
         !alongBottom && "@xl/board:bottom-5",
       )}
     >
@@ -4771,13 +4771,13 @@ export function RoomBoard({
     plan: BoardPastePlan,
     place: (bounds: BoardRect, taken: ReadonlyArray<BoardRect>) => BoardPoint,
     action?: "Added",
-  ) => {
+  ): BoardRect | null => {
     const bounds = boardBounds(plan.cards.map(({ rect }) => rect));
     const said = boardPasteSaid(plan, action);
     if (said !== null) {
       toastManager.add({ type: "info", title: said.title, description: said.description });
     }
-    if (!canEdit || onChange === undefined || bounds === null) return;
+    if (!canEdit || onChange === undefined || bounds === null) return null;
     const sections = plan.cards.some(({ note }) => note.section === true)
       ? shown.notes.filter((note) => note.section === true).map(boardNoteRect)
       : [];
@@ -4801,7 +4801,9 @@ export function RoomBoard({
       send({ kind: "edge", id: line.id }, line, [queue, line.from, line.to]);
     }
     setSelection(new Set(plan.cards.map(({ note }) => noteRef(note.id))));
-    reveal({ ...spot, width: bounds.width, height: bounds.height }, true);
+    const placed = { ...spot, width: bounds.width, height: bounds.height };
+    reveal(placed, true);
+    return placed;
   };
   // Copying a mixed selection says what it left out, as Delete does.
   const copySkipped = (considered: ReadonlyArray<RoomBoardNote>) =>
@@ -5473,6 +5475,11 @@ export function RoomBoard({
     if (section !== undefined) sortSectionByVotes(section);
     if (scope.kind === "cards") {
       tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
+    }
+    // Offered only for a board without sections, where its cards are laid out as Tidy does.
+    if (scope.kind === "board") {
+      const ids = [...boardVoteCardIds(shown, scope)];
+      tidyItems(boardSelectionItems(shown, positions, ids.map(noteRef)), true);
     }
   };
   const soleSection =
@@ -6150,6 +6157,15 @@ export function RoomBoard({
     if (area === null) return;
     setFollowing(null);
     setView(fitBoardOnSurface(drawnRects(), area, chromeCoverOf(surfaceRef.current), FIT_MARGIN));
+  };
+  /** `rect` in the middle of the view, zoomed out as far as it takes to show it whole. */
+  const showWhole = (rect: BoardRect) => {
+    const area = boardAreaOf(surfaceRef.current);
+    if (area === null) return;
+    setFollowing(null);
+    setView(
+      fitBoardOnSurface([rect], area, chromeCoverOf(surfaceRef.current), FIT_MARGIN, view.zoom),
+    );
   };
   const zoomToSelection = () => {
     const rects = [...selection].flatMap((ref) => {
@@ -8655,8 +8671,11 @@ export function RoomBoard({
                     key={template.id}
                     variant="outline"
                     onClick={() => {
-                      setTemplatePickerOpen(false);
-                      pasteCopy(boardTemplateCopy(template), null, "Added");
+                      flushSync(() => setTemplatePickerOpen(false));
+                      // Now, not once the picker has faded out: Ctrl+Z right after undoes it.
+                      surfaceRef.current?.focus({ preventScroll: true });
+                      const placed = pasteCopy(boardTemplateCopy(template), null, "Added");
+                      if (placed !== null) showWhole(placed);
                     }}
                   >
                     {template.name}
@@ -8673,17 +8692,17 @@ export function RoomBoard({
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
               "relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-4 @3xl/board:pr-4 @3xl/board:pl-5",
-              "@max-xl/board:h-auto @max-xl/board:flex-wrap @max-xl/board:gap-x-2 @max-xl/board:gap-y-2 @max-xl/board:py-2 @max-xl/board:pl-2",
+              "@max-[42rem]/board:h-auto @max-[42rem]/board:flex-wrap @max-[42rem]/board:gap-x-2 @max-[42rem]/board:gap-y-2 @max-[42rem]/board:py-2 @max-[42rem]/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
-            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
+            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[42rem]/board:min-w-40">
               <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
                 <ArrowLeftIcon />
                 <ToolLabel>{backLabel}</ToolLabel>
               </Button>
               <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
-              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-md font-semibold text-foreground">
+              <h1 className="min-w-0 @max-[42rem]/board:min-w-20 truncate text-ui-md font-semibold text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -8694,16 +8713,13 @@ export function RoomBoard({
               {power.menu}
             </div>
             {plannable ? (
-              <div className="flex shrink-0 justify-center @max-xl/board:order-last @max-xl/board:basis-full">
+              <div className="flex shrink-0 justify-center @max-[42rem]/board:order-last @max-[42rem]/board:basis-full">
                 <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
               </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-xl/board:flex-none">
+            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[42rem]/board:flex-none">
               {workshopLink === undefined ? null : (
-                <div className="flex shrink-0 items-center gap-1">
-                  <BoardTimer link={workshopLink} />
-                  <BoardVoteStart link={workshopLink} selectedNotes={selectedNotes} />
-                </div>
+                <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
               )}
               {cards !== undefined || room === null || suggestions === undefined ? null : (
                 <BoardSuggestionsTray
@@ -8876,6 +8892,8 @@ export function RoomBoard({
                   : BOARD_TOUCH_COLUMN_OR_ROW,
                 linkDraft === null && "flex-col",
                 toolsAlongBottom && "flex-row overflow-x-auto overflow-y-visible",
+                "@max-xl/board:[scrollbar-width:thin]",
+                toolsAlongBottom && "[scrollbar-width:thin]",
               )}
             >
               {linkDraft === null ? (
@@ -9296,8 +9314,9 @@ export function RoomBoard({
             // Below the rail; above the bottom bar of a narrow board, and in its corner when the
             // board has no tools to lay along the bottom.
             "absolute bottom-3.5 left-3.5 z-30 flex flex-col items-start gap-2",
-            !viewOnly && "@max-xl/board:bottom-16 @max-xl/board:left-3",
-            !viewOnly && toolsAlongBottom && "bottom-16",
+            // Clear of the toolbar along the bottom, with room for its scrollbar where one shows.
+            !viewOnly && "@max-xl/board:bottom-20 @max-xl/board:left-3",
+            !viewOnly && toolsAlongBottom && "bottom-20",
             planShown && "invisible",
           )}
         >

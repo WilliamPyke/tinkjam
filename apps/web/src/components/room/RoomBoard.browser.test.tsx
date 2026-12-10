@@ -2231,7 +2231,8 @@ describe("RoomBoard keys and pointer", () => {
     await using screen = await board.screen;
     const note = screen.container.querySelector<HTMLElement>(`[data-board-item="note:a"]`);
     if (note === null) throw new Error("The board did not draw the note");
-    await userEvent.click(note, { position: { x: 150, y: 60 } });
+    // Near its top: its lower part starts under the zoom controls.
+    await userEvent.click(note, { position: { x: 150, y: 24 } });
     const bar = screen.container.querySelector("[data-selection-bar][data-selection-docked]");
     if (bar === null) throw new Error("The selection bar did not dock");
     note.querySelector("textarea")!.focus();
@@ -4699,28 +4700,52 @@ describe("RoomBoard command menu", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(picker).not.toBeInTheDocument();
 
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const changes = (type: string) =>
+      board.onChange.mock.calls.filter(([change]) => change.type === type);
+    const addAndUndo = async (added: number) => {
+      await expect.element(picker).toBeVisible();
+      await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
+      // Undo goes to the board at once, wherever the picker was opened from.
+      expect(document.activeElement).toBe(surface.element());
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await vi.waitFor(() => expect(changes("note.put")).toHaveLength(added));
+      await vi.waitFor(() => expect(changes("note.remove")).toHaveLength(added));
+    };
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Add from template…" }));
+    await addAndUndo(5);
+
     await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Command menu", exact: false }));
     const search = page.getByPlaceholder("Search commands, projects, and threads...");
     await expect.element(search).toHaveFocus();
     await userEvent.keyboard("Add from template{Enter}");
-    await expect.element(picker).toBeVisible();
-    await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
-    await expect.element(screen.getByText("5 selected")).toBeVisible();
+    await addAndUndo(10);
+  });
+
+  it("shows a template wider than the view whole, in the middle of it", async () => {
+    const board = renderBoard([], undefined, { cloud: { agents: false } });
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Add from template…" }));
+    await userEvent.click(page.getByRole("button", { name: "2×2 priorities" }));
     await vi.waitFor(() =>
-      expect(
-        board.onChange.mock.calls.filter(([change]) => change.type === "note.put"),
-      ).toHaveLength(5),
+      expect(board.onChange.mock.calls.filter(([c]) => c.type === "note.put")).not.toHaveLength(0),
     );
-    await expect
-      .element(screen.getByRole("application", { name: "Board", exact: true }))
-      .toHaveFocus();
-    await userEvent.keyboard("{Control>}z{/Control}");
-    await vi.waitFor(() =>
-      expect(
-        board.onChange.mock.calls.filter(([change]) => change.type === "note.remove"),
-      ).toHaveLength(5),
-    );
+    const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    await vi.waitFor(() => {
+      const view = surface.getBoundingClientRect();
+      const cards = [...surface.querySelectorAll("[data-board-item]")].map((card) =>
+        card.getBoundingClientRect(),
+      );
+      const left = Math.min(...cards.map((card) => card.left));
+      const right = Math.max(...cards.map((card) => card.right));
+      expect(left).toBeGreaterThanOrEqual(view.left);
+      expect(right).toBeLessThanOrEqual(view.right);
+      // Centred in what the tool rail leaves clear, so within a rail's width of the middle.
+      expect(Math.abs((left + right) / 2 - (view.left + view.right) / 2)).toBeLessThan(40);
+    });
   });
 
   it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {
