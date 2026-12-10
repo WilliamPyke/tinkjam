@@ -13,6 +13,18 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-10",
+    title: "Shapes, text, align, and edits that stay put",
+    items: [
+      "The Shape tool adds rectangles, rounded rectangles, ellipses, diamonds, triangles, speech bubbles and arrows, with words inside. Text adds words with no card behind them, in four sizes, bold and colours. R adds a rectangle, O an ellipse, Shift+T text.",
+      "With several cards selected, Align lines them up by an edge or their middles, or spaces them evenly, as one step to undo.",
+      "Ctrl+F (Cmd+F) on a board searches its cards; pick one to go to it.",
+      "Bring everyone here, in the list of people on a board, asks the others to follow your view. On boards saved in Tinkjam.",
+      "Moving a card no longer undoes a teammate's tick, colour, due date or assignee from the same moment, and a card someone deleted no longer comes back when someone else was still moving it. Undo after Delete brings back votes and reactions.",
+      "Download board as PNG shows pictures and lines as the board draws them, and Download selection as PNG saves just what you picked. Cancelling a delete keeps the lines too, and Redo works after moving cards with the arrow keys.",
+    ],
+  },
+  {
+    date: "2026-12-10",
     title: "Recently deleted, line labels, locked sections, and a board from the start",
     items: [
       "Double-click a line, or choose Add label, to write a few words on it. Agents can label the lines they draw.",
