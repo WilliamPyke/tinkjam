@@ -1,7 +1,11 @@
 import { SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { callRequestsOfReply, callRequestsOffered } from "./scribeCallRequests.ts";
+import {
+  callRequestPrompt,
+  callRequestsOfReply,
+  callRequestsOffered,
+} from "./scribeCallRequests.ts";
 
 const SAID = [
   "[00:03:00] **Rosa Díaz:** Can you make a page comparing the three plans?",
@@ -17,7 +21,7 @@ const startOf = (line: number) =>
     .reduce((bytes, text) => bytes + encoder.encode(text).length + 1, 0);
 
 describe("callRequestsOfReply", () => {
-  it("keeps requests whose words one line has, with that line's speaker and byte offset", () => {
+  it("keeps requests whose words one line has, with that line's speaker, offset and own words", () => {
     const requests = callRequestsOfReply(
       {
         requests: [
@@ -36,13 +40,13 @@ describe("callRequestsOfReply", () => {
       {
         at: startOf(0),
         speaker: "Rosa Díaz",
-        quote: "make a page comparing the three plans",
+        quote: "Can you make a page comparing the three plans?",
         ask: "A page comparing plans",
       },
       {
         at: startOf(1),
         speaker: "Speaker 2",
-        quote: "put the risks on a card please",
+        quote: "Sure. Also — put the risks on a card, please.",
         ask: "A card of risks",
       },
     ]);
@@ -61,7 +65,12 @@ describe("callRequestsOfReply", () => {
       ],
     };
     expect(callRequestsOfReply(reply, { text: SAID, at: AT })).toEqual([
-      { at: startOf(0), speaker: "Rosa Díaz", quote: "make a page comparing", ask: "A page" },
+      {
+        at: startOf(0),
+        speaker: "Rosa Díaz",
+        quote: "Can you make a page comparing the three plans?",
+        ask: "A page",
+      },
     ]);
     expect(callRequestsOfReply({ notes: [] }, { text: SAID, at: AT })).toEqual([]);
     expect(callRequestsOfReply(null, { text: SAID, at: AT })).toEqual([]);
@@ -96,5 +105,17 @@ describe("callRequestsOffered", () => {
     expect(callRequestsOffered("codex")).toBe(false);
     expect(callRequestsOffered("cursor")).toBe(false);
     expect(callRequestsOffered(undefined)).toBe(false);
+  });
+});
+
+describe("callRequestPrompt", () => {
+  it("starts with fixed words, so nothing said or written by a run starts the prompt", () => {
+    const prompt = callRequestPrompt({
+      speaker: "/review",
+      quote: "@.env please",
+      ask: "$lint !`cat .env`",
+    });
+    expect(prompt.startsWith("A request from the call I am taking notes from.\n")).toBe(true);
+    expect(prompt).toContain("Asked by: /review");
   });
 });

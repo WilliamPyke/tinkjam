@@ -21,6 +21,7 @@ import {
   type GuestShareId,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
+  isBoardOnlyThread,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
   type ThreadGuestMessage,
@@ -873,11 +874,14 @@ export function decideGuestShareCommand(input: {
         ? Result.succeed(thread)
         : Result.succeed({
             ...thread,
-            // A board-only thread stays one for as long as it is in a room.
             roomLink:
-              command.roomLink !== null && thread.roomLink?.boardOnly === true
+              command.roomLink !== null && isBoardOnlyThread(thread)
                 ? { ...command.roomLink, boardOnly: true }
                 : command.roomLink,
+            // Once board-only, always: leaving the room keeps its turns to the board's tools.
+            ...(isBoardOnlyThread(thread) || command.roomLink?.boardOnly === true
+              ? { boardOnly: true as const }
+              : {}),
             updatedAt: now,
           });
     case "thread.guest-message.dismiss": {

@@ -45,6 +45,8 @@ interface SpokenLine {
   /** Where the line starts in the transcript file, in bytes. */
   readonly at: number;
   readonly speaker: string;
+  /** What the line says, as the transcript has it. */
+  readonly said: string;
   readonly words: string;
 }
 
@@ -56,7 +58,12 @@ function spokenLines(text: string, at: number): ReadonlyArray<SpokenLine> {
   for (const line of text.split("\n")) {
     const match = SPEAKER_LINE.exec(line.replace(/\r$/, ""));
     if (match !== null) {
-      lines.push({ at: offset, speaker: oneLine(match[1] ?? ""), words: wordsOf(match[2] ?? "") });
+      lines.push({
+        at: offset,
+        speaker: oneLine(match[1] ?? ""),
+        said: oneLine(match[2] ?? ""),
+        words: wordsOf(match[2] ?? ""),
+      });
     }
     offset += encoder.encode(line).length + 1;
   }
@@ -65,8 +72,8 @@ function spokenLines(text: string, at: number): ReadonlyArray<SpokenLine> {
 
 /**
  * The requests a live notes run found, kept to what the transcript bears out: each quote must be
- * words of one line of what was read, and who said it and where are that line's, never the run's.
- * One line gives at most one request. Oldest first, and none when the reply lists none.
+ * words of one line of what was read, and who said it, where, and the words kept are that line's,
+ * never the run's. One line gives at most one request. Oldest first; none when the reply has none.
  */
 export function callRequestsOfReply(
   reply: unknown,
@@ -93,7 +100,7 @@ export function callRequestsOfReply(
     found.set(line.at, {
       at: line.at,
       speaker: clip(line.speaker, 100),
-      quote: clip(oneLine(quote), SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS),
+      quote: clip(line.said, SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS),
       ask: clip(said, SCRIBE_CALL_REQUEST_ASK_MAX_CHARS),
     });
   }
@@ -107,10 +114,12 @@ export function callRequestsOfReply(
  * and what to do. The box's agent has the board's tools alone, and reads the board itself.
  */
 export function callRequestPrompt(request: Pick<ScribeCallRequest, "speaker" | "quote" | "ask">) {
+  // Fixed words come first: nothing someone said, or a run wrote, ever starts the prompt.
   return [
-    `${request.speaker} asked for this in the call I am taking notes from: "${request.quote}"`,
-    "",
-    `Do it on this board: ${request.ask}`,
+    "A request from the call I am taking notes from.",
+    `Asked by: ${request.speaker}`,
+    `Their words: "${request.quote}"`,
+    `To do on this board: ${request.ask}`,
     "",
     "Read the board first, and change only what this asks for. Your tools are the board's alone. If it cannot be done on the board, say so in one line.",
   ].join("\n");

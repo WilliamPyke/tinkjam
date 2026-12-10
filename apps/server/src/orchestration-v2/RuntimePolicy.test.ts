@@ -180,6 +180,12 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       // Never run with every tool instead: a Codex turn on it is refused.
       const codex = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
       assert.equal(codex._tag, "RuntimePolicyResolveError");
+      // Out of the room it stays so, whoever sends to it.
+      const left = yield* policy.resolve({
+        thread: { ...makeThread({ now, worktreePath: null }), roomLink: null, boardOnly: true },
+        modelSelection: { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
+      });
+      assert.isTrue(left.boardOnly);
       const plain = yield* policy.resolve({
         thread: makeThread({ now, worktreePath: null }),
         modelSelection,

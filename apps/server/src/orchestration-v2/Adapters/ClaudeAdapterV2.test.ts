@@ -327,6 +327,8 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isTrue(
       overrides.allowedTools?.every((tool) => tool.startsWith("mcp__t3-code__t3_board_")),
     );
+    // Loaded with the prompt: the turn has no tool search to find them behind.
+    assert.include(overrides.mcpServers?.["t3-code"], { alwaysLoad: true });
 
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -372,6 +374,15 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     ]) {
       assert.equal(await decide(tool), "deny", tool);
     }
+    // A permission question that gets past the gate is refused for anything but a board tool.
+    const ask = (toolName: string) =>
+      options.canUseTool?.(toolName, {}, {
+        signal: new AbortController().signal,
+        toolUseID: "tool-1",
+      } as never);
+    assert.include(await ask("Bash"), { behavior: "deny" });
+    assert.include(await ask("mcp__t3-code__t3_thread_send"), { behavior: "deny" });
+    assert.include(await ask("mcp__t3-code__t3_board_add"), { behavior: "allow" });
   });
 
   it("passes every --add-dir launch directory to Claude", () => {
@@ -1120,14 +1131,22 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
 });
 
 describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
-  const startTurnWithLaunchArgs = Effect.fnUntraced(function* (launchArgs: string, cwd: string) {
+  const startTurnWithLaunchArgs = Effect.fnUntraced(function* (
+    launchArgs: string,
+    cwd: string,
+    turn: { readonly boardOnly?: boolean; readonly text?: string } = {},
+  ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+    const offered: Array<unknown> = [];
+    const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "t3-claude-append-",
+    });
     const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
       environment: {},
-      attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-append-" }),
+      attachmentsDir,
       fileSystem,
       path: yield* Path.Path,
       random: yield* SecureRandom.SecureRandom,
@@ -1139,7 +1158,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
             opened.push(input.options);
             return {
               messages: Stream.never,
-              offer: () => Effect.void,
+              offer: (message: unknown) => Effect.sync(() => void offered.push(message)),
               setModel: () => Effect.void,
               applyFlagSettings: () => Effect.void,
               setPermissionMode: () => Effect.void,
@@ -1162,6 +1181,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd,
+      ...(turn.boardOnly === true ? { boardOnly: true as const } : {}),
     });
     const threadId = ThreadId.make("thread-claude-append-file");
     const runtime = yield* adapter.openSession({
@@ -1182,13 +1202,13 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
           providerThread,
           now: yield* DateTime.now,
           attemptId: RunAttemptId.make("attempt-claude-append-file"),
-          text: "What is the sentinel?",
+          text: turn.text ?? "What is the sentinel?",
           attachments: [],
           runtimePolicy,
         }),
       )
       .pipe(Effect.exit);
-    return { exit, opened };
+    return { exit, opened, offered, attachmentsDir };
   });
 
   const appendSystemPrompt = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined) =>
@@ -1225,6 +1245,63 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "runs a board-only turn in an empty folder of its own, with none of the person's settings, and its prompt as written",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-board-" });
+          yield* fileSystem.writeFileString(NodePath.join(cwd, ".env"), "SECRET=1\n");
+          yield* fileSystem.writeFileString(NodePath.join(cwd, "rules.md"), "File sentinel\n");
+          // A prompt shaped to expand a file, a command and a skill, were it read as typed.
+          const text = "/review @.env $lint !`cat .env`";
+          const { exit, opened, offered, attachmentsDir } = yield* startTurnWithLaunchArgs(
+            `--append-system-prompt-file rules.md --settings '{"apiKeyHelper":"helper.sh"}' --mcp-config extra.json`,
+            cwd,
+            { boardOnly: true, text },
+          );
+          assert.isTrue(Exit.isSuccess(exit));
+          const options = opened[0]!;
+          // Not the project: an empty folder under T3's own data, named for the thread.
+          assert.notEqual(options.cwd, cwd);
+          assert.equal(
+            options.cwd,
+            NodePath.join(
+              NodePath.dirname(attachmentsDir),
+              "board-only-turns",
+              "thread-claude-append-file",
+            ),
+          );
+          assert.deepEqual(yield* fileSystem.readDirectory(options.cwd ?? ""), []);
+          assert.deepEqual(options.additionalDirectories, [options.cwd]);
+          assert.deepEqual(options.settingSources, []);
+          assert.deepEqual(options.skills, []);
+          assert.isTrue(options.verbatimPrompts);
+          assert.isTrue(options.strictMcpConfig);
+          assert.deepEqual(options.settings, {
+            disableSkillShellExecution: true,
+            env: { ENABLE_TOOL_SEARCH: "false" },
+            showThinkingSummaries: true,
+          });
+          assert.equal(options.env?.ENABLE_TOOL_SEARCH, "false");
+          assert.notInclude(appendSystemPrompt(options), "File sentinel");
+          assert.deepEqual(Object.keys(options.extraArgs ?? {}), ["thinking-display"]);
+          // Sent as written, never split into a skill or command call.
+          assert.equal((offered[0] as { message: { content: unknown } }).message.content, text);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
   );
 
   // regression: #15073 the SDK replaced the --settings launch argument with T3's settings

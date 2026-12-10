@@ -967,8 +967,10 @@ note-taker of the call linked to it.
 Each request runs in your box "Requests from the call", one at a time. A bar under the top bar says
 who asked, in their words, with **Stop** while it runs and **Undo** once it is done. Up to three wait
 their turn, and your agent takes at most 20 requests in one call. That box can use the board and
-nothing else: not your files, email, the web or other apps. Things people say they will do
-themselves stay tasks. It needs a Claude agent and the newest Tinkjam Sync.
+nothing else: not your files, email, the web or other apps. It also runs without your Claude
+settings, hooks, plugins and skills, and the box stays that way even after the call: it cannot be
+forked. Things people say they will do themselves stay tasks. It needs a Claude agent signed in to
+Claude itself (not through an API key kept in Claude's settings) and the newest Tinkjam Sync.
 
 #### When Tinkjam does not find Scribe
 

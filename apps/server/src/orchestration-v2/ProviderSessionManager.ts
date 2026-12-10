@@ -2,6 +2,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  isBoardOnlyThread,
   isOrchestrationV2WorkActive,
   ModelSelection,
   OrchestrationV2DomainEvent,
@@ -486,15 +487,15 @@ export const layerWithOptions = (
                 >(["orchestration", "worktree", "pull-requests"]);
                 if (browserToolsAvailable) capabilities.add("preview");
                 if (deviceToolsAvailable) capabilities.add("device");
-                const { subagent, boardOnly } = yield* projectionStore.getThread(threadId).pipe(
-                  Effect.map((thread) => ({
-                    subagent: thread.lineage.relationshipToParent === "subagent",
-                    boardOnly: thread.roomLink?.boardOnly === true,
-                  })),
-                  // Replaced once a read works. A board-only turn is still kept to the board's
-                  // tools where it runs, whatever this credential allows.
-                  Effect.orElseSucceed(() => ({ subagent: false, boardOnly: false })),
-                );
+                const read = yield* projectionStore.getThread(threadId).pipe(Effect.option);
+                // Unread, it could be a board-only thread: it gets no credential, so no T3 tools.
+                if (Option.isNone(read)) {
+                  yield* mcpSessionRegistry.revokeThread(threadId);
+                  yield* mcpSessions.clear(threadId);
+                  return { mcpCredentialId: undefined, issued: false };
+                }
+                const subagent = read.value.lineage.relationshipToParent === "subagent";
+                const boardOnly = isBoardOnlyThread(read.value);
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.

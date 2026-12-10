@@ -1,8 +1,8 @@
-import type { ScribeCallRequest } from "@t3tools/contracts";
+import { SCRIBE_CALL_REQUESTS_PER_CALL_MAX, type ScribeCallRequest } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 /** How many requests one call may run on the person's agent, at most. */
-export const CALL_REQUESTS_PER_CALL_MAX = 20;
+export const CALL_REQUESTS_PER_CALL_MAX = SCRIBE_CALL_REQUESTS_PER_CALL_MAX;
 /** How many requests wait behind the one running, at most; more are left out. */
 export const CALL_REQUESTS_WAITING_MAX = 3;
 /**

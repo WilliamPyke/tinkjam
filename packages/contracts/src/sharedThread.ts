@@ -263,6 +263,8 @@ const SHARED_THREAD_JOIN_MESSAGES = {
   meeting_gone: SCRIBE_MEETING_GONE,
   board_tools_unavailable:
     "Requests from a call run only on a Claude agent, which can be kept to the board's tools.",
+  call_request_running: "Your agent is still doing the last request from this call.",
+  call_requests_capped: "Your agent has done 20 requests in this call, the most it takes.",
 } as const;
 
 export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinError>()(
@@ -282,6 +284,8 @@ export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinEr
       "deck_too_long",
       "meeting_gone",
       "board_tools_unavailable",
+      "call_request_running",
+      "call_requests_capped",
     ]),
   },
 ) {

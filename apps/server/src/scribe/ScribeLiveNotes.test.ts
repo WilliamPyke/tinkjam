@@ -267,13 +267,19 @@ it.effect(
       const second = 100 + encoder.encode(said.split("\n")[0] ?? "").length + 1;
       const third = second + encoder.encode(said.split("\n")[1] ?? "").length + 1;
       assert.deepEqual(result.requests, [
+        // The words kept are the line's own, not the run's.
         {
           at: 100,
           speaker: "Rosa",
-          quote: "make a page comparing the three plans",
+          quote: "Can you make a page comparing the three plans?",
           ask: "A page comparing the plans",
         },
-        { at: third, speaker: "Me", quote: "Put these on slides", ask: "Slides of the cards" },
+        {
+          at: third,
+          speaker: "Me",
+          quote: "Put these on slides for Thursday.",
+          ask: "Slides of the cards",
+        },
       ]);
       assert.isFalse(result.requests?.some((request) => request.at === second));
 

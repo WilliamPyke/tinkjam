@@ -102,6 +102,8 @@ export const ScribeLiveNote = Schema.Struct({
 });
 export type ScribeLiveNote = typeof ScribeLiveNote.Type;
 
+/** How many requests from one call a person's agent runs, at most. */
+export const SCRIBE_CALL_REQUESTS_PER_CALL_MAX = 20;
 /** How many requests one update of live notes passes on, at most. */
 export const SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX = 5;
 /** How long the words quoted from the call are, at most. */

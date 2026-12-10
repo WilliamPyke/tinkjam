@@ -45,6 +45,8 @@ import {
   type SharedThreadLinkBoxInput,
   type SharedThreadPromptBoxInput,
   type SharedThreadPromptCallRequestInput,
+  SCRIBE_CALL_REQUESTS_PER_CALL_MAX,
+  isBoardOnlyThread,
   type SharedThreadPromptBoxResult,
   type SharedThreadRoom,
   type SharedThreadTakeArtifactResult,
@@ -62,6 +64,14 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { callRequestPrompt, callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+
+const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+]);
 import {
   roomArtifactBody,
   roomArtifactDraft,
@@ -906,7 +916,7 @@ const make = Effect.gen(function* () {
     const text = [asked, chips].filter((part) => part !== "").join("\n\n");
     if (text === "") return yield* fail("launch_failed");
     const message: BoxMessage = { text, records, modelSelection: input.modelSelection };
-    return yield* deliverToBox(joined, input, asked, batch, message, false);
+    return yield* deliverToBox(joined, input, asked, batch, message, null);
   });
 
   /**
@@ -914,13 +924,16 @@ const make = Effect.gen(function* () {
    * board-only one goes only to a thread made for it, which never runs with other tools, on an
    * agent kind that can be kept to the board's tools, and never waits behind another turn.
    */
+  // Requests from each call this server ran, to hold it to the call's cap.
+  const callRequestsHeard = new Map<string, number>();
   const deliverToBox = Effect.fn("SharedRoomLink.deliverToBox")(function* (
     joined: { readonly threadId: ThreadId },
     input: Pick<SharedThreadPromptBoxInput, "boxId" | "title" | "modelSelection">,
     asked: string,
     batch: string,
     message: BoxMessage,
-    boardOnly: boolean,
+    /** A request from this call: board-only, one at a time, and a few per call. */
+    call: { readonly meetingId: string } | null,
   ) {
     const commandId = CommandId.make(`server:room-box:${batch}`);
     const driverOf = (selection: ModelSelection) =>
@@ -951,22 +964,33 @@ const make = Effect.gen(function* () {
                   ),
                   Effect.orElseSucceed(() => null),
                 );
-          if (boardOnly) {
+          if (call !== null) {
             const selection =
               message.modelSelection ?? current?.modelSelection ?? room.modelSelection;
             if (!callRequestsOffered(yield* driverOf(selection))) {
               return "board_tools_unavailable" as const;
             }
             // A box whose thread can use every tool never takes a request from a call.
-            if (current !== null && current.roomLink?.boardOnly !== true) {
+            if (current !== null && !isBoardOnlyThread(current)) {
               return "board_tools_unavailable" as const;
             }
+            if ((callRequestsHeard.get(call.meetingId) ?? 0) >= SCRIBE_CALL_REQUESTS_PER_CALL_MAX) {
+              return "call_requests_capped" as const;
+            }
+            // One at a time, never queued: a run made by the last request counts from the moment
+            // it was sent, which this permit orders before the next one is looked at.
             if (current !== null) {
+              const { runs } = yield* orchestrator.getThreadRecords(current.id, ["runs"]);
               const shell = yield* orchestrator.getThreadShell(current.id);
-              if (shell?.activeRunId != null || shell?.pendingRuntimeRequest != null) {
-                return "busy" as const;
+              if (
+                runs.some((run) => LIVE_RUN_STATUSES.has(run.status)) ||
+                shell?.activeRunId != null ||
+                shell?.pendingRuntimeRequest != null
+              ) {
+                return "call_request_running" as const;
               }
             }
+            callRequestsHeard.set(call.meetingId, (callRequestsHeard.get(call.meetingId) ?? 0) + 1);
           }
           if (mapped !== undefined && current !== null) {
             yield* boxMessage(mapped, commandId, message);
@@ -1002,7 +1026,7 @@ const make = Effect.gen(function* () {
             expiresAt: link.expiresAt,
             ...(link.shareId === undefined ? {} : { shareId: link.shareId }),
             boxId: input.boxId,
-            ...(boardOnly ? { boardOnly: true as const } : {}),
+            ...(call !== null ? { boardOnly: true as const } : {}),
           });
           yield* setLink(joined.threadId, {
             ...link,
@@ -1019,8 +1043,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => fail("launch_failed")),
       );
     if (delivered === null) return yield* fail("room_ended");
-    if (delivered === "board_tools_unavailable") return yield* fail("board_tools_unavailable");
-    if (delivered === "busy") return yield* fail("too_fast");
+    if (typeof delivered === "string") return yield* fail(delivered);
     return delivered;
   });
 
@@ -1029,6 +1052,9 @@ const make = Effect.gen(function* () {
   ) {
     const joined = yield* findJoined(input.host, input.shareId);
     if (joined === null) return { threadId: null };
+    // Only the call Scribe records on this computer now, or recorded last: the person's own.
+    const session = yield* scribe.session;
+    if (session.meeting?.meetingId !== input.meetingId) return yield* fail("meeting_gone");
     const text = sanitizeLinkedPrompt(callRequestPrompt(input.request)).text.trim();
     const batch = yield* random.uuidV4().pipe(Effect.orDie);
     return yield* deliverToBox(
@@ -1037,7 +1063,7 @@ const make = Effect.gen(function* () {
       text,
       batch,
       { text, records: [], modelSelection: input.modelSelection },
-      true,
+      { meetingId: input.meetingId },
     );
   });
 
