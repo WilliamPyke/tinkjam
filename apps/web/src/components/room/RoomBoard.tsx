@@ -1,5 +1,6 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
+  type CloudDeletedRestoreResult,
   type GuestId,
   ROOM_BOARD_LEGACY_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
@@ -423,8 +424,8 @@ import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { BoardAlignMenu } from "./BoardAlign";
 import { useBoardSummons } from "./BoardSummon";
-import { BoardTimer, BoardVoteBanner, BoardVoteLayer, BoardVoteStart } from "./BoardWorkshop";
-import type { BoardWorkshopLink } from "./boardWorkshop.logic";
+import { BoardVoteBanner, BoardVoteLayer, BoardWorkshopTools } from "./BoardWorkshop";
+import { type BoardWorkshopLink, boardVoteCardIds } from "./boardWorkshop.logic";
 import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext, BoardHeaderAgentsContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
@@ -499,6 +500,8 @@ import {
   writeBoardClipEvent,
 } from "./boardClipboard";
 import { useBoardPower } from "./BoardPower";
+import { useBoardRecentlyDeleted } from "./BoardRecentlyDeleted";
+import { type BoardDeletedCards, cardCount, deletedNotFit } from "./boardRecentlyDeleted.logic";
 import { boardKeyLabel } from "./boardShortcuts";
 import { BoardCode } from "./BoardCode";
 import { useBoardCodeArtifactPicks } from "./BoardCodeArtifact";
@@ -1519,6 +1522,7 @@ export function RoomBoard({
   uploadSlidePicture,
   copySlidePictures,
   slideHistory,
+  deletedCards,
   shapes = false,
 }: {
   /**
@@ -1717,6 +1721,8 @@ export function RoomBoard({
     | undefined;
   /** A deck's saved versions, by `ROOM_LOOSE_DECK` or its section's id; absent where none are kept. */
   readonly slideHistory?: ((deckId: string) => SlideDeckHistory) | undefined;
+  /** Cards deleted from the board lately, to restore; absent where none are kept. */
+  readonly deletedCards?: BoardDeletedCards | undefined;
   /**
    * The viewer has no agent on this board yet: Thread, Ask an agent, Run with an agent and
    * Attach my agent open this instead, which says how to bring one.
@@ -3348,6 +3354,65 @@ export function RoomBoard({
       }
     },
   );
+  // Cards a restore put back, shown once the board host's change has brought them.
+  const [revealing, setRevealing] = useState<ReadonlyArray<string> | null>(null);
+  const restoreStepOf = (restore: string, cards: number): BoardHistoryItem => ({
+    restored: { restore, cards },
+    seen: boardAgentTurnsSeen(shown),
+  });
+  // A restore from Recently deleted, taken back or done again by the board host.
+  const travelRestore = useStableCallback(
+    (
+      item: Extract<BoardHistoryItem, { readonly restored: unknown }>,
+      direction: "undo" | "redo",
+    ) => {
+      setHistory((current) =>
+        direction === "undo"
+          ? { ...current, undo: current.undo.slice(0, -1) }
+          : { ...current, redo: current.redo.slice(0, -1) },
+      );
+      if (deletedCards === undefined) return;
+      const skipped = (problem: string) =>
+        toastManager.add({
+          type: "info",
+          title: direction === "undo" ? "Skipped an undo" : "Skipped a redo",
+          description: problem,
+        });
+      const step = item.restored;
+      if ("restore" in step) {
+        void deletedCards.undo(step.restore).then((answer) => {
+          if ("problem" in answer) return skipped(answer.problem);
+          const { group, cards, kept } = answer.value;
+          if (group !== null && cards.length > 0) {
+            const redo: BoardHistoryItem = { restored: { group, cards }, seen: item.seen };
+            setHistory((current) => ({ ...current, redo: boardHistoryWith(current.redo, redo) }));
+          }
+          toastManager.add({
+            type: "info",
+            title:
+              cards.length === 0 ? "Nothing to undo" : `Deleted ${cardCount(cards.length)} again`,
+            ...(kept === 0
+              ? {}
+              : { description: `Left ${cardCount(kept)} that someone changed since.` }),
+          });
+        });
+        return;
+      }
+      void deletedCards.restore(step.group, step.cards).then((answer) => {
+        if ("problem" in answer) return skipped(answer.problem);
+        const undo = restoreStepOf(answer.value.restore, answer.value.cards.length);
+        setHistory((current) => ({ ...current, undo: boardHistoryWith(current.undo, undo) }));
+        setRevealing(answer.value.cards);
+        toastManager.add({
+          type: "info",
+          title: `Restored ${cardCount(answer.value.cards.length)}`,
+          ...(deletedNotFit(answer.value.full) === null
+            ? {}
+            : { description: deletedNotFit(answer.value.full) }),
+        });
+      });
+    },
+  );
   // Agent turns Undo found someone had changed since: passed over, not asked about again.
   const skippedTurns = useRef(new Set<string>());
   // What the undo or redo under way did, for `travelTold` to say.
@@ -3432,6 +3497,10 @@ export function RoomBoard({
     }
     if ("pages" in item) {
       travelPages(item, now, direction);
+      return true;
+    }
+    if ("restored" in item) {
+      travelRestore(item, direction);
       return true;
     }
     const steps = boardEntryWithAttached(
@@ -3571,6 +3640,32 @@ export function RoomBoard({
       (current) => (back === "undo" ? current.undo : current.redo).at(-1) === pushed,
     );
     return went;
+  });
+  /** A restore from the panel: one step this person can undo, and the cards shown. */
+  const restoredFromPanel = (result: CloudDeletedRestoreResult) => {
+    const item = restoreStepOf(result.restore, result.cards.length);
+    setHistory((current) => ({ undo: boardHistoryWith(current.undo, item), redo: [] }));
+    setRevealing(result.cards);
+    const notFit = deletedNotFit(result.full);
+    const toast = toastManager.add({
+      type: "success",
+      title: `Restored ${cardCount(result.cards.length)}`,
+      ...(notFit === null ? {} : { description: notFit }),
+      actionProps: {
+        children: "Undo",
+        onClick: () => {
+          toastManager.close(toast);
+          travelBack("undo", item);
+        },
+      },
+    });
+    offerHistoryStep(toast, (current) => current.undo.at(-1) === item);
+  };
+  const recentlyDeleted = useBoardRecentlyDeleted({
+    source: canEdit && !viewOnly ? deletedCards : undefined,
+    viewer,
+    onRestored: restoredFromPanel,
+    finalFocus: () => surfaceRef.current,
   });
   /** Makes a change of the slide editor's as one step named for its own Undo; null when none. */
   const markSlideStep = (change: () => void): string | null => {
@@ -4821,13 +4916,13 @@ export function RoomBoard({
     plan: BoardPastePlan,
     place: (bounds: BoardRect, taken: ReadonlyArray<BoardRect>) => BoardPoint,
     action?: "Added",
-  ) => {
+  ): BoardRect | null => {
     const bounds = boardBounds(plan.cards.map(({ rect }) => rect));
     const said = boardPasteSaid(plan, action);
     if (said !== null) {
       toastManager.add({ type: "info", title: said.title, description: said.description });
     }
-    if (!canEdit || onChange === undefined || bounds === null) return;
+    if (!canEdit || onChange === undefined || bounds === null) return null;
     const sections = plan.cards.some(({ note }) => note.section === true)
       ? shown.notes.filter((note) => note.section === true).map(boardNoteRect)
       : [];
@@ -4851,7 +4946,9 @@ export function RoomBoard({
       send({ kind: "edge", id: line.id }, line, [queue, line.from, line.to]);
     }
     setSelection(new Set(plan.cards.map(({ note }) => noteRef(note.id))));
-    reveal({ ...spot, width: bounds.width, height: bounds.height }, true);
+    const placed = { ...spot, width: bounds.width, height: bounds.height };
+    reveal(placed, true);
+    return placed;
   };
   // Copying a mixed selection says what it left out, as Delete does.
   const copySkipped = (considered: ReadonlyArray<RoomBoardNote>) =>
@@ -5523,6 +5620,11 @@ export function RoomBoard({
     if (section !== undefined) sortSectionByVotes(section);
     if (scope.kind === "cards") {
       tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
+    }
+    // Offered only for a board without sections, where its cards are laid out as Tidy does.
+    if (scope.kind === "board") {
+      const ids = [...boardVoteCardIds(shown, scope)];
+      tidyItems(boardSelectionItems(shown, positions, ids.map(noteRef)), true);
     }
   };
   const soleSection =
@@ -6201,6 +6303,15 @@ export function RoomBoard({
     setFollowing(null);
     setView(fitBoardOnSurface(drawnRects(), area, chromeCoverOf(surfaceRef.current), FIT_MARGIN));
   };
+  /** `rect` in the middle of the view, zoomed out as far as it takes to show it whole. */
+  const showWhole = (rect: BoardRect) => {
+    const area = boardAreaOf(surfaceRef.current);
+    if (area === null) return;
+    setFollowing(null);
+    setView(
+      fitBoardOnSurface([rect], area, chromeCoverOf(surfaceRef.current), FIT_MARGIN, view.zoom),
+    );
+  };
   const zoomToSelection = () => {
     const rects = [...selection].flatMap((ref) => {
       const element = drawnItem(ref);
@@ -6241,6 +6352,18 @@ export function RoomBoard({
     setFollowing(null);
     setView(fitBoardOnSurface(rects, area, chromeCoverOf(surfaceRef.current), FIT_MARGIN));
   };
+  const showRestored = useStableCallback((ids: ReadonlyArray<string>) => {
+    setRevealing(null);
+    showCards(ids);
+  });
+  const restoredHere =
+    revealing !== null && revealing.every((id) => shown.notes.some((note) => note.id === id));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restored cards arrive from the board host around its answer, and are shown once they are drawn
+  useEffect(() => {
+    if (!restoredHere || revealing === null) return;
+    const frame = window.requestAnimationFrame(() => showRestored(revealing));
+    return () => window.cancelAnimationFrame(frame);
+  }, [restoredHere, revealing, showRestored]);
   // Stable, as a toast's Show keeps it after the view has moved on.
   const showBox = useStableCallback((boxId: string) => {
     const ref = boardBoxRef(boxId);
@@ -8605,6 +8728,7 @@ export function RoomBoard({
   const power = useBoardPower({
     surfaceRef,
     onBoard: !planShown,
+    onRecentlyDeleted: recentlyDeleted.open,
     onAddTemplate:
       canEdit && cards === undefined && !viewOnly
         ? () => {
@@ -8767,6 +8891,7 @@ export function RoomBoard({
         data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
+        {recentlyDeleted.panel}
         <Dialog open={templatePickerOpen} onOpenChange={setTemplatePickerOpen}>
           <DialogPopup finalFocus={() => surfaceRef.current}>
             <DialogHeader>
@@ -8779,8 +8904,11 @@ export function RoomBoard({
                     key={template.id}
                     variant="outline"
                     onClick={() => {
-                      setTemplatePickerOpen(false);
-                      pasteCopy(boardTemplateCopy(template), null, "Added");
+                      flushSync(() => setTemplatePickerOpen(false));
+                      // Now, not once the picker has faded out: Ctrl+Z right after undoes it.
+                      surfaceRef.current?.focus({ preventScroll: true });
+                      const placed = pasteCopy(boardTemplateCopy(template), null, "Added");
+                      if (placed !== null) showWhole(placed);
                     }}
                   >
                     {template.name}
@@ -8797,11 +8925,11 @@ export function RoomBoard({
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
               "relative z-30 flex h-11 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-3 @3xl/board:pr-3.5 @3xl/board:pl-4",
-              "@max-xl/board:h-auto @max-xl/board:flex-wrap @max-xl/board:gap-x-2 @max-xl/board:gap-y-2 @max-xl/board:py-2 @max-xl/board:pl-2",
+              "@max-[42rem]/board:h-auto @max-[42rem]/board:flex-wrap @max-[42rem]/board:gap-x-2 @max-[42rem]/board:gap-y-2 @max-[42rem]/board:py-2 @max-[42rem]/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
-            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
+            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[42rem]/board:min-w-30">
               {/* A crumb where there is room for its word; a narrow board keeps the arrow. */}
               <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
                 <ArrowLeftIcon className="@5xl/board:hidden" />
@@ -8812,7 +8940,7 @@ export function RoomBoard({
               <span aria-hidden className="me-1.5 hidden text-ui-sm text-faint @5xl/board:inline">
                 /
               </span>
-              <h1 className="min-w-0 @max-xl/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
+              <h1 className="min-w-0 @max-[42rem]/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -8822,7 +8950,7 @@ export function RoomBoard({
               </h1>
             </div>
             {plannable ? (
-              <div className="flex shrink-0 justify-center @max-xl/board:order-last @max-xl/board:basis-full">
+              <div className="flex shrink-0 justify-center @max-[42rem]/board:order-last @max-[42rem]/board:basis-full">
                 <BoardViewSwitch
                   view={planShown ? pickedView : "board"}
                   onView={switchView}
@@ -8832,12 +8960,9 @@ export function RoomBoard({
             ) : null}
             {/* Centred views need equal sides; a narrower board gives the people and Share their
                 full width and lets the title truncate instead. */}
-            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
+            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
               {workshopLink === undefined ? null : (
-                <div className="flex shrink-0 items-center gap-1">
-                  <BoardTimer link={workshopLink} />
-                  <BoardVoteStart link={workshopLink} selectedNotes={selectedNotes} />
-                </div>
+                <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
               )}
               {sharing === undefined ? headerAgents : null}
               {sharing === undefined ? null : (
@@ -8980,7 +9105,7 @@ export function RoomBoard({
             {/* Tighter on the narrowest phones, so the last tool stays inside it. */}
             <BoardFloat
               className={cn(
-                "pointer-events-auto max-w-full min-w-0 flex-row gap-0.5 overflow-x-auto overflow-y-visible rounded-xl p-1 @max-sm/board:gap-0 @max-sm/board:px-0.5 @4xl/board:col-start-2",
+                "pointer-events-auto max-w-full min-w-0 flex-row gap-0.5 overflow-x-auto overflow-y-visible rounded-xl p-1 [scrollbar-width:thin] @max-sm/board:gap-0 @max-sm/board:px-0.5 @4xl/board:col-start-2",
                 BOARD_TOUCH_ROW,
               )}
             >

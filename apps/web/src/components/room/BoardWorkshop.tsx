@@ -3,6 +3,7 @@ import {
   type GuestWorkshopRequest,
   type RoomBoard,
   type RoomBoardNote,
+  ROOM_TIMER_MAX_MINUTES,
   ROOM_TIMER_PRESETS,
   ROOM_VOTE_DEFAULT_PER_PERSON,
   ROOM_VOTE_MAX_PER_PERSON,
@@ -14,6 +15,7 @@ import {
 import { roomBoardVotable } from "@t3tools/shared/roomVote";
 import * as Schema from "effect/Schema";
 import {
+  AlarmClockCheckIcon,
   MinusIcon,
   PauseIcon,
   PlayIcon,
@@ -44,6 +46,7 @@ import { Label } from "../ui/label";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { BoardFloat } from "./BoardChrome";
 import {
   boardEndsVote,
@@ -120,13 +123,24 @@ function useTimerClock(timer: RoomTimer | null, heardAt: number) {
 
 const Muted = Schema.Boolean;
 
+/** Shown under a minutes field holding something the timer does not take. */
+const MINUTES_HINT = `Whole minutes, 1 to ${ROOM_TIMER_MAX_MINUTES}`;
+
 /**
- * The board's shared timer in its header: a pill everyone sees while it runs, with its controls
- * for whoever can change the board, and a way to start one when there is none.
+ * The board's timer and vote in its header: the timer's pill everyone sees while it runs, and for
+ * whoever can change the board, the ways to start a timer and a vote. A board too narrow for both
+ * words offers the two behind one button.
  */
-export function BoardTimer({ link }: { readonly link: BoardWorkshopLink }) {
+export function BoardWorkshopTools({
+  link,
+  selectedNotes,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly selectedNotes: ReadonlyArray<RoomBoardNote>;
+}) {
   const state = useAtomValue(link.state);
   const timer = state?.event.timer ?? null;
+  const vote = state?.event.vote ?? null;
   const { left, phase } = useTimerClock(timer, state?.at ?? 0);
   const [muted, setMuted] = useLocalStorage("tinkjam:board-timer-muted:v1", false, Muted);
   // Which timer this page saw running: only that one plays its sound when it runs out.
@@ -150,71 +164,126 @@ export function BoardTimer({ link }: { readonly link: BoardWorkshopLink }) {
     if (live !== null) live.textContent = "Time's up";
     if (!muted) playTimesUp();
   }, [timerId, phase, muted]);
-  // Kept in one place whatever shows beside it, so a screen reader hears what it is given.
-  const announce = <span ref={said} className="sr-only" role="status" aria-live="assertive" />;
-  if (timer === null || phase === null) {
-    return (
-      <>
-        {announce}
-        {link.canEdit ? <TimerStart link={link} /> : null}
-      </>
-    );
-  }
-  const shown =
-    phase === "up"
-      ? "Time's up"
-      : phase === "paused"
-        ? `Paused ${formatBoardTimer(left)}`
-        : formatBoardTimer(left);
-  // Cobalt when it runs out: in Graphite, yellow only ever means an agent waits for you.
-  const pill = cn(
-    "flex h-7 shrink-0 items-center gap-0.5 rounded-full border ps-0.5 pe-0.5 font-mono text-2xs tabular-nums",
-    phase === "up"
-      ? "border-transparent bg-primary/10 text-primary"
-      : "border-board-hairline bg-card text-foreground",
+  const timerShown = timer !== null && phase !== null;
+  const startsTimer = link.canEdit && !timerShown;
+  const startsVote = link.canEdit && (vote === null || vote.status !== "open");
+  const both = startsTimer && startsVote;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {/* Kept in one place whatever shows beside it, so a screen reader hears what it is given. */}
+      <span ref={said} className="sr-only" role="status" aria-live="assertive" />
+      {timerShown ? (
+        <TimerPill
+          link={link}
+          phase={phase}
+          left={left}
+          muted={muted}
+          onMuted={() => setMuted(!muted)}
+        />
+      ) : null}
+      <span className={both ? "hidden @5xl/board:contents" : "contents"}>
+        {startsTimer ? <TimerStart link={link} /> : null}
+        {startsVote ? <VoteStart link={link} selectedNotes={selectedNotes} /> : null}
+      </span>
+      {both ? (
+        <span className="contents @5xl/board:hidden">
+          <TimerAndVoteStart link={link} selectedNotes={selectedNotes} />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The running timer: its time, its controls for whoever can change the board, and its sound. */
+function TimerPill({
+  link,
+  phase,
+  left,
+  muted,
+  onMuted,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly phase: "running" | "paused" | "up";
+  readonly left: number;
+  readonly muted: boolean;
+  readonly onMuted: () => void;
+}) {
+  const time = formatBoardTimer(left);
+  const shown = phase === "up" ? "Time's up" : phase === "paused" ? `Paused ${time}` : time;
+  // A narrow board shows a paused timer by its mark instead of the word.
+  const face = (
+    <>
+      {phase === "paused" ? (
+        <PauseIcon className="@5xl/board:hidden" aria-hidden />
+      ) : (
+        <TimerIcon className="@5xl/board:hidden" aria-hidden />
+      )}
+      <TimerIcon className="hidden @5xl/board:block" aria-hidden />
+      {phase === "up" ? (
+        shown
+      ) : phase === "paused" ? (
+        <span>
+          <span className="hidden @5xl/board:inline">Paused </span>
+          {time}
+        </span>
+      ) : (
+        time
+      )}
+    </>
+  );
+  const sound = (
+    <Button
+      size="icon-sm-pill"
+      variant="ghost"
+      aria-label="Timer sound"
+      aria-pressed={!muted}
+      title={muted ? "Turn the timer's sound on" : "Mute the timer's sound"}
+      onClick={onMuted}
+    >
+      {muted ? <VolumeXIcon /> : <Volume2Icon />}
+    </Button>
   );
   return (
-    <>
-      {announce}
-      <div className={pill} data-board-timer={phase}>
-        {link.canEdit ? (
-          <Popover>
-            <PopoverTrigger
-              render={<Button size="xs" variant="ghost" aria-label={`Timer, ${shown}`} />}
-            >
-              <TimerIcon />
-              {shown}
-            </PopoverTrigger>
-            <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
-              <TimerControls
-                link={link}
-                running={phase === "running"}
-                paused={phase === "paused"}
-              />
-            </PopoverPopup>
-          </Popover>
-        ) : (
-          <span
-            className="flex items-center gap-1.5 px-2"
-            role="timer"
-            aria-label={`Timer, ${shown}`}
+    <div
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-0.5 rounded-full border ps-0.5 pe-0.5 font-mono text-2xs tabular-nums",
+        // Cobalt when it runs out: in Graphite, yellow only ever means an agent waits for you.
+        phase === "up"
+          ? "border-transparent bg-primary/10 text-primary"
+          : "border-board-hairline bg-card text-foreground",
+        // A phone keeps the sound in the timer's menu, where the pill can open one.
+        link.canEdit && "@max-xl/board:pe-1",
+      )}
+      data-board-timer={phase}
+    >
+      {link.canEdit ? (
+        <Popover>
+          <PopoverTrigger
+            render={<Button size="xs" variant="ghost" aria-label={`Timer, ${shown}`} />}
           >
-            <TimerIcon className="size-3.5 opacity-80" />
-            {shown}
-          </span>
-        )}
-        <Button
-          size="icon-sm-pill"
-          variant="ghost"
-          aria-label="Timer sound"
-          aria-pressed={!muted}
-          title={muted ? "Turn the timer's sound on" : "Mute the timer's sound"}
-          onClick={() => setMuted(!muted)}
+            {face}
+          </PopoverTrigger>
+          <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+            <TimerControls
+              link={link}
+              running={phase === "running"}
+              paused={phase === "paused"}
+              muted={muted}
+              onMuted={onMuted}
+            />
+          </PopoverPopup>
+        </Popover>
+      ) : (
+        <span
+          className="flex items-center gap-1.5 px-2 [&_svg]:size-3.5 [&_svg]:opacity-80"
+          role="timer"
+          aria-label={`Timer, ${shown}`}
         >
-          {muted ? <VolumeXIcon /> : <Volume2Icon />}
-        </Button>
-      </div>
-    </>
+          {face}
+        </span>
+      )}
+      {link.canEdit ? <span className="contents @max-xl/board:hidden">{sound}</span> : sound}
+    </div>
   );
 }
 
@@ -222,10 +291,14 @@ function TimerControls({
   link,
   running,
   paused,
+  muted,
+  onMuted,
 }: {
   readonly link: BoardWorkshopLink;
   readonly running: boolean;
   readonly paused: boolean;
+  readonly muted: boolean;
+  readonly onMuted: () => void;
 }) {
   return (
     <div className="flex flex-col gap-1 py-1">
@@ -261,22 +334,18 @@ function TimerControls({
         <SquareIcon />
         Stop timer
       </Button>
+      {/* The pill's own sound button is gone on a phone; this is where it went. */}
+      <Button size="sm" variant="ghost" className="@xl/board:hidden" onClick={onMuted}>
+        {muted ? <Volume2Icon /> : <VolumeXIcon />}
+        {muted ? "Turn sound on" : "Mute sound"}
+      </Button>
     </div>
   );
 }
 
-/** "Timer", which starts one for everyone: a few quick picks, or any number of minutes. */
+/** "Timer", which starts one for everyone. */
 function TimerStart({ link }: { readonly link: BoardWorkshopLink }) {
-  const id = useId();
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
-  const start = async (minutes: number) => {
-    if (await sendOrSay(link, { type: "timer.start", minutes })) {
-      setOpen(false);
-      setTyped("");
-    }
-  };
-  const minutes = boardTimerMinutes(typed);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-timer-start />}>
@@ -286,34 +355,131 @@ function TimerStart({ link }: { readonly link: BoardWorkshopLink }) {
       <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
         <div className="flex w-60 flex-col gap-3 py-2">
           <PopoverTitle>Start a timer for everyone</PopoverTitle>
-          <div className="grid grid-cols-4 gap-1.5">
-            {ROOM_TIMER_PRESETS.map((preset) => (
-              <Button key={preset} size="sm" variant="outline" onClick={() => void start(preset)}>
-                {preset} min
-              </Button>
-            ))}
+          <TimerStartForm link={link} onStarted={() => setOpen(false)} />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** A few quick picks, or any number of minutes. */
+function TimerStartForm({
+  link,
+  onStarted,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly onStarted: () => void;
+}) {
+  const id = useId();
+  const [typed, setTyped] = useState("");
+  const start = async (minutes: number) => {
+    if (await sendOrSay(link, { type: "timer.start", minutes })) {
+      setTyped("");
+      onStarted();
+    }
+  };
+  const minutes = boardTimerMinutes(typed);
+  const wrong = typed.trim() !== "" && minutes === null;
+  return (
+    <>
+      <div className="grid grid-cols-4 gap-1.5">
+        {ROOM_TIMER_PRESETS.map((preset) => (
+          <Button key={preset} size="sm" variant="outline" onClick={() => void start(preset)}>
+            {preset} min
+          </Button>
+        ))}
+      </div>
+      <form
+        className="flex flex-col gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (minutes !== null) void start(minutes);
+        }}
+      >
+        <div className="flex items-end gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Label htmlFor={`${id}-minutes`}>Minutes</Label>
+            <Input
+              id={`${id}-minutes`}
+              inputMode="numeric"
+              value={typed}
+              placeholder="15"
+              aria-invalid={wrong}
+              aria-describedby={wrong ? `${id}-hint` : undefined}
+              onChange={(event) => setTyped(event.target.value)}
+            />
           </div>
-          <form
-            className="flex items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (minutes !== null) void start(minutes);
+          <Button type="submit" size="sm" disabled={minutes === null}>
+            Start
+          </Button>
+        </div>
+        {wrong ? (
+          <p id={`${id}-hint`} className="text-xs text-destructive-foreground">
+            {MINUTES_HINT}
+          </p>
+        ) : null}
+      </form>
+    </>
+  );
+}
+
+type WorkshopPick = "timer" | "vote";
+
+/** One button for both on a board too narrow for "Timer" and "Vote" side by side. */
+function TimerAndVoteStart({
+  link,
+  selectedNotes,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly selectedNotes: ReadonlyArray<RoomBoardNote>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState<WorkshopPick>("timer");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Timer and vote"
+            title="Timer and vote"
+            data-board-workshop-start
+          />
+        }
+      >
+        <AlarmClockCheckIcon />
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+        <div className="flex w-72 flex-col gap-3 py-2">
+          <PopoverTitle className="sr-only">Timer and vote</PopoverTitle>
+          <ToggleGroup
+            aria-label="Start"
+            className="w-full"
+            value={[pick]}
+            onValueChange={(next) => {
+              const picked = next[0];
+              if (picked === "timer" || picked === "vote") setPick(picked);
             }}
           >
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Label htmlFor={`${id}-minutes`}>Minutes</Label>
-              <Input
-                id={`${id}-minutes`}
-                inputMode="numeric"
-                value={typed}
-                placeholder="15"
-                onChange={(event) => setTyped(event.target.value)}
-              />
-            </div>
-            <Button type="submit" size="sm" disabled={minutes === null}>
-              Start
-            </Button>
-          </form>
+            <Toggle value="timer" className="flex-1">
+              <TimerIcon />
+              Timer
+            </Toggle>
+            <Toggle value="vote" className="flex-1">
+              <VoteIcon />
+              Vote
+            </Toggle>
+          </ToggleGroup>
+          {pick === "timer" ? (
+            <TimerStartForm link={link} onStarted={() => setOpen(false)} />
+          ) : (
+            <VoteStartForm
+              link={link}
+              selectedNotes={selectedNotes}
+              onStarted={() => setOpen(false)}
+            />
+          )}
         </div>
       </PopoverPopup>
     </Popover>
@@ -323,24 +489,52 @@ function TimerStart({ link }: { readonly link: BoardWorkshopLink }) {
 type ScopeChoice = "cards" | "section" | "board";
 type EndChoice = "me" | "timer" | "minutes";
 
-/** "Vote", which starts a dot vote: its question, votes each, what it covers and when it ends. */
-export function BoardVoteStart({
+/** "Vote", which starts a dot vote. */
+function VoteStart({
   link,
   selectedNotes,
 }: {
   readonly link: BoardWorkshopLink;
   readonly selectedNotes: ReadonlyArray<RoomBoardNote>;
 }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-vote-start />}>
+        <VoteIcon />
+        <ToolWord>Vote</ToolWord>
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+        <div className="flex w-72 flex-col gap-4 py-2">
+          <PopoverTitle>Start a vote</PopoverTitle>
+          <VoteStartForm
+            link={link}
+            selectedNotes={selectedNotes}
+            onStarted={() => setOpen(false)}
+          />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** A dot vote's question, votes each, what it covers and when it ends. */
+function VoteStartForm({
+  link,
+  selectedNotes,
+  onStarted,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly selectedNotes: ReadonlyArray<RoomBoardNote>;
+  readonly onStarted: () => void;
+}) {
   const state = useAtomValue(link.state);
   const id = useId();
-  const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [perPerson, setPerPerson] = useState(String(ROOM_VOTE_DEFAULT_PER_PERSON));
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice | null>(null);
   const [endChoice, setEndChoice] = useState<EndChoice>("me");
   const [minutesTyped, setMinutesTyped] = useState("5");
-  const vote = state?.event.vote ?? null;
-  if (!link.canEdit || (vote !== null && vote.status === "open")) return null;
   const chosenCards = selectedNotes.filter(roomBoardVotable);
   const section =
     selectedNotes.length === 1 ? selectedNotes.find((note) => note.section) : undefined;
@@ -357,7 +551,8 @@ export function BoardVoteStart({
   const votes = Number(perPerson);
   const votesValid = Number.isInteger(votes) && votes >= 1 && votes <= ROOM_VOTE_MAX_PER_PERSON;
   const minutes = boardTimerMinutes(minutesTyped);
-  const ready = votesValid && (endShown !== "minutes" || minutes !== null);
+  const minutesWrong = endShown === "minutes" && minutes === null;
+  const ready = votesValid && !minutesWrong;
   const scope = (): RoomVoteScope =>
     scopeShown === "cards"
       ? { kind: "cards", noteIds: chosenCards.map((note) => note.id) }
@@ -375,113 +570,114 @@ export function BoardVoteStart({
       ...(endShown === "timer" ? { untilTimer: true as const } : {}),
     });
     if (started) {
-      setOpen(false);
       setPrompt("");
       setScopeChoice(null);
+      onStarted();
     }
   };
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-vote-start />}>
-        <VoteIcon />
-        <ToolWord>Vote</ToolWord>
-      </PopoverTrigger>
-      <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
-        <form
-          className="flex w-72 flex-col gap-4 py-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void start();
-          }}
-        >
-          <PopoverTitle>Start a vote</PopoverTitle>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-question`}>Question</Label>
-            <Input
-              id={`${id}-question`}
-              value={prompt}
-              maxLength={ROOM_VOTE_PROMPT_MAX_LENGTH}
-              placeholder="Which ideas should we build first?"
-              onChange={(event) => setPrompt(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-votes`}>Votes for each person</Label>
-            <Input
-              id={`${id}-votes`}
-              inputMode="numeric"
-              value={perPerson}
-              aria-invalid={!votesValid}
-              onChange={(event) => setPerPerson(event.target.value)}
-            />
-          </div>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-ui-sm font-medium">Vote on</legend>
-            <RadioGroup
-              value={scopeShown}
-              onValueChange={(value) => setScopeChoice(value as ScopeChoice)}
-            >
-              {chosenCards.length > 0 ? (
-                <label className="flex items-center gap-2 text-ui-sm">
-                  <Radio value="cards" />
-                  {chosenCards.length === 1
-                    ? "The selected card"
-                    : `The ${chosenCards.length} selected cards`}
-                </label>
-              ) : null}
-              {section === undefined ? null : (
-                <label className="flex items-center gap-2 text-ui-sm">
-                  <Radio value="section" />
-                  The cards in “{section.text.trim() || "Section"}”
-                </label>
-              )}
-              <label className="flex items-center gap-2 text-ui-sm">
-                <Radio value="board" />
-                Every card on the board
-              </label>
-            </RadioGroup>
-          </fieldset>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-ui-sm font-medium">Ends</legend>
-            <RadioGroup
-              value={endShown}
-              onValueChange={(value) => setEndChoice(value as EndChoice)}
-            >
-              <label className="flex items-center gap-2 text-ui-sm">
-                <Radio value="me" />
-                When I end it
-              </label>
-              {timerRuns ? (
-                <label className="flex items-center gap-2 text-ui-sm">
-                  <Radio value="timer" />
-                  When the timer runs out
-                </label>
-              ) : null}
-              <label className="flex items-center gap-2 text-ui-sm">
-                <Radio value="minutes" />
-                After
-                <Input
-                  inputMode="numeric"
-                  size="sm"
-                  className="w-14"
-                  aria-label="Minutes"
-                  value={minutesTyped}
-                  onFocus={() => setEndChoice("minutes")}
-                  onChange={(event) => setMinutesTyped(event.target.value)}
-                />
-                minutes
-              </label>
-            </RadioGroup>
-          </fieldset>
-          <p className="text-xs text-muted-foreground">
-            Nobody sees the votes until the vote ends. Then they replace the 👍 on these cards.
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void start();
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-question`}>Question</Label>
+        <Input
+          id={`${id}-question`}
+          value={prompt}
+          maxLength={ROOM_VOTE_PROMPT_MAX_LENGTH}
+          placeholder="Which ideas should we build first?"
+          onChange={(event) => setPrompt(event.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-votes`}>Votes for each person</Label>
+        <Input
+          id={`${id}-votes`}
+          inputMode="numeric"
+          value={perPerson}
+          aria-invalid={!votesValid}
+          aria-describedby={votesValid ? undefined : `${id}-votes-hint`}
+          onChange={(event) => setPerPerson(event.target.value)}
+        />
+        {votesValid ? null : (
+          <p id={`${id}-votes-hint`} className="text-xs text-destructive-foreground">
+            A whole number, 1 to {ROOM_VOTE_MAX_PER_PERSON}
           </p>
-          <Button type="submit" size="sm" disabled={!ready}>
-            Start vote
-          </Button>
-        </form>
-      </PopoverPopup>
-    </Popover>
+        )}
+      </div>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-ui-sm font-medium">Vote on</legend>
+        <RadioGroup
+          value={scopeShown}
+          onValueChange={(value) => setScopeChoice(value as ScopeChoice)}
+        >
+          {chosenCards.length > 0 ? (
+            <label className="flex items-center gap-2 text-ui-sm">
+              <Radio value="cards" />
+              {chosenCards.length === 1
+                ? "The selected card"
+                : `The ${chosenCards.length} selected cards`}
+            </label>
+          ) : null}
+          {section === undefined ? null : (
+            <label className="flex items-center gap-2 text-ui-sm">
+              <Radio value="section" />
+              The cards in “{section.text.trim() || "Section"}”
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-ui-sm">
+            <Radio value="board" />
+            Every card on the board
+          </label>
+        </RadioGroup>
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-ui-sm font-medium">Ends</legend>
+        <RadioGroup value={endShown} onValueChange={(value) => setEndChoice(value as EndChoice)}>
+          <label className="flex items-center gap-2 text-ui-sm">
+            <Radio value="me" />
+            When I end it
+          </label>
+          {timerRuns ? (
+            <label className="flex items-center gap-2 text-ui-sm">
+              <Radio value="timer" />
+              When the timer runs out
+            </label>
+          ) : null}
+          <label className="flex items-center gap-2 text-ui-sm">
+            <Radio value="minutes" />
+            After
+            <Input
+              inputMode="numeric"
+              size="sm"
+              className="w-14"
+              aria-label="Minutes"
+              aria-invalid={minutesWrong}
+              aria-describedby={minutesWrong ? `${id}-minutes-hint` : undefined}
+              value={minutesTyped}
+              onFocus={() => setEndChoice("minutes")}
+              onChange={(event) => setMinutesTyped(event.target.value)}
+            />
+            minutes
+          </label>
+        </RadioGroup>
+        {minutesWrong ? (
+          <p id={`${id}-minutes-hint`} className="text-xs text-destructive-foreground">
+            {MINUTES_HINT}
+          </p>
+        ) : null}
+      </fieldset>
+      <p className="text-xs text-muted-foreground">
+        Nobody sees the votes until the vote ends. Then they replace the 👍 on these cards.
+      </p>
+      <Button type="submit" size="sm" disabled={!ready}>
+        Start vote
+      </Button>
+    </form>
   );
 }
 
@@ -558,7 +754,11 @@ export function BoardVoteBanner({
     // Whoever ran it closes the results for everyone; the votes stay on the cards.
     if (ends) void link.send({ type: "vote.cancel" });
   };
-  const sortable = onSortByVotes !== undefined && vote.scope.kind !== "board" && total > 0;
+  // A whole board is sorted only without sections: with them, its cards' places mean something.
+  const sortable =
+    onSortByVotes !== undefined &&
+    total > 0 &&
+    (vote.scope.kind !== "board" || !board.notes.some((note) => note.section === true));
   return (
     <BoardFloat
       className="max-w-80 flex-col items-stretch gap-1 px-3 py-2 text-xs"
@@ -602,8 +802,8 @@ interface DrawnRect {
 }
 
 /**
- * Where the board drew each of `ids`, in board pixels: measured when a card is drawn or resized,
- * and again when one moves.
+ * Where the board drew each of `ids`, in board pixels: measured as soon as the cards it covers or
+ * their places change, and again whenever one of them is resized.
  */
 function useDrawnRects(
   surfaceRef: RefObject<HTMLElement | null>,
@@ -640,6 +840,8 @@ function useDrawnRects(
         JSON.stringify([...before]) === JSON.stringify([...next]) ? before : next,
       );
     };
+    // Now, not on the first resize report: a hidden tab gets none until it shows again.
+    measure();
     return observeResize(
       drawn.map(([, item]) => item),
       measure,
@@ -676,6 +878,7 @@ export function BoardVoteLayer({
   const rects = useDrawnRects(surfaceRef, ids, board);
   if (shown === null || ids.length === 0) return null;
   const notes = new Map(board.notes.map((note) => [note.id, note]));
+  const votesOn = (id: string) => shown.results?.find((count) => count.noteId === id)?.votes ?? 0;
   return (
     // Above the cards' own raised parts (headers, grips), inside the board's plane only.
     <div className="pointer-events-none absolute top-0 left-0 z-30" data-board-vote-layer>
@@ -692,8 +895,8 @@ export function BoardVoteLayer({
             style={{ left: rect.x + rect.width - 20, top: rect.y }}
             data-board-vote-result={id}
           >
-            {shown.results?.find((count) => count.noteId === id)?.votes ?? 0}
-            <span className="sr-only"> votes</span>
+            {votesOn(id)}
+            <span className="sr-only">{votesOn(id) === 1 ? " vote" : " votes"}</span>
           </span>
         );
       })}

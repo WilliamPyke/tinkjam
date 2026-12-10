@@ -468,10 +468,18 @@ export function CloudBoardSharing({
           {/* Read out at every width; a narrow board shows the mark alone. Both words keep their
               place, so the button keeps its width when it says Copied. */}
           <span className="grid @max-[84rem]/board:sr-only">
-            <span className={cn("col-start-1 row-start-1", isCopied && "invisible")}>
+            <span
+              className={cn("col-start-1 row-start-1", isCopied && "invisible")}
+              aria-hidden={isCopied}
+            >
               Copy invite link
             </span>
-            <span className={cn("col-start-1 row-start-1", !isCopied && "invisible")}>Copied</span>
+            <span
+              className={cn("col-start-1 row-start-1", !isCopied && "invisible")}
+              aria-hidden={!isCopied}
+            >
+              Copied
+            </span>
           </span>
         </Button>
       )}

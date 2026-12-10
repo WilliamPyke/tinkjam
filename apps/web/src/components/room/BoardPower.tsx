@@ -1,6 +1,7 @@
 import { roomBoardNoteRef, type RoomBoard } from "@t3tools/contracts";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 import {
+  ArchiveRestoreIcon,
   BotIcon,
   EllipsisIcon,
   ClipboardCopyIcon,
@@ -110,6 +111,8 @@ export interface BoardPowerProps {
   readonly onShowCard: (ref: string) => void;
   /** Each absent where the viewer may not; a key passes `atPointer`, to add under the pointer. */
   readonly onAddTemplate?: (() => void) | undefined;
+  /** Opens Recently deleted; absent where the board keeps no deleted cards. */
+  readonly onRecentlyDeleted?: (() => void) | undefined;
   readonly onAddNote?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddTask?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddSection?: ((atPointer?: boolean) => void) | undefined;
@@ -377,6 +380,13 @@ export function useBoardPower(props: BoardPowerProps): {
         title: "Add from template…",
         keywords: ["layout", "workshop"],
         icon: icon(LayoutGridIcon),
+        run,
+      })),
+      ...has(props.onRecentlyDeleted, (run) => ({
+        id: "recently-deleted",
+        title: "Recently deleted…",
+        keywords: ["restore", "undelete", "bring back", "trash", "deleted cards", "recover"],
+        icon: icon(ArchiveRestoreIcon),
         run,
       })),
       ...(onBoard
@@ -925,13 +935,19 @@ export function useBoardPower(props: BoardPowerProps): {
       </MenuTrigger>
       <MenuPopup align="end">
         {props.onAddTemplate === undefined ? null : (
-          <>
-            <MenuItem onClick={props.onAddTemplate}>
-              <LayoutGridIcon />
-              Add from template…
-            </MenuItem>
-            <MenuSeparator />
-          </>
+          <MenuItem onClick={props.onAddTemplate}>
+            <LayoutGridIcon />
+            Add from template…
+          </MenuItem>
+        )}
+        {props.onRecentlyDeleted === undefined ? null : (
+          <MenuItem onClick={props.onRecentlyDeleted} data-board-recently-deleted-open>
+            <ArchiveRestoreIcon />
+            Recently deleted…
+          </MenuItem>
+        )}
+        {props.onAddTemplate === undefined && props.onRecentlyDeleted === undefined ? null : (
+          <MenuSeparator />
         )}
         <MenuGroup>
           <MenuGroupLabel>Export</MenuGroupLabel>

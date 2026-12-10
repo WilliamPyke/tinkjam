@@ -188,9 +188,10 @@ Tinkjam Sync; an older one leaves them out of the toolbar.
 Ctrl+Z (Cmd+Z on a Mac) undoes your own last change on the board, and Ctrl+Shift+Z or Ctrl+Y
 redoes it; the arrows in the toolbar do the same. Undo covers moving and resizing cards, a note's
 text and colour, adding a card, and drawing or deleting a line, and takes back a Tidy, Duplicate or
-recolouring of several cards in one step. It does not bring back a card you
-deleted. If someone else has changed that card since, the undo is skipped and the board says so,
-so you never undo another person's work. Undo history lasts while the board is open.
+recolouring of several cards in one step. It does not bring back a card you deleted once you close
+the board; on a cloud board, **Recently deleted** does. If someone else has changed that card since,
+the undo is skipped and the board says so, so you never undo another person's work. Undo history
+lasts while the board is open.
 
 To turn a note into a message, drag it onto the thread's card, which says **Use as message** while
 the note is over it, or choose **Use as message** on the note. Its text lands in your message box,
@@ -1102,6 +1103,12 @@ While the vote is on, a banner shows the question and how many votes you have le
 Whoever started the vote, or the board's maker or an owner of its workspace, chooses **End and show results**, or the timer ends it. Everyone sees the results at once: each card shows its votes, and the banner names the card with the most. The votes stay on the cards as their 👍, in place of the 👍 those cards had before, so **Sort by votes** works on them; the banner offers it for a section or selected cards. **Cancel vote** ends a vote without keeping any votes. One vote runs on a board at a time.
 
 Boards kept on a computer have neither the timer nor voting sessions yet.
+
+### Get deleted cards back
+
+**Recently deleted** in the board menu, or in the command menu (Ctrl+K), lists the cards deleted from a cloud board in the last 30 days, newest first, grouped by who deleted them and when. **Restore all** puts a group back, or **Restore** one card of it. Cards go back where they were, even if something is there now, with their reactions, comments' replies and the lines whose other card is on the board. They stay the cards of whoever added them. Your Undo takes a restore back while nobody has changed those cards since.
+
+Anyone who can edit the board can restore. If the board is full, the cards that did not fit stay in the list. A board keeps its last 500 deleted cards. Agent boxes, code windows and pull request windows are not kept, and neither are the cards of someone removed from the board. Boards kept on a computer do not have Recently deleted.
 
 ### Connect your computer with Tinkjam Sync
 

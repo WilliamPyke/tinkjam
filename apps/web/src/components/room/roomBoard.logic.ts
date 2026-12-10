@@ -5110,7 +5110,16 @@ export type BoardHistoryItem =
       readonly mark?: string;
     }
   | { readonly turnId: string; readonly seen: string }
-  | { readonly pages: ReadonlyArray<BoardPageStep>; readonly seen: string };
+  | { readonly pages: ReadonlyArray<BoardPageStep>; readonly seen: string }
+  | { readonly restored: BoardRestoreStep; readonly seen: string };
+
+/**
+ * A restore from Recently deleted, done by the board host: undone by naming the restore, done
+ * again by restoring the same cards from where its undo kept them.
+ */
+export type BoardRestoreStep =
+  | { readonly restore: string; readonly cards: number }
+  | { readonly group: string; readonly cards: ReadonlyArray<string> };
 
 /** A slide's page as one change outside the slide editor left it, and as it was before. */
 export interface BoardPageStep {

@@ -66,7 +66,10 @@ function renderBoard(
     cloud,
     guests,
     uploadPicture,
+    deletedCards,
   }: {
+    /** Cards deleted lately, as a cloud board keeps them; absent, as on someone's computer. */
+    readonly deletedCards?: ComponentProps<typeof RoomBoard>["deletedCards"];
     /** Keeps an image with the board, as a cloud board does; absent, as on someone's computer. */
     readonly uploadPicture?: ComponentProps<typeof RoomBoard>["uploadSlidePicture"];
     /** Renders the app's command menu around the board, as the app does. */
@@ -123,6 +126,7 @@ function renderBoard(
         renderConversation={renderConversation}
         {...(cards === undefined ? {} : { cards })}
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
+        {...(deletedCards === undefined ? {} : { deletedCards })}
       />
     </RoomLiveContext>
   );
@@ -2203,6 +2207,67 @@ describe("RoomBoard keys and pointer", () => {
     await vi.waitFor(() => expect(area().scrollTop).toBe(0));
   });
 
+  it("restores deleted cards from Recently deleted, and undoes the restore", async () => {
+    const restore = vi.fn(async (_group: string, cards?: ReadonlyArray<string>) => ({
+      value: { restore: "restore-1", cards: cards ?? ["a", "b"], full: 0, lines: 0 },
+    }));
+    const undo = vi.fn(async () => ({ value: { group: "group-2", cards: ["a", "b"], kept: 0 } }));
+    const deletedCards = {
+      list: async () => ({
+        value: {
+          groups: [
+            {
+              id: "group-1",
+              at: "2026-12-01T10:00:00.000Z",
+              by: "Sam",
+              byId: GuestId.make("guest-sam"),
+              cards: [
+                { id: "a", kind: "note" as const, label: "Launch brief" },
+                { id: "b", kind: "slide" as const, label: "" },
+              ],
+            },
+          ],
+        },
+      }),
+      restore,
+      undo,
+    };
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T10:05:00.000Z"));
+    const board = renderBoard([], undefined, { deletedCards });
+    await using screen = await board.screen;
+    using add = vi.spyOn(toastManager, "add");
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Recently deleted…" }));
+    const group = page.getByRole("region", { name: "Sam deleted 2 cards" });
+    await expect.element(group).toBeVisible();
+    await expect.element(group.getByText("5 minutes ago")).toBeVisible();
+    await expect.element(group.getByText("Untitled slide")).toBeVisible();
+
+    await userEvent.click(group.getByRole("button", { name: "Restore Launch brief" }));
+    expect(restore).toHaveBeenCalledWith("group-1", ["a"]);
+    await expect.element(group).not.toBeInTheDocument();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Restored 1 card" }));
+
+    // Undo takes the restore back on the board host, and Redo restores the same cards again.
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith("restore-1"));
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Deleted 2 cards again" })),
+    );
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(restore).toHaveBeenLastCalledWith("group-2", ["a", "b"]));
+  });
+
+  it("has no Recently deleted where the board keeps no deleted cards", async () => {
+    const board = renderBoard([]);
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await expect.element(page.getByRole("menuitem", { name: "Getting started" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Recently deleted…" }))
+      .not.toBeInTheDocument();
+  });
+
   it("brings the hidden first-run guide back from the board menu, and ticks a step once the board takes the note", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
@@ -2256,7 +2321,8 @@ describe("RoomBoard keys and pointer", () => {
     await using screen = await board.screen;
     const note = screen.container.querySelector<HTMLElement>(`[data-board-item="note:a"]`);
     if (note === null) throw new Error("The board did not draw the note");
-    await userEvent.click(note, { position: { x: 150, y: 60 } });
+    // Near its top: its lower part starts under the zoom controls.
+    await userEvent.click(note, { position: { x: 150, y: 24 } });
     const bar = screen.container.querySelector("[data-selection-bar][data-selection-docked]");
     if (bar === null) throw new Error("The selection bar did not dock");
     note.querySelector("textarea")!.focus();
@@ -4741,28 +4807,52 @@ describe("RoomBoard command menu", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(picker).not.toBeInTheDocument();
 
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const changes = (type: string) =>
+      board.onChange.mock.calls.filter(([change]) => change.type === type);
+    const addAndUndo = async (added: number) => {
+      await expect.element(picker).toBeVisible();
+      await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
+      // Undo goes to the board at once, wherever the picker was opened from.
+      expect(document.activeElement).toBe(surface.element());
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await vi.waitFor(() => expect(changes("note.put")).toHaveLength(added));
+      await vi.waitFor(() => expect(changes("note.remove")).toHaveLength(added));
+    };
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Add from template…" }));
+    await addAndUndo(5);
+
     await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Command menu", exact: false }));
     const search = page.getByPlaceholder("Search commands, projects, and threads...");
     await expect.element(search).toHaveFocus();
     await userEvent.keyboard("Add from template{Enter}");
-    await expect.element(picker).toBeVisible();
-    await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
-    await expect.element(screen.getByText("5 selected")).toBeVisible();
+    await addAndUndo(10);
+  });
+
+  it("shows a template wider than the view whole, in the middle of it", async () => {
+    const board = renderBoard([], undefined, { cloud: { agents: false } });
+    await using screen = await board.screen;
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Add from template…" }));
+    await userEvent.click(page.getByRole("button", { name: "2×2 priorities" }));
     await vi.waitFor(() =>
-      expect(
-        board.onChange.mock.calls.filter(([change]) => change.type === "note.put"),
-      ).toHaveLength(5),
+      expect(board.onChange.mock.calls.filter(([c]) => c.type === "note.put")).not.toHaveLength(0),
     );
-    await expect
-      .element(screen.getByRole("application", { name: "Board", exact: true }))
-      .toHaveFocus();
-    await userEvent.keyboard("{Control>}z{/Control}");
-    await vi.waitFor(() =>
-      expect(
-        board.onChange.mock.calls.filter(([change]) => change.type === "note.remove"),
-      ).toHaveLength(5),
-    );
+    const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    await vi.waitFor(() => {
+      const view = surface.getBoundingClientRect();
+      const cards = [...surface.querySelectorAll("[data-board-item]")].map((card) =>
+        card.getBoundingClientRect(),
+      );
+      const left = Math.min(...cards.map((card) => card.left));
+      const right = Math.max(...cards.map((card) => card.right));
+      expect(left).toBeGreaterThanOrEqual(view.left);
+      expect(right).toBeLessThanOrEqual(view.right);
+      // Centred in what the tool rail leaves clear, so within a rail's width of the middle.
+      expect(Math.abs((left + right) / 2 - (view.left + view.right) / 2)).toBeLessThan(40);
+    });
   });
 
   it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {
