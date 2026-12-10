@@ -2361,10 +2361,22 @@ describe("RoomBoard keys and pointer", () => {
       await vi.waitFor(() =>
         expect(puts(onChange).find((change) => change.noteId !== placed)).toBeDefined(),
       );
-      expectUnder(drawnAt(puts(onChange).find((change) => change.noteId !== placed)!.noteId), {
-        x: pointed.left + 150,
-        y: pointed.top + 500,
-      });
+      const keyed = puts(onChange).find((change) => change.noteId !== placed)!.noteId;
+      expectUnder(drawnAt(keyed), { x: pointed.left + 150, y: pointed.top + 500 });
+      // N again with the pointer still puts the next note beside that one, not over it.
+      await userEvent.keyboard("First{Escape}n");
+      const again = () =>
+        puts(onChange).find((change) => change.noteId !== placed && change.noteId !== keyed);
+      await vi.waitFor(() => expect(again()).toBeDefined());
+      const first = drawnAt(keyed);
+      const second = drawnAt(again()!.noteId);
+      expect(
+        second.left >= first.right ||
+          second.right <= first.left ||
+          second.top >= first.bottom ||
+          second.bottom <= first.top,
+      ).toBe(true);
+      await userEvent.keyboard("{Escape}");
 
       // The Task tool's task lands under the click as well, with the caret in it.
       await userEvent.click(screen.getByRole("button", { name: "Task", exact: true }));
