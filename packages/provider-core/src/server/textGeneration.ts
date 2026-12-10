@@ -140,12 +140,22 @@ export interface LiveNotesGenerationInput {
   transcript: string;
   /** The call ended: this is the last update. */
   final: boolean;
+  /** Also find requests for the board made in the call. */
+  requests?: boolean;
   modelSelection: ModelSelection;
 }
 
-/** As the model wrote it. `liveNotesOfReply` decides what of it goes on the board. */
+/**
+ * As the model wrote it. `liveNotesOfReply` decides what of it goes on the board, and
+ * `callRequestsOfReply` which requests the transcript bears out.
+ */
 export interface LiveNotesGenerationResult {
   notes: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly text: string }>;
+  requests?: ReadonlyArray<{
+    readonly speaker: string;
+    readonly quote: string;
+    readonly ask: string;
+  }>;
 }
 
 export interface ProviderTextGeneration {

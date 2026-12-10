@@ -83,6 +83,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Makes this server call the room's machine for a card the user then sends to their agent.
   [WS_METHODS.sharedThreadTakeArtifact]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadPromptBox]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sharedThreadPromptCallRequest]: AuthOrchestrationOperateScope,
   // Changes what the room is shown of one of this machine's threads.
   [WS_METHODS.sharedThreadLinkBox]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadFindRoom]: AuthOrchestrationOperateScope,

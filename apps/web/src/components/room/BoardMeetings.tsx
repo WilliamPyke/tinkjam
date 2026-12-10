@@ -68,6 +68,11 @@ export interface BoardMeetingsSource {
    * is kept in this browser alone.
    */
   readonly boardMeeting?: boolean | undefined;
+  /**
+   * The viewer's agent here is of a kind that can be kept to the board's tools, so it can act on
+   * requests made in the call.
+   */
+  readonly callRequests?: boolean | undefined;
 }
 
 /** The board's own meeting link, as the board holds it for everyone. */
@@ -309,6 +314,7 @@ export function useBoardMeetings(input: {
     session: sessionOf(computerId),
     host: input.liveNotes,
     follow,
+    callRequests: source?.callRequests === true,
   });
   const meetingNotes = useBoardMeetingNotes({
     computerId,
@@ -647,6 +653,32 @@ export function useBoardMeetings(input: {
                 {liveNotes.on ? "Turn off" : "Turn on"}
               </Button>
             </div>
+          ) : null}
+          {liveNotes.available && liveNotes.acts.available ? (
+            <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-call-requests-setting>
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                {liveNotes.acts.on
+                  ? "Your agent acts on requests in the call: anyone in it can ask it to change this board."
+                  : "Act on requests in the call: your agent does what people in it ask of this board."}
+              </p>
+              <Button
+                size="compact"
+                variant="outline"
+                onClick={() => {
+                  if (liveNotes.acts.on) liveNotes.acts.turnOff();
+                  else {
+                    setListings(null);
+                    liveNotes.acts.turnOn();
+                  }
+                }}
+              >
+                {liveNotes.acts.on ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+          ) : liveNotes.available && liveNotes.acts.unavailable !== null ? (
+            <p className="px-6 pb-3 text-sm text-muted-foreground" data-call-requests-setting>
+              {liveNotes.acts.unavailable}
+            </p>
           ) : null}
           <div
             className="flex max-h-[min(28rem,60dvh)] flex-col gap-4 overflow-y-auto px-6 pb-6"

@@ -43,6 +43,7 @@ import {
   type RoomCodeState,
   type RoomCursor,
   type RoomSummon,
+  type ScribeCallRequest,
   type RoomVoteScope,
   type RoomViewport,
   type ThreadGuest,
@@ -413,6 +414,8 @@ import {
   type CardMenu,
 } from "./RoomBoardCardMenu";
 import { type BoardMeetingsSource, boardSectionMeeting, useBoardMeetings } from "./BoardMeetings";
+import type { BoardCallRequestsHost } from "./BoardLiveNotes";
+import { CALL_REQUESTS_BOX_TITLE } from "./boardCallRequests.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { BoardMinimap, useBoardMinimap } from "./BoardMinimap";
 import { WhatItDoes, WhyNot } from "./RoomBoardWhy";
@@ -1493,6 +1496,7 @@ export function RoomBoard({
   ownerAssignable = true,
   formerPeople = NO_FORMER_PEOPLE,
   onPromptBox,
+  onCallRequest,
   meetings,
   onAddThread,
   renderBoxModel,
@@ -1634,6 +1638,13 @@ export function RoomBoard({
    * no prompt boxes.
    */
   readonly onPromptBox?: ((boxId: string, prompt: BoardPrompt) => Promise<boolean>) | undefined;
+  /**
+   * Runs a request made in a call, which the viewer turned on acting on, on their own box for
+   * such requests with the board's tools alone, and says whether it went. Absent: not offered.
+   */
+  readonly onCallRequest?:
+    | ((boxId: string, meetingId: string, request: ScribeCallRequest) => Promise<boolean>)
+    | undefined;
   /**
    * The viewer's meetings in Scribe on their own computer, to put on the board or hand to their
    * own agent. Absent: the board offers none.
@@ -6460,6 +6471,53 @@ export function RoomBoard({
       description: "A meeting goes with a prompt to your own agent.",
     });
   };
+  // The viewer's own box that runs requests from the call: theirs, outside their undo, as a box
+  // made by asking is.
+  const callsHost: BoardCallRequestsHost = {
+    addBox: () => {
+      if (!canEdit || full || cannotAddThread !== null) return null;
+      const boxId = randomUUID();
+      const size = boardNewNoteSize("thread");
+      withFlag(unrecorded, () =>
+        send(
+          { kind: "note", id: boxId },
+          settleBoardValue({
+            id: boxId,
+            text: CALL_REQUESTS_BOX_TITLE,
+            ...freeSpot("thread", size, false),
+            kind: "thread",
+            ...(viewer === null ? {} : { guestId: viewer }),
+          }),
+          noteRef(boxId),
+        ),
+      );
+      return boxId;
+    },
+    hasBox: (boxId) =>
+      shown.notes.some(
+        (note) =>
+          note.id === boxId && note.kind === "thread" && note.guestId === (viewer ?? undefined),
+      ),
+    run: (boxId, meetingId, request) =>
+      onCallRequest === undefined
+        ? Promise.resolve(false)
+        : queueChange(noteRef(boxId), () => Promise.resolve(true)).then(() =>
+            onCallRequest(boxId, meetingId, request).catch(() => false),
+          ),
+    running: (boxId) => live.box(boxId) !== undefined,
+    stop: (boxId) => stopBox?.(boxId),
+    undo: (boxId, since) => {
+      const turn = (shown.agentTurns ?? []).findLast(
+        (candidate) =>
+          candidate.boxId === boxId &&
+          candidate.undone !== true &&
+          Date.parse(candidate.at) >= since,
+      );
+      const undo = turn === undefined ? undefined : agentTurnUndo(turn);
+      return undo === undefined ? undefined : () => void undo(true);
+    },
+    show: (boxId) => revealItem(boardBoxRef(boxId)),
+  };
   const boardMeetings = useBoardMeetings({
     source: cards === undefined && canEdit ? meetings : undefined,
     boardKey: viewKey ?? shareId ?? title,
@@ -6497,6 +6555,7 @@ export function RoomBoard({
                 ...shown.notes.filter((note) => note.section === true).map(boardNoteRect),
               ]),
             reveal: (rect) => reveal(rect, true),
+            calls: onCallRequest === undefined || cards !== undefined ? undefined : callsHost,
           },
   });
   const fitAll = () => {

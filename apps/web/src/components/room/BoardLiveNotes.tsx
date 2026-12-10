@@ -3,11 +3,13 @@ import type {
   GuestId,
   RoomBoard,
   RoomBoardSize,
+  ScribeCallRequest,
   ScribeSession,
   ThreadId,
 } from "@t3tools/contracts";
 import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
-import { NotebookPenIcon } from "lucide-react";
+import { CALL_REQUESTS_UNAVAILABLE } from "@t3tools/shared/scribeCallRequests";
+import { MessageSquareQuoteIcon, NotebookPenIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
@@ -27,6 +29,22 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import {
+  CALL_REQUESTS_PER_CALL_MAX,
+  type CallRequestEntry,
+  type CallRequestsStored,
+  NO_CALL_REQUESTS,
+  callRequestEnded,
+  callRequestNext,
+  callRequestOver,
+  callRequestRunning,
+  callRequestShown,
+  callRequestStarted,
+  callRequestsCapped,
+  callRequestsDropped,
+  callRequestsHeard,
+  callRequestsWaiting,
+} from "./boardCallRequests.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import {
   LIVE_NOTES_OFF,
@@ -68,6 +86,22 @@ export interface BoardLiveNotesHost {
   /** Where a new section of this size goes. */
   readonly placeSection: (size: RoomBoardSize) => BoardPoint;
   readonly reveal: (rect: BoardRect) => void;
+  /** Where the person's agent can act on requests made in the call; absent where it cannot. */
+  readonly calls?: BoardCallRequestsHost | undefined;
+}
+
+/** What the board gives acting on requests from the call: the person's own box that runs them. */
+export interface BoardCallRequestsHost {
+  /** Puts the person's box for requests from the call on the board: its id, or null. */
+  readonly addBox: () => string | null;
+  readonly hasBox: (boxId: string) => boolean;
+  /** Runs one request on that box, with the board's tools alone. Resolves to whether it ran. */
+  readonly run: (boxId: string, meetingId: string, request: ScribeCallRequest) => Promise<boolean>;
+  readonly running: (boxId: string) => boolean;
+  readonly stop: (boxId: string) => (() => void) | undefined;
+  /** Undo of what the box's agent did to the board since `since`, where it can be taken back. */
+  readonly undo: (boxId: string, since: number) => (() => void) | undefined;
+  readonly show: (boxId: string) => void;
 }
 
 const STOPPED: Record<LiveNotesStop, string> = {
@@ -149,6 +183,8 @@ export function useBoardLiveNotes(input: {
   readonly host: BoardLiveNotesHost | undefined;
   /** The call the person linked here and takes notes from, or null. */
   readonly follow: BoardPromptMeeting | null;
+  /** The person's agent here is of a kind that can be kept to the board's tools. */
+  readonly callRequests?: boolean;
 }): {
   /** Live notes can run here: the person's computer and agent can take them. */
   readonly available: boolean;
@@ -159,6 +195,17 @@ export function useBoardLiveNotes(input: {
   readonly turnOff: () => void;
   readonly notice: ReactNode;
   readonly dialog: ReactNode;
+  /** Acting on requests made in the call, beside live notes. */
+  readonly acts: {
+    /** It can run here: the person's computer, agent and board can. */
+    readonly available: boolean;
+    /** Why it cannot, where only the agent's kind stands in the way. */
+    readonly unavailable: string | null;
+    readonly on: boolean;
+    /** Asks the person to turn it on; it changes nothing until they confirm. */
+    readonly turnOn: () => void;
+    readonly turnOff: () => void;
+  };
 } {
   const { computerId, agentThreadId, session, host, follow } = input;
   const key = liveNotesStoreKey(host?.boardKey ?? "");
@@ -179,7 +226,17 @@ export function useBoardLiveNotes(input: {
   });
   const transientNow = useRef(transient);
   const [confirming, setConfirming] = useState(false);
+  const [confirmingActs, setConfirmingActs] = useState(false);
   const revealNext = useRef(false);
+  const takesCallRequests = config?.environment.capabilities.scribeCallRequests === true;
+  const callsHost =
+    ready !== null && takesCallRequests && input.callRequests === true
+      ? (ready.host.calls ?? null)
+      : null;
+  const acting = stored.act === true && callsHost !== null;
+  // Requests whose box showed them running, and a request on its way to its box.
+  const seenRunning = useRef(new Set<number>());
+  const starting = useRef(false);
   const open = useRef(true);
   const held = useTabLock(follow !== null && ready !== null ? `tinkjam-live-notes:${key}` : null);
 
@@ -259,8 +316,19 @@ export function useBoardLiveNotes(input: {
             })
           : null;
       if (changes !== null) ready.host.write(changes);
+      const answered = liveNotesAnswered(now, {
+        kind: "answer",
+        result: result.value,
+        changes,
+        now: Date.now(),
+      });
+      const heard = acting ? (result.value.requests ?? []) : [];
+      // A request said as the call ended is still acted on; one heard after a Stop is not.
+      const listens = answered.stopped === null || answered.stopped === "ended";
       commit(
-        liveNotesAnswered(now, { kind: "answer", result: result.value, changes, now: Date.now() }),
+        heard.length > 0 && listens
+          ? { ...answered, calls: callRequestsHeard(answered.calls ?? NO_CALL_REQUESTS, heard) }
+          : answered,
       );
     },
   );
@@ -298,11 +366,109 @@ export function useBoardLiveNotes(input: {
         from: asked.from,
         final: step.final,
         notes: [...notes],
+        ...(acting ? { requests: true } : {}),
       },
     }).then((result) => answer(asked, cardOf, result));
   });
 
+  const withCalls = (run: LiveNotesRun, calls: CallRequestsStored) => commit({ ...run, calls });
+  /**
+   * Requests from the call, one at a time on the person's own box: the one running is watched
+   * until its box is idle again, then the next waiting one starts. Requests wait only while
+   * live notes go on for the call, or it just ended.
+   */
+  const pump = useStableCallback(() => {
+    if (callsHost === null || !held || !open.current) return;
+    const now = runNow();
+    const calls = now?.calls;
+    if (now === null || calls === undefined) return;
+    const running = callRequestRunning(calls);
+    if (running !== undefined) {
+      const boxRunning = calls.boxId !== null && callsHost.running(calls.boxId);
+      if (boxRunning) seenRunning.current.add(running.at);
+      const over = callRequestOver({
+        entry: running,
+        boxRunning,
+        seenRunning: seenRunning.current.has(running.at),
+        now: Date.now(),
+      });
+      if (over && !starting.current) {
+        withCalls(now, callRequestEnded(calls, running.at, "done", Date.now()));
+      }
+      return;
+    }
+    if (!acting || (now.stopped !== null && now.stopped !== "ended")) {
+      const dropped = callRequestsDropped(calls);
+      if (dropped !== calls) withCalls(now, dropped);
+      return;
+    }
+    const next = callRequestNext(calls);
+    // A stopped turn can take a moment to end: the next waits for its box to be idle.
+    const boxBusy = calls.boxId !== null && callsHost.running(calls.boxId);
+    if (next === undefined || starting.current || boxBusy) return;
+    const boxId =
+      calls.boxId !== null && callsHost.hasBox(calls.boxId) ? calls.boxId : callsHost.addBox();
+    if (boxId === null) {
+      withCalls(now, callRequestEnded(calls, next.at, "failed", Date.now()));
+      return;
+    }
+    starting.current = true;
+    withCalls(now, callRequestStarted(calls, next.at, boxId, Date.now()));
+    void callsHost.run(boxId, now.meetingId, next).then((ran) => {
+      starting.current = false;
+      const after = runNow();
+      if (ran || after?.calls === undefined) return;
+      withCalls(after, callRequestEnded(after.calls, next.at, "failed", Date.now()));
+    });
+  });
+  const stopRequest = () => {
+    const now = runNow();
+    const running = now?.calls === undefined ? undefined : callRequestRunning(now.calls);
+    if (now === null || now.calls === undefined || running === undefined) return;
+    if (now.calls.boxId !== null) callsHost?.stop(now.calls.boxId)?.();
+    withCalls(now, callRequestEnded(now.calls, running.at, "stopped", Date.now()));
+  };
+  const hideRequest = (entry: CallRequestEntry) => {
+    const now = runNow();
+    if (now?.calls !== undefined) withCalls(now, { ...now.calls, hidden: entry.at });
+  };
+  const actsOn = () => {
+    setConfirmingActs(false);
+    setStored((current) => ({ ...current, act: true }));
+  };
+  const actsOff = () => {
+    stopRequest();
+    setStored((current) => ({
+      ...current,
+      act: false,
+      run:
+        current.run?.calls === undefined
+          ? current.run
+          : { ...current.run, calls: callRequestsDropped(current.run.calls) },
+    }));
+  };
+
   const looking = held && follow !== null && ready !== null;
+  const watchedBox = stored.run?.calls?.boxId ?? null;
+  // What acting on requests looks at: a request heard, started or ended, and its box's turn.
+  const pumpNow = [
+    looking,
+    acting,
+    stored.run?.stopped,
+    stored.run?.calls?.list.map((entry) => entry.state).join(","),
+    watchedBox !== null && callsHost !== null && callsHost.running(watchedBox),
+  ].join(":");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the box's turn runs on the person's computer; each change in it, or in the requests heard, is acted on at once
+  useEffect(() => {
+    if (pumpNow.startsWith("true:")) pump();
+  }, [pumpNow, pump]);
+  const canAct = callsHost !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request whose box never shows it running is ended once its grace runs out; the clock is outside React
+  useEffect(() => {
+    if (!looking || !canAct) return;
+    const timer = window.setInterval(pump, LOOK_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [looking, canAct, pump]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paces calls to the person's own computer while live notes are on in this tab; the clock is outside React
   useEffect(() => {
     if (!looking) return;
@@ -387,15 +553,27 @@ export function useBoardLiveNotes(input: {
     readonly title: string;
     readonly line: string;
     readonly actions: ReactNode;
+    readonly request?: boolean;
+    /** A second line, for what the agent does. */
+    readonly detail?: string;
   }) => (
     <div
       className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
-      data-live-notes={body.state}
+      {...(body.request === true
+        ? { "data-call-request": body.state }
+        : { "data-live-notes": body.state })}
     >
-      <NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+      {body.request === true ? (
+        <MessageSquareQuoteIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+      ) : (
+        <NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+      )}
       <div role="status" className="min-w-0 flex-1">
         <p className="truncate font-medium">{body.title}</p>
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.line}</p>
+        {body.detail === undefined ? null : (
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.detail}</p>
+        )}
       </div>
       {body.actions}
     </div>
@@ -481,6 +659,129 @@ export function useBoardLiveNotes(input: {
                 })
               : waiting;
 
+  const calls = held && run !== null ? (run.calls ?? null) : null;
+  const shownRequest = calls === null ? undefined : callRequestShown(calls);
+  const waitingRequests = calls === null ? 0 : callRequestsWaiting(calls);
+  const undoRequest =
+    shownRequest?.state === "done" &&
+    shownRequest.startedAt !== undefined &&
+    calls?.boxId != null &&
+    callsHost !== null
+      ? callsHost.undo(calls.boxId, shownRequest.startedAt)
+      : undefined;
+  const said = (entry: CallRequestEntry) => `${entry.speaker}: "${entry.quote}"`;
+  const requestNotice: ReactNode =
+    calls === null || callsHost === null
+      ? null
+      : shownRequest === undefined
+        ? callRequestsCapped(calls) && acting
+          ? bar({
+              request: true,
+              state: "capped",
+              title: "No more requests for this call",
+              line: `Your agent acted on ${CALL_REQUESTS_PER_CALL_MAX} requests in this call, the most it takes in one.`,
+              actions: null,
+            })
+          : null
+        : bar({
+            request: true,
+            state: shownRequest.state,
+            title:
+              shownRequest.state === "running"
+                ? "Your agent is doing a request from the call"
+                : shownRequest.state === "done"
+                  ? "Your agent did a request from the call"
+                  : shownRequest.state === "stopped"
+                    ? "Stopped a request from the call"
+                    : "Could not do a request from the call",
+            line: [
+              said(shownRequest),
+              waitingRequests === 0
+                ? null
+                : `${waitingRequests} more ${waitingRequests === 1 ? "waits" : "wait"}.`,
+              callRequestsCapped(calls) ? "That is the most for this call." : null,
+            ]
+              .filter(Boolean)
+              .join(" "),
+            // What the agent runs is its own reading of the words, so it shows too.
+            detail: `Your agent took it as: ${shownRequest.ask}`,
+            actions: (
+              <>
+                {calls.boxId === null ? null : (
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    aria-label="Show the box doing requests"
+                    onClick={() => (calls.boxId === null ? undefined : callsHost.show(calls.boxId))}
+                  >
+                    Show
+                  </Button>
+                )}
+                {shownRequest.state === "running" ? (
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    aria-label="Stop this request"
+                    onClick={stopRequest}
+                  >
+                    Stop
+                  </Button>
+                ) : (
+                  <>
+                    {undoRequest === undefined ? null : (
+                      <Button
+                        size="compact"
+                        variant="outline"
+                        onClick={() => {
+                          undoRequest();
+                          hideRequest(shownRequest);
+                        }}
+                      >
+                        Undo
+                      </Button>
+                    )}
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      onClick={() => hideRequest(shownRequest)}
+                    >
+                      Hide
+                    </Button>
+                  </>
+                )}
+              </>
+            ),
+          });
+
+  const actsDialog =
+    callsHost === null ? null : (
+      <AlertDialog open={confirmingActs} onOpenChange={setConfirmingActs}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Act on requests in the call?</AlertDialogTitle>
+            <AlertDialogDescription>
+              While you take notes from a call linked to this board, your agent also does what
+              people in the call ask of this board, such as "put these on slides" or "make a page
+              comparing the plans".
+            </AlertDialogDescription>
+            <AlertDialogDescription>
+              Anyone in the call can ask your agent to change this board, and each request runs your
+              agent on your plan. It can only use the board: not your files, email, the web or other
+              apps. Each one shows here with who asked, and you can stop it or undo it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+              Cancel
+            </AlertDialogClose>
+            <Button size="sm" onClick={actsOn}>
+              Turn on
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    );
+
   const dialog =
     ready === null ? null : (
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
@@ -514,7 +815,31 @@ export function useBoardLiveNotes(input: {
     on: stored.on,
     turnOn: () => setConfirming(true),
     turnOff,
-    notice,
-    dialog,
+    notice:
+      notice === null && requestNotice === null ? null : (
+        <>
+          {notice}
+          {requestNotice}
+        </>
+      ),
+    dialog: (
+      <>
+        {dialog}
+        {actsDialog}
+      </>
+    ),
+    acts: {
+      available: callsHost !== null,
+      unavailable:
+        ready !== null &&
+        takesCallRequests &&
+        ready.host.calls !== undefined &&
+        input.callRequests !== true
+          ? CALL_REQUESTS_UNAVAILABLE
+          : null,
+      on: stored.act === true,
+      turnOn: () => setConfirmingActs(true),
+      turnOff: actsOff,
+    },
   };
 }

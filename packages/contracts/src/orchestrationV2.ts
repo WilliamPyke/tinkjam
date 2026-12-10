@@ -512,6 +512,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
   roomBoard: Schema.optional(Schema.NullOr(ThreadRoomBoard)),
   /** Set while this thread, joined from someone's room, shows its turns there. */
   roomLink: Schema.optional(Schema.NullOr(ThreadRoomLink)),
+  /**
+   * The thread runs requests made in a call: every turn it ever runs can use Tinkjam's board
+   * tools and no other. Set from its room link once, and never taken off, even out of the room.
+   */
+  boardOnly: Schema.optional(Schema.Literal(true)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -549,6 +554,11 @@ export const isDelegatedAppThread = (
 ): boolean =>
   // MCP-launched threads store `delegatedFrom: null` at runtime, so check both absent shapes.
   thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
+
+/** Every turn of this thread is kept to Tinkjam's board tools, for the thread's whole life. */
+export const isBoardOnlyThread = (
+  thread: Pick<OrchestrationV2AppThread, "boardOnly" | "roomLink">,
+): boolean => thread.boardOnly === true || thread.roomLink?.boardOnly === true;
 
 /** Provider-native children cannot receive messages; T3 delegate_task children can. */
 export function isProviderNativeSubagentThread(

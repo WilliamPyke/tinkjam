@@ -956,6 +956,22 @@ live notes leave those alone. Its update runs with every tool off, so it cannot 
 Live notes need the newest Tinkjam Sync on the computer where Scribe runs, and a Claude or Codex
 agent.
 
+#### Act on requests in the call
+
+With **Act on requests in the call** turned on under **Meetings**, your agent also does what people
+in a linked call ask of the board, such as "put these on slides" or "make a page comparing the
+plans". Anyone in the call can ask, with no special words, and each request runs your agent on your
+own plan. It is off until you turn it on, works only on this board, and only while you are the
+note-taker of the call linked to it.
+
+Each request runs in your box "Requests from the call", one at a time. A bar under the top bar says
+who asked, in their words, with **Stop** while it runs and **Undo** once it is done. Up to three wait
+their turn, and your agent takes at most 20 requests in one call. That box can use the board and
+nothing else: not your files, email, the web or other apps. It also runs without your Claude
+settings, hooks, plugins and skills, and the box stays that way even after the call: it cannot be
+forked. Things people say they will do themselves stay tasks. It needs a Claude agent on Claude Code
+2.1.248 or newer, signed in to Claude itself (not through an API key kept in Claude's settings) and the newest Tinkjam Sync.
+
 #### When Tinkjam does not find Scribe
 
 Tinkjam looks for Scribe's folder where Scribe's settings say, then in Documents, and on Windows in

@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CALL_REQUEST_START_GRACE_MS,
+  CALL_REQUESTS_PER_CALL_MAX,
+  CALL_REQUESTS_WAITING_MAX,
+  NO_CALL_REQUESTS,
+  callRequestEnded,
+  callRequestNext,
+  callRequestOver,
+  callRequestShown,
+  callRequestStarted,
+  callRequestsCapped,
+  callRequestsDropped,
+  callRequestsHeard,
+} from "./boardCallRequests.logic";
+
+const heard = (at: number) => ({
+  at,
+  speaker: "Rosa",
+  quote: `put card ${at} on the board`,
+  ask: `Card ${at}`,
+});
+
+describe("callRequestsHeard", () => {
+  it("adds each request once, by where it was said, across updates that read it again", () => {
+    const once = callRequestsHeard(NO_CALL_REQUESTS, [heard(10), heard(20)]);
+    const again = callRequestsHeard(once, [heard(20), heard(30)]);
+    expect(again.list.map((entry) => [entry.at, entry.state])).toEqual([
+      [10, "waiting"],
+      [20, "waiting"],
+      [30, "waiting"],
+    ]);
+    // Nothing new: the same list, so nothing is written.
+    expect(callRequestsHeard(again, [heard(10)])).toBe(again);
+  });
+
+  it("keeps a few waiting and skips the rest for good, and stops at the call's cap", () => {
+    const many = Array.from({ length: CALL_REQUESTS_WAITING_MAX + 2 }, (_, index) => heard(index));
+    const calls = callRequestsHeard(NO_CALL_REQUESTS, many);
+    expect(calls.list.filter((entry) => entry.state === "waiting")).toHaveLength(
+      CALL_REQUESTS_WAITING_MAX,
+    );
+    expect(calls.list.filter((entry) => entry.state === "skipped")).toHaveLength(2);
+    // A skipped one heard again stays skipped.
+    expect(callRequestsHeard(calls, [heard(CALL_REQUESTS_WAITING_MAX)])).toBe(calls);
+
+    const full = callRequestsHeard(
+      NO_CALL_REQUESTS,
+      Array.from({ length: CALL_REQUESTS_PER_CALL_MAX + 5 }, (_, index) => heard(index)),
+    );
+    expect(full.list).toHaveLength(CALL_REQUESTS_PER_CALL_MAX);
+    expect(callRequestsCapped(full)).toBe(true);
+    expect(callRequestsHeard(full, [heard(999)])).toBe(full);
+  });
+});
+
+describe("running requests", () => {
+  it("runs one at a time, in the order they were said", () => {
+    let calls = callRequestsHeard(NO_CALL_REQUESTS, [heard(10), heard(20)]);
+    expect(callRequestNext(calls)?.at).toBe(10);
+    calls = callRequestStarted(calls, 10, "box", 1_000);
+    expect(calls.boxId).toBe("box");
+    expect(callRequestNext(calls)).toBeUndefined();
+    expect(callRequestShown(calls)?.at).toBe(10);
+    calls = callRequestEnded(calls, 10, "done", 2_000);
+    expect(callRequestNext(calls)?.at).toBe(20);
+    // The one that finished shows, with its Undo, until the next starts or it is put away.
+    expect(callRequestShown(calls)).toMatchObject({ at: 10, state: "done" });
+    expect(callRequestShown({ ...calls, hidden: 10 })).toBeUndefined();
+  });
+
+  it("drops what waits once acting is off, and never runs it later", () => {
+    const calls = callRequestStarted(
+      callRequestsHeard(NO_CALL_REQUESTS, [heard(10), heard(20)]),
+      10,
+      "box",
+      0,
+    );
+    const dropped = callRequestsDropped(calls);
+    expect(dropped.list.map((entry) => entry.state)).toEqual(["running", "skipped"]);
+    expect(callRequestNext(callRequestEnded(dropped, 10, "stopped", 1))).toBeUndefined();
+    expect(callRequestsDropped(dropped)).toBe(dropped);
+  });
+
+  it("ends a request once its box is idle after running, or never ran it in time", () => {
+    const entry = { ...heard(10), state: "running" as const, startedAt: 1_000 };
+    const idle = { entry, boxRunning: false, seenRunning: false };
+    expect(callRequestOver({ ...idle, boxRunning: true, seenRunning: true, now: 1_500 })).toBe(
+      false,
+    );
+    expect(callRequestOver({ ...idle, seenRunning: true, now: 1_500 })).toBe(true);
+    expect(callRequestOver({ ...idle, now: 1_500 })).toBe(false);
+    expect(callRequestOver({ ...idle, now: 1_000 + CALL_REQUEST_START_GRACE_MS })).toBe(true);
+  });
+});
