@@ -29,14 +29,14 @@ describe("the first view of a board", () => {
       rects: sample,
       start: goals,
       area,
-      covered,
+      covered: { ...covered, left: 90, right: 300 },
       margin: 72,
     });
     expect(whole).toBe(false);
     expect(view.zoom).toBeGreaterThanOrEqual(BOARD_FIRST_VIEW_MIN_ZOOM);
     // Goals, at the board's top-left, sits at the top-left of the screen, not in the middle, and
     // below the hint that offers the rest, which shows under the header (60 + 12 + 40).
-    expect(view.x + goals.x * view.zoom).toBe(72);
+    expect(view.x + goals.x * view.zoom).toBe(102);
     expect(view.y + goals.y * view.zoom).toBe(112);
   });
 

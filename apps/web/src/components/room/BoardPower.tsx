@@ -109,6 +109,7 @@ export interface BoardPowerProps {
   /** Selects a card alone and brings it into view. */
   readonly onShowCard: (ref: string) => void;
   /** Each absent where the viewer may not; a key passes `atPointer`, to add under the pointer. */
+  readonly onAddTemplate?: (() => void) | undefined;
   readonly onAddNote?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddTask?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddSection?: ((atPointer?: boolean) => void) | undefined;
@@ -369,6 +370,13 @@ export function useBoardPower(props: BoardPowerProps): {
             })),
           ]
         : []),
+      ...has(props.onAddTemplate, (run) => ({
+        id: "add-template",
+        title: "Add from template…",
+        keywords: ["layout", "workshop"],
+        icon: icon(LayoutGridIcon),
+        run,
+      })),
       ...(onBoard
         ? [
             ...has(props.onAddNote, (run) => ({
@@ -908,6 +916,15 @@ export function useBoardPower(props: BoardPowerProps): {
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="start">
+        {props.onAddTemplate === undefined ? null : (
+          <>
+            <MenuItem onClick={props.onAddTemplate}>
+              <LayoutGridIcon />
+              Add from template…
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuGroup>
           <MenuGroupLabel>Export</MenuGroupLabel>
           <MenuItem onClick={exports.copyBoard}>

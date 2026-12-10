@@ -6,8 +6,13 @@ import {
   type RoomBoardShape,
   type RoomBoardSize,
   type RoomBoardTextSize,
+  type RoomBoardTextStyle,
 } from "@t3tools/contracts";
-import { ROOM_BOARD_SHAPE_SIZE, ROOM_BOARD_TEXT_WIDTH } from "@t3tools/shared/roomBoard";
+import {
+  ROOM_BOARD_SHAPE_SIZE,
+  ROOM_BOARD_TEXT_PX,
+  ROOM_BOARD_TEXT_WIDTH,
+} from "@t3tools/shared/roomBoard";
 
 import { slideShapeKit } from "./slides/slideShapes.logic";
 
@@ -41,6 +46,21 @@ export const BOARD_TEXT_SIZE_NAMES: Readonly<Record<RoomBoardTextSize, string>> 
 };
 
 export const BOARD_TEXT_SIZE_ORDER: ReadonlyArray<RoomBoardTextSize> = ROOM_BOARD_TEXT_SIZES;
+
+const BOARD_TEXT_MAX_WIDTH = 1200;
+
+/** Plain text restyled, its width scaled with its type size so its lines keep their shape. */
+export function restyleBoardText(
+  note: Pick<RoomBoardNote, "textStyle" | "size">,
+  textStyle: RoomBoardTextStyle,
+): Pick<RoomBoardNote, "textStyle" | "size"> {
+  const before = note.textStyle?.size;
+  if (before === undefined || before === textStyle.size) return { ...note, textStyle };
+  const width =
+    ((note.size?.w ?? ROOM_BOARD_TEXT_WIDTH) * ROOM_BOARD_TEXT_PX[textStyle.size]) /
+    ROOM_BOARD_TEXT_PX[before];
+  return { textStyle, size: boardTextWidthSize(Math.min(BOARD_TEXT_MAX_WIDTH, width)) };
+}
 
 /** Whether a note is a shape or plain text, which the board draws without a card's paper. */
 export const isBoardShapeOrText = (note: Pick<RoomBoardNote, "shape" | "textStyle">): boolean =>

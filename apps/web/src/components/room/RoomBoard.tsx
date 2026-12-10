@@ -84,6 +84,7 @@ import {
   ScanIcon,
   SplineIcon,
   SquareDashedIcon,
+  SquareIcon,
   SquareTerminalIcon,
   ThumbsUpIcon,
   Trash2Icon,
@@ -162,10 +163,12 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { BOARD_TEMPLATES, boardTemplateCopy } from "../boards/boardTemplates";
 import { Checkbox } from "../ui/checkbox";
 import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -561,6 +564,7 @@ import {
   boardNewShapeOrText,
   boardTextWidthSize,
   isBoardShapeOrText,
+  restyleBoardText,
 } from "./boardShape.logic";
 import {
   BOARD_SNAP_SCREEN_PX,
@@ -4760,9 +4764,10 @@ export function RoomBoard({
   const landPaste = (
     plan: BoardPastePlan,
     place: (bounds: BoardRect, taken: ReadonlyArray<BoardRect>) => BoardPoint,
+    action?: "Added",
   ) => {
     const bounds = boardBounds(plan.cards.map(({ rect }) => rect));
-    const said = boardPasteSaid(plan);
+    const said = boardPasteSaid(plan, action);
     if (said !== null) {
       toastManager.add({ type: "info", title: said.title, description: said.description });
     }
@@ -5115,12 +5120,14 @@ export function RoomBoard({
     );
   };
   // Lands after any images were brought, so it reads the board as it is then.
-  const pasteCopy = useStableCallback((copy: BoardCopy, pointer: BoardPoint | null) =>
-    landPaste(
-      boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
-      (bounds, taken) =>
-        boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
-    ),
+  const pasteCopy = useStableCallback(
+    (copy: BoardCopy, pointer: BoardPoint | null, action?: "Added") =>
+      landPaste(
+        boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
+        (bounds, taken) =>
+          boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
+        action,
+      ),
   );
   const pasteText = (text: string, pointer: BoardPoint | null): boolean => {
     if (!canEdit) return false;
@@ -5276,7 +5283,7 @@ export function RoomBoard({
       changeNote(note, (current) =>
         current.textStyle === undefined
           ? current
-          : { ...current, textStyle: change(current.textStyle) },
+          : { ...current, ...restyleBoardText(current, change(current.textStyle)) },
       );
     }
   };
@@ -8507,9 +8514,17 @@ export function RoomBoard({
     pickCardTool("note", event),
   );
   const lineFromGuide = useStableCallback(startLineTool);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const power = useBoardPower({
     surfaceRef,
     onBoard: !planShown,
+    onAddTemplate:
+      canEdit && cards === undefined && !viewOnly
+        ? () => {
+            if (planShown) pickView("board");
+            setTemplatePickerOpen(true);
+          }
+        : undefined,
     viewOnly,
     onShowGuide: canEdit
       ? () => {
@@ -8609,6 +8624,29 @@ export function RoomBoard({
         data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
+        <Dialog open={templatePickerOpen} onOpenChange={setTemplatePickerOpen}>
+          <DialogPopup finalFocus={() => surfaceRef.current}>
+            <DialogHeader>
+              <DialogTitle>Add from template</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {BOARD_TEMPLATES.filter((template) => template.items.length > 0).map((template) => (
+                  <Button
+                    key={template.id}
+                    variant="outline"
+                    onClick={() => {
+                      setTemplatePickerOpen(false);
+                      pasteCopy(boardTemplateCopy(template), null, "Added");
+                    }}
+                  >
+                    {template.name}
+                  </Button>
+                ))}
+              </div>
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
         <div className="relative z-30 shrink-0">
           {/* One bar above the canvas and the Plan alike: the board's name, its views, its people. */}
           <header
@@ -9079,7 +9117,29 @@ export function RoomBoard({
                       >
                         <EllipsisIcon />
                       </MenuTrigger>
-                      <MenuPopup side="top" align="end">
+                      <MenuPopup
+                        side="top"
+                        align="end"
+                        finalFocus={() => isBoardKey(document.activeElement)}
+                      >
+                        {keepsShapes ? (
+                          <>
+                            <MenuItem
+                              disabled={cannotAdd !== null}
+                              onClick={() => addToolCard("shape", null, "rectangle")}
+                            >
+                              <SquareIcon />
+                              Shape
+                            </MenuItem>
+                            <MenuItem
+                              disabled={cannotAdd !== null}
+                              onClick={() => addToolCard("text", null)}
+                            >
+                              <TypeIcon />
+                              Text
+                            </MenuItem>
+                          </>
+                        ) : null}
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAdd !== null}
