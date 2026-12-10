@@ -12,6 +12,15 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-10",
+    title: "Recently deleted, and a board from the start",
+    items: [
+      "Deleting a board you made while signed in moves it to Recently deleted on Boards. Nobody can open it there; you can restore it, with its links and people, for 30 days, or delete it forever.",
+      "A new account now opens straight onto a board you can use and share. Tinkjam asks you to connect your computer with Tinkjam Sync when you first add your agent.",
+      "Make a copy no longer leaves a grey note where each agent box was.",
+    ],
+  },
+  {
     date: "2026-12-09",
     title: "Agents make artifacts on the board, and keep it tidy",
     items: [
