@@ -709,7 +709,9 @@ describe("RoomBoard view", () => {
     // Two slides of one deck are the deck, named once, with every slide of it in order.
     await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
     expect(pane.element().querySelector('[aria-label="Page shown"]')).toBeNull();
-    await expect.element(pane.getByText("4 slides")).toBeInTheDocument();
+    await expect
+      .element(pane.getByRole("navigation", { name: "Go to a slide" }).getByRole("button").nth(3))
+      .toHaveAccessibleName("Slide 4");
     expect(slides()).toEqual(["a", "b", "c", "d"]);
     expect(ringed()).toEqual(["b", "c"]);
     await expect.element(pane.getByText('Replies rewrite slide 3 of "Pitch"')).toBeInTheDocument();
