@@ -1997,6 +1997,66 @@ describe("RoomBoard keys and pointer", () => {
     }
   });
 
+  it("offers shapes and plain text where the board keeps them: a shape clicked or drawn and typed in, and text", async () => {
+    await using _viewport = await boardSizedViewport();
+    {
+      // A board on a computer whose Sync predates them offers neither.
+      await using older = await renderBoard([]).screen;
+      await expect.element(older.getByRole("button", { name: "Note", exact: true })).toBeVisible();
+      expect(older.container.querySelector('[data-board-tool="shape"]')).toBeNull();
+      expect(older.container.querySelector('button[aria-label="Text"]')).toBeNull();
+    }
+    const board = renderBoard([], undefined, { cloud: { agents: false } });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const layerOf = () => {
+      const layer = screen.container.querySelector<HTMLElement>('[data-board-place="shape"]');
+      if (layer === null) throw new Error("The Shape tool did not wait for the board");
+      return layer;
+    };
+
+    // A click places the shape picked at its size, ready to write in.
+    await userEvent.click(screen.getByRole("button", { name: "Shape", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Diamond", exact: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.click(layerOf(), { position: { x: 500, y: 300 } });
+    await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
+    expect(puts(onChange)[0]).toMatchObject({ shape: "diamond", size: { w: 200, h: 200 } });
+    await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
+    await userEvent.keyboard("Ship?");
+    await expect.element(screen.getByRole("group", { name: "Diamond: Ship?" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    // A drag draws one as big as the drag.
+    await userEvent.click(screen.getByRole("button", { name: "Shape", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Ellipse", exact: true }));
+    const box = layerOf().getBoundingClientRect();
+    const from = { x: box.left + 120, y: box.top + 420 };
+    const to = { x: from.x + 300, y: from.y + 160 };
+    await commands.mouse([
+      { type: "down", ...from },
+      { type: "move", ...to },
+      { type: "up", ...to },
+    ]);
+    await vi.waitFor(() =>
+      expect(puts(onChange).find((change) => change.shape === "ellipse")).toBeDefined(),
+    );
+    const drawn = puts(onChange).find((change) => change.shape === "ellipse")?.size;
+    expect((drawn?.w ?? 0) / (drawn?.h ?? 1)).toBeCloseTo(300 / 160, 1);
+    await userEvent.keyboard("{Escape}");
+
+    // Shift+T adds plain text under the pointer, ready to write in.
+    const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    await userEvent.click(surface, { position: { x: 700, y: 120 } });
+    await userEvent.keyboard("{Shift>}T{/Shift}");
+    await expect.element(screen.getByRole("textbox", { name: "Text", exact: true })).toHaveFocus();
+    await userEvent.keyboard("Launch plan");
+    await expect.element(screen.getByRole("group", { name: "Text: Launch plan" })).toBeVisible();
+    expect(puts(onChange).find((change) => change.textStyle !== undefined)).toMatchObject({
+      textStyle: { size: "medium" },
+    });
+  });
+
   it("lets go of a selection when the view changes, sets a priority from the Plan's bar beside its filters, and opens the shortcuts there with ?", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([

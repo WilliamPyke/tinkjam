@@ -6,6 +6,7 @@ import {
   type RoomBoardSummaryShape,
 } from "@t3tools/contracts";
 
+import { ROOM_BOARD_SHAPE_COLOR } from "./roomBoard.ts";
 import {
   ROOM_BOARD_CARD_SIZE,
   ROOM_THREAD_CARD_SIZE,
@@ -67,7 +68,14 @@ function boardShapes(board: RoomBoard): ReadonlyArray<RoomBoardSummaryShape> {
         w: size.w,
         h: size.h,
         kind: note.section === true ? "section" : (note.kind ?? "note"),
-        ...(note.color === undefined ? {} : { color: note.color }),
+        // Plain text shows as a grey line of a block, a shape in its own fill.
+        ...(note.textStyle !== undefined
+          ? { color: "grey" }
+          : note.color === undefined
+            ? note.shape === undefined
+              ? {}
+              : { color: ROOM_BOARD_SHAPE_COLOR }
+            : { color: note.color }),
       };
     });
   const cards = Object.entries(board.positions).map(([id, at]): RoomBoardSummaryShape => {

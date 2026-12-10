@@ -118,6 +118,14 @@ const board: RoomBoard = {
       url: "https://figma.com/x",
       framed: true,
     },
+    { id: "d", text: "Ship?", x: 0, y: 1400, shape: "diamond", size: { w: 200, h: 200 } },
+    {
+      id: "h",
+      text: "Launch plan",
+      x: 300,
+      y: 1400,
+      textStyle: { size: "large", bold: true, color: "blue" },
+    },
     {
       id: "box",
       text: "Copy helper",
@@ -199,7 +207,7 @@ describe("copying a board", () => {
     expect("allowCopies" in Result.getOrThrow(withCopies(on, true, false, AT))).toBe(false);
   });
 
-  it("copies what everyone sees as the copier's own, and nothing of anyone's agent or prompts", () => {
+  it("copies what everyone sees as the copier's own, shapes and text too, and nothing of anyone's agent or prompts", () => {
     const copy = copiedBoard(sample(), copier, AT);
     const mine = { guestId: copier, changed: { at: AT, guestId: copier } };
     expect(copy).toEqual({
@@ -294,6 +302,23 @@ describe("copying a board", () => {
           kind: "link",
           url: "https://figma.com/x",
           framed: true,
+          ...mine,
+        },
+        {
+          id: "d",
+          text: "Ship?",
+          x: 0,
+          y: 1400,
+          size: { w: 200, h: 200 },
+          shape: "diamond",
+          ...mine,
+        },
+        {
+          id: "h",
+          text: "Launch plan",
+          x: 300,
+          y: 1400,
+          textStyle: { size: "large", bold: true, color: "blue" },
           ...mine,
         },
       ],

@@ -1,9 +1,15 @@
-import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
-import { roomArtifactSource, roomTaskStatus } from "@t3tools/shared/roomBoard";
+import type { RoomBoard, RoomBoardNote, RoomBoardShape } from "@t3tools/contracts";
+import {
+  ROOM_BOARD_SHAPE_COLOR,
+  ROOM_BOARD_TEXT_PX,
+  roomArtifactSource,
+  roomTaskStatus,
+} from "@t3tools/shared/roomBoard";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 
 import { boardCardKindName, boardCardLabel } from "./boardCommands.logic";
 import { boardHtmlText } from "./boardMarkdown.logic";
+import { boardShapePolygon, boardShapeTextInset } from "./boardShape.logic";
 import { boardLinkTitle } from "./boardSnapshot.logic";
 import {
   BOARD_SECTION_SIZE,
@@ -12,6 +18,7 @@ import {
   boardBounds,
   boardNewNoteSize,
   boardEditKey,
+  boardNoteRect,
 } from "./roomBoard.logic";
 
 // The paints of the light theme, fixed so an image looks the same whoever made it.
@@ -22,6 +29,15 @@ const PAINTS: Readonly<Record<string, string>> = {
   pink: "#FAD4E0",
   purple: "#E5D9F8",
   grey: "#E7E5E4",
+};
+// The deep shade of each, which outlines a shape and inks plain text.
+const DEEP: Readonly<Record<string, string>> = {
+  yellow: "#925808",
+  green: "#14733A",
+  blue: "#1D4ED8",
+  pink: "#BE185D",
+  purple: "#6D28D9",
+  grey: "#57534E",
 };
 const INK = "#1D1A22";
 const MUTED = "#6B6570";
@@ -36,6 +52,7 @@ const FONT = "Inter, ui-sans-serif, system-ui, sans-serif";
 const rectOf = (note: RoomBoardNote, drawn: ReadonlyMap<string, BoardRect>): BoardRect => {
   const at = drawn.get(boardEditKey({ kind: "note", id: note.id }));
   if (at !== undefined) return at;
+  if (note.shape !== undefined || note.textStyle !== undefined) return boardNoteRect(note);
   const size =
     note.size ??
     (note.section === true ? BOARD_SECTION_SIZE : boardNewNoteSize(note.kind, note.url));
@@ -96,6 +113,47 @@ function wrap(context: CanvasRenderingContext2D, text: string, width: number, ma
 function roundRect(context: CanvasRenderingContext2D, rect: BoardRect, radius: number) {
   context.beginPath();
   context.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+}
+
+/** A shape's outline as the current path. */
+function shapePath(context: CanvasRenderingContext2D, shape: RoomBoardShape, rect: BoardRect) {
+  context.beginPath();
+  if (shape === "rectangle" || shape === "rounded") {
+    const radius = shape === "rounded" ? Math.min(rect.width, rect.height) * 0.2 : 4;
+    context.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+    return;
+  }
+  if (shape === "ellipse") {
+    const rx = rect.width / 2;
+    const ry = rect.height / 2;
+    context.ellipse(rect.x + rx, rect.y + ry, rx, ry, 0, 0, Math.PI * 2);
+    return;
+  }
+  for (const [index, [x, y]] of (boardShapePolygon(shape) ?? []).entries()) {
+    const px = rect.x + (x / 100) * rect.width;
+    const py = rect.y + (y / 100) * rect.height;
+    if (index === 0) context.moveTo(px, py);
+    else context.lineTo(px, py);
+  }
+  context.closePath();
+}
+
+/** Lines of text set in the middle of `box`, as many as fit it. */
+function centredLines(
+  context: CanvasRenderingContext2D,
+  text: string,
+  box: BoardRect,
+  lineHeight: number,
+) {
+  const room = Math.max(1, Math.floor(box.height / lineHeight));
+  const lines = wrap(context, text, box.width, room);
+  let y = box.y + (box.height - lines.length * lineHeight) / 2;
+  context.textAlign = "center";
+  for (const line of lines) {
+    context.fillText(line, box.x + box.width / 2, y);
+    y += lineHeight;
+  }
+  context.textAlign = "start";
 }
 
 /**
@@ -185,6 +243,42 @@ export async function boardPng(
   for (const note of notes.filter((one) => one.section !== true)) {
     const rect = rects.get(note.id);
     if (rect === undefined) continue;
+    if (note.shape !== undefined) {
+      const color = note.color ?? ROOM_BOARD_SHAPE_COLOR;
+      shapePath(context, note.shape, rect);
+      context.fillStyle = PAINTS[color] ?? CARD;
+      context.fill();
+      context.strokeStyle = DEEP[color] ?? MUTED;
+      context.lineWidth = 1.5;
+      context.stroke();
+      const [top, right, bottom, left] = boardShapeTextInset(note.shape);
+      context.fillStyle = INK;
+      context.font = `500 16px ${FONT}`;
+      centredLines(
+        context,
+        note.text,
+        {
+          x: rect.x + (rect.width * left) / 100,
+          y: rect.y + (rect.height * top) / 100,
+          width: (rect.width * (100 - left - right)) / 100,
+          height: (rect.height * (100 - top - bottom)) / 100,
+        },
+        21,
+      );
+      continue;
+    }
+    if (note.textStyle !== undefined) {
+      const px = ROOM_BOARD_TEXT_PX[note.textStyle.size];
+      const color = note.textStyle.color;
+      context.fillStyle = color === undefined ? INK : (DEEP[color] ?? INK);
+      context.font = `${note.textStyle.bold === true ? 700 : 400} ${px}px ${FONT}`;
+      let y = rect.y;
+      for (const line of wrap(context, note.text, rect.width, 1_000)) {
+        context.fillText(line, rect.x, y);
+        y += px * 1.375;
+      }
+      continue;
+    }
     const paper = note.kind === undefined || note.kind === "task";
     roundRect(context, rect, paper ? 4 : 12);
     context.fillStyle = paper

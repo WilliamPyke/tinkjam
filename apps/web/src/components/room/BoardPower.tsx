@@ -110,6 +110,9 @@ export interface BoardPowerProps {
   readonly onAddNote?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddTask?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddSection?: ((atPointer?: boolean) => void) | undefined;
+  /** Absent where the board keeps no shapes or plain text. */
+  readonly onAddShape?: ((shape: "rectangle" | "ellipse", atPointer?: boolean) => void) | undefined;
+  readonly onAddText?: ((atPointer?: boolean) => void) | undefined;
   /** Adds a link card for an address, or opens the link field when there is none. */
   readonly onAddLink?: ((url: string | null) => void) | undefined;
   /** Adds the viewer's own agent box, or says how to bring their agent. */
@@ -788,6 +791,13 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(props.onAddTask);
       case "section":
         return run(props.onAddSection);
+      case "rectangle":
+      case "ellipse": {
+        const add = props.onAddShape;
+        return run(add === undefined ? undefined : (atPointer) => add(action, atPointer));
+      }
+      case "text":
+        return run(props.onAddText);
       case "line":
         return run(props.onLineTool);
       case "select":

@@ -1275,6 +1275,7 @@ function GuestThreadSession({
               onTakeTask={agents ? takeTask : undefined}
               onGiveNote={agents ? giveNote : undefined}
               cloud={roomCloud}
+              shapes={view.boardShapes === true}
               ownAgentAway={away}
               takeAgentAway={
                 roomCloud?.agents === true && machine != null

@@ -4,6 +4,9 @@ type BoardKeyAction =
   | "task"
   | "line"
   | "section"
+  | "rectangle"
+  | "ellipse"
+  | "text"
   | "select"
   | "hand"
   | "fit"
@@ -30,6 +33,8 @@ const LETTERS: Readonly<Record<string, BoardKeyAction>> = {
   t: "task",
   l: "line",
   s: "section",
+  r: "rectangle",
+  o: "ellipse",
   v: "select",
   h: "hand",
 };
@@ -49,6 +54,8 @@ export function boardKeyAction(event: BoardKeyEvent): BoardKeyAction | null {
   if (event.key === "Tab") return event.shiftKey ? "previous-card" : "next-card";
   if (event.key === "?") return "shortcuts";
   if (event.shiftKey) {
+    // T is a task, so text is Shift+T.
+    if (event.key.toLowerCase() === "t") return "text";
     if (event.code === "Digit1") return "fit";
     if (event.code === "Digit2") return "zoom-selection";
     if (event.code === "Digit0") return "zoom-100";
@@ -97,6 +104,9 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
       { label: "Note", keys: [{ key: "N" }] },
       { label: "Task", keys: [{ key: "T" }] },
       { label: "Section", keys: [{ key: "S" }] },
+      { label: "Rectangle", keys: [{ key: "R" }] },
+      { label: "Ellipse", keys: [{ key: "O" }] },
+      { label: "Text", keys: [{ key: "T", shift: true }] },
       { label: "Line tool", keys: [{ key: "L" }] },
       { label: "Select and move", keys: [{ key: "V" }] },
       { label: "Hand tool: drag to move around", keys: [{ key: "H" }] },
