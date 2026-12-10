@@ -2238,6 +2238,16 @@ export function RoomBoard({
     document.addEventListener("scroll", unscroll, true);
     return () => document.removeEventListener("scroll", unscroll, true);
   }, []);
+  const headerRef = useRef<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the rail starts below the header as drawn, which a narrow board wraps onto more rows
+  useEffect(() => {
+    const header = headerRef.current;
+    const room = header?.parentElement?.parentElement;
+    if (header === null || room === null || room === undefined) return;
+    return observeResize(header, () =>
+      room.style.setProperty("--board-header-height", `${header.offsetHeight}px`),
+    );
+  }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the board's on-screen size, which a conversation opening beside it shrinks
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -4800,13 +4810,23 @@ export function RoomBoard({
       comments: slideComments.get(note.id),
     };
   };
-  /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
-  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null, shape = armedShape) => {
+  /**
+   * Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in
+   * it. `clear` when `at` was only pointed at, as by a key: it goes beside a card already there.
+   */
+  const addToolCard = (
+    tool: ArmedCardTool,
+    at: BoardPoint | null,
+    shape = armedShape,
+    clear = false,
+  ) => {
     if (tool === "shape" || tool === "text") {
       const fields = boardNewShapeOrText(tool, shape);
       const size = fields.size ?? BOARD_NEW_TEXT_SIZE;
       const wanted =
-        at === null ? freeSpot(undefined, size) : boardPointedSpot(size, at, seenRect(), []);
+        at === null
+          ? freeSpot(undefined, size)
+          : boardPointedSpot(size, at, seenRect(), clear ? takenRects() : []);
       addAndType(() => (!canEdit || full ? null : newNote(fields, wanted)));
       return;
     }
@@ -4816,7 +4836,11 @@ export function RoomBoard({
         : boardNewNoteSize(tool === "task" ? "task" : undefined);
     // Notes and tasks land where tapped. A default-sized section looks for clear space nearby.
     const obstacles =
-      tool === "section" ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)] : [];
+      tool === "section"
+        ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)]
+        : clear
+          ? takenRects()
+          : [];
     const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), obstacles);
     addAndType(() =>
       tool === "section"
@@ -5264,9 +5288,19 @@ export function RoomBoard({
   };
   // Whether the pointer is over the board now: a paste after it left lands mid-view.
   const pointerOver = useRef(false);
-  // N, T or S pressed with the pointer on the board adds the card under the pointer.
-  const toolPoint = (atPointer: boolean | undefined) =>
-    atPointer === true && pointerOver.current ? lastPointer.current : null;
+  // N, T or S pressed with the pointer on the board adds the card under the pointer, or beside
+  // the card already there.
+  const addAtPointer = (
+    tool: ArmedCardTool,
+    atPointer: boolean | undefined,
+    shape: RoomBoardShape = armedShape,
+  ) =>
+    addToolCard(
+      tool,
+      atPointer === true && pointerOver.current ? lastPointer.current : null,
+      shape,
+      true,
+    );
   const pasteOnBoard = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!isBoardKey(event.target)) return;
     const data = boardPasteDataOf(event.clipboardData);
@@ -8697,17 +8731,17 @@ export function RoomBoard({
     },
     ...(cannotAdd === null && !viewOnly
       ? {
-          onAddNote: (atPointer?: boolean) => addToolCard("note", toolPoint(atPointer)),
-          onAddTask: (atPointer?: boolean) => addToolCard("task", toolPoint(atPointer)),
+          onAddNote: (atPointer?: boolean) => addAtPointer("note", atPointer),
+          onAddTask: (atPointer?: boolean) => addAtPointer("task", atPointer),
           onAddSection:
             cards === undefined
-              ? (atPointer?: boolean) => addToolCard("section", toolPoint(atPointer))
+              ? (atPointer?: boolean) => addAtPointer("section", atPointer)
               : undefined,
           ...(keepsShapes
             ? {
                 onAddShape: (shape: RoomBoardShape, atPointer?: boolean) =>
-                  addToolCard("shape", toolPoint(atPointer), shape),
-                onAddText: (atPointer?: boolean) => addToolCard("text", toolPoint(atPointer)),
+                  addAtPointer("shape", atPointer, shape),
+                onAddText: (atPointer?: boolean) => addAtPointer("text", atPointer),
               }
             : {}),
           onAddLink: (url: string | null) =>
@@ -8797,21 +8831,23 @@ export function RoomBoard({
         <div className="relative z-30 shrink-0">
           {/* One bar above the canvas and the Plan alike: the board's name, its views, its people. */}
           <header
+            ref={headerRef}
             data-board-chrome="top"
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
               "relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-4 @3xl/board:pr-4 @3xl/board:pl-5",
-              "@max-[42rem]/board:h-auto @max-[42rem]/board:flex-wrap @max-[42rem]/board:gap-x-2 @max-[42rem]/board:gap-y-2 @max-[42rem]/board:py-2 @max-[42rem]/board:pl-2",
+              "@max-[50rem]/board:h-auto @max-[50rem]/board:flex-wrap @max-[50rem]/board:gap-x-2 @max-[50rem]/board:gap-y-2 @max-[50rem]/board:py-2 @max-[50rem]/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
-            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[42rem]/board:min-w-40">
+            {/* Never narrower than its controls and the first word or so of the title. */}
+            <div className="flex min-w-min flex-1 basis-0 items-center gap-1">
               <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
                 <ArrowLeftIcon />
                 <ToolLabel>{backLabel}</ToolLabel>
               </Button>
               <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
-              <h1 className="min-w-0 @max-[42rem]/board:min-w-20 truncate text-ui-md font-semibold text-foreground">
+              <h1 className="w-24 max-w-max shrink-0 grow truncate text-ui-md font-semibold text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -8822,11 +8858,12 @@ export function RoomBoard({
               {power.menu}
             </div>
             {plannable ? (
-              <div className="flex shrink-0 justify-center @max-[42rem]/board:order-last @max-[42rem]/board:basis-full">
+              // A share of the row like either side; the views show their names only where it fits them.
+              <div className="@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[50rem]/board:order-last @max-[50rem]/board:basis-full">
                 <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
               </div>
             ) : null}
-            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[42rem]/board:flex-none">
+            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[50rem]/board:flex-none">
               {workshopLink === undefined ? null : (
                 <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
               )}
@@ -8986,7 +9023,7 @@ export function RoomBoard({
             className={cn(
               // A rail down the board's left, centred between the header and the zoom corner. A
               // narrow board lays it along the bottom instead, as a phone's thumb expects.
-              "pointer-events-none absolute top-[4.375rem] bottom-[8.75rem] left-3.5 z-30 flex items-center",
+              "pointer-events-none absolute top-[calc(var(--board-header-height,3.5rem)+0.875rem)] bottom-[8.75rem] left-3.5 z-30 flex items-center",
               "@max-xl/board:inset-x-3 @max-xl/board:top-auto @max-xl/board:bottom-3 @max-xl/board:justify-center",
               toolsAlongBottom && "inset-x-3 top-auto bottom-3 justify-center",
               planShown && "invisible",

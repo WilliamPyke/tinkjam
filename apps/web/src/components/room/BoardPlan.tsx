@@ -168,8 +168,8 @@ export function BoardViewSwitch({
           aria-label={one.title}
         >
           {one.icon}
-          {/* A mid-width board's header keeps the marks; a narrow one gives the views their own row. */}
-          <span className="@[42rem]/board:@max-[55rem]/board:sr-only">{one.title}</span>
+          {/* Names where the header leaves the views room for them, else only the marks. */}
+          <span className="sr-only @[20rem]/views:not-sr-only">{one.title}</span>
         </GroupToggle>
       ))}
     </ToggleGroup>
