@@ -22,6 +22,7 @@ import {
   roomBoardAfterChange,
 } from "./guestRoom.ts";
 import {
+  ROOM_SECTION_LOCKED,
   type RoomBoardScope,
   applyRoomBoardChange,
   roomBoardAfterAgentTurn,
@@ -437,6 +438,31 @@ describe("roomBoardAgentView", () => {
         },
       ]);
       expect(view.cards[0]).toMatchObject({ id: "thread", w: 320, h: 420 });
+    }),
+  );
+
+  it.effect("reads and writes a line's label, and shows a locked section as one", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn(
+        NOTES.map((note) => (note.id === "s" ? { ...note, locked: true as const } : note)),
+        [{ id: "e0", from: "note:a", to: "note:c", label: "then" }],
+      );
+      const view = () => roomBoardAgentView(target, () => undefined);
+      expect(view().lines).toEqual([{ from: "a", to: "c", label: "then" }]);
+      expect(view().cards.find((card) => card.id === "s")).toMatchObject({ locked: true });
+      // On a line already there it rewrites the label; on a new one it draws it with it.
+      const result = yield* roomBoardAgentUpdate(target, ops, {
+        changes: [
+          { id: "a", lineTo: "c", lineLabel: "after" },
+          { id: "a", lineTo: "q", lineLabel: "see" },
+          { id: "c", lineLabel: "alone" },
+        ],
+      });
+      expect(result.refused).toEqual([{ card: "c", reason: expect.stringContaining("lineTo") }]);
+      expect(view().lines).toEqual([
+        { from: "a", to: "c", label: "after" },
+        { from: "a", to: "q", label: "see" },
+      ]);
     }),
   );
 });
@@ -1971,6 +1997,24 @@ describe("an agent never puts a card on another", () => {
       expect(result.refused.map((one) => one.reason)).toEqual([
         expect.stringContaining('Section "Ideas"'),
       ]);
+    }),
+  );
+
+  it.effect("never grows or moves a locked section: it says so, and the person unlocks it", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn(
+        full.map((note) => (note.id === "s" ? { ...note, locked: true as const } : note)),
+      );
+      const added = yield* roomBoardAgentAdd(target, ops, {
+        cards: [{ text: "One more" }],
+        section: "Ideas",
+      });
+      expect(added.refused.map((one) => one.reason)).toEqual([ROOM_SECTION_LOCKED]);
+      const moved = yield* roomBoardAgentArrange(target, ops, {
+        ops: [{ do: "move", card: "s", x: 0, y: 2_000 }],
+      });
+      expect(JSON.stringify(moved)).toContain(ROOM_SECTION_LOCKED);
+      expect(target.board.notes.find((note) => note.id === "s")).toMatchObject({ x: 1_000, y: 0 });
     }),
   );
 

@@ -730,6 +730,45 @@ describe("RoomBoard sections", () => {
     });
   });
 
+  it("keeps a locked section where it is, out of Select all, until it is unlocked", async () => {
+    const board = renderBoard([
+      {
+        id: "frame",
+        text: "Plan",
+        x: 0,
+        y: 0,
+        section: true,
+        size: { w: 500, h: 400 },
+        locked: true,
+      },
+      { id: "inside", text: "In", x: 60, y: 100 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const bar = screen.container.querySelector('[data-board-item="note:frame"] > div');
+    if (bar === null) throw new Error("The board did not draw the section");
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    await userEvent.dragAndDrop(bar, surface, {
+      sourcePosition: { x: 400, y: 10 },
+      targetPosition: { x: 600, y: 500 },
+    });
+    await userEvent.click(surface, { position: { x: 700, y: 20 } });
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "note.remove", noteId: "inside" }),
+    );
+    const touched = onChange.mock.calls.filter(
+      ([change]) => "noteId" in change && change.noteId === "frame",
+    );
+    expect(touched).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Unlock Section: Plan" }));
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", noteId: "frame", locked: false }),
+      ),
+    );
+  });
+
   it("moves by its edge and, once selected, by its inside, which draws the selection box until then", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
@@ -3137,6 +3176,126 @@ describe("RoomBoard lines", () => {
     await expect.element(surface).toHaveFocus();
   });
 
+  it("writes a line's label from its toolbar or a double-click: Enter keeps it, Escape does not", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard(
+      [
+        { id: "a", text: "First", x: 0, y: -200 },
+        { id: "b", text: "Second", x: 420, y: -200 },
+      ],
+      undefined,
+      { edges: [{ id: "line", from: "note:a", to: "note:b" }] },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const rectOf = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      return element.getBoundingClientRect();
+    };
+    const under = surface.element().getBoundingClientRect();
+    const a = rectOf("a");
+    await userEvent.click(surface, {
+      position: {
+        x: (a.right + rectOf("b").left) / 2 - under.left,
+        y: (a.top + a.bottom) / 2 - under.top,
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Add label" }));
+    const field = screen.getByRole("textbox", { name: "Line label" });
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard("Then{Enter}");
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ type: "edge.label", edgeId: "line", label: "Then" }),
+    );
+    const label = screen.getByText("Then", { exact: true });
+    await expect.element(label).toBeVisible();
+    // The line stays selected, its controls taking the keys again.
+    await expect.element(screen.getByRole("toolbar", { name: "Line" })).toHaveFocus();
+
+    // A double-click on the label itself, as it is drawn over the line, edits it.
+    const pill = label.element().getBoundingClientRect();
+    const spot = { x: pill.left + pill.width / 2, y: pill.top + pill.height / 2 };
+    expect(document.elementFromPoint(spot.x, spot.y)).toBe(label.element());
+    await userEvent.dblClick(surface, {
+      position: { x: spot.x - under.left, y: spot.y - under.top },
+    });
+    await expect.element(screen.getByRole("textbox", { name: "Line label" })).toHaveValue("Then");
+    await userEvent.keyboard(" later{Escape}");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Line label" }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByText("Then", { exact: true })).toBeVisible();
+    expect(onChange.mock.calls.filter(([change]) => change.type === "edge.label")).toHaveLength(1);
+  });
+
+  it("selects the lines between the cards a drag box picks, and a line with Shift, and deletes them", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard(
+      [
+        { id: "a", text: "First", x: 100, y: 100 },
+        { id: "b", text: "Second", x: 400, y: 100 },
+        { id: "c", text: "Third", x: 100, y: 420 },
+      ],
+      undefined,
+      {
+        edges: [
+          { id: "ab", from: "note:a", to: "note:b" },
+          { id: "bc", from: "note:b", to: "note:c" },
+        ],
+      },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const rectOf = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      return element.getBoundingClientRect();
+    };
+    const stroke = (id: string) =>
+      screen.container
+        .querySelector(`g[data-line-id="${id}"] path[marker-end]`)
+        ?.getAttribute("stroke");
+    const a = rectOf("a");
+    const b = rectOf("b");
+    await commands.mouse([
+      { type: "down", x: a.left - 24, y: a.top - 24 },
+      { type: "move", x: b.right + 24, y: b.bottom + 24 },
+      { type: "up", x: b.right + 24, y: b.bottom + 24 },
+    ]);
+    await vi.waitFor(() => {
+      expect(stroke("ab")).toBe("var(--color-primary)");
+      expect(stroke("bc")).not.toBe("var(--color-primary)");
+    });
+    // Shift and a click on a line adds it, keeping the cards and the line already picked.
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const under = surface.element().getBoundingClientRect();
+    const bc = screen.container.querySelector<SVGPathElement>('path[data-board-edge="bc"]');
+    const matrix = bc?.getScreenCTM();
+    if (bc === null || matrix === null || matrix === undefined) {
+      throw new Error("The board did not draw the line");
+    }
+    const middle = bc.getPointAtLength(bc.getTotalLength() / 2).matrixTransform(matrix);
+    await userEvent.click(surface, {
+      position: { x: middle.x - under.left, y: middle.y - under.top },
+      modifiers: ["Shift"],
+    });
+    await vi.waitFor(() => expect(stroke("bc")).toBe("var(--color-primary)"));
+    expect(stroke("ab")).toBe("var(--color-primary)");
+    await userEvent.keyboard("{Delete}");
+    await vi.waitFor(() => {
+      const sent = onChange.mock.calls.map(([change]) =>
+        change.type === "edge.remove"
+          ? `line ${change.edgeId}`
+          : change.type === "note.remove"
+            ? `note ${change.noteId}`
+            : change.type,
+      );
+      expect(sent.toSorted()).toEqual(["line ab", "line bc", "note a", "note b"]);
+    });
+  });
+
   it("focuses the link field when it opens, and Escape closes it back to the board", async () => {
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
     await using screen = await board.screen;
@@ -3365,7 +3524,7 @@ describe("RoomBoard lines", () => {
       },
     });
     await expect.element(screen.getByRole("toolbar", { name: "Line" })).toHaveFocus();
-    await userEvent.keyboard("{Tab}{Tab}{Tab}{Tab}");
+    await userEvent.keyboard("{Tab}{Tab}{Tab}{Tab}{Tab}");
     await expect
       .element(screen.getByRole("button", { name: "Move the line's start" }))
       .toHaveFocus();

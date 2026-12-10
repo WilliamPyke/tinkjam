@@ -28,6 +28,8 @@ const MUTED = "#6B6570";
 const CANVAS = "#FFF7EC";
 const HAIRLINE = "#D9D2C8";
 const CARD = "#FFFFFF";
+/** The widest a line's label is drawn before it is cut short. */
+const LABEL_MAX_WIDTH = 320;
 const MARGIN = 48;
 // The longest side an image gets, so a large board stays a file a browser can make.
 const MAX_SIDE = 6_000;
@@ -180,6 +182,31 @@ export async function boardPng(
     context.moveTo(start.x, start.y);
     context.lineTo(finish.x, finish.y);
     context.stroke();
+  }
+  // Labels after every line, so no other line crosses one; the cards still go over them.
+  context.font = `500 13px ${FONT}`;
+  for (const edge of board.edges ?? []) {
+    const from = centre(edge.from);
+    const to = centre(edge.to);
+    if (edge.label === undefined || from === null || to === null) continue;
+    const start = end(edge.from, from, to);
+    const finish = end(edge.to, to, from);
+    const [text = ""] = wrap(context, edge.label, LABEL_MAX_WIDTH, 1);
+    const width = context.measureText(text).width + 20;
+    const pill = {
+      x: (start.x + finish.x) / 2 - width / 2,
+      y: (start.y + finish.y) / 2 - 12,
+      width,
+      height: 24,
+    };
+    roundRect(context, pill, 12);
+    context.fillStyle = CARD;
+    context.fill();
+    context.strokeStyle = HAIRLINE;
+    context.lineWidth = 1;
+    context.stroke();
+    context.fillStyle = INK;
+    context.fillText(text, pill.x + 10, pill.y + 5);
   }
 
   for (const note of notes.filter((one) => one.section !== true)) {
