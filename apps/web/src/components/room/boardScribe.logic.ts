@@ -89,7 +89,10 @@ export interface BoardScribePlan {
   readonly decisions: number;
   readonly tasks: number;
   readonly shoutOuts: boolean;
-  /** How many decisions, action items and shout-out notes did not fit. */
+  /** Of a note with none of those, whether its summary went down, and how many of its topics. */
+  readonly summary: boolean;
+  readonly topics: number;
+  /** How many decisions, action items, shout-out, summary and topic notes did not fit. */
   readonly leftOut: number;
   /** Whether what was left out was for the section's size, not for the board being full. */
   readonly forSize: boolean;
@@ -100,7 +103,8 @@ type Draft = Omit<RoomBoardNote, "id" | "x" | "y" | "guestId">;
 
 /**
  * The section and cards a Scribe note puts down: a note a decision, a task an action item, one
- * note of shout-outs; nothing else of it. `older` is a board whose keeper may run an earlier
+ * note of shout-outs; nothing else of it. A note with none of those, as Scribe now writes them,
+ * puts down its summary and topics instead. `older` is a board whose keeper may run an earlier
  * Tinkjam, which takes shorter text and a smaller section.
  */
 export function boardScribePlan(input: {
@@ -139,14 +143,19 @@ export function boardScribePlan(input: {
     maxText,
   );
   const shoutOuts: Draft[] = praise === "" ? [] : [{ text: praise, color: "pink" }];
-  const wanted = decisions.length + tasks.length + shoutOuts.length;
   const title = note.title.trim() === "" ? "the meeting" : note.title.trim();
+  if (decisions.length + tasks.length + shoutOuts.length === 0) {
+    return boardScribeTopicsPlan({ ...input, maxText, maxSide, title });
+  }
+  const wanted = decisions.length + tasks.length + shoutOuts.length;
   const none = {
     cards: [],
     title,
     decisions: 0,
     tasks: 0,
     shoutOuts: false,
+    summary: false,
+    topics: 0,
     leftOut: wanted,
     forSize: false,
   };
@@ -229,7 +238,160 @@ export function boardScribePlan(input: {
     decisions: someDecisions.length,
     tasks: someTasks.length,
     shoutOuts: someShoutOuts.length > 0,
+    summary: false,
+    topics: 0,
     leftOut: wanted - room,
+    forSize,
+  };
+}
+
+// About a screen of cards a column holds before the next starts to its right.
+const TOPIC_COLUMN_HEIGHT = ROOM_BOARD_NOTE_SIZE.h * 4 + BOARD_TIDY_GAP * 3;
+const SUMMARY_WIDTH = ROOM_BOARD_NOTE_SIZE.w * 2 + BOARD_TIDY_GAP;
+
+/** A summary's card: two notes wide, and as tall as its words need, up to a column. */
+const summaryDraft = (text: string): Draft => {
+  const rows = Math.min(4, Math.max(1, Math.ceil(text.length / 200)));
+  return {
+    text,
+    size: {
+      w: SUMMARY_WIDTH,
+      h: ROOM_BOARD_NOTE_SIZE.h * rows + BOARD_TIDY_GAP * (rows - 1),
+    },
+  };
+};
+
+/**
+ * A note written as topics: its summary first, then a column for each topic, a blue note of its
+ * title over a note for each point, left to right. A topic runs on into the next column past
+ * about a screen. A topic with no points, as one only quoting someone, stays off.
+ */
+function boardScribeTopicsPlan(input: {
+  readonly note: ScribeMeetingNote;
+  readonly cardsLeft: number;
+  readonly viewer: GuestId | null;
+  readonly newId: () => string;
+  readonly maxText: number;
+  readonly maxSide: number;
+  readonly title: string;
+}): BoardScribePlan {
+  const { note, maxText, maxSide, title } = input;
+  const summary = boardScribeText(note.summary, maxText);
+  const groups: ReadonlyArray<ReadonlyArray<Draft>> = [
+    ...(summary === "" ? [] : [[summaryDraft(summary)]]),
+    ...note.topics.flatMap((topic) => {
+      const points = topic.points.flatMap((point): Draft[] => {
+        const text = boardScribeText(point, maxText);
+        return text === "" ? [] : [{ text }];
+      });
+      const heading = boardScribeText(topic.title, maxText);
+      return points.length === 0 || heading === ""
+        ? []
+        : [[{ text: heading, color: "blue" } satisfies Draft, ...points]];
+    }),
+  ];
+  const wanted = groups.reduce((total, group) => total + group.length, 0);
+  const none = {
+    cards: [],
+    title,
+    decisions: 0,
+    tasks: 0,
+    shoutOuts: false,
+    summary: false,
+    topics: 0,
+    leftOut: wanted,
+    forSize: false,
+  };
+  const top = BOARD_SECTION_PADDING + BOARD_SECTION_TITLE_HEIGHT;
+  const laidOut = (count: number, columnHeight: number) => {
+    let left = count;
+    let x = BOARD_SECTION_PADDING;
+    let bottom = top;
+    const placed: Array<{ readonly draft: Draft; readonly x: number; readonly y: number }> = [];
+    const taken = groups.flatMap((group) => {
+      // A topic's title goes down only with a point under it.
+      const some = group.slice(0, left > 1 || group.length === 1 ? left : 0);
+      left -= some.length;
+      if (some.length === 0) return [];
+      let y = top;
+      let width = 0;
+      for (const draft of some) {
+        const size = roomBoardNoteSize(draft);
+        if (y > top && y + size.h > top + columnHeight) {
+          x += width + BOARD_TIDY_GAP;
+          y = top;
+          width = 0;
+        }
+        placed.push({ draft, x, y });
+        width = Math.max(width, size.w);
+        y += size.h + BOARD_TIDY_GAP;
+        bottom = Math.max(bottom, y - BOARD_TIDY_GAP);
+      }
+      x += width + BOARD_TIDY_GAP;
+      return [some];
+    });
+    return {
+      taken,
+      placed,
+      size: {
+        w:
+          Math.max(x - BOARD_TIDY_GAP, BOARD_SECTION_PADDING + SUMMARY_WIDTH) +
+          BOARD_SECTION_PADDING,
+        h: bottom + BOARD_SECTION_PADDING,
+      },
+    };
+  };
+  // The section is a card too.
+  let room = Math.min(wanted, input.cardsLeft - 1);
+  if (room < 1) return none;
+  let columnHeight = TOPIC_COLUMN_HEIGHT;
+  let layout = laidOut(room, columnHeight);
+  let forSize = false;
+  const tallest = maxSide - top - BOARD_SECTION_PADDING;
+  while (layout.size.w > maxSide || layout.size.h > maxSide) {
+    // Too wide: taller columns while they fit, then fewer cards.
+    const taller = columnHeight + ROOM_BOARD_NOTE_SIZE.h + BOARD_TIDY_GAP;
+    if (layout.size.h <= maxSide && taller <= tallest) columnHeight = taller;
+    else {
+      room -= 1;
+      forSize = true;
+    }
+    if (room < 1) return { ...none, forSize: true };
+    layout = laidOut(room, columnHeight);
+  }
+  const put = layout.placed.length;
+  if (put === 0) return none;
+
+  const owned = input.viewer === null ? {} : { guestId: input.viewer };
+  const section: RoomBoardNote = {
+    id: input.newId(),
+    text: boardScribeText(boardScribeName(note), maxText),
+    x: 0,
+    y: 0,
+    ...owned,
+    section: true,
+    ...(isMeetingId(note.meetingId) ? { meetingId: note.meetingId } : {}),
+    size: layout.size,
+  };
+  const withSummary = summary !== "" && layout.taken.length > 0;
+  return {
+    cards: [
+      { note: section, rect: { x: 0, y: 0, width: layout.size.w, height: layout.size.h } },
+      ...layout.placed.map(({ draft, x, y }) => {
+        const size = roomBoardNoteSize(draft);
+        return {
+          note: { id: input.newId(), x, y, ...owned, ...draft },
+          rect: { x, y, width: size.w, height: size.h },
+        };
+      }),
+    ],
+    title,
+    decisions: 0,
+    tasks: 0,
+    shoutOuts: false,
+    summary: withSummary,
+    topics: layout.taken.length - (withSummary ? 1 : 0),
+    leftOut: wanted - put,
     forSize,
   };
 }
@@ -246,6 +408,8 @@ export function boardScribeSaid(
   readonly description?: string;
 } {
   const parts = [
+    plan.summary ? "the summary" : null,
+    plan.topics === 0 ? null : counted(plan.topics, "topic"),
     plan.decisions === 0 ? null : counted(plan.decisions, "decision"),
     plan.tasks === 0 ? null : counted(plan.tasks, "task"),
     plan.shoutOuts ? "shout-outs" : null,
@@ -255,7 +419,7 @@ export function boardScribeSaid(
       ? {
           type: "info",
           title: `Nothing to add from ${plan.title}`,
-          description: "This Scribe note has no decisions, action items or shout-outs.",
+          description: "This Scribe note has no summary, topics, decisions or tasks.",
         }
       : {
           type: "info",

@@ -285,8 +285,8 @@ export function useBoardMeetings(input: {
           <DialogHeader>
             <DialogTitle>Meetings</DialogTitle>
             <DialogDescription>
-              Your recent meetings in Scribe on your computer. Adding one puts its decisions, tasks
-              and shout-outs on this board.
+              Your recent meetings in Scribe on your computer. Adding one puts its summary, topics,
+              decisions and tasks on this board.
             </DialogDescription>
           </DialogHeader>
           {liveNotes.available ? (

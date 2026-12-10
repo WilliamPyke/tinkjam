@@ -9,6 +9,7 @@ import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  type BoardScribePlan,
   boardScribeAssignee,
   boardScribeName,
   boardScribePlan,
@@ -39,6 +40,7 @@ const MEETING: ScribeMeetingNote = {
   ],
   shoutOuts: ["Jane, for the numbers", "Bo, for the demo"],
   summary: "Not for the board.",
+  topics: [{ title: "Not for the board either", points: ["Since it lists decisions"] }],
 };
 const ids = () => {
   let next = 0;
@@ -111,7 +113,7 @@ describe("boardScribePlan", () => {
         return [undefined, size.w, size.h];
       }),
     );
-    expect(JSON.stringify(made.cards)).not.toContain("Not for the board");
+    expect(JSON.stringify(made.cards)).not.toContain("for the board");
     // Every card sits in the section, and no two overlap.
     const items = inside.map(({ note, rect }) => ({ ref: note.id, rect }));
     expect(boardItemsCentredIn(items, section!.rect, "")).toHaveLength(inside.length);
@@ -170,9 +172,126 @@ describe("boardScribePlan", () => {
   });
 
   it("says so when a note has nothing to add", () => {
-    const made = plan({ note: { ...MEETING, decisions: [], actionItems: [], shoutOuts: [] } });
+    const made = plan({
+      note: {
+        ...MEETING,
+        decisions: [],
+        actionItems: [],
+        shoutOuts: [],
+        summary: "",
+        topics: [{ title: "Only a quote", points: [] }],
+      },
+    });
     expect(made.cards).toEqual([]);
     expect(boardScribeSaid(made, 130).title).toBe("Nothing to add from Pricing sync");
     expect(boardScribeName({ title: "", date: "soon" })).toBe("Meeting");
+  });
+});
+
+const TOPICS: ScribeMeetingNote = {
+  ...MEETING,
+  title: "Launch review",
+  decisions: [],
+  actionItems: [],
+  shoutOuts: [],
+  summary: "Rosa talked through the launch and asked who signs off.",
+  topics: [
+    {
+      title: "Launch timing",
+      points: ["The pricing page is not ready", "Copy is due Friday", "Sam checks it", "Ads wait"],
+    },
+    { title: "Only a quote", points: [] },
+    { title: "Who signs off", points: ["Someone owns the go/no-go call"] },
+  ],
+};
+
+const overlapping = (cards: BoardScribePlan["cards"]) =>
+  cards.some(({ rect: a }, index) =>
+    cards
+      .slice(index + 1)
+      .some(
+        ({ rect: b }) =>
+          a.x < b.x + b.width &&
+          b.x < a.x + a.width &&
+          a.y < b.y + b.height &&
+          b.y < a.y + a.height,
+      ),
+  );
+
+describe("boardScribePlan of a note written as topics", () => {
+  it("puts down the summary, then a column for each topic: its title over its points", () => {
+    const made = plan({ note: TOPICS });
+    const [section, ...inside] = made.cards;
+    expect(section?.note).toMatchObject({ text: "Launch review, 12 Aug 2026", section: true });
+    expect(inside.map(({ note }) => [note.text, note.color])).toEqual([
+      ["Rosa talked through the launch and asked who signs off.", undefined],
+      ["Launch timing", "blue"],
+      ["The pricing page is not ready", undefined],
+      ["Copy is due Friday", undefined],
+      ["Sam checks it", undefined],
+      // Past about a screen, the topic runs on in the next column.
+      ["Ads wait", undefined],
+      ["Who signs off", "blue"],
+      ["Someone owns the go/no-go call", undefined],
+    ]);
+    const [summary, timing, , , checks, ads, signs] = inside.map(({ rect }) => rect);
+    // Left to right: each column starts at the top, right of the one before.
+    expect(timing!.x).toBeGreaterThan(summary!.x + summary!.width);
+    expect([timing!.y, ads!.y, signs!.y]).toEqual([summary!.y, summary!.y, summary!.y]);
+    expect(ads!.x).toBeGreaterThan(checks!.x);
+    expect(signs!.x).toBeGreaterThan(ads!.x);
+    expect(section!.rect.height).toBeLessThan(900);
+    expect(overlapping(inside)).toBe(false);
+    expect(
+      boardItemsCentredIn(
+        inside.map(({ note, rect }) => ({ ref: note.id, rect })),
+        section!.rect,
+        "",
+      ),
+    ).toHaveLength(inside.length);
+    expect(boardScribeSaid(made, 130)).toEqual({
+      type: "success",
+      title: "Added the summary and 2 topics from Launch review",
+    });
+  });
+
+  it("puts down what the board has room for, never a topic's title without a point", () => {
+    // Room for the summary and the first topic's title alone.
+    const made = plan({ note: TOPICS, cardsLeft: 3 });
+    expect(made.cards.map(({ note }) => note.text)).toEqual([
+      "Launch review, 12 Aug 2026",
+      "Rosa talked through the launch and asked who signs off.",
+    ]);
+    expect(boardScribeSaid(made, 130)).toEqual({
+      type: "info",
+      title: "Added the summary from Launch review",
+      description: "7 did not fit. The board holds 130 cards at most.",
+    });
+    expect(plan({ note: { ...TOPICS, summary: "" }, cardsLeft: 2 }).cards).toEqual([]);
+  });
+
+  it("keeps to what an earlier Tinkjam takes on a board kept on a computer", () => {
+    const long = "word ".repeat(200);
+    const made = plan({
+      older: true,
+      note: {
+        ...TOPICS,
+        summary: long,
+        topics: Array.from({ length: 30 }, (_, index) => ({
+          title: `Topic ${index}`,
+          points: [long, long],
+        })),
+      },
+    });
+    const [section, ...inside] = made.cards;
+    expect(Math.max(section!.rect.width, section!.rect.height)).toBeLessThanOrEqual(
+      ROOM_BOARD_LEGACY_MAX_CARD_SIZE,
+    );
+    expect(inside.every(({ note }) => note.text.length <= ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH)).toBe(
+      true,
+    );
+    expect(overlapping(inside)).toBe(false);
+    expect(made.leftOut).toBe(91 - inside.length);
+    expect(made.forSize).toBe(true);
   });
 });
