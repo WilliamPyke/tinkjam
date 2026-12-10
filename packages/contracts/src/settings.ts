@@ -1452,6 +1452,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Who guests are told shared a thread from this machine. Empty tells them nothing. */
   guestOwnerName: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** The Scribe folder the person chose on this computer. Empty looks where Scribe says, then the usual places. */
+  scribeFolder: Schema.String.check(Schema.isMaxLength(1_024)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
   /**
    * Beta: links to the user's other machines, both ways. Off refuses new links, calls over links
    * and tasks on another machine; tasks already running there finish.
@@ -1879,6 +1883,7 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   guestContributors: Schema.optionalKey(Schema.Array(GuestContributor)),
   guestOwnerName: Schema.optionalKey(Schema.String),
+  scribeFolder: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1_024))),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   relayTracingEnabled: Schema.optionalKey(Schema.Boolean),

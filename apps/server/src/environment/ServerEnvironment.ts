@@ -269,6 +269,8 @@ export const make = Effect.gen(function* () {
       threadPullRequests: true,
       ownSuggestions: true,
       scribeMeetings: true,
+      scribeLiveNotes: true,
+      scribeFolderSetting: true,
       boardShapes: true,
       threadPullRequestWatch: true,
       pullRequestStackActions: true,
