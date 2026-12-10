@@ -15,6 +15,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
 
 const idOf = (number: number) => `0192f3a1-0000-7000-8000-${String(number).padStart(12, "0")}`;
+/** A process id no running process has. */
+const DEAD = 2_147_483_646;
 
 interface Call {
   readonly id?: string;
@@ -137,7 +139,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
 
     it.effect("lists calls newest first, from their frontmatter", () =>
       Effect.gen(function* () {
-        const { fs, path, vault, call, scribe } = yield* world;
+        const { fs, path, vault, sessionFile, call, scribe } = yield* world;
         yield* call("2026-08-11-standup", {
           id: idOf(2),
           title: "Standup",
@@ -152,10 +154,17 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           enhanced: ENHANCED,
         });
         // The same day, later: a recording in progress has no `duration_s`.
-        yield* call("2026-08-12-meeting-1900", {
+        const recording = yield* call("2026-08-12-meeting-1900", {
           id: idOf(3),
           created: "2026-08-12T19:00:00-04:00",
         });
+        const recordingSession = JSON.stringify({
+          active: true,
+          kind: "meeting",
+          file: path.join(recording, "transcript.md"),
+          pid: process.pid,
+        });
+        yield* fs.writeFileString(sessionFile, recordingSession);
         // Not calls: a note with no transcript, a flat note, and the names Scribe keeps.
         yield* fs.makeDirectory(path.join(vault, "2026-08-13-roadmap"));
         yield* fs.writeFileString(path.join(vault, "2026-08-13-roadmap", "notes.md"), "# Roadmap");
@@ -194,6 +203,16 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
             finished: true,
           },
         ]);
+
+        // Once Scribe records nothing, a transcript it never closed (it quit mid-call) is over.
+        for (const state of [
+          { active: false },
+          { active: true, kind: "meeting", file: path.join(recording, "transcript.md"), pid: DEAD },
+        ]) {
+          yield* fs.writeFileString(sessionFile, JSON.stringify(state));
+          const after = yield* scribe((service) => service.list);
+          expect(after.meetings.map((meeting) => meeting.finished)).toEqual([true, true, true]);
+        }
       }),
     );
 
@@ -221,15 +240,19 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
 
     it.effect("reads only the top of a huge transcript, and survives broken files", () =>
       Effect.gen(function* () {
-        const { fs, path, vault, call, scribe } = yield* world;
+        const { fs, path, vault, sessionFile, call, scribe } = yield* world;
         yield* call("2026-08-12-long", {
           id: idOf(1),
           duration: "7200",
           // A finished marker far past the frontmatter is the transcript's words, not its state.
           said: `${"x".repeat(3_000_000)}\n---\nduration_s: 1\n`,
         });
-        // Not a whole number of seconds: not finished.
-        yield* call("2026-08-11-torn", { id: idOf(2), duration: "12.5" });
+        // Not a whole number of seconds: not finished, while Scribe records it.
+        const torn = yield* call("2026-08-11-torn", { id: idOf(2), duration: "12.5" });
+        yield* fs.writeFileString(
+          sessionFile,
+          JSON.stringify({ active: true, kind: "meeting", file: path.join(torn, "transcript.md") }),
+        );
         // No frontmatter, an id that is not one, and a frontmatter that never closes.
         const broken = path.join(vault, "2026-08-10-broken");
         yield* fs.makeDirectory(broken);
@@ -522,7 +545,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           file: path.join(dir, "transcript.md"),
           note: path.join(dir, "notes.md"),
           started: "2026-08-12T14:30:22-04:00",
-          pid: 1,
+          pid: process.pid,
           pending_stop: null,
           something_new: [1, 2],
         });
@@ -531,6 +554,15 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           recording: true,
           meeting: { meetingId: idOf(1), title: "Pricing sync", finished: false },
         });
+
+        // Scribe quit mid-call: its process is gone, so nothing records.
+        yield* write({
+          active: true,
+          kind: "meeting",
+          file: path.join(dir, "transcript.md"),
+          pid: DEAD,
+        });
+        expect(yield* session).toMatchObject({ recording: false, meeting: { meetingId: idOf(1) } });
 
         // A dictation is not a meeting; an earlier Scribe said `mode`.
         yield* write({ active: true, kind: "dictation", file: path.join(dir, "notes.md") });

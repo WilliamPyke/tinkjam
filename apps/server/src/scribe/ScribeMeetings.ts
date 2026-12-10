@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { isProcessAlive } from "../serverRuntimeState.ts";
 
 /** Points this server at another Scribe folder, for development and tests. */
 export const SCRIBE_DIR_ENV = "T3CODE_SCRIBE_DIR";
@@ -30,8 +31,8 @@ const SCRIBE_SESSION_FILE_ENV = "T3CODE_SCRIBE_SESSION_FILE";
 /** How much of a transcript one read gives. A few minutes of talk is a few thousand bytes. */
 export const SCRIBE_TRANSCRIPT_PART_BYTES = 60_000;
 
-/** How often Scribe's session file is read while someone listens. Scribe checks at this pace too. */
-export const SCRIBE_SESSION_POLL = Duration.seconds(15);
+/** How often Scribe's session file is read while someone listens: a small file, so a call that ends shows soon. */
+export const SCRIBE_SESSION_POLL = Duration.seconds(5);
 
 // Frontmatter sits at the top of a file: a transcript is never read past this.
 const HEAD_BYTES = 16_384;
@@ -56,6 +57,7 @@ const SessionFile = Schema.Struct({
   file: Schema.optional(Schema.NullOr(Schema.String)),
   last_file: Schema.optional(Schema.NullOr(Schema.String)),
   last_ended: Schema.optional(Schema.NullOr(Schema.String)),
+  pid: Schema.optional(Schema.NullOr(Schema.Number)),
 });
 const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(SessionFile));
 
@@ -312,9 +314,19 @@ const make = Effect.gen(function* () {
         meetings.set(call.meeting.meetingId, call.meeting);
       }
     }
+    // A transcript Scribe stopped writing without closing (it quit or crashed) says it still
+    // records: only the call the session records now is unfinished.
+    const now = yield* session;
+    const recording = now.recording ? (now.meeting?.meetingId ?? null) : undefined;
     return {
       found: true,
-      meetings: [...meetings.values()].toSorted((a, b) => startedAt(b) - startedAt(a)),
+      meetings: [...meetings.values()]
+        .map((meeting) =>
+          meeting.finished || recording === null || meeting.meetingId === recording
+            ? meeting
+            : { ...meeting, finished: true },
+        )
+        .toSorted((a, b) => startedAt(b) - startedAt(a)),
     };
   }).pipe(Effect.withSpan("ScribeMeetings.list"));
 
@@ -403,7 +415,12 @@ const make = Effect.gen(function* () {
     const text = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => ""));
     const state = decodeSession(text);
     if (Option.isNone(state)) return idle;
-    const { active, kind, mode, file, last_file, last_ended } = state.value;
+    const { active, kind, mode, file, last_file, last_ended, pid } = state.value;
+    // Scribe that quit or crashed mid-call leaves its session saying it records.
+    if (active === true && pid != null && !isProcessAlive(pid)) {
+      const last = yield* callOf(file);
+      return { ...idle, meeting: last?.meeting ?? null };
+    }
     if (active !== true) {
       const last = yield* callOf(last_file);
       return {
