@@ -75,20 +75,14 @@ export const copyTitle = (title: string): string =>
     CLOUD_BOARD_TITLE_MAX_LENGTH,
   );
 
-const NOT_COPIED: ReadonlySet<RoomBoardNote["kind"]> = new Set(["comment", "code", "pull-request"]);
+const NOT_COPIED: ReadonlySet<RoomBoardNote["kind"]> = new Set([
+  "comment",
+  "code",
+  "pull-request",
+  "thread",
+]);
 
-/** Who the board says an agent box was, for the note that takes its place. */
-const ownerOf = (room: CloudRoom, note: RoomBoardNote) =>
-  room.guests.find((guest) => guest.id === note.guestId)?.name ??
-  room.board?.people?.find((person) => person.guestId === note.guestId)?.name ??
-  "Someone";
-
-function copiedNote(
-  room: CloudRoom,
-  note: RoomBoardNote,
-  copier: GuestId,
-  at: string,
-): RoomBoardNote | null {
+function copiedNote(note: RoomBoardNote, copier: GuestId, at: string): RoomBoardNote | null {
   if (NOT_COPIED.has(note.kind)) return null;
   const mine = { guestId: copier, changed: { at, guestId: copier } };
   const place = {
@@ -97,16 +91,6 @@ function copiedNote(
     y: note.y,
     ...(note.size === undefined ? {} : { size: note.size }),
   };
-  // An agent box keeps its place as a plain note saying an agent worked there; its conversation stays.
-  if (note.kind === "thread") {
-    const title = note.text.trim();
-    return {
-      ...place,
-      ...mine,
-      text: `${ownerOf(room, note)}'s agent worked here${title === "" ? "" : `: ${title}`}`,
-      color: "grey",
-    };
-  }
   const body = note.artifact?.body;
   return {
     ...place,
@@ -148,7 +132,7 @@ function copiedNote(
 /** A copy's board: the copier's own cards, sections, tasks, images, artifacts, slides and lines. */
 export function copiedBoard(room: CloudRoom, copier: GuestId, at: string): RoomBoard {
   const notes = (room.board?.notes ?? []).flatMap((note) => {
-    const copied = copiedNote(room, note, copier, at);
+    const copied = copiedNote(note, copier, at);
     return copied === null ? [] : [copied];
   });
   const kept = new Set(notes.map((note) => roomBoardNoteRef(note.id)));
