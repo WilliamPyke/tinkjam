@@ -15,6 +15,7 @@ import {
   BLANK_BOARD_TEMPLATE,
   BOARD_TEMPLATES,
   boardTemplateChanges,
+  boardTemplateCopy,
   boardTemplateShapes,
   cloudBoardTemplateChanges,
   STARTER_BOARD_TEMPLATES,
@@ -41,7 +42,13 @@ import {
   trashedBoardsShown,
   withWorkspaceBoards,
 } from "./boardsHome.logic";
-import { boardCardBox, boardConnector } from "../room/roomBoard.logic";
+import { boardPastePlan, boardPasteSaid } from "../room/boardClipboard";
+import {
+  boardBounds,
+  boardCardBox,
+  boardConnector,
+  boardPointedSpot,
+} from "../room/roomBoard.logic";
 
 const NOW_ISO = "2026-11-17T00:00:00.000Z";
 
@@ -599,6 +606,10 @@ describe("cloud board templates", () => {
       "build-agents",
       "design-review",
       "retro",
+      "brainstorm",
+      "priorities",
+      "affinity-map",
+      "user-journey",
       "slides",
     ]);
     // Every template a first board is offered works in the cloud.
@@ -708,6 +719,36 @@ describe("board templates", () => {
       }
     },
   );
+
+  it("places a template clear of nearby cards and keeps only lines whose cards fit", () => {
+    const template = BOARD_TEMPLATES.find(({ id }) => id === "research-agents")!;
+    const copy = boardTemplateCopy(template);
+    const room = { maxCards: 7, cards: 6, pages: 1, slides: 0, characters: 1000, lines: 10 };
+    let next = 0;
+    const plan = boardPastePlan(copy, room, null, () => `added-${++next}`);
+    expect(plan.cards).toHaveLength(6);
+    expect(plan.wanted).toBe(7);
+    expect(plan.cards[0]?.note.section).toBe(true);
+    expect(plan.lines).toHaveLength(1);
+    expect(plan.lines[0]).toMatchObject({ from: "note:added-5", to: "note:added-6" });
+    expect(boardPasteSaid(plan, "Added")?.description).toContain("1 did not fit");
+    const full = boardPastePlan(copy, { ...room, cards: 0 }, null, () => "unused");
+    expect(boardPasteSaid(full, "Added")?.description).toContain("7 did not fit");
+
+    const { width, height } = boardBounds(plan.cards.map(({ rect }) => rect))!;
+    const view = { x: 100, y: 200, width: 2600, height: 1800 };
+    const size = { w: width, h: height };
+    const centre = boardPointedSpot(size, null, view, []);
+    expect(centre).toEqual({ x: 1400 - width / 2, y: 1100 - height / 2 });
+    const obstacle = { x: 1300, y: 1000, width: 200, height: 200 };
+    const clear = boardPointedSpot(size, null, view, [obstacle]);
+    expect(
+      clear.x + width <= obstacle.x ||
+        clear.x >= obstacle.x + obstacle.width ||
+        clear.y + height <= obstacle.y ||
+        clear.y >= obstacle.y + obstacle.height,
+    ).toBe(true);
+  });
 
   it("starts a blank board exactly as before: its thread box placed and nothing else", () => {
     expect(boardTemplateChanges(BLANK_BOARD_TEMPLATE, () => "unused")).toEqual([

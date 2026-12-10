@@ -3843,6 +3843,17 @@ describe("the visible board area", () => {
     expect(fit.y + 576 * fit.zoom).toBeLessThanOrEqual(surface.height - covered.bottom - 12);
   });
 
+  it("fits a board between the toolbar and an overlapping side panel", () => {
+    const area = { width: 1200, height: 900 };
+    const covered = { top: 70, right: 300, bottom: 170, left: 90 };
+    const cards = [{ x: 20, y: 30, width: 1000, height: 450 }];
+    const fit = fitBoardOnSurface(cards, area, covered, 72);
+    expect(fit.zoom).toBeCloseTo(786 / 1000);
+    expect(fit.x + 20 * fit.zoom).toBeCloseTo(102, 0);
+    expect(fit.x + 1020 * fit.zoom).toBeCloseTo(888, 0);
+    expect(fit.y + 480 * fit.zoom).toBeLessThan(900 - 182);
+  });
+
   it("keeps the board the larger side of the row, whatever width the conversation kept", () => {
     // The board's half is its own: the divider comes out of the conversation's.
     expect(boardPanelMaxWidth(1_018)).toBe(509 - BOARD_SPLIT_DIVIDER);

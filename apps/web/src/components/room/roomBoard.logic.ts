@@ -671,42 +671,37 @@ export const BOARD_READABLE_ZOOM = 0.35;
 const NARROW_GUTTER = 16;
 const CHROME_GAP = 12;
 
-/**
- * Fit for this surface. It keeps `margin` on every side, or a 16px gutter on a narrow one, clear
- * of the chrome floating over its top and bottom (`covered`, in screen pixels). A narrow fit never
- * goes below 35%: a board too big for that shows from its top card at 35%.
- */
+export type BoardChromeCover = Pick<BoardInsets, "top" | "bottom"> &
+  Partial<Pick<BoardInsets, "left" | "right">>;
+
+export function boardFitInsets(
+  area: BoardSize,
+  covered: BoardChromeCover,
+  margin: number,
+): BoardInsets {
+  const narrow = area.width < BOARD_NARROW_WIDTH;
+  const side = narrow ? NARROW_GUTTER : margin;
+  return {
+    top: Math.max(narrow ? 0 : margin, covered.top + CHROME_GAP),
+    right: Math.max(side, (covered.right ?? 0) + CHROME_GAP),
+    bottom: Math.max(narrow ? 0 : margin, covered.bottom + CHROME_GAP),
+    left: Math.max(side, (covered.left ?? 0) + CHROME_GAP),
+  };
+}
+
+/** A narrow board keeps its text readable by starting at the top card if it cannot fit at 35%. */
 export function fitBoardOnSurface(
   rects: ReadonlyArray<BoardRect>,
   area: BoardSize,
-  covered: { readonly top: number; readonly bottom: number },
+  covered: BoardChromeCover,
   margin: number,
   maxZoom = 1,
 ): BoardView {
-  if (area.width >= BOARD_NARROW_WIDTH) {
-    return fitBoardView(
-      rects,
-      area,
-      {
-        top: Math.max(margin, covered.top + CHROME_GAP),
-        right: margin,
-        bottom: Math.max(margin, covered.bottom + CHROME_GAP),
-        left: margin,
-      },
-      BOARD_MIN_ZOOM,
-      maxZoom,
-    );
-  }
   return fitBoardView(
     rects,
     area,
-    {
-      top: covered.top + CHROME_GAP,
-      right: NARROW_GUTTER,
-      bottom: covered.bottom + CHROME_GAP,
-      left: NARROW_GUTTER,
-    },
-    BOARD_READABLE_ZOOM,
+    boardFitInsets(area, covered, margin),
+    area.width < BOARD_NARROW_WIDTH ? BOARD_READABLE_ZOOM : BOARD_MIN_ZOOM,
     maxZoom,
   );
 }

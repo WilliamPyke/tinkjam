@@ -367,6 +367,30 @@ describe("RoomBoard view", () => {
     await vi.waitFor(() => expect(Math.abs(offCentre() - fitted)).toBeLessThan(2));
   });
 
+  it("fits above the minimap on open and when fitting again with Shift+1", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "top", text: "First", x: 0, y: 0 },
+      // Short enough to open whole, tall enough to reach the minimap unless the fit clears it.
+      { id: "bottom", text: "Last", x: 0, y: 400 },
+    ]);
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const minimap = screen.getByRole("img", { name: /^Minimap/ });
+    const bottom = screen.container.querySelector('[data-board-item="note:bottom"]');
+    if (bottom === null) throw new Error("The board did not draw the last note");
+    const overlap = () =>
+      bottom.getBoundingClientRect().bottom - minimap.element().getBoundingClientRect().top;
+    await vi.waitFor(() => expect(overlap()).toBeLessThanOrEqual(0));
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    await userEvent.click(zoomIn);
+    await userEvent.click(zoomIn);
+    await vi.waitFor(() => expect(overlap()).toBeGreaterThan(0));
+    expect(surface.element()).toBe(document.activeElement);
+    await userEvent.keyboard("{Shift>}1{/Shift}");
+    await vi.waitFor(() => expect(overlap()).toBeLessThanOrEqual(0));
+  });
+
   it("pans a card into view when keyboard focus reaches it", async () => {
     await using _viewport = await boardSizedViewport();
     rememberRoomBoardView("view-test:keyboard-focus", { x: 0, y: 0, zoom: 1 });
@@ -2367,6 +2391,30 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange).find((change) => change.textStyle !== undefined)).toMatchObject({
       textStyle: { size: "medium" },
     });
+  });
+
+  it("adds a rectangle and plain text from More on a narrow board in dark mode", async () => {
+    await using _viewport = await boardSizedViewport(390, 800);
+    const root = document.documentElement;
+    const wasDark = root.classList.contains("dark");
+    root.classList.add("dark");
+    using _theme = { [Symbol.dispose]: () => root.classList.toggle("dark", wasDark) };
+    const board = renderBoard([], undefined, {
+      cloud: { agents: false },
+      containerSize: { width: 390, height: 700 },
+    });
+    await using screen = await board.screen;
+    const more = screen.getByRole("button", { name: "More tools" });
+
+    await userEvent.click(more);
+    await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
+    await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
+    expect(puts(board.onChange)[0]).toMatchObject({ shape: "rectangle" });
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(more);
+    await userEvent.click(page.getByRole("menuitem", { name: "Text", exact: true }));
+    await expect.element(screen.getByRole("textbox", { name: "Text", exact: true })).toHaveFocus();
+    expect(puts(board.onChange)[1]).toMatchObject({ textStyle: { size: "medium" } });
   });
 
   it("lets go of a selection when the view changes, sets a priority from the Plan's bar beside its filters, and opens the shortcuts there with ?", async () => {
@@ -4635,6 +4683,44 @@ describe("RoomBoard command menu", () => {
     await expect.element(input).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(menu).not.toBeInTheDocument();
+  });
+
+  it("adds a template from either board menu and undoes the added cards together", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const board = renderBoard([], undefined, { withCommandMenu: true, cloud: { agents: false } });
+    await using screen = await board.screen;
+    const picker = page.getByRole("dialog", { name: "Add from template" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    const addTemplate = page.getByRole("menuitem", { name: "Add from template…" });
+    await expect.element(addTemplate).toBeVisible();
+    await userEvent.click(addTemplate);
+    await expect.element(picker).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Command menu", exact: false }));
+    const search = page.getByPlaceholder("Search commands, projects, and threads...");
+    await expect.element(search).toHaveFocus();
+    await userEvent.keyboard("Add from template{Enter}");
+    await expect.element(picker).toBeVisible();
+    await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
+    await expect.element(screen.getByText("5 selected")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(
+        board.onChange.mock.calls.filter(([change]) => change.type === "note.put"),
+      ).toHaveLength(5),
+    );
+    await expect
+      .element(screen.getByRole("application", { name: "Board", exact: true }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        board.onChange.mock.calls.filter(([change]) => change.type === "note.remove"),
+      ).toHaveLength(5),
+    );
   });
 
   it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {

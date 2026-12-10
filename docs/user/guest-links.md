@@ -56,6 +56,10 @@ with agents** and **Build with agents** also add named agent boxes and an artifa
 start empty and use your default model unless you pick another. **Blank** is the default,
 and **New board** itself still makes a blank board in one click.
 
+To add a layout to a board you already have open, choose **Add from template…** in the board menu
+or command menu. Try **Brainstorm**, **2×2 priorities**, **Affinity map** or **User journey** for a
+workshop. The new cards are selected together and you can undo the addition in one step.
+
 You can plan on a board before inviting anyone. A thread you have not shared opens on an empty
 board, kept on the thread from your first change, and its header says **Not shared**. Everything
 that needs no guest works there: cards, lines, colours, comment threads, agent boxes running on

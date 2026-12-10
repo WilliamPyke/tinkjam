@@ -1,5 +1,7 @@
 import {
   boardBounds,
+  boardFitInsets,
+  type BoardChromeCover,
   fitBoardOnSurface,
   type BoardRect,
   type BoardSize,
@@ -11,7 +13,6 @@ export const BOARD_FIRST_VIEW_MIN_ZOOM = 0.7;
 /** How near a board too big to read whole opens on its start: readable, with what is around it. */
 const BOARD_FIRST_VIEW_ZOOM = 0.75;
 const NARROW_WIDTH = 640;
-const NARROW_GUTTER = 16;
 const CHROME_GAP = 12;
 // The "Showing where to start" hint sits under the header's end; the start opens clear of it.
 const HINT_ROOM = 40;
@@ -24,8 +25,7 @@ export function firstBoardView(input: {
   readonly rects: ReadonlyArray<BoardRect>;
   readonly start: BoardRect | null;
   readonly area: BoardSize;
-  /** The chrome floating over the board's top and bottom, in screen pixels. */
-  readonly covered: { readonly top: number; readonly bottom: number };
+  readonly covered: BoardChromeCover;
   readonly margin: number;
   /** A board just made from a template opens whole, unless a phone reads its start better. */
   readonly fromTemplate?: boolean;
@@ -47,11 +47,11 @@ export function firstBoardView(input: {
     rects.reduce((first, rect) =>
       rect.y < first.y || (rect.y === first.y && rect.x < first.x) ? rect : first,
     );
-  const side = narrow ? NARROW_GUTTER : margin;
-  const top = Math.max(side, covered.top + CHROME_GAP + HINT_ROOM);
+  const insets = boardFitInsets(area, covered, margin);
+  const top = Math.max(insets.top, covered.top + CHROME_GAP + HINT_ROOM);
   const room = {
-    width: Math.max(1, area.width - side * 2),
-    height: Math.max(1, area.height - top - Math.max(side, covered.bottom + CHROME_GAP)),
+    width: Math.max(1, area.width - insets.left - insets.right),
+    height: Math.max(1, area.height - top - insets.bottom),
   };
   const zoom = Math.max(
     BOARD_FIRST_VIEW_MIN_ZOOM,
@@ -73,7 +73,7 @@ export function firstBoardView(input: {
   return {
     view: {
       zoom,
-      x: place(target.x, target.width, room.width, side, bounds.x),
+      x: place(target.x, target.width, room.width, insets.left, bounds.x),
       y: place(target.y, target.height, room.height, top, bounds.y),
     },
     whole: false,

@@ -214,7 +214,7 @@ export function BoardMinimap({
     onView(boardViewCentredOn(view, area, { x: point.x - grab.x, y: point.y - grab.y }));
 
   return (
-    <BoardFloat className="relative overflow-hidden p-0">
+    <BoardFloat data-board-chrome="bottom" className="relative overflow-hidden p-0">
       <div
         className="pointer-events-none absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate(${shift.x}px, ${shift.y}px) scale(${shift.scale})` }}

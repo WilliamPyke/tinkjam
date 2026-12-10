@@ -276,19 +276,27 @@ export function boardPastePlan(
 /** What to tell someone after a paste or duplicate of `plan`, or null when all of it came in. */
 export function boardPasteSaid(
   plan: Pick<BoardPastePlan, "cards" | "wanted" | "why" | "linesLeftOut">,
+  action: "Pasted" | "Added" = "Pasted",
 ): { readonly title: string; readonly description: string | null } | null {
   const pasted = plan.cards.length;
   if (pasted === plan.wanted && plan.linesLeftOut === 0) return null;
-  if (pasted === 0) return { title: "Nothing was pasted", description: plan.why };
+  if (pasted === 0) {
+    return action === "Pasted"
+      ? { title: "Nothing was pasted", description: plan.why }
+      : {
+          title: "No cards added",
+          description: `${plan.wanted} did not fit. ${plan.why ?? ""}`.trim(),
+        };
+  }
   if (pasted === plan.wanted) {
     const lines = plan.linesLeftOut === 1 ? "1 line was" : `${plan.linesLeftOut} lines were`;
     return {
-      title: `Pasted ${pasted}`,
+      title: `${action} ${pasted}`,
       description: `${lines} left out. ${plan.why ?? ""}`.trim(),
     };
   }
   return {
-    title: `Pasted ${pasted} of ${plan.wanted}`,
+    title: `${action} ${pasted} of ${plan.wanted}`,
     description: `${plan.wanted - pasted} did not fit. ${plan.why ?? ""}`.trim(),
   };
 }
