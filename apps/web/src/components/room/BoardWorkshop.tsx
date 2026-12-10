@@ -686,6 +686,21 @@ function VoteStartForm({
   );
 }
 
+const ClosedVoteId = Schema.NullOr(Schema.String);
+
+export function useBoardVoteDismissal(shareId: string | undefined, voter: string | null) {
+  const key = `t3code:board-vote-closed:${shareId ?? ""}:${voter ?? ""}`;
+  const [stored, store] = useLocalStorage(key, null, ClosedVoteId);
+  const [dismissed, setDismissed] = useState<{ key: string; voteId: string } | null>(null);
+  return {
+    closed: dismissed?.key === key ? dismissed.voteId : stored,
+    close: (voteId: string) => {
+      setDismissed({ key, voteId });
+      if (shareId !== undefined) store(voteId);
+    },
+  };
+}
+
 /**
  * The vote's banner under the header: its question and this person's votes left while it is on,
  * and its results once it ended, until closed.

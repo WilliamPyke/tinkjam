@@ -1,6 +1,6 @@
 import type { RoomBoardNoteColor, RoomBoardReactionEmoji } from "@t3tools/contracts";
 import { EllipsisIcon } from "lucide-react";
-import { Fragment, type ComponentProps, type PointerEvent, useState } from "react";
+import { Fragment, type ComponentProps, type PointerEvent, useRef, useState } from "react";
 
 import {
   Menu,
@@ -31,6 +31,7 @@ export interface CardAction {
 /** What a card's menu offers: its header buttons, and reacting and colouring where it can. */
 export interface CardMenu {
   readonly actions: ReadonlyArray<CardAction>;
+  readonly boardFocusTarget?: (() => HTMLElement | null) | undefined;
   /** A task's people to give it to, "No one" first. */
   readonly assign?: ReadonlyArray<CardAction> | undefined;
   readonly onReact?: ((emoji: RoomBoardReactionEmoji) => void) | undefined;
@@ -105,17 +106,20 @@ function CardMenuItems({ actions, assign, onReact, color }: CardMenu) {
  */
 export function CardActionsMenu({
   cardName,
+  boardFocusTarget,
   ...menu
 }: CardMenu & { readonly cardName?: string | undefined }) {
   // Every card on a zoomed-out board has one, and the board renders them all as it pans: closed,
   // the menu holds no items, so it renders again only when it opens.
   const [open, setOpen] = useState(false);
   const [showing, setShowing] = useState(false);
+  const choseAction = useRef(false);
   if (isEmpty(menu)) return null;
   return (
     <Menu
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(next, details) => {
+        choseAction.current = !next && details.reason === "item-press";
         setOpen(next);
         if (next) setShowing(true);
       }}
@@ -135,7 +139,12 @@ export function CardActionsMenu({
       >
         <EllipsisIcon className="size-3.5" />
       </MenuTrigger>
-      <MenuPopup align="end">{showing ? <CardMenuItems {...menu} /> : null}</MenuPopup>
+      <MenuPopup
+        align="end"
+        finalFocus={() => (choseAction.current ? (boardFocusTarget?.() ?? true) : true)}
+      >
+        {showing ? <CardMenuItems {...menu} /> : null}
+      </MenuPopup>
     </Menu>
   );
 }
@@ -159,9 +168,10 @@ export function BoardContextMenu({
    * Once the menu has closed, so focus given then stays: while it is open it takes focus back. It
    * puts focus back itself; the menu leaves it alone.
    */
-  readonly onClose: () => void;
+  readonly onClose: (choseAction: boolean) => void;
 }) {
   const [open, setOpen] = useState(true);
+  const choseAction = useRef(false);
   const parts = [
     ...(card === undefined || isEmpty(card) ? [] : [card]),
     ...groups.filter((group) => group.length > 0).map((actions) => ({ actions })),
@@ -170,9 +180,12 @@ export function BoardContextMenu({
   return (
     <Menu
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next, details) => {
+        choseAction.current = !next && details.reason === "item-press";
+        setOpen(next);
+      }}
       onOpenChangeComplete={(isOpen) => {
-        if (!isOpen) onClose();
+        if (!isOpen) onClose(choseAction.current);
       }}
     >
       <MenuPopup

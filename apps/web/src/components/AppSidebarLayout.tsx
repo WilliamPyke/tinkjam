@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { isGuestEnvironment } from "@t3tools/client-runtime/environment";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -9,7 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -419,7 +420,19 @@ export function AppSidebarLayout({
   children: ReactNode;
   showSidebar?: boolean;
 }) {
-  const sidebarArea = workspaceAreaProps("sidebar", 0, "Threads");
+  const sidebarLabel = useMatches({
+    select: (matches) => {
+      const page = matches.at(-1);
+      return page?.routeId === "/_chat/" ||
+        page?.routeId === "/_chat/b/$shareId" ||
+        page?.routeId === "/_chat/board/$roomEnvironmentId/$roomThreadId" ||
+        (page?.routeId === "/_chat/$environmentId/$threadId" &&
+          isGuestEnvironment(page.params.environmentId))
+        ? "Boards"
+        : "Threads";
+    },
+  });
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -476,7 +489,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label="Threads"
+              aria-label={sidebarLabel}
               resizable={{
                 maxWidth: sidebarMaximumWidth,
                 minWidth: sidebarMinimumWidth,
