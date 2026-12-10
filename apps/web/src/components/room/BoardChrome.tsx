@@ -128,7 +128,7 @@ export function boardRailReach(root: ParentNode, left: number): number {
     0,
     ...[...root.querySelectorAll<HTMLElement>('[data-board-chrome="rail"]')]
       .filter((rail) => rail.offsetHeight > rail.offsetWidth)
-      .map((rail) => rail.getBoundingClientRect().right - left),
+      .map((rail) => (rail.firstElementChild ?? rail).getBoundingClientRect().right - left),
   );
 }
 

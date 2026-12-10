@@ -40,6 +40,7 @@ export * from "./orchestrationDispatch.ts";
 export * from "./orchestrationProject.ts";
 export * from "./orchestrationV2.ts";
 export * from "./guestShare.ts";
+export * from "./boardWorkshop.ts";
 export * from "./cloudBoardAccount.ts";
 export * from "./cloudBoardWorkspace.ts";
 export * from "./cloudBoardInbox.ts";

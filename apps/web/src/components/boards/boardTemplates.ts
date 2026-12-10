@@ -1,3 +1,4 @@
+import type { BoardCopy } from "../room/boardClipboard";
 import { BOARD_SLIDE_CARD_SIZE } from "../room/boardSlide.logic";
 import { slideLayoutPage } from "../room/slides/slideLayouts";
 import {
@@ -533,6 +534,145 @@ export const BOARD_TEMPLATES: ReadonlyArray<BoardTemplate> = [
     lines: [],
   },
   {
+    id: "brainstorm",
+    name: "Brainstorm",
+    description: "Write a question, then add one idea per note.",
+    thread: { x: 40, y: 40 },
+    items: [
+      {
+        key: "prompt",
+        kind: "section",
+        text: "What ideas should we try?",
+        x: 400,
+        y: 40,
+        w: 888,
+        h: 248,
+        color: "yellow",
+      },
+      ...[424, 640, 856, 1072].map((x): BoardTemplateItem => ({
+        key: `idea-${x}`,
+        kind: "note",
+        text: "",
+        x,
+        y: 96,
+        color: "yellow",
+      })),
+    ],
+    lines: [],
+  },
+  {
+    id: "priorities",
+    name: "2×2 priorities",
+    description: "Sort ideas by impact and effort.",
+    thread: { x: 40, y: 40 },
+    items: [
+      {
+        key: "quick",
+        kind: "section",
+        text: "Quick wins",
+        x: 620,
+        y: 216,
+        w: 480,
+        h: 248,
+        color: "green",
+      },
+      {
+        key: "bets",
+        kind: "section",
+        text: "Big bets",
+        x: 1124,
+        y: 216,
+        w: 480,
+        h: 248,
+        color: "blue",
+      },
+      {
+        key: "fill",
+        kind: "section",
+        text: "Fill-ins",
+        x: 620,
+        y: 488,
+        w: 480,
+        h: 248,
+        color: "yellow",
+      },
+      {
+        key: "later",
+        kind: "section",
+        text: "Not now",
+        x: 1124,
+        y: 488,
+        w: 480,
+        h: 248,
+        color: "pink",
+      },
+      { key: "low-effort", kind: "note", text: "Low effort", x: 764, y: 48, color: "blue" },
+      { key: "high-effort", kind: "note", text: "High effort", x: 1268, y: 48, color: "blue" },
+      { key: "high-impact", kind: "note", text: "High impact", x: 404, y: 268, color: "blue" },
+      { key: "low-impact", kind: "note", text: "Low impact", x: 404, y: 540, color: "blue" },
+    ],
+    lines: [],
+  },
+  {
+    id: "affinity-map",
+    name: "Affinity map",
+    description: "Move related notes from Unsorted into groups.",
+    thread: { x: 40, y: 40 },
+    items: ["Unsorted", "Group 1", "Group 2", "Group 3"].map((text, index): BoardTemplateItem => ({
+      key: `group-${index}`,
+      kind: "section",
+      text,
+      x: 400 + index * 344,
+      y: 40,
+      w: 320,
+      h: 520,
+      color: index === 0 ? "yellow" : "blue",
+    })),
+    lines: [],
+  },
+  {
+    id: "user-journey",
+    name: "User journey",
+    description: "Map what people do, think and feel at each stage.",
+    thread: { x: 40, y: 40 },
+    items: [
+      ...["Discover", "Sign up", "First use", "Come back"].flatMap(
+        (text, index): ReadonlyArray<BoardTemplateItem> => {
+          const x = 620 + index * 272;
+          return [
+            {
+              key: `stage-${index}`,
+              kind: "section",
+              text,
+              x,
+              y: 40,
+              w: 248,
+              h: 552,
+              color: "blue",
+            },
+            ...(["yellow", "blue", "pink"] as const).map((color, row): BoardTemplateItem => ({
+              key: `stage-${index}-row-${row}`,
+              kind: "note",
+              text: "",
+              x: x + 28,
+              y: 96 + row * 168,
+              color,
+            })),
+          ];
+        },
+      ),
+      ...["Doing", "Thinking", "Feeling"].map((text, row): BoardTemplateItem => ({
+        key: `row-${row}`,
+        kind: "note",
+        text,
+        x: 404,
+        y: 96 + row * 168,
+        color: "blue",
+      })),
+    ],
+    lines: [],
+  },
+  {
     id: "slides",
     name: "Slides",
     description: "A deck to write and present together: four slides to fill in.",
@@ -678,4 +818,49 @@ export function cloudBoardTemplateChanges(
 ): ReadonlyArray<RoomBoardChange> | null {
   if (template.lines.some((line) => line.from === THREAD || line.to === THREAD)) return null;
   return boardTemplateChanges(template, newId).filter((change) => change.type !== "card.move");
+}
+
+/** The cards and internal lines a template adds to a board that already exists. */
+export function boardTemplateCopy(template: BoardTemplate): BoardCopy {
+  const shapes = boardTemplateShapes(template, true);
+  const ordered = template.items
+    .map((item, index) => ({ item, shape: shapes[index]! }))
+    .toSorted((a, b) => Number(b.item.kind === "section") - Number(a.item.kind === "section"));
+  const indexOf = new Map(ordered.map(({ item }, index) => [item.key, index]));
+  return {
+    cards: ordered.map(({ item, shape }) => {
+      const rect = { x: shape.x, y: shape.y, width: shape.w, height: shape.h };
+      switch (item.kind) {
+        case "section":
+          return {
+            text: item.text,
+            rect,
+            section: true,
+            color: item.color,
+            size: { w: item.w, h: item.h },
+          };
+        case "slide":
+          return {
+            text: "",
+            rect,
+            kind: "artifact",
+            slide: true,
+            size: BOARD_SLIDE_CARD_SIZE,
+            page: slideLayoutPage(item.layout),
+          };
+        case "task":
+        case "artifact":
+          return { text: item.text, rect, kind: item.kind };
+        case "note":
+          return { text: item.text, rect, color: item.color };
+        case "thread":
+          // A layout added to a board brings its content without creating agent boxes.
+          return { text: item.text, rect: { ...rect, width: NOTE_SIZE.w, height: NOTE_SIZE.h } };
+      }
+    }),
+    lines: template.lines.flatMap((line) => {
+      if (line.from === THREAD || line.to === THREAD) return [];
+      return [{ from: indexOf.get(line.from)!, to: indexOf.get(line.to)! }];
+    }),
+  };
 }

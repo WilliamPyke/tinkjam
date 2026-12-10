@@ -109,6 +109,7 @@ export interface BoardPowerProps {
   /** Selects a card alone and brings it into view. */
   readonly onShowCard: (ref: string) => void;
   /** Each absent where the viewer may not; a key passes `atPointer`, to add under the pointer. */
+  readonly onAddTemplate?: (() => void) | undefined;
   readonly onAddNote?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddTask?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddSection?: ((atPointer?: boolean) => void) | undefined;
@@ -187,6 +188,7 @@ function typeInto(field: HTMLTextAreaElement, text: string) {
 export function useBoardPower(props: BoardPowerProps): {
   readonly menu: ReactNode;
   readonly overlay: ReactNode;
+  readonly panning: boolean;
 } {
   const { surfaceRef } = props;
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -370,6 +372,13 @@ export function useBoardPower(props: BoardPowerProps): {
             })),
           ]
         : []),
+      ...has(props.onAddTemplate, (run) => ({
+        id: "add-template",
+        title: "Add from template…",
+        keywords: ["layout", "workshop"],
+        icon: icon(LayoutGridIcon),
+        run,
+      })),
       ...(onBoard
         ? [
             ...has(props.onAddNote, (run) => ({
@@ -727,7 +736,7 @@ export function useBoardPower(props: BoardPowerProps): {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const panning = hand || spaceHeld;
   const panBy = useStableCallback(props.onPanBy);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a drag while panning is taken before any card or the board hears it, which only a window listener in the capture phase can do
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes pan gestures before cards and the board, after pinch has seen a touch
   useEffect(() => {
     const surface = surfaceRef.current;
     if (surface === null) return;
@@ -764,14 +773,24 @@ export function useBoardPower(props: BoardPowerProps): {
       last = null;
       rest();
     };
-    window.addEventListener("pointerdown", down, true);
+    const downFromWindow = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") down(event);
+    };
+    const downFromSurface = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      if (event.cancelBubble) up();
+      else down(event);
+    };
+    window.addEventListener("pointerdown", downFromWindow, true);
+    surface.addEventListener("pointerdown", downFromSurface, true);
     window.addEventListener("mousedown", mouseDown, true);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
       surface.style.removeProperty("cursor");
-      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerdown", downFromWindow, true);
+      surface.removeEventListener("pointerdown", downFromSurface, true);
       window.removeEventListener("mousedown", mouseDown, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -905,6 +924,15 @@ export function useBoardPower(props: BoardPowerProps): {
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">
+        {props.onAddTemplate === undefined ? null : (
+          <>
+            <MenuItem onClick={props.onAddTemplate}>
+              <LayoutGridIcon />
+              Add from template…
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuGroup>
           <MenuGroupLabel>Export</MenuGroupLabel>
           <MenuItem onClick={exports.copyBoard}>
@@ -970,7 +998,7 @@ export function useBoardPower(props: BoardPowerProps): {
       />
     </>
   );
-  return { menu, overlay };
+  return { menu, overlay, panning };
 }
 
 /** Every key the board takes, grouped, with a search. */

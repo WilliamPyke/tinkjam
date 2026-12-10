@@ -42,6 +42,7 @@ import {
   type RoomCodeState,
   type RoomCursor,
   type RoomSummon,
+  type RoomVoteScope,
   type RoomViewport,
   type ThreadGuest,
   type ThreadGuestMessage,
@@ -164,10 +165,12 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { BOARD_TEMPLATES, boardTemplateCopy } from "../boards/boardTemplates";
 import { Checkbox } from "../ui/checkbox";
 import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -420,6 +423,8 @@ import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { BoardAlignMenu } from "./BoardAlign";
 import { useBoardSummons } from "./BoardSummon";
+import { BoardTimer, BoardVoteBanner, BoardVoteLayer, BoardVoteStart } from "./BoardWorkshop";
+import type { BoardWorkshopLink } from "./boardWorkshop.logic";
 import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext, BoardHeaderAgentsContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
@@ -554,8 +559,8 @@ import {
 import { useBoardPinch } from "./roomBoardPinch";
 import { BoardSection } from "./RoomBoardSection";
 import {
+  BoardDrawRect,
   BoardShapeCard,
-  BoardShapeDraw,
   BoardShapeTool,
   BoardTextStyleControls,
   boardShapeFill,
@@ -566,6 +571,7 @@ import {
   boardNewShapeOrText,
   boardTextWidthSize,
   isBoardShapeOrText,
+  restyleBoardText,
 } from "./boardShape.logic";
 import {
   BOARD_SNAP_SCREEN_PX,
@@ -1456,6 +1462,7 @@ export function RoomBoard({
   onCursor,
   livePresent,
   liveEdit,
+  workshop,
   onUseNote,
   ownerCode,
   onTakeTask,
@@ -1564,6 +1571,8 @@ export function RoomBoard({
   readonly livePresent?: LivePresentLink | undefined;
   /** Who else has a deck open in the slide editor, where the host passes it on. */
   readonly liveEdit?: LiveEditLink | undefined;
+  /** The board's shared timer and dot voting: a cloud board's only. */
+  readonly workshop?: BoardWorkshopLink | undefined;
   /** Puts a card's text in this person's message box for the thread. It sends nothing. */
   readonly onUseNote: ((text: string) => void) | undefined;
   /** Where the owner's code is, once known. */
@@ -2011,7 +2020,6 @@ export function RoomBoard({
   const [notice, setNotice] = useState<string | null>(null);
   // Choosing Comment, then pressing the board, starts a thread there.
   const [placingComment, setPlacingComment] = useState(false);
-  // Choosing Note, Task or Section, then clicking the board, adds that card there.
   const [armedTool, setArmedTool] = useState<ArmedCardTool | null>(null);
   // The shape the Shape tool places, once someone picked one.
   const [armedShape, setArmedShape] = useState<RoomBoardShape>("rectangle");
@@ -3136,6 +3144,7 @@ export function RoomBoard({
     view: useStableCallback(() => liveView.current),
     onStart: useStableCallback(() => {
       if (dropHeldPointer()) cancelGesture();
+      else marquee.cancel();
       press.current = null;
       setFollowing(null);
     }),
@@ -4282,10 +4291,13 @@ export function RoomBoard({
     typeInAfterMenu.current = id;
   });
   /** Adds a section in view, or round the rects given, as one change of this viewer's. */
-  const addSection = (around?: ReadonlyArray<BoardRect>, wanted?: BoardPoint) => {
+  const addSection = (
+    around?: ReadonlyArray<BoardRect>,
+    wanted?: BoardPoint & { readonly size?: RoomBoardSize },
+  ) => {
     if (!canEdit || full) return null;
     const framed = around === undefined ? null : boardSectionAround(around);
-    const size = framed?.size ?? BOARD_SECTION_SIZE;
+    const size = framed?.size ?? wanted?.size ?? BOARD_SECTION_SIZE;
     const at = framed ?? wanted ?? freeSpot(undefined, size, false);
     const id = randomUUID();
     const value = settleBoardValue({
@@ -4757,17 +4769,10 @@ export function RoomBoard({
       tool === "section"
         ? BOARD_SECTION_SIZE
         : boardNewNoteSize(tool === "task" ? "task" : undefined);
-    // A tap means "here", over a card or not, so no card dislodges it; the seen rect does. A
-    // section keeps clear of other sections, where its frame and title would sit on theirs.
-    const sections =
-      tool === "section"
-        ? shown.notes.flatMap((note) => {
-            if (note.section !== true) return [];
-            const { w, h } = note.size ?? BOARD_SECTION_SIZE;
-            return [{ x: note.x, y: note.y, width: w, height: h }];
-          })
-        : [];
-    const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), sections);
+    // Notes and tasks land where tapped. A default-sized section looks for clear space nearby.
+    const obstacles =
+      tool === "section" ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)] : [];
+    const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), obstacles);
     addAndType(() =>
       tool === "section"
         ? addSection(undefined, wanted)
@@ -4815,9 +4820,10 @@ export function RoomBoard({
   const landPaste = (
     plan: BoardPastePlan,
     place: (bounds: BoardRect, taken: ReadonlyArray<BoardRect>) => BoardPoint,
+    action?: "Added",
   ) => {
     const bounds = boardBounds(plan.cards.map(({ rect }) => rect));
-    const said = boardPasteSaid(plan);
+    const said = boardPasteSaid(plan, action);
     if (said !== null) {
       toastManager.add({ type: "info", title: said.title, description: said.description });
     }
@@ -5170,12 +5176,14 @@ export function RoomBoard({
     );
   };
   // Lands after any images were brought, so it reads the board as it is then.
-  const pasteCopy = useStableCallback((copy: BoardCopy, pointer: BoardPoint | null) =>
-    landPaste(
-      boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
-      (bounds, taken) =>
-        boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
-    ),
+  const pasteCopy = useStableCallback(
+    (copy: BoardCopy, pointer: BoardPoint | null, action?: "Added") =>
+      landPaste(
+        boardPastePlan(copy, roomLeft(), viewer, randomUUID, slidePageRenewed),
+        (bounds, taken) =>
+          boardPointedSpot({ w: bounds.width, h: bounds.height }, pointer, seenRect(), taken),
+        action,
+      ),
   );
   const pasteText = (text: string, pointer: BoardPoint | null): boolean => {
     if (!canEdit) return false;
@@ -5331,7 +5339,7 @@ export function RoomBoard({
       changeNote(note, (current) =>
         current.textStyle === undefined
           ? current
-          : { ...current, textStyle: change(current.textStyle) },
+          : { ...current, ...restyleBoardText(current, change(current.textStyle)) },
       );
     }
   };
@@ -5504,6 +5512,19 @@ export function RoomBoard({
     );
   };
   const sortSectionByVotes = (section: RoomBoardNote) => tidySection(section, true);
+  // A computer's older Tinkjam Sync has no timer or votes; only a cloud board's host keeps them.
+  const workshopLink = cloud === undefined ? undefined : workshop;
+  const [voteClosed, setVoteClosed] = useState<string | null>(null);
+  const sortVoteByVotes = (scope: RoomVoteScope) => {
+    const section =
+      scope.kind === "section"
+        ? shown.notes.find((note) => note.id === scope.sectionId)
+        : undefined;
+    if (section !== undefined) sortSectionByVotes(section);
+    if (scope.kind === "cards") {
+      tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
+    }
+  };
   const soleSection =
     selected.size === 1 ? selectedNotes.find((note) => note.section === true) : undefined;
   // A slide's own bar is drawn at the board's zoom, too small to use when zoomed far out.
@@ -6755,11 +6776,18 @@ export function RoomBoard({
     setArmedTool("shape");
     surfaceRef.current?.focus({ preventScroll: true });
   };
-  // A click places a shape of the size it starts at; a drag draws it as big as the drag.
-  const placeShape = (place: { readonly at: BoardPoint } | { readonly rect: BoardRect }) => {
+  const placeDrawnCard = (
+    tool: "shape" | "section",
+    place: { readonly at: BoardPoint } | { readonly rect: BoardRect },
+  ) => {
     setArmedTool(null);
-    if ("at" in place) return addToolCard("shape", place.at);
+    if ("at" in place) return addToolCard(tool, place.at);
     const { rect } = place;
+    if (tool === "section") {
+      return addAndType(() =>
+        addSection(undefined, { x: rect.x, y: rect.y, size: { w: rect.width, h: rect.height } }),
+      );
+    }
     addAndType(() =>
       !canEdit || full
         ? null
@@ -8573,9 +8601,17 @@ export function RoomBoard({
     pickCardTool("note", event),
   );
   const lineFromGuide = useStableCallback(startLineTool);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const power = useBoardPower({
     surfaceRef,
     onBoard: !planShown,
+    onAddTemplate:
+      canEdit && cards === undefined && !viewOnly
+        ? () => {
+            if (planShown) pickView("board");
+            setTemplatePickerOpen(true);
+          }
+        : undefined,
     viewOnly,
     onShowGuide: canEdit
       ? () => {
@@ -8731,6 +8767,29 @@ export function RoomBoard({
         data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
+        <Dialog open={templatePickerOpen} onOpenChange={setTemplatePickerOpen}>
+          <DialogPopup finalFocus={() => surfaceRef.current}>
+            <DialogHeader>
+              <DialogTitle>Add from template</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {BOARD_TEMPLATES.filter((template) => template.items.length > 0).map((template) => (
+                  <Button
+                    key={template.id}
+                    variant="outline"
+                    onClick={() => {
+                      setTemplatePickerOpen(false);
+                      pasteCopy(boardTemplateCopy(template), null, "Added");
+                    }}
+                  >
+                    {template.name}
+                  </Button>
+                ))}
+              </div>
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
         <div className="relative z-30 shrink-0">
           {/* One bar above the canvas and the Plan alike: the board's name, its views, its people. */}
           <header
@@ -8774,6 +8833,12 @@ export function RoomBoard({
             {/* Centred views need equal sides; a narrower board gives the people and Share their
                 full width and lets the title truncate instead. */}
             <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
+              {workshopLink === undefined ? null : (
+                <div className="flex shrink-0 items-center gap-1">
+                  <BoardTimer link={workshopLink} />
+                  <BoardVoteStart link={workshopLink} selectedNotes={selectedNotes} />
+                </div>
+              )}
               {sharing === undefined ? headerAgents : null}
               {sharing === undefined ? null : (
                 <BoardFollowContext value={follow}>
@@ -8849,6 +8914,15 @@ export function RoomBoard({
               </BoardFloat>
             )}
             {summons.prompt}
+            {workshopLink === undefined ? null : (
+              <BoardVoteBanner
+                link={workshopLink}
+                board={shown}
+                closed={voteClosed}
+                onClose={setVoteClosed}
+                onSortByVotes={canEdit ? sortVoteByVotes : undefined}
+              />
+            )}
             <PresentingNotices
               link={livePresent}
               decks={slideDecks}
@@ -8965,7 +9039,7 @@ export function RoomBoard({
                       <BoardTool
                         label="Section"
                         shortcut="S"
-                        hint="Section: a titled area that groups cards"
+                        hint="Section: click to place or drag to draw"
                         variant={armedTool === "section" ? "default" : "ghost"}
                         aria-pressed={armedTool === "section"}
                         disabled={cannotAdd !== null}
@@ -9157,7 +9231,11 @@ export function RoomBoard({
                       >
                         <EllipsisIcon />
                       </MenuTrigger>
-                      <MenuPopup side="top" align="end">
+                      <MenuPopup
+                        side="top"
+                        align="end"
+                        finalFocus={() => isBoardKey(document.activeElement)}
+                      >
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAdd !== null}
@@ -9657,6 +9735,8 @@ export function RoomBoard({
           {...pan}
           // While a pointer is held on the board, artifact pages let it through; see RoomArtifactBody.
           onPointerDownCapture={(event) => {
+            press.current = null;
+            if (power.panning && event.pointerType === "touch") return;
             event.currentTarget.dataset.boardBusy = "";
             // Cards stop their presses from reaching the board, and a press on one closes the thread too.
             const target = event.target;
@@ -9668,7 +9748,6 @@ export function RoomBoard({
             ) {
               closeComment();
             }
-            press.current = null;
             if (event.button !== 0 || !isInside(event) || boardPressKind(target) !== "gesture") {
               return;
             }
@@ -9779,12 +9858,14 @@ export function RoomBoard({
             // With Shift, Ctrl or Cmd a marquee adds to the selection, its lines too.
             if (!event.shiftKey && !event.metaKey && !event.ctrlKey) setSelectedEdge(null);
             if (boardPressKind(event.target) !== "gesture") return;
-            // A mouse or pen drag on the empty board draws the selection box, as in FigJam;
-            // moving around is the hand tool, Space, or the wheel. A finger's drag still pans.
+            // Hand and Space take their drags before they reach the board.
             if (
               canEdit &&
               event.button === 0 &&
-              (event.pointerType === "mouse" || event.pointerType === "pen" || event.shiftKey)
+              (event.pointerType === "mouse" ||
+                event.pointerType === "pen" ||
+                event.shiftKey ||
+                (event.pointerType === "touch" && press.current?.on === null))
             ) {
               return marquee.start(event);
             }
@@ -10776,6 +10857,14 @@ export function RoomBoard({
                     </g>
                   )}
                 </svg>
+                {workshopLink === undefined ? null : (
+                  <BoardVoteLayer
+                    link={workshopLink}
+                    board={shown}
+                    surfaceRef={surfaceRef}
+                    closed={voteClosed}
+                  />
+                )}
                 <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
                 <AgentCursorsLayer
                   activity={agentActivity}
@@ -11065,11 +11154,12 @@ export function RoomBoard({
               onClick={placeComment}
             />
           ) : null}
-          {armedTool === null ? null : armedTool === "shape" ? (
-            <BoardShapeDraw
+          {armedTool === null ? null : armedTool === "shape" || armedTool === "section" ? (
+            <BoardDrawRect
+              tool={armedTool}
               toBoard={(clientX, clientY) => pointerOnBoard({ clientX, clientY })}
               zoom={view.zoom}
-              onPlace={placeShape}
+              onPlace={(place) => placeDrawnCard(armedTool, place)}
             />
           ) : (
             <div
@@ -11098,8 +11188,8 @@ export function RoomBoard({
           ) : null}
           {armedTool === null ? null : (
             <BoardToolHint data-board-place-hint onCancel={() => setArmedTool(null)}>
-              {armedTool === "shape"
-                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the shape.`
+              {armedTool === "shape" || armedTool === "section"
+                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the ${armedTool}.`
                 : `${touchFirst() ? "Tap" : "Click"} the board where the ${armedTool} goes.`}
             </BoardToolHint>
           )}

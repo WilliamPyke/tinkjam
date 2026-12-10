@@ -367,6 +367,30 @@ describe("RoomBoard view", () => {
     await vi.waitFor(() => expect(Math.abs(offCentre() - fitted)).toBeLessThan(2));
   });
 
+  it("fits above the minimap on open and when fitting again with Shift+1", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "top", text: "First", x: 0, y: 0 },
+      // Short enough to open whole, tall enough to reach the minimap unless the fit clears it.
+      { id: "bottom", text: "Last", x: 0, y: 400 },
+    ]);
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const minimap = screen.getByRole("img", { name: /^Minimap/ });
+    const bottom = screen.container.querySelector('[data-board-item="note:bottom"]');
+    if (bottom === null) throw new Error("The board did not draw the last note");
+    const overlap = () =>
+      bottom.getBoundingClientRect().bottom - minimap.element().getBoundingClientRect().top;
+    await vi.waitFor(() => expect(overlap()).toBeLessThanOrEqual(0));
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    await userEvent.click(zoomIn);
+    await userEvent.click(zoomIn);
+    await vi.waitFor(() => expect(overlap()).toBeGreaterThan(0));
+    expect(surface.element()).toBe(document.activeElement);
+    await userEvent.keyboard("{Shift>}1{/Shift}");
+    await vi.waitFor(() => expect(overlap()).toBeLessThanOrEqual(0));
+  });
+
   it("pans a card into view when keyboard focus reaches it", async () => {
     await using _viewport = await boardSizedViewport();
     rememberRoomBoardView("view-test:keyboard-focus", { x: 0, y: 0, zoom: 1 });
@@ -721,13 +745,74 @@ describe("RoomBoard sections", () => {
     const bar = screen.container.querySelector("[data-selection-bar]")!.getBoundingClientRect();
     const title = screen.container
       .querySelector('[data-board-section] input[data-board-rest="title"]')!
-      .parentElement!.getBoundingClientRect();
+      .getBoundingClientRect();
     const overlaps =
       bar.left < title.right &&
       bar.right > title.left &&
       bar.top < title.bottom &&
       bar.bottom > title.top;
     expect(overlaps).toBe(false);
+  });
+
+  it("places the default section clear of a note under the click", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([{ id: "a", text: "First", x: 600, y: 500 }]);
+    await using screen = await board.screen;
+    const note = screen.container.querySelector('[data-board-item="note:a"]');
+    if (note === null) throw new Error("The board did not draw the note");
+    const at = middleOf(note);
+    await userEvent.click(screen.getByRole("button", { name: "Section", exact: true }));
+    await commands.mouse([
+      { type: "down", ...at },
+      { type: "up", ...at },
+    ]);
+    await vi.waitFor(() => expect(board.onChange).toHaveBeenCalledTimes(1));
+    expect(board.onChange.mock.calls[0]?.[0]).toMatchObject({
+      type: "note.put",
+      section: true,
+      size: { w: 640, h: 420 },
+    });
+    const section = screen.getByRole("group", { name: "Section", exact: true }).element();
+    const placed = section.getBoundingClientRect();
+    const occupied = note.getBoundingClientRect();
+    expect(
+      placed.left < occupied.right &&
+        placed.right > occupied.left &&
+        placed.top < occupied.bottom &&
+        placed.bottom > occupied.top,
+    ).toBe(false);
+  });
+
+  it("draws a section at the size of a drag from bottom right to top left", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([]);
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board" }).element();
+    const bounds = surface.getBoundingClientRect();
+    const from = { x: bounds.left + 640, y: bounds.top + 470 };
+    const to = { x: bounds.left + 260, y: bounds.top + 210 };
+    await userEvent.click(screen.getByRole("button", { name: "Section", exact: true }));
+    await commands.mouse([
+      { type: "down", ...from },
+      { type: "move", ...to },
+    ]);
+    const layer = screen.container.querySelector('[data-board-place="section"]');
+    try {
+      expect(layer?.firstElementChild?.getBoundingClientRect()).toMatchObject({
+        width: 380,
+        height: 260,
+      });
+      expect(board.onChange).not.toHaveBeenCalled();
+    } finally {
+      await commands.mouse([{ type: "up", ...to }]);
+    }
+    await vi.waitFor(() => expect(board.onChange).toHaveBeenCalledTimes(1));
+    expect(board.onChange.mock.calls[0]?.[0]).toMatchObject({
+      type: "note.put",
+      section: true,
+      size: { w: 380, h: 260 },
+    });
+    await expect.element(screen.getByRole("textbox", { name: "Section title" })).toHaveFocus();
   });
 
   it("carries the cards over a section when its title bar is dragged, and no others", async () => {
@@ -1130,13 +1215,17 @@ describe("RoomBoard selection", () => {
     });
   });
 
-  it("tidies the selection where it is, and groups it in a section without moving it", async () => {
+  it("tidies the selection in one cloud change and groups it in a section without moving it", async () => {
     await using _viewport = await boardSizedViewport();
-    const board = renderBoard([
-      { id: "a", text: "First", x: 600, y: 500 },
-      { id: "b", text: "Second", x: 900, y: 520 },
-      { id: "c", text: "Third", x: 620, y: 700 },
-    ]);
+    const board = renderBoard(
+      [
+        { id: "a", text: "First", x: 600, y: 500 },
+        { id: "b", text: "Second", x: 900, y: 520 },
+        { id: "c", text: "Third", x: 620, y: 700 },
+      ],
+      undefined,
+      { cloud: { agents: true } },
+    );
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.keyboard("{Shift>}");
@@ -1147,15 +1236,21 @@ describe("RoomBoard selection", () => {
     }
     await userEvent.keyboard("{/Shift}");
     await userEvent.click(screen.getByRole("button", { name: "Tidy" }));
-    const moved = () =>
-      onChange.mock.calls.flatMap(([change]) => (change.type === "note.put" ? [change] : []));
-    await vi.waitFor(() => expect(moved()).toHaveLength(3));
-    expect(Math.min(...moved().map((change) => change.x))).toBe(600);
-    expect(Math.min(...moved().map((change) => change.y))).toBe(500);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    const tidy = onChange.mock.calls[0]?.[0];
+    if (tidy?.type !== "notes.move") throw new Error("Tidy did not batch its moves");
+    expect(tidy.moves).toHaveLength(3);
+    expect(Math.min(...tidy.moves.map((change) => change.x))).toBe(600);
+    expect(Math.min(...tidy.moves.map((change) => change.y))).toBe(500);
 
     await userEvent.click(screen.getByRole("button", { name: "Group in a section" }));
-    await vi.waitFor(() => expect(moved()).toHaveLength(4));
-    expect(moved()[3]).toMatchObject({ section: true, x: 568, y: 428 });
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.calls[1]?.[0]).toMatchObject({
+      type: "note.put",
+      section: true,
+      x: 568,
+      y: 428,
+    });
   });
 
   it("leaves the cards and neighbours in place when Tidy cannot fit inside a locked section", async () => {
@@ -1194,57 +1289,73 @@ describe("RoomBoard selection", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("lines the selection up from its menu or a key, each as one step to undo", async () => {
-    await using _viewport = await boardSizedViewport();
-    const board = renderBoard([
-      { id: "a", text: "First", x: 600, y: 500 },
-      { id: "b", text: "Second", x: 900, y: 520 },
-      { id: "c", text: "Third", x: 620, y: 700 },
-    ]);
-    const { onChange } = board;
-    await using screen = await board.screen;
-    await userEvent.keyboard("{Shift>}");
-    for (const id of ["a", "b", "c"]) {
-      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
-      if (header === null) throw new Error(`The board did not draw note ${id}`);
-      await userEvent.click(header);
-    }
-    await userEvent.keyboard("{/Shift}");
-    const moved = () =>
-      onChange.mock.calls.flatMap(([change]) =>
-        change.type === "note.put" ? [{ id: change.noteId, x: change.x, y: change.y }] : [],
+  it.each(["cloud", "computer"] as const)(
+    "lines the selection up from its menu or a key, each as one step to undo on a %s board",
+    async (host) => {
+      await using _viewport = await boardSizedViewport();
+      const board = renderBoard(
+        [
+          { id: "a", text: "First", x: 600, y: 500 },
+          { id: "b", text: "Second", x: 900, y: 520 },
+          { id: "c", text: "Third", x: 620, y: 700 },
+        ],
+        undefined,
+        host === "cloud" ? { cloud: { agents: true } } : {},
       );
-    await userEvent.click(screen.getByRole("button", { name: "Align", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Align left" }));
-    await vi.waitFor(() => expect(moved()).toHaveLength(2));
-    expect(moved().toSorted((one, two) => one.id.localeCompare(two.id))).toEqual([
-      { id: "b", x: 600, y: 520 },
-      { id: "c", x: 600, y: 700 },
-    ]);
+      const { onChange } = board;
+      await using screen = await board.screen;
+      await userEvent.keyboard("{Shift>}");
+      for (const id of ["a", "b", "c"]) {
+        const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+        if (header === null) throw new Error(`The board did not draw note ${id}`);
+        await userEvent.click(header);
+      }
+      await userEvent.keyboard("{/Shift}");
+      const moved = () =>
+        onChange.mock.calls.flatMap(([change]) =>
+          change.type === "notes.move"
+            ? change.moves.map(({ noteId, x, y }) => ({ id: noteId, x, y }))
+            : change.type === "note.put"
+              ? [{ id: change.noteId, x: change.x, y: change.y }]
+              : [],
+        );
+      await userEvent.click(screen.getByRole("button", { name: "Align", exact: true }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Align left" }));
+      await vi.waitFor(() => expect(moved()).toHaveLength(2));
+      expect(moved().toSorted((one, two) => one.id.localeCompare(two.id))).toEqual([
+        { id: "b", x: 600, y: 520 },
+        { id: "c", x: 600, y: 700 },
+      ]);
 
-    await userEvent.keyboard("{Control>}z{/Control}");
-    await vi.waitFor(() => expect(moved()).toHaveLength(4));
-    expect(
-      moved()
-        .slice(2)
-        .toSorted((one, two) => one.id.localeCompare(two.id)),
-    ).toEqual([
-      { id: "b", x: 900, y: 520 },
-      { id: "c", x: 620, y: 700 },
-    ]);
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await vi.waitFor(() => expect(moved()).toHaveLength(4));
+      expect(
+        moved()
+          .slice(2)
+          .toSorted((one, two) => one.id.localeCompare(two.id)),
+      ).toEqual([
+        { id: "b", x: 900, y: 520 },
+        { id: "c", x: 620, y: 700 },
+      ]);
 
-    // Alt+W lines them up along the top, as in FigJam.
-    await userEvent.keyboard("{Alt>}w{/Alt}");
-    await vi.waitFor(() => expect(moved()).toHaveLength(6));
-    expect(
-      moved()
-        .slice(4)
-        .toSorted((one, two) => one.id.localeCompare(two.id)),
-    ).toEqual([
-      { id: "b", x: 900, y: 500 },
-      { id: "c", x: 620, y: 500 },
-    ]);
-  });
+      // Alt+W lines them up along the top, as in FigJam.
+      await userEvent.keyboard("{Alt>}w{/Alt}");
+      await vi.waitFor(() => expect(moved()).toHaveLength(6));
+      expect(
+        moved()
+          .slice(4)
+          .toSorted((one, two) => one.id.localeCompare(two.id)),
+      ).toEqual([
+        { id: "b", x: 900, y: 500 },
+        { id: "c", x: 620, y: 500 },
+      ]);
+      expect(onChange.mock.calls.map(([change]) => change.type)).toEqual(
+        host === "cloud"
+          ? Array.from({ length: 3 }, () => "notes.move")
+          : Array.from({ length: 6 }, () => "note.put"),
+      );
+    },
+  );
 
   it("selects with a drag box on the empty board, replacing the selection unless Shift is held", async () => {
     await using _viewport = await boardSizedViewport();
@@ -1299,6 +1410,71 @@ describe("RoomBoard selection", () => {
       expect(selected("b")).toBe(true);
       expect(selected("c")).toBe(true);
     });
+  });
+
+  it("selects with one finger in Select, pans in Hand, and pinches in either tool", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "a", text: "First", x: 100, y: 100 },
+      { id: "b", text: "Second", x: 400, y: 100 },
+    ]);
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board" }).element();
+    const item = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"]`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      return element;
+    };
+    const a = item("a");
+    const b = item("b");
+    const first = a.getBoundingClientRect();
+    const last = b.getBoundingClientRect();
+    const finger = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      surface.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          pointerType: "touch",
+          bubbles: true,
+          isPrimary: pointerId === 2,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX,
+          clientY,
+        }),
+      );
+    const drag = () => {
+      const from = { clientX: first.left - 20, clientY: first.top - 20 };
+      const to = { clientX: last.right + 20, clientY: last.bottom + 20 };
+      finger("pointerdown", 2, from.clientX, from.clientY);
+      finger("pointermove", 2, to.clientX, to.clientY);
+      finger("pointerup", 2, to.clientX, to.clientY);
+    };
+    const pinch = async () => {
+      const width = a.getBoundingClientRect().width;
+      const { left, top } = surface.getBoundingClientRect();
+      finger("pointerdown", 2, left + 150, top + 150);
+      finger("pointermove", 2, left + 80, top + 80);
+      finger("pointerdown", 3, left + 250, top + 250);
+      finger("pointermove", 3, left + 310, top + 310);
+      finger("pointerup", 3, left + 310, top + 310);
+      finger("pointerup", 2, left + 80, top + 80);
+      await vi.waitFor(() => expect(a.getBoundingClientRect().width).toBeGreaterThan(width));
+      expect(a.hasAttribute("data-board-selected")).toBe(true);
+      expect(b.hasAttribute("data-board-selected")).toBe(true);
+    };
+    await userEvent.keyboard("v");
+    drag();
+    await vi.waitFor(() => {
+      expect(a.hasAttribute("data-board-selected")).toBe(true);
+      expect(b.hasAttribute("data-board-selected")).toBe(true);
+    });
+    expect(a.getBoundingClientRect().left).toBeCloseTo(first.left);
+
+    await userEvent.keyboard("h");
+    drag();
+    await vi.waitFor(() => expect(a.getBoundingClientRect().left).toBeGreaterThan(first.left));
+    await pinch();
+    await userEvent.keyboard("v");
+    await pinch();
   });
 
   it("selects with Shift-clicks without selecting the page's text, and drags the group", async () => {
@@ -2240,6 +2416,30 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange).find((change) => change.textStyle !== undefined)).toMatchObject({
       textStyle: { size: "medium" },
     });
+  });
+
+  it("adds a rectangle and plain text from More on a narrow board in dark mode", async () => {
+    await using _viewport = await boardSizedViewport(390, 800);
+    const root = document.documentElement;
+    const wasDark = root.classList.contains("dark");
+    root.classList.add("dark");
+    using _theme = { [Symbol.dispose]: () => root.classList.toggle("dark", wasDark) };
+    const board = renderBoard([], undefined, {
+      cloud: { agents: false },
+      containerSize: { width: 390, height: 700 },
+    });
+    await using screen = await board.screen;
+    const more = screen.getByRole("button", { name: "More tools" });
+
+    await userEvent.click(more);
+    await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
+    await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
+    expect(puts(board.onChange)[0]).toMatchObject({ shape: "rectangle" });
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(more);
+    await userEvent.click(page.getByRole("menuitem", { name: "Text", exact: true }));
+    await expect.element(screen.getByRole("textbox", { name: "Text", exact: true })).toHaveFocus();
+    expect(puts(board.onChange)[1]).toMatchObject({ textStyle: { size: "medium" } });
   });
 
   it("lets go of a selection when the view changes, sets a priority from the Plan's bar beside its filters, and opens the shortcuts there with ?", async () => {
@@ -4525,6 +4725,44 @@ describe("RoomBoard command menu", () => {
     await expect.element(input).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(menu).not.toBeInTheDocument();
+  });
+
+  it("adds a template from either board menu and undoes the added cards together", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const board = renderBoard([], undefined, { withCommandMenu: true, cloud: { agents: false } });
+    await using screen = await board.screen;
+    const picker = page.getByRole("dialog", { name: "Add from template" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    const addTemplate = page.getByRole("menuitem", { name: "Add from template…" });
+    await expect.element(addTemplate).toBeVisible();
+    await userEvent.click(addTemplate);
+    await expect.element(picker).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Command menu", exact: false }));
+    const search = page.getByPlaceholder("Search commands, projects, and threads...");
+    await expect.element(search).toHaveFocus();
+    await userEvent.keyboard("Add from template{Enter}");
+    await expect.element(picker).toBeVisible();
+    await userEvent.click(picker.getByRole("button", { name: "Brainstorm" }));
+    await expect.element(screen.getByText("5 selected")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(
+        board.onChange.mock.calls.filter(([change]) => change.type === "note.put"),
+      ).toHaveLength(5),
+    );
+    await expect
+      .element(screen.getByRole("application", { name: "Board", exact: true }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() =>
+      expect(
+        board.onChange.mock.calls.filter(([change]) => change.type === "note.remove"),
+      ).toHaveLength(5),
+    );
   });
 
   it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {

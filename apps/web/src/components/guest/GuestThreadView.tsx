@@ -54,6 +54,7 @@ import {
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
   guestRoomSummonsAtom,
+  guestRoomWorkshopAtom,
   guestRoomDrawingsAtom,
   guestRoomEditingAtom,
   guestRoomEditorsAtom,
@@ -145,6 +146,7 @@ import {
   boardPresenceWithin,
   boardThreadBoxTitle,
 } from "../room/roomBoard.logic";
+import type { BoardWorkshopLink } from "../room/boardWorkshop.logic";
 import {
   RoomLiveContext,
   type RoomLiveStore,
@@ -172,7 +174,13 @@ import {
 import { BoardSaved, BoardSyncNote, holdBoardChange } from "./BoardSyncNote";
 import { useMeetingsOnComputer } from "../room/BoardMeetings";
 import { ownAgentFailureMessage } from "./bringAgent.logic";
-import { decodeHandoff, openOnMyMachine, postGuestAction, postGuestMessage } from "./guestRequests";
+import {
+  decodeHandoff,
+  openOnMyMachine,
+  postBoardWorkshop,
+  postGuestAction,
+  postGuestMessage,
+} from "./guestRequests";
 import { useJoinBoardOnComputer } from "./joinBoardOnComputer";
 import { announceRoomMachineJoined } from "~/guest/roomMachineJoins";
 import {
@@ -766,6 +774,7 @@ function GuestThreadSession({
   });
   const livePresent = useCloudLivePresent(endpoint, view);
   const liveEdit = useCloudLiveEdit(endpoint, view);
+  const workshop = cloudWorkshopOf(endpoint, view);
   const seat = view?.guestId;
   useAccountPictureOn(
     seat !== undefined && (isCloudShare(share) || view?.cloud === true) ? share.shareId : null,
@@ -1389,6 +1398,7 @@ function GuestThreadSession({
               onCursor={viewOnly ? undefined : (presence) => postBoardCursor(endpoint, presence)}
               livePresent={cloud ? livePresent : undefined}
               liveEdit={cloud && !viewOnly ? liveEdit : undefined}
+              workshop={cloud ? workshop : undefined}
               onPromptBox={agents ? promptBox : undefined}
               meetings={
                 viewOnly
@@ -1619,6 +1629,22 @@ function useCloudLivePresent(
       noteDrawn(endpoint.shareId, { type: "draw", deckId, slideId, strokes }),
     send,
     takeReaction,
+  };
+}
+
+/** A cloud board's shared timer and dot voting, which its host keeps. */
+function cloudWorkshopOf(
+  endpoint: GuestShareEndpoint,
+  view: Pick<GuestShareView, "guests" | "guestId" | "viewOnly" | "manage"> | null,
+): BoardWorkshopLink {
+  const guests = view?.guests ?? [];
+  return {
+    state: guestRoomWorkshopAtom(endpoint.shareId),
+    send: (request) => postBoardWorkshop(endpoint, request),
+    me: view?.guestId ?? null,
+    canEdit: view !== null && view.guestId !== undefined && view.viewOnly !== true,
+    manages: view?.manage === true,
+    nameOf: (guestId) => guests.find((guest) => guest.id === guestId)?.name ?? "Someone",
   };
 }
 

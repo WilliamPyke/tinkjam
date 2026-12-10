@@ -140,18 +140,61 @@ export function BoardSection({
     >
       <div
         className={cn(
-          "pointer-events-auto relative flex h-9 shrink-0 items-center justify-end gap-1 ps-2 pe-1",
+          "pointer-events-auto relative isolate flex h-9 shrink-0 items-center gap-1 rounded-t-2xl bg-board-canvas ps-2.5 pe-1",
           grab !== undefined && "cursor-move",
+          // A card lies over its name: the bar, opaque, rises above the card (lines' labels stay above).
+          covered && "z-10",
         )}
+        data-board-section-name={covered ? "above" : undefined}
         data-board-selected={marked}
         {...grab}
       >
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 -z-10 rounded-[inherit]",
+            sectionColorClassName(note.color),
+          )}
+        />
+        <input
+          aria-label="Section title"
+          // Resting, it is the section's to grab; focused, it is typed in.
+          data-board-rest="title"
+          data-board-selected={marked}
+          value={text}
+          readOnly={!canRename}
+          maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+          placeholder={canRename ? "Name this section" : "Untitled section"}
+          className={cn(
+            "field-sizing-content h-[1.6em] min-w-0 truncate rounded-sm bg-transparent px-1 font-semibold outline-none placeholder:font-medium placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            sectionLabelClassName(note.color),
+            grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
+          )}
+          // The board's heading: large, and larger as the board zooms out, up to 2.5 times.
+          style={{ fontSize: SECTION_TITLE_SIZE }}
+          {...grab}
+          onChange={(event) => {
+            setDrafting(true);
+            onText(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              onRevert();
+            }
+            if (event.key === "Enter" || event.key === "Escape") leaveText(event.currentTarget);
+          }}
+          onBlur={() => {
+            setDrafting(false);
+            onBlur();
+          }}
+        />
         {note.locked !== true ? null : onUnlock === undefined ? (
           <span
             aria-label="Locked"
             role="img"
             className={cn(
-              "flex size-6 items-center justify-center",
+              "grid size-6 shrink-0 place-items-center",
               sectionLabelClassName(note.color),
             )}
           >
@@ -161,16 +204,32 @@ export function BoardSection({
           <button
             type="button"
             aria-label={`Unlock ${sectionName}`}
-            className={BOARD_ICON_BUTTON_CLASS}
+            className={cn(
+              BOARD_ICON_BUTTON_CLASS,
+              "opacity-100",
+              sectionLabelClassName(note.color),
+            )}
             onPointerDown={stopPointer}
             onClick={onUnlock}
           >
             <LockIcon className="size-3.5" />
           </button>
         )}
+        {summary === undefined ? null : (
+          <span
+            data-board-section-summary
+            className="min-w-0 truncate font-mono whitespace-nowrap text-faint"
+            style={{ fontSize: SECTION_SUMMARY_SIZE }}
+          >
+            {summary}
+          </span>
+        )}
         <div
           data-board-card-chrome
-          className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}
+          className={cn(
+            "ms-auto flex shrink-0 items-center gap-1",
+            !selected && BOARD_HOVER_CHROME_CLASS,
+          )}
         >
           {onPickColor === undefined ? null : (
             <NoteColorPicker color={note.color ?? "grey"} onPick={onPickColor} section />
@@ -214,58 +273,6 @@ export function BoardSection({
             />
           ))}
       <div className="pointer-events-auto contents">{handles}</div>
-      {/* After the grips, so a press on the title is the title's where the two meet. */}
-      <div
-        className={cn(
-          "absolute top-2 left-2.5 flex max-w-[calc(100%-6rem)] min-w-0 items-baseline gap-1",
-          covered && "z-10 rounded-md bg-card/90 pe-1.5 shadow-xs ring-1 ring-board-hairline",
-        )}
-        data-board-section-name={covered ? "above" : undefined}
-      >
-        <input
-          aria-label="Section title"
-          // Resting, it is the section's to grab; focused, it is typed in.
-          data-board-rest="title"
-          data-board-selected={marked}
-          value={text}
-          readOnly={!canRename}
-          maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-          placeholder={canRename ? "Name this section" : "Untitled section"}
-          className={cn(
-            // In the frame's top corner, as wide as its title and no wider than the frame's bar.
-            "pointer-events-auto field-sizing-content h-[1.6em] min-w-0 truncate rounded-sm bg-transparent px-1 font-semibold outline-none placeholder:font-medium placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-            sectionLabelClassName(note.color),
-            grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
-          )}
-          // The board's heading: large, and larger as the board zooms out, up to 2.5 times.
-          style={{ fontSize: SECTION_TITLE_SIZE }}
-          {...grab}
-          onChange={(event) => {
-            setDrafting(true);
-            onText(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              onRevert();
-            }
-            if (event.key === "Enter" || event.key === "Escape") leaveText(event.currentTarget);
-          }}
-          onBlur={() => {
-            setDrafting(false);
-            onBlur();
-          }}
-        />
-        {summary === undefined ? null : (
-          <span
-            data-board-section-summary
-            className="shrink-0 font-mono whitespace-nowrap text-faint"
-            style={{ fontSize: SECTION_SUMMARY_SIZE }}
-          >
-            {summary}
-          </span>
-        )}
-      </div>
     </div>
   );
 }

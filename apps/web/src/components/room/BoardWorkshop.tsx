@@ -1,0 +1,776 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  type GuestWorkshopRequest,
+  type RoomBoard,
+  type RoomBoardNote,
+  ROOM_TIMER_PRESETS,
+  ROOM_VOTE_DEFAULT_PER_PERSON,
+  ROOM_VOTE_MAX_PER_PERSON,
+  ROOM_VOTE_PROMPT_MAX_LENGTH,
+  type RoomTimer,
+  type RoomVoteScope,
+  type RoomVoteSession,
+} from "@t3tools/contracts";
+import { roomBoardVotable } from "@t3tools/shared/roomVote";
+import * as Schema from "effect/Schema";
+import {
+  MinusIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  SquareIcon,
+  TimerIcon,
+  Volume2Icon,
+  VolumeXIcon,
+  VoteIcon,
+} from "lucide-react";
+import {
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
+
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { Radio, RadioGroup } from "../ui/radio-group";
+import { toastManager } from "../ui/toast";
+import { BoardFloat } from "./BoardChrome";
+import {
+  boardEndsVote,
+  boardMyVotesOn,
+  boardTimerLeft,
+  boardTimerMinutes,
+  boardTimerNextTick,
+  boardTimerPhase,
+  boardVoteCardIds,
+  boardVotesLeft,
+  boardVotesLeftLabel,
+  type BoardWorkshopLink,
+  formatBoardTimer,
+} from "./boardWorkshop.logic";
+import { boardEditKey } from "./roomBoard.logic";
+
+const stopPointer = (event: PointerEvent) => event.stopPropagation();
+
+/** Sends a request, and says so when the board host refused it. */
+async function sendOrSay(link: BoardWorkshopLink, request: GuestWorkshopRequest) {
+  const failed = await link.send(request);
+  if (failed !== null) toastManager.add({ type: "error", title: failed });
+  return failed === null;
+}
+
+/** A word of a toolbar button, read out but not shown while the board is too narrow for it. */
+const ToolWord = ({ children }: { readonly children: ReactNode }) => (
+  <span className="sr-only @5xl/board:not-sr-only">{children}</span>
+);
+
+let audio: AudioContext | null = null;
+
+/** Two soft notes, made here, so there is nothing to load. */
+function playTimesUp() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === "suspended") void audio.resume();
+    const start = audio.currentTime + 0.02;
+    for (const [index, frequency] of [660, 880].entries()) {
+      const tone = audio.createOscillator();
+      const volume = audio.createGain();
+      const at = start + index * 0.18;
+      tone.type = "sine";
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0.0001, at);
+      volume.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
+      volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(at);
+      tone.stop(at + 0.55);
+    }
+  } catch {
+    // A browser with no sound, or none allowed yet, shows "Time's up" only.
+  }
+}
+
+/** The timer as it reads now, ticking once a second while it runs and never while paused. */
+function useTimerClock(timer: RoomTimer | null, heardAt: number) {
+  const [now, setNow] = useState(() => Date.now());
+  // A page hears of a timer after its own last tick: it counts from hearing it.
+  const at = Math.max(now, heardAt);
+  const left = timer === null ? 0 : boardTimerLeft(timer, heardAt, at);
+  const phase = timer === null ? null : boardTimerPhase(timer, left);
+  const wait = phase === null ? null : boardTimerNextTick(phase, left);
+  // After every render, so each tick arms the next. Paused, or with no timer, nothing ticks.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the countdown follows the browser's clock, once a second at most
+  useEffect(() => {
+    if (wait === null) return;
+    const tick = setTimeout(() => setNow(Date.now()), wait);
+    return () => clearTimeout(tick);
+  });
+  return { left, phase };
+}
+
+const Muted = Schema.Boolean;
+
+/**
+ * The board's shared timer in its header: a pill everyone sees while it runs, with its controls
+ * for whoever can change the board, and a way to start one when there is none.
+ */
+export function BoardTimer({ link }: { readonly link: BoardWorkshopLink }) {
+  const state = useAtomValue(link.state);
+  const timer = state?.event.timer ?? null;
+  const { left, phase } = useTimerClock(timer, state?.at ?? 0);
+  const [muted, setMuted] = useLocalStorage("tinkjam:board-timer-muted:v1", false, Muted);
+  // Which timer this page saw running: only that one plays its sound when it runs out.
+  const heard = useRef<string | null>(null);
+  const said = useRef<HTMLSpanElement | null>(null);
+  const timerId = timer?.id ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays a sound and tells screen readers once, when a timer this page saw running runs out
+  useEffect(() => {
+    const live = said.current;
+    if (timerId === null || phase === null) {
+      if (live !== null) live.textContent = "";
+      return;
+    }
+    if (phase === "running" || phase === "paused") {
+      heard.current = timerId;
+      if (live !== null) live.textContent = "";
+      return;
+    }
+    if (heard.current !== timerId) return;
+    heard.current = null;
+    if (live !== null) live.textContent = "Time's up";
+    if (!muted) playTimesUp();
+  }, [timerId, phase, muted]);
+  // Kept in one place whatever shows beside it, so a screen reader hears what it is given.
+  const announce = <span ref={said} className="sr-only" role="status" aria-live="assertive" />;
+  if (timer === null || phase === null) {
+    return (
+      <>
+        {announce}
+        {link.canEdit ? <TimerStart link={link} /> : null}
+      </>
+    );
+  }
+  const shown =
+    phase === "up"
+      ? "Time's up"
+      : phase === "paused"
+        ? `Paused ${formatBoardTimer(left)}`
+        : formatBoardTimer(left);
+  // Cobalt when it runs out: in Graphite, yellow only ever means an agent waits for you.
+  const pill = cn(
+    "flex h-7 shrink-0 items-center gap-0.5 rounded-full border ps-0.5 pe-0.5 font-mono text-2xs tabular-nums",
+    phase === "up"
+      ? "border-transparent bg-primary/10 text-primary"
+      : "border-board-hairline bg-card text-foreground",
+  );
+  return (
+    <>
+      {announce}
+      <div className={pill} data-board-timer={phase}>
+        {link.canEdit ? (
+          <Popover>
+            <PopoverTrigger
+              render={<Button size="xs" variant="ghost" aria-label={`Timer, ${shown}`} />}
+            >
+              <TimerIcon />
+              {shown}
+            </PopoverTrigger>
+            <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+              <TimerControls
+                link={link}
+                running={phase === "running"}
+                paused={phase === "paused"}
+              />
+            </PopoverPopup>
+          </Popover>
+        ) : (
+          <span
+            className="flex items-center gap-1.5 px-2"
+            role="timer"
+            aria-label={`Timer, ${shown}`}
+          >
+            <TimerIcon className="size-3.5 opacity-80" />
+            {shown}
+          </span>
+        )}
+        <Button
+          size="icon-sm-pill"
+          variant="ghost"
+          aria-label="Timer sound"
+          aria-pressed={!muted}
+          title={muted ? "Turn the timer's sound on" : "Mute the timer's sound"}
+          onClick={() => setMuted(!muted)}
+        >
+          {muted ? <VolumeXIcon /> : <Volume2Icon />}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function TimerControls({
+  link,
+  running,
+  paused,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly running: boolean;
+  readonly paused: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1 py-1">
+      {running ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void sendOrSay(link, { type: "timer.pause" })}
+        >
+          <PauseIcon />
+          Pause
+        </Button>
+      ) : null}
+      {paused ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void sendOrSay(link, { type: "timer.resume" })}
+        >
+          <PlayIcon />
+          Resume
+        </Button>
+      ) : null}
+      <Button size="sm" variant="ghost" onClick={() => void sendOrSay(link, { type: "timer.add" })}>
+        <PlusIcon />
+        Add 1 minute
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => void sendOrSay(link, { type: "timer.stop" })}
+      >
+        <SquareIcon />
+        Stop timer
+      </Button>
+    </div>
+  );
+}
+
+/** "Timer", which starts one for everyone: a few quick picks, or any number of minutes. */
+function TimerStart({ link }: { readonly link: BoardWorkshopLink }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const start = async (minutes: number) => {
+    if (await sendOrSay(link, { type: "timer.start", minutes })) {
+      setOpen(false);
+      setTyped("");
+    }
+  };
+  const minutes = boardTimerMinutes(typed);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-timer-start />}>
+        <TimerIcon />
+        <ToolWord>Timer</ToolWord>
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+        <div className="flex w-60 flex-col gap-3 py-2">
+          <PopoverTitle>Start a timer for everyone</PopoverTitle>
+          <div className="grid grid-cols-4 gap-1.5">
+            {ROOM_TIMER_PRESETS.map((preset) => (
+              <Button key={preset} size="sm" variant="outline" onClick={() => void start(preset)}>
+                {preset} min
+              </Button>
+            ))}
+          </div>
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (minutes !== null) void start(minutes);
+            }}
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <Label htmlFor={`${id}-minutes`}>Minutes</Label>
+              <Input
+                id={`${id}-minutes`}
+                inputMode="numeric"
+                value={typed}
+                placeholder="15"
+                onChange={(event) => setTyped(event.target.value)}
+              />
+            </div>
+            <Button type="submit" size="sm" disabled={minutes === null}>
+              Start
+            </Button>
+          </form>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+type ScopeChoice = "cards" | "section" | "board";
+type EndChoice = "me" | "timer" | "minutes";
+
+/** "Vote", which starts a dot vote: its question, votes each, what it covers and when it ends. */
+export function BoardVoteStart({
+  link,
+  selectedNotes,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly selectedNotes: ReadonlyArray<RoomBoardNote>;
+}) {
+  const state = useAtomValue(link.state);
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [perPerson, setPerPerson] = useState(String(ROOM_VOTE_DEFAULT_PER_PERSON));
+  const [scopeChoice, setScopeChoice] = useState<ScopeChoice | null>(null);
+  const [endChoice, setEndChoice] = useState<EndChoice>("me");
+  const [minutesTyped, setMinutesTyped] = useState("5");
+  const vote = state?.event.vote ?? null;
+  if (!link.canEdit || (vote !== null && vote.status === "open")) return null;
+  const chosenCards = selectedNotes.filter(roomBoardVotable);
+  const section =
+    selectedNotes.length === 1 ? selectedNotes.find((note) => note.section) : undefined;
+  const fallback: ScopeChoice =
+    chosenCards.length > 0 ? "cards" : section !== undefined ? "section" : "board";
+  const scopeShown =
+    scopeChoice === "cards" && chosenCards.length === 0
+      ? fallback
+      : scopeChoice === "section" && section === undefined
+        ? fallback
+        : (scopeChoice ?? fallback);
+  const timerRuns = state?.event.timer !== null && state?.event.timer !== undefined;
+  const endShown = endChoice === "timer" && !timerRuns ? "me" : endChoice;
+  const votes = Number(perPerson);
+  const votesValid = Number.isInteger(votes) && votes >= 1 && votes <= ROOM_VOTE_MAX_PER_PERSON;
+  const minutes = boardTimerMinutes(minutesTyped);
+  const ready = votesValid && (endShown !== "minutes" || minutes !== null);
+  const scope = (): RoomVoteScope =>
+    scopeShown === "cards"
+      ? { kind: "cards", noteIds: chosenCards.map((note) => note.id) }
+      : scopeShown === "section" && section !== undefined
+        ? { kind: "section", sectionId: section.id }
+        : { kind: "board" };
+  const start = async () => {
+    if (!ready) return;
+    const started = await sendOrSay(link, {
+      type: "vote.start",
+      prompt: prompt.trim(),
+      perPerson: votes,
+      scope: scope(),
+      ...(endShown === "minutes" && minutes !== null ? { minutes } : {}),
+      ...(endShown === "timer" ? { untilTimer: true as const } : {}),
+    });
+    if (started) {
+      setOpen(false);
+      setPrompt("");
+      setScopeChoice(null);
+    }
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-vote-start />}>
+        <VoteIcon />
+        <ToolWord>Vote</ToolWord>
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
+        <form
+          className="flex w-72 flex-col gap-4 py-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void start();
+          }}
+        >
+          <PopoverTitle>Start a vote</PopoverTitle>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-question`}>Question</Label>
+            <Input
+              id={`${id}-question`}
+              value={prompt}
+              maxLength={ROOM_VOTE_PROMPT_MAX_LENGTH}
+              placeholder="Which ideas should we build first?"
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-votes`}>Votes for each person</Label>
+            <Input
+              id={`${id}-votes`}
+              inputMode="numeric"
+              value={perPerson}
+              aria-invalid={!votesValid}
+              onChange={(event) => setPerPerson(event.target.value)}
+            />
+          </div>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-ui-sm font-medium">Vote on</legend>
+            <RadioGroup
+              value={scopeShown}
+              onValueChange={(value) => setScopeChoice(value as ScopeChoice)}
+            >
+              {chosenCards.length > 0 ? (
+                <label className="flex items-center gap-2 text-ui-sm">
+                  <Radio value="cards" />
+                  {chosenCards.length === 1
+                    ? "The selected card"
+                    : `The ${chosenCards.length} selected cards`}
+                </label>
+              ) : null}
+              {section === undefined ? null : (
+                <label className="flex items-center gap-2 text-ui-sm">
+                  <Radio value="section" />
+                  The cards in “{section.text.trim() || "Section"}”
+                </label>
+              )}
+              <label className="flex items-center gap-2 text-ui-sm">
+                <Radio value="board" />
+                Every card on the board
+              </label>
+            </RadioGroup>
+          </fieldset>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-ui-sm font-medium">Ends</legend>
+            <RadioGroup
+              value={endShown}
+              onValueChange={(value) => setEndChoice(value as EndChoice)}
+            >
+              <label className="flex items-center gap-2 text-ui-sm">
+                <Radio value="me" />
+                When I end it
+              </label>
+              {timerRuns ? (
+                <label className="flex items-center gap-2 text-ui-sm">
+                  <Radio value="timer" />
+                  When the timer runs out
+                </label>
+              ) : null}
+              <label className="flex items-center gap-2 text-ui-sm">
+                <Radio value="minutes" />
+                After
+                <Input
+                  inputMode="numeric"
+                  size="sm"
+                  className="w-14"
+                  aria-label="Minutes"
+                  value={minutesTyped}
+                  onFocus={() => setEndChoice("minutes")}
+                  onChange={(event) => setMinutesTyped(event.target.value)}
+                />
+                minutes
+              </label>
+            </RadioGroup>
+          </fieldset>
+          <p className="text-xs text-muted-foreground">
+            Nobody sees the votes until the vote ends. Then they replace the 👍 on these cards.
+          </p>
+          <Button type="submit" size="sm" disabled={!ready}>
+            Start vote
+          </Button>
+        </form>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/**
+ * The vote's banner under the header: its question and this person's votes left while it is on,
+ * and its results once it ended, until closed.
+ */
+export function BoardVoteBanner({
+  link,
+  board,
+  closed,
+  onClose,
+  onSortByVotes,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly board: RoomBoard;
+  /** The vote whose results this person closed. */
+  readonly closed: string | null;
+  readonly onClose: (voteId: string) => void;
+  /** Lays the vote's cards out most-voted first; absent where this person cannot. */
+  readonly onSortByVotes: ((scope: RoomVoteScope) => void) | undefined;
+}) {
+  const vote = useAtomValue(link.state)?.event.vote ?? null;
+  if (vote === null || vote.id === closed) return null;
+  const question = vote.prompt === "" ? "Vote on the cards" : vote.prompt;
+  const ends = boardEndsVote(vote, link);
+  if (vote.status === "open") {
+    const left = boardVotesLeft(vote, boardVoteCardIds(board, vote.scope));
+    return (
+      <BoardFloat
+        className="max-w-80 flex-col items-stretch gap-1 px-3 py-2 text-xs"
+        data-board-vote="open"
+      >
+        <p className="text-ui-sm font-semibold">{question}</p>
+        <p role="status" className="text-foreground">
+          {link.canEdit ? boardVotesLeftLabel(left) : "People who can edit this board are voting"}
+          <span className="text-muted-foreground">
+            {" · "}
+            {vote.voters === 1 ? "1 person voted" : `${vote.voters} people voted`}
+          </span>
+        </p>
+        {link.canEdit ? (
+          <p className="text-muted-foreground">
+            Click a card to vote. Right-click or Alt-click takes a vote back.
+          </p>
+        ) : null}
+        {vote.untilTimer === true ? (
+          <p className="text-muted-foreground">Ends when the timer runs out.</p>
+        ) : null}
+        {ends ? (
+          <div className="mt-1 flex gap-1.5">
+            <Button size="xs" onClick={() => void sendOrSay(link, { type: "vote.end" })}>
+              End and show results
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => void sendOrSay(link, { type: "vote.cancel" })}
+            >
+              Cancel vote
+            </Button>
+          </div>
+        ) : null}
+      </BoardFloat>
+    );
+  }
+  const results = vote.results ?? [];
+  const total = results.reduce((sum, count) => sum + count.votes, 0);
+  const top = results[0];
+  const topCard =
+    top === undefined ? undefined : board.notes.find((note) => note.id === top.noteId);
+  const close = () => {
+    onClose(vote.id);
+    // Whoever ran it closes the results for everyone; the votes stay on the cards.
+    if (ends) void link.send({ type: "vote.cancel" });
+  };
+  const sortable = onSortByVotes !== undefined && vote.scope.kind !== "board" && total > 0;
+  return (
+    <BoardFloat
+      className="max-w-80 flex-col items-stretch gap-1 px-3 py-2 text-xs"
+      data-board-vote="revealed"
+    >
+      <p className="text-ui-sm font-semibold">Results: {question}</p>
+      <p role="status">
+        {total === 0
+          ? "Nobody voted."
+          : `${total} ${total === 1 ? "vote" : "votes"}${
+              topCard === undefined || top === undefined
+                ? ""
+                : `. Most: “${cardName(topCard)}” with ${top.votes}`
+            }`}
+      </p>
+      <div className="mt-1 flex gap-1.5">
+        {sortable ? (
+          <Button size="xs" variant="outline" onClick={() => onSortByVotes(vote.scope)}>
+            Sort by votes
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost" onClick={close}>
+          Close
+        </Button>
+      </div>
+    </BoardFloat>
+  );
+}
+
+const cardName = (note: RoomBoardNote) => {
+  const line = note.text.trim().split("\n")[0]?.trim() ?? "";
+  if (line === "") return "Untitled card";
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line;
+};
+
+interface DrawnRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Where the board drew each of `ids`, in board pixels: measured when a card is drawn or resized,
+ * and again when one moves.
+ */
+function useDrawnRects(
+  surfaceRef: RefObject<HTMLElement | null>,
+  ids: ReadonlyArray<string>,
+  board: RoomBoard,
+): ReadonlyMap<string, DrawnRect> {
+  const [rects, setRects] = useState<ReadonlyMap<string, DrawnRect>>(new Map());
+  const notes = new Map(board.notes.map((note) => [note.id, note]));
+  const key = JSON.stringify(
+    ids.map((id) => [id, notes.get(id)?.x, notes.get(id)?.y, notes.get(id)?.size]),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a card's drawn size is only the browser's to know
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    const drawn = (JSON.parse(key) as ReadonlyArray<readonly [string]>).flatMap(([id]) => {
+      const item = surface?.querySelector<HTMLElement>(
+        `[data-board-item="${CSS.escape(boardEditKey({ kind: "note", id }))}"]`,
+      );
+      return item === null || item === undefined ? [] : [[id, item] as const];
+    });
+    const measure = () => {
+      const next = new Map(
+        drawn.map(([id, item]) => [
+          id,
+          {
+            x: item.offsetLeft,
+            y: item.offsetTop,
+            width: item.offsetWidth,
+            height: item.offsetHeight,
+          },
+        ]),
+      );
+      setRects((before) =>
+        JSON.stringify([...before]) === JSON.stringify([...next]) ? before : next,
+      );
+    };
+    return observeResize(
+      drawn.map(([, item]) => item),
+      measure,
+    );
+  }, [surfaceRef, key]);
+  return rects;
+}
+
+/**
+ * Over the board's cards while a vote is on: each card it covers takes this person's votes, and
+ * shows only their own dots. Once it ended, each card shows its votes until the results close.
+ */
+export function BoardVoteLayer({
+  link,
+  board,
+  surfaceRef,
+  closed,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly board: RoomBoard;
+  readonly surfaceRef: RefObject<HTMLElement | null>;
+  readonly closed: string | null;
+}) {
+  const vote = useAtomValue(link.state)?.event.vote ?? null;
+  const shown = vote !== null && vote.id !== closed ? vote : null;
+  const ids =
+    shown === null
+      ? []
+      : shown.status === "open"
+        ? link.canEdit
+          ? [...boardVoteCardIds(board, shown.scope)]
+          : []
+        : (shown.results ?? []).map((count) => count.noteId);
+  const rects = useDrawnRects(surfaceRef, ids, board);
+  if (shown === null || ids.length === 0) return null;
+  const notes = new Map(board.notes.map((note) => [note.id, note]));
+  return (
+    // Above the cards' own raised parts (headers, grips), inside the board's plane only.
+    <div className="pointer-events-none absolute top-0 left-0 z-30" data-board-vote-layer>
+      {ids.map((id) => {
+        const rect = rects.get(id);
+        const note = notes.get(id);
+        if (rect === undefined || note === undefined) return null;
+        return shown.status === "open" ? (
+          <VoteTarget key={id} link={link} vote={shown} board={board} note={note} rect={rect} />
+        ) : (
+          <span
+            key={id}
+            className="absolute flex h-6 min-w-6 -translate-y-1/2 items-center justify-center rounded-full bg-primary px-2 text-xs font-semibold text-primary-foreground shadow-board"
+            style={{ left: rect.x + rect.width - 20, top: rect.y }}
+            data-board-vote-result={id}
+          >
+            {shown.results?.find((count) => count.noteId === id)?.votes ?? 0}
+            <span className="sr-only"> votes</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function VoteTarget({
+  link,
+  vote,
+  board,
+  note,
+  rect,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly vote: RoomVoteSession;
+  readonly board: RoomBoard;
+  readonly note: RoomBoardNote;
+  readonly rect: DrawnRect;
+}) {
+  const mine = boardMyVotesOn(vote, note.id);
+  const name = cardName(note);
+  const add = () => {
+    if (boardVotesLeft(vote, boardVoteCardIds(board, vote.scope)) === 0) {
+      toastManager.add({
+        type: "info",
+        title: "You used all your votes",
+        description: "Take one off a card to vote for another.",
+      });
+      return;
+    }
+    void sendOrSay(link, { type: "vote.add", noteId: note.id });
+  };
+  const remove = () => {
+    if (mine > 0) void sendOrSay(link, { type: "vote.remove", noteId: note.id });
+  };
+  return (
+    <div
+      className="absolute"
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+      data-board-overlay
+    >
+      <button
+        type="button"
+        className={cn(
+          "pointer-events-auto absolute inset-0 cursor-pointer rounded-lg ring-2 ring-primary/30 ring-offset-2 ring-offset-board-canvas outline-none hover:bg-primary/5 hover:ring-primary focus-visible:ring-primary",
+          mine > 0 && "ring-primary/70",
+        )}
+        aria-label={`Vote for “${name}”${mine > 0 ? `, ${mine} of your votes` : ""}`}
+        data-board-vote-card={note.id}
+        onPointerDown={stopPointer}
+        onClick={(event) => (event.altKey ? remove() : add())}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          remove();
+        }}
+      />
+      {mine > 0 ? (
+        <div className="absolute -top-3 right-2 flex items-center gap-1">
+          <span className="flex items-center gap-0.5 rounded-full bg-card px-1 py-0.5 shadow-board">
+            {Array.from({ length: mine }, (_, index) => (
+              <span key={index} className="size-2.5 rounded-full bg-primary" aria-hidden />
+            ))}
+          </span>
+          <Button
+            size="icon-micro"
+            variant="outline"
+            className="pointer-events-auto"
+            aria-label={`Take a vote back from “${name}”`}
+            onPointerDown={stopPointer}
+            onClick={remove}
+          >
+            <MinusIcon />
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

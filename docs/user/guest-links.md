@@ -56,6 +56,10 @@ with agents** and **Build with agents** also add named agent boxes and an artifa
 start empty and use your default model unless you pick another. **Blank** is the default,
 and **New board** itself still makes a blank board in one click.
 
+To add a layout to a board you already have open, choose **Add from template…** in the board menu
+or command menu. Try **Brainstorm**, **2×2 priorities**, **Affinity map** or **User journey** for a
+workshop. The new cards are selected together and you can undo the addition in one step.
+
 You can plan on a board before inviting anyone. A thread you have not shared opens on an empty
 board, kept on the thread from your first change, and its header says **Not shared**. Everything
 that needs no guest works there: cards, lines, colours, comment threads, agent boxes running on
@@ -112,9 +116,11 @@ with the smiley on it; reactions show under the card with how many, and clicking
 back your own. When the owner removes a guest, that guest's reactions go too.
 
 Click a card to select it, and click the empty board to let go of it. Drag a note or task by its
-text to move it; double-click it or press Enter to write in it. Hold Shift
-(or Ctrl, Cmd on a Mac) and click cards to select several, hold Shift and drag across empty board to select everything the rectangle touches,
-or press Ctrl+A (Cmd+A on a Mac) to select every card. Dragging a selected card moves the whole
+text to move it; double-click it or press Enter to write in it. Drag across empty board in Select
+(V) to select everything the rectangle touches. On a touch screen, use one finger. Switch to Hand
+(H) to pan with one finger, or use two fingers to pan and zoom in either tool. Hold Shift while
+dragging to add to the selection. Shift-click or Ctrl-click (Cmd-click on a Mac) adds or removes
+individual cards. Ctrl+A (Cmd+A on a Mac) selects every card. Dragging a selected card moves the whole
 selection; dragging any other card moves just that one and selects it. The arrow keys nudge the
 selection a little, or further with Shift. The bar just above a selection also recolours all its
 notes at once, and has:
@@ -160,10 +166,11 @@ Delete (or Backspace) removes the selected cards you may delete after you confir
 someone else's stay, and the board says how many it left. Escape or **Clear** ends the selection.
 Only you see what you selected.
 
-A **Section** is a titled frame drawn behind the cards, to group them. Drag it by its title or
+A **Section** is a titled frame that groups cards. Choose **Section** and drag to draw its size,
+or click the board to place a default-sized section in a clear spot nearby. Drag it by its title or
 anywhere along its edge and the cards sitting mostly inside it move with it, as they do when the
-arrow keys move it; drag a card out and it is no longer in it. Dragging inside a section pans the
-board, unless the section is selected: then it moves the section. Click its title to rename it.
+arrow keys move it; drag a card out and it is no longer in it. When a section is selected, dragging
+inside it moves the section too. Click its title to rename it.
 Resize it from its bottom corners, up to 20,000 pixels a side (other cards go up to 8,000), and
 colour it like a note. A section itself never goes to an agent; a line from it carries what is
 inside (see below). Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards
@@ -367,7 +374,8 @@ computer is not connected, nothing new is suggested.
 
 Point at a note or task and press its **+1** to vote for it, or select cards and press Alt+V
 (Option+V on a Mac). Voting again takes your vote back. **Sort by votes**, in a section's menu or
-for a selection, lays the cards out with the most voted first.
+for a selection, lays the cards out with the most voted first. On a cloud board you can also run a
+[voting session](#voting-sessions), where everyone votes in secret with a few votes each.
 
 When you come back to a board, cards other people added or changed since your last visit carry a
 small mark, and **N changes since you were here** steps the view through them. Click it for who
@@ -1080,6 +1088,20 @@ Someone signed in who can only view a board can choose **Ask for edit access**, 
 When you sign up from Boards, Tinkjam opens a board you can edit and share right away. To add your agent, choose **Agent box** and follow the Tinkjam Sync steps if you need to connect your computer. You can also choose **Connect a computer** in the sidebar.
 
 A cloud board has no agent of its own. Each person brings theirs. When you make a cloud board and this browser has one computer connected, your agent comes along by itself, so **Agent box** and **Ask an agent** work at once. Otherwise, or on a board someone invited you to, choose **Agent box**, **Ask an agent** or **Attach my agent**. **Bring your agent** lists your computers with whether each is online; choose **Bring my agent** on one and your agent's box appears in the middle of your view, ready for your first prompt, in no project or the project you pick (the next time, the one you picked last). Your agent boxes then run on that computer, and only you can prompt them. A box whose person is not on the board shows **Offline**.
+
+### Timer
+
+**Timer** in a cloud board's header starts a countdown everyone on the board sees: pick 1, 3, 5 or 10 minutes, or type any number up to 120. Anyone who can edit the board can open the timer to **Pause**, **Resume**, **Add 1 minute** or **Stop timer**; people who can only look see it count down. When it runs out it shows **Time's up** for a minute and plays a short sound, once, for everyone who had the board open while it ran. The speaker button beside the timer mutes that sound in this browser. The timer keeps running through a page reload, but it is not part of the board: it is gone once the time is up, and a restart of the board service can end it early.
+
+### Voting sessions
+
+**Vote** in a cloud board's header starts a dot vote. Write the question, choose how many votes each person gets (3 unless you change it, up to 10), what to vote on (the selected cards, the selected section's cards, or every card on the board) and when it ends: when you end it, when the timer already running runs out, or after some minutes, which starts the timer too.
+
+While the vote is on, a banner shows the question and how many votes you have left. Click a card to put a vote on it; you can put several on one card. Right-click or Alt-click a card, or press **−** on it, to take a vote back. You only see your own dots: nobody, not even whoever started the vote, sees anyone else's votes until it ends. Only people who can edit the board vote.
+
+Whoever started the vote, or the board's maker or an owner of its workspace, chooses **End and show results**, or the timer ends it. Everyone sees the results at once: each card shows its votes, and the banner names the card with the most. The votes stay on the cards as their 👍, in place of the 👍 those cards had before, so **Sort by votes** works on them; the banner offers it for a section or selected cards. **Cancel vote** ends a vote without keeping any votes. One vote runs on a board at a time.
+
+Boards kept on a computer have neither the timer nor voting sessions yet.
 
 ### Connect your computer with Tinkjam Sync
 

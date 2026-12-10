@@ -1,5 +1,11 @@
 import { type GuestShareEndpoint, guestShareRequest } from "@t3tools/client-runtime/rpc";
-import { GUEST_HANDOFF_ROUTE, GUEST_ROUTE_PREFIX, GuestHandoff } from "@t3tools/contracts";
+import {
+  GUEST_BOARD_WORKSHOP_ROUTE,
+  GUEST_HANDOFF_ROUTE,
+  GUEST_ROUTE_PREFIX,
+  GuestHandoff,
+  type GuestWorkshopRequest,
+} from "@t3tools/contracts";
 import { buildJoinLink } from "@t3tools/shared/promptLinks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -33,6 +39,23 @@ export async function postGuestAction<A>(
   } catch {
     return UNREACHABLE;
   }
+}
+
+/** Changes a cloud board's timer or vote. Resolves to what went wrong, or null. */
+export function postBoardWorkshop(
+  endpoint: GuestShareEndpoint,
+  request: GuestWorkshopRequest,
+): Promise<string | null> {
+  return guestShareRequest(endpoint, GUEST_BOARD_WORKSHOP_ROUTE, {
+    init: {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    },
+  }).then(
+    (response) => (response.ok ? null : failureOf(response, "That did not work. Try again.")),
+    () => UNREACHABLE,
+  );
 }
 
 /**

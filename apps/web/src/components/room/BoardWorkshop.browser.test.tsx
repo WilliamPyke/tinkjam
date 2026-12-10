@@ -1,0 +1,201 @@
+import {
+  GuestId,
+  type GuestWorkshopRequest,
+  type RoomBoard,
+  type RoomVoteSession,
+  type RoomWorkshopEvent,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { useRef } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "../../index.css";
+
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { BoardTimer, BoardVoteBanner, BoardVoteLayer } from "./BoardWorkshop";
+import type { BoardWorkshopLink, BoardWorkshopState } from "./boardWorkshop.logic";
+
+// Later than the page's own clock when it mounted, so the timer counts from when it was heard.
+const NOW = Date.parse("2030-01-01T09:00:00.000Z");
+const ada = GuestId.make("ada");
+const bea = GuestId.make("bea");
+
+function fakeLink(me: GuestId = bea) {
+  const state = Atom.make<BoardWorkshopState | null>(null).pipe(Atom.keepAlive);
+  const sent: Array<GuestWorkshopRequest> = [];
+  const link: BoardWorkshopLink = {
+    state,
+    send: async (request) => {
+      sent.push(request);
+      return null;
+    },
+    me,
+    canEdit: true,
+    manages: false,
+    nameOf: (guestId) => guestId,
+  };
+  /** What the board host sends this page. */
+  const hear = (event: Omit<RoomWorkshopEvent, "type">) =>
+    act(() => appAtomRegistry.set(state, { event: { type: "workshop", ...event }, at: NOW }));
+  return { link, sent, hear };
+}
+
+it("starts a timer for everyone, counts it down and says when time is up", async () => {
+  const { link, sent, hear } = fakeLink();
+  const oscillators: Array<number> = [];
+  using _audio = stubGlobal(
+    "AudioContext",
+    class {
+      readonly state = "running";
+      readonly currentTime = 0;
+      readonly destination = {};
+      createOscillator() {
+        oscillators.push(1);
+        return {
+          type: "",
+          frequency: { value: 0 },
+          connect: (next: unknown) => next,
+          start() {},
+          stop() {},
+        };
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect: (next: unknown) => next,
+        };
+      }
+    },
+  );
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <BoardTimer link={link} />
+    </AppAtomRegistryProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Timer" }));
+  await userEvent.click(page.getByRole("button", { name: "3 min" }));
+  expect(sent).toEqual([{ type: "timer.start", minutes: 3 }]);
+
+  using _timers = fakeTimers();
+  vi.setSystemTime(NOW);
+  await hear({
+    timer: { id: "t1", remainingMs: 180_000, running: true, durationMs: 180_000, startedBy: bea },
+    vote: null,
+  });
+  await expect.element(screen.getByRole("button", { name: "Timer, 3:00" })).toBeVisible();
+  await act(() => vi.advanceTimersByTime(1_000));
+  await expect.element(screen.getByRole("button", { name: "Timer, 2:59" })).toBeVisible();
+  expect(oscillators).toHaveLength(0);
+
+  // Each tick arms the next once React rendered it: jump the clock, then let the waiting tick run.
+  vi.setSystemTime(NOW + 180_000);
+  await act(() => vi.advanceTimersByTime(1_000));
+  await expect.element(screen.getByRole("button", { name: "Timer, Time's up" })).toBeVisible();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Time's up");
+  expect(oscillators).toHaveLength(2);
+});
+
+const BOARD: RoomBoard = {
+  positions: {},
+  notes: [
+    { id: "one", text: "Idea one", x: 0, y: 0, size: { w: 200, h: 120 } },
+    { id: "two", text: "Idea two", x: 260, y: 0, size: { w: 200, h: 120 } },
+  ],
+};
+
+/** The board's cards as the board draws them, with the vote over them and its banner. */
+function VotingBoard({ link }: { readonly link: BoardWorkshopLink }) {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <AppAtomRegistryProvider>
+      <div ref={surfaceRef} style={{ position: "relative", width: 600, height: 300 }}>
+        <div style={{ position: "absolute", left: 0, top: 40 }}>
+          {BOARD.notes.map((note) => (
+            <div
+              key={note.id}
+              data-board-item={`note:${note.id}`}
+              style={{ position: "absolute", left: note.x, top: note.y, width: 200, height: 120 }}
+            >
+              {note.text}
+            </div>
+          ))}
+          <BoardVoteLayer link={link} board={BOARD} surfaceRef={surfaceRef} closed={null} />
+        </div>
+      </div>
+      <BoardVoteBanner
+        link={link}
+        board={BOARD}
+        closed={null}
+        onClose={() => undefined}
+        onSortByVotes={undefined}
+      />
+    </AppAtomRegistryProvider>
+  );
+}
+
+const openVote = (mine: RoomVoteSession["mine"]): RoomVoteSession => ({
+  id: "v1",
+  prompt: "Which ideas should we build first?",
+  perPerson: 2,
+  scope: { kind: "board" },
+  startedBy: ada,
+  status: "open",
+  mine,
+  voters: mine.length === 0 ? 0 : 1,
+});
+
+it("casts this person's votes on cards, shows only their own, and reveals everyone's at the end", async () => {
+  const { link, sent, hear } = fakeLink();
+  await using screen = await render(<VotingBoard link={link} />);
+  await hear({ timer: null, vote: openVote([]) });
+  await expect.element(screen.getByText("Which ideas should we build first?")).toBeVisible();
+  await expect.element(screen.getByText("You have 2 votes left", { exact: false })).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Vote for “Idea one”" }));
+  expect(sent).toEqual([{ type: "vote.add", noteId: "one" }]);
+  await hear({ timer: null, vote: openVote([{ noteId: "one", votes: 1 }]) });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Vote for “Idea one”, 1 of your votes" }),
+  );
+  await hear({ timer: null, vote: openVote([{ noteId: "one", votes: 2 }]) });
+  await expect.element(screen.getByText("You used all your votes", { exact: false })).toBeVisible();
+
+  // With none left, a card takes no vote until one is taken back.
+  await userEvent.click(screen.getByRole("button", { name: "Vote for “Idea two”" }));
+  expect(sent).toHaveLength(2);
+  await userEvent.click(screen.getByRole("button", { name: "Take a vote back from “Idea one”" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Vote for “Idea one”, 2 of your votes" }),
+    {
+      button: "right",
+    },
+  );
+  expect(sent.slice(2)).toEqual([
+    { type: "vote.remove", noteId: "one" },
+    { type: "vote.remove", noteId: "one" },
+  ]);
+  // Nobody's counts show while it is on.
+  expect(screen.container.querySelector("[data-board-vote-result]")).toBeNull();
+
+  await hear({
+    timer: null,
+    vote: {
+      ...openVote([{ noteId: "one", votes: 2 }]),
+      status: "revealed",
+      voters: 3,
+      results: [
+        { noteId: "two", votes: 4 },
+        { noteId: "one", votes: 3 },
+      ],
+    },
+  });
+  await expect.element(screen.getByText("7 votes. Most: “Idea two” with 4")).toBeVisible();
+  expect(
+    [...screen.container.querySelectorAll("[data-board-vote-result]")].map(
+      (badge) => badge.textContent,
+    ),
+  ).toEqual(["4 votes", "3 votes"]);
+  expect(screen.container.querySelector("[data-board-vote-card]")).toBeNull();
+});

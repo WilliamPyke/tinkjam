@@ -479,6 +479,7 @@ const spotInSection = Effect.fnUntraced(function* <E, R>(
     const refused = yield* ops.apply({
       type: "note.put",
       noteId: section.id,
+      existing: true,
       text: section.text,
       x: section.x,
       y: section.y,
@@ -822,6 +823,7 @@ const reframe = Effect.fnUntraced(function* <E, R>(
   const refused = yield* ops.apply({
     type: "note.put",
     noteId: note.id,
+    existing: true,
     text: note.text,
     x: spot.x,
     y: spot.y,
@@ -831,6 +833,7 @@ const reframe = Effect.fnUntraced(function* <E, R>(
   return yield* ops.apply({
     type: "note.put",
     noteId: home.id,
+    existing: true,
     text: home.text,
     x: home.x,
     y: home.y,
@@ -1096,6 +1099,7 @@ export const roomBoardAgentUpdate = Effect.fnUntraced(function* <E, R>(
       const reason = yield* ops.apply({
         type: "note.put",
         noteId: note.id,
+        existing: true,
         text,
         ...at,
         ...(change.done === undefined ? {} : { done: change.done }),
@@ -1777,6 +1781,7 @@ export const roomBoardAgentArrange = Effect.fnUntraced(function* <E, R>(
       const reason = yield* ops.apply({
         type: "note.put",
         noteId: note.id,
+        existing: true,
         text: title,
         x: note.x,
         y: note.y,
@@ -1828,6 +1833,7 @@ export const roomBoardAgentArrange = Effect.fnUntraced(function* <E, R>(
       const no = yield* ops.apply({
         type: "note.put",
         noteId: note.id,
+        existing: true,
         text: note.text,
         x: at.x,
         y: at.y,
@@ -1876,6 +1882,7 @@ const widenDeck = Effect.fnUntraced(function* <E, R>(
   yield* ops.apply({
     type: "note.put",
     noteId: section.id,
+    existing: true,
     text: section.text,
     x: section.x,
     y: section.y,
@@ -1958,6 +1965,7 @@ export const roomBoardAgentSlides = Effect.fnUntraced(function* <E, R>(
         : ops.apply({
             type: "note.put",
             noteId,
+            existing: true,
             text: note.text,
             x: at.x,
             y: at.y,
@@ -2280,6 +2288,7 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
       gap ??= yield* ops.apply({
         type: "note.put",
         noteId: slide.id,
+        existing: true,
         text: slide.text,
         x: move.x,
         y: move.y,
@@ -2289,6 +2298,7 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
       gap = yield* ops.apply({
         type: "note.put",
         noteId: section.id,
+        existing: true,
         text: section.text,
         x: section.x,
         y: section.y,

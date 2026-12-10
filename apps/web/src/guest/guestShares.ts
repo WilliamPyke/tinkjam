@@ -23,10 +23,12 @@ import {
   type RoomPresentingEvent,
   type RoomReactionEvent,
   type RoomSummon,
+  type RoomWorkshopEvent,
   type RoomViewport,
   ThreadId,
 } from "@t3tools/contracts";
 import { encodeBoardPreview } from "@t3tools/shared/boardPreview";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -558,6 +560,21 @@ export const guestRoomSummonsAtom = Atom.family((shareId: string) =>
   ),
 );
 
+/** A cloud board's timer and vote as its host last sent them, and when this page got that. */
+interface GuestRoomWorkshop {
+  readonly event: RoomWorkshopEvent;
+  /** `Date.now()` when it arrived: the timer counts down from here, whatever the host's clock. */
+  readonly at: number;
+}
+
+/** A cloud board's timer and vote, null until its host sent either. Live only. */
+export const guestRoomWorkshopAtom = Atom.family((shareId: string) =>
+  Atom.make<GuestRoomWorkshop | null>(null).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-workshop:${shareId}`),
+  ),
+);
+
 /** The origin a share's guest routes are on. Tunnels are https; this page's own host is itself. */
 export const guestShareOrigin = (host: string) =>
   guestShareOriginOf({ host, page: window.location, cloudOrigin: cloudBoardsOrigin() });
@@ -657,8 +674,14 @@ export const layerGuestShareAccess = Layer.succeed(
         | RoomReactionEvent
         | RoomEditingEvent
         | RoomDrawEvent
-        | RoomAudienceEvent,
+        | RoomAudienceEvent
+        | RoomWorkshopEvent,
     ) {
+      if (event.type === "workshop") {
+        const at = yield* Clock.currentTimeMillis;
+        appAtomRegistry.set(guestRoomWorkshopAtom(shareId), { event, at });
+        return;
+      }
       yield* Effect.sync(() => {
         if (event.type === "editing") noteEditing(shareId, event);
         else if (event.type === "draw") noteDrawn(shareId, event);
