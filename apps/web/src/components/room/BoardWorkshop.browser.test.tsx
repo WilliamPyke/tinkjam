@@ -2,6 +2,7 @@ import {
   GuestId,
   type GuestWorkshopRequest,
   type RoomBoard,
+  type RoomVoteScope,
   type RoomVoteSession,
   type RoomWorkshopEvent,
 } from "@t3tools/contracts";
@@ -14,8 +15,11 @@ import "../../index.css";
 
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
-import { BoardTimer, BoardVoteBanner, BoardVoteLayer } from "./BoardWorkshop";
+import { BoardVoteBanner, BoardVoteLayer, BoardWorkshopTools } from "./BoardWorkshop";
 import type { BoardWorkshopLink, BoardWorkshopState } from "./boardWorkshop.logic";
+
+// As in a hidden tab, where the browser reports no resize until the tab shows again.
+vi.mock("~/lib/observeResize", () => ({ observeResize: () => () => undefined }));
 
 // Later than the page's own clock when it mounted, so the timer counts from when it was heard.
 const NOW = Date.parse("2030-01-01T09:00:00.000Z");
@@ -71,7 +75,10 @@ it("starts a timer for everyone, counts it down and says when time is up", async
   );
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <BoardTimer link={link} />
+      {/* As wide as a board with room for "Timer" and "Vote" side by side. */}
+      <div className="@container/board" style={{ width: 1100 }}>
+        <BoardWorkshopTools link={link} selectedNotes={[]} />
+      </div>
     </AppAtomRegistryProvider>,
   );
   await userEvent.click(screen.getByRole("button", { name: "Timer" }));
@@ -106,7 +113,13 @@ const BOARD: RoomBoard = {
 };
 
 /** The board's cards as the board draws them, with the vote over them and its banner. */
-function VotingBoard({ link }: { readonly link: BoardWorkshopLink }) {
+function VotingBoard({
+  link,
+  onSortByVotes,
+}: {
+  readonly link: BoardWorkshopLink;
+  readonly onSortByVotes?: (scope: RoomVoteScope) => void;
+}) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   return (
     <AppAtomRegistryProvider>
@@ -129,7 +142,7 @@ function VotingBoard({ link }: { readonly link: BoardWorkshopLink }) {
         board={BOARD}
         closed={null}
         onClose={() => undefined}
-        onSortByVotes={undefined}
+        onSortByVotes={onSortByVotes}
       />
     </AppAtomRegistryProvider>
   );
@@ -148,7 +161,8 @@ const openVote = (mine: RoomVoteSession["mine"]): RoomVoteSession => ({
 
 it("casts this person's votes on cards, shows only their own, and reveals everyone's at the end", async () => {
   const { link, sent, hear } = fakeLink();
-  await using screen = await render(<VotingBoard link={link} />);
+  const onSortByVotes = vi.fn();
+  await using screen = await render(<VotingBoard link={link} onSortByVotes={onSortByVotes} />);
   await hear({ timer: null, vote: openVote([]) });
   await expect.element(screen.getByText("Which ideas should we build first?")).toBeVisible();
   await expect.element(screen.getByText("You have 2 votes left", { exact: false })).toBeVisible();
@@ -198,4 +212,7 @@ it("casts this person's votes on cards, shows only their own, and reveals everyo
     ),
   ).toEqual(["4 votes", "3 votes"]);
   expect(screen.container.querySelector("[data-board-vote-card]")).toBeNull();
+  // A board without sections sorts its cards most-voted first.
+  await userEvent.click(screen.getByRole("button", { name: "Sort by votes" }));
+  expect(onSortByVotes).toHaveBeenCalledWith({ kind: "board" });
 });
