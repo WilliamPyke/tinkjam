@@ -13,8 +13,10 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-10",
-    title: "Shapes, text, align, and edits that stay put",
+    title: "Timer, voting, shapes, text, align, and edits that stay put",
     items: [
+      "Timer, in a board's header, starts a countdown everyone sees, with pause, an extra minute and a soft sound at zero you can mute. On boards saved in Tinkjam.",
+      "Vote, in a board's header, gives everyone a few votes to put on the cards you choose. Nobody sees anyone else's votes until it ends, then the results show for everyone at once. On boards saved in Tinkjam.",
       "The Shape tool adds rectangles, rounded rectangles, ellipses, diamonds, triangles, speech bubbles and arrows, with words inside. Text adds words with no card behind them, in four sizes, bold and colours. R adds a rectangle, O an ellipse, Shift+T text.",
       "With several cards selected, Align lines them up by an edge or their middles, or spaces them evenly, as one step to undo.",
       "Ctrl+F (Cmd+F) on a board searches its cards; pick one to go to it.",
