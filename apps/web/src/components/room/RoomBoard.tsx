@@ -6372,6 +6372,30 @@ export function RoomBoard({
     source: cards === undefined && canEdit ? meetings : undefined,
     onAdd: (note) => landScribe(note, null),
     onAsk: onPromptBox === undefined || meetings?.canAsk !== true ? undefined : askAboutMeeting,
+    liveNotes:
+      !canEdit || onChange === undefined
+        ? undefined
+        : {
+            boardKey: viewKey ?? shareId ?? title,
+            board: shown,
+            viewer,
+            older: cloud === undefined,
+            cardsLeft: maxCards - usage.cards,
+            // Live notes' own cards, as this person's, kept out of their undo.
+            write: ({ puts, removes, section }) =>
+              withFlag(unrecorded, () => {
+                for (const note of [...puts, ...(section === null ? [] : [section])]) {
+                  send({ kind: "note", id: note.id }, settleBoardValue(note));
+                }
+                for (const id of removes) send({ kind: "note", id }, null);
+              }),
+            placeSection: (size) =>
+              boardPointedSpot(size, null, seenRect(), [
+                ...takenRects(),
+                ...shown.notes.filter((note) => note.section === true).map(boardNoteRect),
+              ]),
+            reveal: (rect) => reveal(rect, true),
+          },
   });
   const fitAll = () => {
     const area = boardAreaOf(surfaceRef.current);

@@ -4,6 +4,7 @@ import type {
   ChatAttachment,
   ModelSelection,
   PullRequestReviewGuide,
+  ScribeLiveNote,
   TextGenerationError,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
@@ -128,7 +129,34 @@ export interface SuggestionsGenerationResult {
   }>;
 }
 
+export interface LiveNotesGenerationInput {
+  /** An empty directory: the run reads nothing but its prompt. */
+  cwd: string;
+  /** The call's title, from Scribe. */
+  title: string;
+  /** The cards live notes wrote that nobody changed since, and no others. */
+  notes: ReadonlyArray<ScribeLiveNote>;
+  /** What was said since the last update, from the person's own recording. */
+  transcript: string;
+  /** The call ended: this is the last update. */
+  final: boolean;
+  modelSelection: ModelSelection;
+}
+
+/** As the model wrote it. `liveNotesOfReply` decides what of it goes on the board. */
+export interface LiveNotesGenerationResult {
+  notes: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly text: string }>;
+}
+
 export interface ProviderTextGeneration {
+  /**
+   * Keeps a section of notes from a call's transcript. It must change nothing, so only a driver
+   * whose run starts with every tool off has it, as `generateSuggestions`.
+   */
+  readonly generateLiveNotes?: (
+    input: LiveNotesGenerationInput,
+  ) => Effect.Effect<LiveNotesGenerationResult, TextGenerationError>;
+
   /**
    * Suggests what one person could do next from their own writing. It must change nothing, so
    * only a driver whose run starts with every tool off has it; on any other it is absent.

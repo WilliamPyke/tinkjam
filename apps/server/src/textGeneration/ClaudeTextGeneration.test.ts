@@ -218,6 +218,39 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     ),
   );
 
+  // As above: a reply here proves the run had no tools, MCP servers, hooks or project to act in.
+  it.effect("keeps live notes from a transcript with no tools, outside any project", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({
+          structured_output: {
+            notes: [{ id: "c1", kind: "decision", text: "Keep the free plan" }],
+          },
+        }),
+        cwdMustNotBe: process.cwd(),
+        argsMustNotContain: "--allowedTools",
+        stdinMustContain: "[00:01:02] **Rosa:** Keep the free plan.",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateLiveNotes!({
+            cwd: process.cwd(),
+            title: "Pricing sync",
+            notes: [{ id: "c1", kind: "decision", text: "Free plan?" }],
+            transcript: "[00:01:02] **Rosa:** Keep the free plan.",
+            final: false,
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(generated.notes).toEqual([
+            { id: "c1", kind: "decision", text: "Keep the free plan" },
+          ]);
+        }),
+    ),
+  );
+
   it.effect("sends thread title instructions to the provider prompt", () =>
     withFakeClaudeEnv(
       {

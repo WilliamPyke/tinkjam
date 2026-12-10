@@ -219,6 +219,8 @@ import {
 } from "./roomBox.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
+  ScribeLiveNotesInput,
+  ScribeLiveNotesResult,
   ScribeMeetingReadInput,
   ScribeMeetingReadResult,
   ScribeMeetingsListResult,
@@ -482,6 +484,7 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   scribeListMeetings: "scribe.listMeetings",
   scribeReadMeeting: "scribe.readMeeting",
+  scribeUpdateLiveNotes: "scribe.updateLiveNotes",
   subscribeScribeSession: "subscribeScribeSession",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -1500,6 +1503,12 @@ const WsScribeReadMeetingRpc = Rpc.make(WS_METHODS.scribeReadMeeting, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsScribeUpdateLiveNotesRpc = Rpc.make(WS_METHODS.scribeUpdateLiveNotes, {
+  payload: ScribeLiveNotesInput,
+  success: ScribeLiveNotesResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSubscribeScribeSessionRpc = Rpc.make(WS_METHODS.subscribeScribeSession, {
   payload: ScribeSessionSubscribeInput,
   success: ScribeSession,
@@ -2451,6 +2460,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemBrowseRpc,
   WsScribeListMeetingsRpc,
   WsScribeReadMeetingRpc,
+  WsScribeUpdateLiveNotesRpc,
   WsSubscribeScribeSessionRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,

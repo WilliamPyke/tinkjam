@@ -413,6 +413,34 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("keeps live notes from a transcript in a read-only sandbox, with nothing added", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({
+          notes: [{ id: "c1", kind: "decision", text: "Keep the free plan" }],
+        }),
+        requireArg:
+          "--config features.plugins=false --config features.apps=false --config features.shell_tool=false --config features.browser_use=false --config features.computer_use=false --ephemeral --skip-git-repo-check -s read-only",
+        forbidArg: "--image",
+        stdinMustContain: "[00:01:02] **Rosa:** Keep the free plan.",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateLiveNotes!({
+            cwd: process.cwd(),
+            title: "Pricing sync",
+            notes: [],
+            transcript: "[00:01:02] **Rosa:** Keep the free plan.",
+            final: true,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.notes).toEqual([
+            { id: "c1", kind: "decision", text: "Keep the free plan" },
+          ]);
+        }),
+    ),
+  );
+
   it.effect("still generates when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {

@@ -912,6 +912,31 @@ A section keeps which meeting it came from, so anyone on the board can ask their
 it, from any browser. Their agent needs the same meeting in Scribe on the computer it runs on. A
 copy of the board leaves the meeting out.
 
+#### Live notes while a call goes on
+
+Turn on live notes for a board with **Take live notes** when Scribe is recording, or **Turn on**
+under **Meetings**. From then on, each time Scribe records a call on your computer, your own agent
+keeps one section, "Notes: " and the call's name, up to date about once a minute: tasks,
+decisions, open questions and key points, edited and merged as the call goes on. When the call
+ends it makes one last update and stops. Each update runs your agent once, on your own plan, and
+is skipped when little was said or your agent is busy.
+
+A bar under the top bar says live notes are on and when they last updated. **Stop** stops them for
+this call and **Resume** picks it up again; **Turn off** stops them on this board. They run in one
+open tab of the board in this browser, stop when you close it, and stop after 3 hours of one call.
+
+Your agent gets the new part of the transcript and the cards live notes wrote. Nothing else on the
+board goes to it, not even a card someone else added to the section or a card someone changed:
+live notes leave those alone. Its update runs with every tool off, so it cannot read the board.
+Live notes need the newest Tinkjam Sync on the computer where Scribe runs, and a Claude or Codex
+agent.
+
+#### When Tinkjam does not find Scribe
+
+Tinkjam looks for Scribe's folder where Scribe's settings say, then in Documents, and on Windows in
+OneDrive's Documents. If your meetings do not show, open **Meetings** and enter the folder Scribe
+keeps them in under **Your Scribe folder**.
+
 ### Bring documents in with your agent
 
 Many sources (Linear, GitHub, Notion, Jira, Superhuman, private Google Docs) do not show inside a

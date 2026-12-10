@@ -313,7 +313,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // A user's MCP server could act on the text-generation prompt.
           ...CODEX_NO_PLUGIN_ARGS,
           ...(mcpServersOff ? ["--config", mcpServersOff] : []),
-          ...(operation === "generateSuggestions" ? CODEX_NO_TOOL_ARGS : []),
+          ...(operation === "generateSuggestions" || operation === "generateLiveNotes"
+            ? CODEX_NO_TOOL_ARGS
+            : []),
           "--ephemeral",
           "--skip-git-repo-check",
           "-s",
@@ -426,6 +428,10 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
     // A read-only sandbox with no network, MCP servers or plugins: this run can change nothing.
     generateSuggestions: TextGenerationOperations.suggestionsFromRunner(
+      "CodexTextGeneration",
+      runCodexJson,
+    ),
+    generateLiveNotes: TextGenerationOperations.liveNotesFromRunner(
       "CodexTextGeneration",
       runCodexJson,
     ),

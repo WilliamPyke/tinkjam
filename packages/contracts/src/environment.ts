@@ -137,6 +137,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   ownSuggestions: Schema.optionalKey(Schema.Boolean),
   /** Serves scribe.listMeetings, scribe.readMeeting, subscribeScribeSession and meetings on prompts. */
   scribeMeetings: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.updateLiveNotes: live notes from a call while Scribe records it. */
+  scribeLiveNotes: Schema.optionalKey(Schema.Boolean),
+  /** Takes `scribeFolder` in its settings: the person can point it at their Scribe folder. */
+  scribeFolderSetting: Schema.optionalKey(Schema.Boolean),
   /** Its rooms' boards keep shapes and plain text. Older servers keep them as notes. */
   boardShapes: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
