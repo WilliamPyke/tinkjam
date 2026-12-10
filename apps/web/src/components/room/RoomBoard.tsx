@@ -172,6 +172,7 @@ import {
   BOARD_PIN_SIZE,
   type BoardArea,
   type BoardBox,
+  type BoardEdits,
   type BoardHistoryEntry,
   type BoardHistoryItem,
   type BoardPageStep,
@@ -1674,7 +1675,11 @@ export function RoomBoard({
   const held = useRef(new Map<string, NonNullable<BoardValue>>());
   // How each card held now looked before the drag or the typing began, for undo.
   const gestureFrom = useRef(new Map<string, BoardValue>());
-  const batch = useRef<Array<BoardStep> | null>(null);
+  const batch = useRef<{
+    readonly steps: Array<BoardStep>;
+    readonly seen: string;
+    readonly mark?: string;
+  } | null>(null);
   // The slide editor's name for the change being made, which the next entry carries.
   const marking = useRef<string | null>(null);
   const deletedSlideBodies = useRef(new Map<string, string>());
@@ -1689,12 +1694,16 @@ export function RoomBoard({
   >(() => new Map());
   const unrecorded = useRef(false);
   const [history, setHistory] = useState(NO_HISTORY);
-  // Cards whose deleting Undo could not take back, waiting for a yes.
-  const [confirmingDelete, setConfirmingDelete] = useState<ReadonlyArray<string> | null>(null);
+  // A deletion Undo could not fully take back, waiting for a yes.
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    readonly noteIds: ReadonlyArray<string>;
+    readonly lineIds: ReadonlySet<string>;
+  } | null>(null);
   // A section being deleted with cards over it: what goes anyway, and the cards that could.
   const [deletingSection, setDeletingSection] = useState<{
     readonly noteIds: ReadonlyArray<string>;
     readonly cardIds: ReadonlyArray<string>;
+    readonly lineIds: ReadonlySet<string>;
   } | null>(null);
   // The viewer's own boxes a draft could go to, while they pick one.
   const [pickingBox, setPickingBox] = useState<{
@@ -2789,26 +2798,25 @@ export function RoomBoard({
     const wordsOnly = boardNoteWordsOnly(gestureFrom.current.get(key), value);
     setEdits((current) => putBoardEdit(board, current, target, value, true, wordsOnly));
   };
+  const recordBatch = (item: NonNullable<typeof batch.current>) => {
+    if (batch.current !== item) return;
+    batch.current = null;
+    setHistory((current) => ({ undo: boardHistoryRemember(current.undo, item), redo: [] }));
+  };
   // Everything sent in one go, as a drag of several cards, is one entry to take back.
   const remember = (step: BoardStep) => {
     if (batch.current === null) {
-      const steps: Array<BoardStep> = [];
-      const seen = boardAgentTurnsSeen(shown);
       const mark = marking.current;
-      batch.current = steps;
-      queueMicrotask(() => {
-        batch.current = null;
-        setHistory((current) => ({
-          undo: boardHistoryRemember(current.undo, {
-            steps,
-            seen,
-            ...(mark === null ? {} : { mark }),
-          }),
-          redo: [],
-        }));
-      });
+      const steps: Array<BoardStep> = [];
+      const item = {
+        steps,
+        seen: boardAgentTurnsSeen(shown),
+        ...(mark === null ? {} : { mark }),
+      };
+      batch.current = item;
+      queueMicrotask(() => recordBatch(item));
     }
-    batch.current.push(step);
+    batch.current.steps.push(step);
   };
   // Everything one agent turn did, taken back or done again in one change.
   const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
@@ -3223,19 +3231,28 @@ export function RoomBoard({
   const travel = (direction: "undo" | "redo", mark?: string): boolean => {
     if (!canEdit) return false;
     const stack = direction === "undo" ? history.undo : history.redo;
+    let item = stack.at(-1);
+    let at = shown;
     if (mark === undefined) {
-      // An undo pressed while arrow-key nudges are still settling takes the nudge back, not an
-      // older step: the nudge never reached the room, so it is simply as if it never happened.
       if (direction === "undo" && nudgeTimer.current !== null) {
         clearTimeout(nudgeTimer.current);
-        nudgeTimer.current = null;
-        nudged.current.clear();
-        cancelGesture();
-        return true;
+        endNudge();
+        const landing = batch.current;
+        if (landing === null) return true;
+        recordBatch(landing);
+        item = landing;
+        // Frame moves may be ahead of the board React last rendered.
+        at = resolveBoard(
+          shown,
+          landing.steps.reduce<BoardEdits>(
+            (edits, { target, after }) => putBoardEdit(shown, edits, target, after, false),
+            {},
+          ),
+        );
       }
       const newer =
         direction === "undo"
-          ? boardAgentTurnToUndo(shown, viewer, stack.at(-1), skippedTurns.current)
+          ? boardAgentTurnToUndo(at, viewer, item, skippedTurns.current)
           : undefined;
       if (newer !== undefined) {
         // Not tried again, so the next Undo reaches the step before it.
@@ -3252,7 +3269,6 @@ export function RoomBoard({
         return true;
       }
     }
-    const item = stack.at(-1);
     if (item === undefined) return false;
     if (mark !== undefined && !("steps" in item && item.mark === mark)) return false;
     const now = { ...item, seen: boardAgentTurnsSeen(shown) };
@@ -3286,7 +3302,7 @@ export function RoomBoard({
       return true;
     }
     const steps = boardEntryWithAttached(
-      shown,
+      at,
       item.steps,
       direction,
       viewer,
@@ -3295,7 +3311,7 @@ export function RoomBoard({
           `[data-board-item="${CSS.escape(noteRef(id))}"]`,
         )?.offsetHeight,
     );
-    const changes = boardHistoryChanges(shown, steps, direction, slideContentRestorable);
+    const changes = boardHistoryChanges(at, steps, direction, slideContentRestorable);
     const pushed = direction === "undo" ? { ...item, steps } : { ...now, steps };
     setHistory((current) =>
       direction === "undo"
@@ -5184,8 +5200,16 @@ export function RoomBoard({
       );
     const laid =
       section === undefined
-        ? { places: boardTidy(items, taken(), order), size: null }
+        ? { places: boardTidy(items, taken(), order), size: null, fits: true }
         : boardTidySection(items, section.rect, order);
+    if (section?.note.locked === true && !laid.fits) {
+      toastManager.add({
+        type: "info",
+        title: "This section is locked",
+        description: "Unlock it to make room.",
+      });
+      return;
+    }
     for (const { ref, x, y } of laid.places) {
       const item = items.find((candidate) => candidate.ref === ref);
       if (item === undefined) continue;
@@ -6805,7 +6829,11 @@ export function RoomBoard({
     }));
   };
   // `quietly`: undone from the board's history, as the slide editor does, with no toast.
-  const removeNotes = (chosen: ReadonlyArray<string>, offerUndo: boolean | "quietly" = true) => {
+  const removeNotes = (
+    chosen: ReadonlyArray<string>,
+    offerUndo: boolean | "quietly" = true,
+    lineIds: ReadonlySet<string> = NO_SELECTION,
+  ) => {
     const closing = slideDeletions(chosen);
     const noteIds = withCommentsOn(chosen);
     for (const id of noteIds) {
@@ -6816,7 +6844,13 @@ export function RoomBoard({
       }
     }
     const { edgeIds } = boardDeletion(shown, noteIds, noteRestorable);
+    const going = new Set(noteIds.map(noteRef));
     const sendDeletion = () => {
+      for (const edge of edges) {
+        if (lineIds.has(edge.id) && !going.has(edge.from) && !going.has(edge.to)) {
+          send({ kind: "edge", id: edge.id }, null);
+        }
+      }
       for (const id of edgeIds) send({ kind: "edge", id }, null);
       for (const id of noteIds) send({ kind: "note", id }, null);
       for (const { moves, shrink } of closing) {
@@ -6832,8 +6866,8 @@ export function RoomBoard({
     };
     if (offerUndo !== false) sendDeletion();
     else withFlag(unrecorded, sendDeletion);
-    const steps = batch.current;
-    if (steps === null || offerUndo !== true) return steps ?? undefined;
+    const steps = batch.current?.steps;
+    if (steps === undefined || offerUndo !== true) return steps;
     const toast = toastManager.add({
       type: "info",
       title: chosen.length === 1 ? "Deleted" : `Deleted ${chosen.length}`,
@@ -6848,14 +6882,17 @@ export function RoomBoard({
     offerHistoryStep(toast, (current) => isNewestDeletion(current, steps));
     return steps;
   };
-  const deleteNow = (noteIds: ReadonlyArray<string>) => {
+  const deleteNow = (noteIds: ReadonlyArray<string>, lineIds: ReadonlySet<string>) => {
     if (boardDeletion(shown, withCommentsOn(noteIds), noteRestorable).undoable) {
-      removeNotes(noteIds);
-    } else setConfirmingDelete(noteIds);
+      removeNotes(noteIds, true, lineIds);
+    } else setConfirmingDelete({ noteIds, lineIds });
   };
   // A section with cards over it asks whether they go with it; they stay unless chosen.
-  const deleteNotes = (noteIds: ReadonlyArray<string>) => {
-    if (noteIds.length === 0) return;
+  const deleteNotes = (noteIds: ReadonlyArray<string>, lineIds = NO_SELECTION) => {
+    if (noteIds.length === 0) {
+      if (lineIds.size > 0) removeNotes(noteIds, "quietly", lineIds);
+      return;
+    }
     const items = [
       ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
         "[data-board-item]:not([data-board-pin]):not([data-board-section])",
@@ -6865,30 +6902,23 @@ export function RoomBoard({
       noteIds.includes(note.id) ? boardItemsCentredIn(items, rect, noteRef(note.id)) : [],
     );
     const cardIds = boardSectionCardsToDelete(shown, noteIds, over, viewer);
-    if (cardIds.length === 0) deleteNow(noteIds);
-    else setDeletingSection({ noteIds, cardIds });
+    if (cardIds.length === 0) deleteNow(noteIds, lineIds);
+    else setDeletingSection({ noteIds, cardIds, lineIds });
   };
   // A box's chat stays where it is unless its owner, asked, deletes it too.
   const deletingBoxes = shown.notes.filter(
-    (note) => note.kind === "thread" && confirmingDelete?.includes(note.id) === true,
+    (note) => note.kind === "thread" && confirmingDelete?.noteIds.includes(note.id) === true,
   );
   const boxChats = deletingBoxes.flatMap((box) => boxChatDeleter?.(box.id) ?? []);
   // Plain notes go without asking, except the done ones someone clears away together.
   const deletingDoneNotes =
-    confirmingDelete?.every(
+    confirmingDelete?.noteIds.every(
       (id) => shown.notes.find((note) => note.id === id)?.kind === undefined,
     ) === true;
   // What is someone else's stays on the board, and selected; what goes leaves the selection with
   // it, and comes back selected with an undo.
   const deleteSelection = () => {
-    // Lines on a card that goes, go with it, in the same step.
-    const going = new Set(removal.noteIds.map(noteRef));
-    for (const edge of edges) {
-      if (selectedLines.has(edge.id) && !going.has(edge.from) && !going.has(edge.to)) {
-        send({ kind: "edge", id: edge.id }, null);
-      }
-    }
-    if (removal.noteIds.length > 0) deleteNotes(removal.noteIds);
+    deleteNotes(removal.noteIds, selectedLines);
     if (removal.left > 0) {
       toastManager.add({
         type: "info",
@@ -7502,7 +7532,7 @@ export function RoomBoard({
       : [
           {
             label: done.length === 1 ? "Remove 1 done note" : `Remove ${done.length} done notes`,
-            run: () => setConfirmingDelete(done),
+            run: () => setConfirmingDelete({ noteIds: done, lineIds: NO_SELECTION }),
             destructive: true,
           },
         ];
@@ -10348,15 +10378,15 @@ export function RoomBoard({
               setDeletingChats(false);
             }}
           >
-            <AlertDialogPopup>
+            <AlertDialogPopup finalFocus={surfaceRef}>
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {deletingDoneNotes
-                    ? confirmingDelete?.length === 1
+                    ? confirmingDelete?.noteIds.length === 1
                       ? "Remove this done note?"
-                      : `Remove ${confirmingDelete?.length ?? 0} done notes?`
-                    : confirmingDelete?.length !== 1
-                      ? `Delete ${confirmingDelete?.length ?? 0} cards?`
+                      : `Remove ${confirmingDelete?.noteIds.length ?? 0} done notes?`
+                    : confirmingDelete?.noteIds.length !== 1
+                      ? `Delete ${confirmingDelete?.noteIds.length ?? 0} cards?`
                       : deletingBoxes.length === 1
                         ? "Delete this agent box?"
                         : "Delete this card?"}
@@ -10390,7 +10420,9 @@ export function RoomBoard({
                   variant="destructive"
                   size="sm"
                   onClick={() => {
-                    if (confirmingDelete !== null) removeNotes(confirmingDelete);
+                    if (confirmingDelete !== null) {
+                      removeNotes(confirmingDelete.noteIds, true, confirmingDelete.lineIds);
+                    }
                     if (deletingChats) for (const deleteChat of boxChats) deleteChat();
                     setConfirmingDelete(null);
                     setDeletingChats(false);
@@ -10430,7 +10462,10 @@ export function RoomBoard({
                   onClick={() => {
                     if (deletingSection === null) return;
                     setDeletingSection(null);
-                    deleteNow([...deletingSection.noteIds, ...deletingSection.cardIds]);
+                    deleteNow(
+                      [...deletingSection.noteIds, ...deletingSection.cardIds],
+                      deletingSection.lineIds,
+                    );
                   }}
                 >
                   {deletingSection?.noteIds.length === 1
@@ -10444,7 +10479,7 @@ export function RoomBoard({
                   onClick={() => {
                     if (deletingSection === null) return;
                     setDeletingSection(null);
-                    deleteNow(deletingSection.noteIds);
+                    deleteNow(deletingSection.noteIds, deletingSection.lineIds);
                   }}
                 >
                   {deletingSection?.noteIds.length === 1

@@ -528,7 +528,7 @@ describe("applyRoomBoardChange", () => {
       board = applied(board, put(`c${index}`, kind === undefined ? {} : { kind }));
     }
     expect(apply(board, put("over", { kind: "artifact" }))).toStrictEqual(
-      Result.fail(ROOM_BOARD_FULL),
+      Result.fail("This board has as many cards as it holds. Remove one first."),
     );
     for (let index = 0; index < ROOM_BOARD_MAX_SLIDES; index++) {
       board = applied(board, put(`s${index}`, { kind: "artifact", slide: true }));
@@ -872,6 +872,9 @@ describe("applyRoomBoardChange", () => {
         allowed,
       );
     }
+    expect(applyRoomBoardChange(board, scope, eve, pickModel("box"), at)).toEqual(
+      Result.fail("Only the owner and whoever added this agent box can pick its model."),
+    );
     // The pick is the box's, timed by the board, and stays when the box is renamed or moved.
     const picked = Result.getOrThrow(applyRoomBoardChange(board, scope, sam, pickModel("box"), at));
     const boxModel = {

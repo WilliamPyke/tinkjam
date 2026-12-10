@@ -67,7 +67,7 @@ import { replaceComposerContextReferences } from "./composerContextReferences.ts
 import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 import { isRoomEmbedPersonFrameUrl, roomEmbedOf } from "./roomEmbed.ts";
 
-export const ROOM_BOARD_FULL = "This board has as many notes as it holds. Remove one first.";
+export const ROOM_BOARD_FULL = "This board has as many cards as it holds. Remove one first.";
 const ROOM_BOARD_PAGES_FULL = "This board has as many pages as it holds. Remove one first.";
 export const ROOM_BOARD_SLIDES_FULL =
   "This board has as many slides as it holds. Remove one first.";
@@ -77,7 +77,7 @@ export const ROOM_BOARD_ARTIFACTS_FULL =
 const ROOM_SLIDE_ANCHOR_STAYS = "A comment stays on the slide it was added to.";
 export const ROOM_SECTION_LOCKED =
   "This section is locked. Unlock it from its menu to move, resize or delete it.";
-export const ROOM_COMMENT_THREAD_FULL = `A comment thread holds ${ROOM_BOARD_MAX_REPLIES} replies. Start a new one.`;
+export const ROOM_COMMENT_THREAD_FULL = `A comment holds ${ROOM_BOARD_MAX_REPLIES} replies. Start a new comment.`;
 
 export const EMPTY_ROOM_BOARD: RoomBoard = { positions: {}, notes: [] };
 
@@ -1651,7 +1651,7 @@ function edgePutRefusal(
     roomBoxIdOfRef(board, from) !== undefined &&
     roomWindowBoxId(board, window.id) !== undefined
   ) {
-    return "A code window shows one thread box's changes. Remove its line from the other box first.";
+    return "A code window shows one agent box's changes. Remove its line from the other box first.";
   }
   if ((board.edges?.length ?? 0) >= ROOM_BOARD_MAX_EDGES) {
     return "This board has as many arrows as it holds. Remove one first.";
@@ -1731,9 +1731,7 @@ export function applyRoomBoardChange(
       const removed = existing === undefined ? removedComment(board, change.noteId, at) : undefined;
       if (removed !== undefined && change.kind === "comment") {
         if (!isRoomCardOwnedBy(removed, author)) {
-          return Result.fail(
-            "Only whoever started this comment thread, or the owner, can bring it back.",
-          );
+          return Result.fail("Only whoever added this comment, or the owner, can bring it back.");
         }
         return Result.succeed(
           withRemoved(
@@ -1755,7 +1753,7 @@ export function applyRoomBoardChange(
         change.kind === "thread" &&
         board.notes.filter((note) => note.kind === "thread").length >= ROOM_BOARD_MAX_THREADS
       ) {
-        return Result.fail("This board has as many thread boxes as it holds. Remove one first.");
+        return Result.fail("This board has as many agent boxes as it holds. Remove one first.");
       }
       if (
         existing === undefined &&
@@ -1782,7 +1780,7 @@ export function applyRoomBoardChange(
         return Result.fail(
           existing.section === true
             ? "Only the owner and whoever added this section can rename it."
-            : "Only the owner and whoever added this thread box can rename it.",
+            : "Only the owner and whoever added this agent box can rename it.",
         );
       }
       if (
@@ -1790,7 +1788,7 @@ export function applyRoomBoardChange(
         change.text !== existing.text &&
         !isRoomCardOwnedBy(existing, author)
       ) {
-        return Result.fail("Only whoever started this comment thread, or the owner, can edit it.");
+        return Result.fail("Only whoever added this comment, or the owner, can edit it.");
       }
       if (
         existing?.locked === true &&
@@ -2020,7 +2018,7 @@ export function applyRoomBoardChange(
     }
     case "comment.reply": {
       const note = board.notes.find((candidate) => candidate.id === change.noteId);
-      if (note?.kind !== "comment") return Result.fail("This comment thread is not on the board.");
+      if (note?.kind !== "comment") return Result.fail("This comment is not on the board.");
       const replies = note.replies ?? [];
       // An agent's answer is named after its run; a client that took the name would keep it out.
       if (change.replyId.startsWith(ROOM_AGENT_REPLY_ID_PREFIX)) {
@@ -2056,7 +2054,7 @@ export function applyRoomBoardChange(
     }
     case "comment.resolve": {
       const note = board.notes.find((candidate) => candidate.id === change.noteId);
-      if (note?.kind !== "comment") return Result.fail("This comment thread is not on the board.");
+      if (note?.kind !== "comment") return Result.fail("This comment is not on the board.");
       if ((note.resolved === true) === change.resolved) return Result.succeed(board);
       const { resolved: _resolved, ...rest } = note;
       return Result.succeed(
@@ -2070,7 +2068,7 @@ export function applyRoomBoardChange(
       if (change.replyId !== undefined) {
         const replies = comment ? (note.replies ?? []) : [];
         const reply = replies.find((candidate) => candidate.id === change.replyId);
-        if (reply === undefined) return Result.fail("This reply is not in the thread.");
+        if (reply === undefined) return Result.fail("This reply is no longer on the board.");
         const reactions = toggledReaction(reply.reactions, change.emoji, author, true);
         if (reactions === null) return Result.fail(ROOM_COMMENT_REACTIONS_FULL);
         const { reactions: _reactions, ...rest } = reply;
@@ -2155,15 +2153,16 @@ export function applyRoomBoardChange(
         current.name === change.name &&
         JSON.stringify(current.selection) === JSON.stringify(change.modelSelection);
       if (change.noteId === ROOM_BOARD_ROOM_BOX) {
-        if (author !== null) return Result.fail("Only the owner can pick the room thread's model.");
+        if (author !== null)
+          return Result.fail("Only the owner can pick the main agent box's model.");
         return Result.succeed(
           same(board.roomBoxModel) ? board : { ...board, roomBoxModel: picked },
         );
       }
       const box = board.notes.find((note) => note.id === change.noteId && note.kind === "thread");
-      if (box === undefined) return Result.fail("This thread box is not on the board.");
+      if (box === undefined) return Result.fail("This agent box is not on the board.");
       if (!isRoomCardOwnedBy(box, author)) {
-        return Result.fail("Only the owner and whoever added this thread box can pick its model.");
+        return Result.fail("Only the owner and whoever added this agent box can pick its model.");
       }
       if (same(box.boxModel)) return Result.succeed(board);
       return Result.succeed(withNote(board, box, { ...box, boxModel: picked }));
@@ -2182,9 +2181,9 @@ export function applyRoomBoardChange(
         );
       }
       const box = board.notes.find((note) => note.id === change.boxId && note.kind === "thread");
-      if (box === undefined) return Result.fail("This thread box is not on the board.");
+      if (box === undefined) return Result.fail("This agent box is not on the board.");
       if ((box.guestId ?? null) !== author) {
-        return Result.fail("A task runs only in a thread box of your own.");
+        return Result.fail("Run tasks in your own agent box.");
       }
       if (task.done === true) return Result.fail("This task is done already.");
       if (task.assignee !== undefined && (task.assignee.guestId ?? null) !== author) {

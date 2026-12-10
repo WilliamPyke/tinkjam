@@ -1,11 +1,32 @@
 import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { boardPngCardText } from "./boardPng";
+import { boardPngCardText, boardPngContents } from "./boardPng";
 
 const boardOf = (notes: ReadonlyArray<RoomBoardNote>): RoomBoard => ({
   positions: {},
   notes: [...notes],
+});
+
+it("exports only selected cards and the lines between them", () => {
+  const board = {
+    ...boardOf([
+      { id: "a", text: "First", x: 0, y: 0 },
+      { id: "b", text: "Second", x: 200, y: 0 },
+      { id: "c", text: "Third", x: 400, y: 0 },
+      { id: "p", text: "Comment", x: 100, y: 0, kind: "comment" },
+    ]),
+    edges: [
+      { id: "ab", from: "note:a", to: "note:b" },
+      { id: "bc", from: "note:b", to: "note:c" },
+      { id: "ap", from: "note:a", to: "note:p" },
+    ],
+  };
+  const contents = boardPngContents(board, new Set(["note:a", "note:b", "note:p"]));
+  expect(contents.notes.map((note) => note.id)).toEqual(["a", "b"]);
+  expect(contents.edges.map((edge) => edge.id)).toEqual(["ab"]);
+  expect(boardPngContents(board, new Set())).toEqual({ notes: [], edges: [] });
+  expect(boardPngContents(board).edges.map((edge) => edge.id)).toEqual(["ab", "bc"]);
 });
 
 describe("boardPngCardText", () => {

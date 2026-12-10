@@ -4231,9 +4231,12 @@ export function boardTidySection<T extends { readonly ref: string; readonly rect
 ): {
   readonly places: Array<{ readonly ref: string; readonly x: number; readonly y: number }>;
   readonly size: RoomBoardSize;
+  readonly fits: boolean;
 } {
   const ordered = order(boardReadingOrder(items));
   const grid = boardGrid(ordered, boardSectionColumns(ordered, section.width));
+  const width = grid.width + SECTION_PADDING * 2;
+  const height = grid.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT;
   return {
     places: grid.at({
       x: section.x + SECTION_PADDING,
@@ -4241,13 +4244,12 @@ export function boardTidySection<T extends { readonly ref: string; readonly rect
     }),
     size: clampBoardSize(
       {
-        w: Math.ceil(Math.max(section.width, grid.width + SECTION_PADDING * 2)),
-        h: Math.ceil(
-          Math.max(section.height, grid.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT),
-        ),
+        w: Math.ceil(Math.max(section.width, width)),
+        h: Math.ceil(Math.max(section.height, height)),
       },
       ROOM_BOARD_MAX_SECTION_SIZE,
     ),
+    fits: width <= section.width && height <= section.height,
   };
 }
 
