@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_AGENT_TURNS_MAX,
+  ROOM_BOARD_EDGE_LABEL_MAX_LENGTH,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
@@ -37,6 +38,7 @@ import {
   ROOM_BOARD_FULL,
   ROOM_BOARD_SLIDES_FULL,
   ROOM_COMMENT_THREAD_FULL,
+  ROOM_SECTION_LOCKED,
   type RoomBoardScope,
   applyRoomBoardChange,
   canRestoreRoomArtifact,
@@ -96,6 +98,8 @@ describe("roomBoardWithCards", () => {
 const decodeBoard = Schema.decodeUnknownSync(RoomBoard);
 const isRoomBoard = Schema.is(RoomBoard);
 const isRoomBoardChange = Schema.is(RoomBoardChange);
+
+const decodeChange = Schema.decodeUnknownSync(RoomBoardChange);
 
 describe("applyRoomBoardChange", () => {
   const scope: RoomBoardScope = { hasCard: (cardId) => cardId === "thread", hasPerson: () => true };
@@ -744,6 +748,48 @@ describe("applyRoomBoardChange", () => {
     );
   });
 
+  it("keeps a locked section where it is until someone unlocks it, its cards free", () => {
+    const eve = GuestId.make("guest:eve");
+    const board = applied(
+      EMPTY_ROOM_BOARD,
+      put("s", { text: "Plan", x: 10, y: 10, section: true, size: { w: 640, h: 420 } }),
+    );
+    // Anyone who may edit the board locks it, only a section, and with a change that moves it.
+    const locked = Result.getOrThrow(
+      applyRoomBoardChange(
+        board,
+        scope,
+        eve,
+        put("s", { text: "Plan", x: 10, y: 10, locked: true }),
+        at,
+      ),
+    );
+    expect(locked.notes[0]?.locked).toBe(true);
+    expect(apply(board, put("n", { text: "Hi", locked: true }))).toEqual(
+      Result.fail("Only a section can be locked."),
+    );
+    // A move, resize or delete is refused, a rename, recolour or an edit saying nothing of it
+    // keeps the lock.
+    for (const change of [
+      put("s", { text: "Plan", x: 50, y: 10 }),
+      put("s", { text: "Plan", x: 10, y: 10, size: { w: 700, h: 420 } }),
+      put("s", { text: "Plan", x: 50, y: 10, keeps: "text" }),
+      { type: "note.remove", noteId: "s" } as const,
+    ]) {
+      expect(apply(locked, change)).toEqual(Result.fail(ROOM_SECTION_LOCKED));
+    }
+    const renamed = applied(locked, put("s", { text: "Plans", x: 10, y: 10, color: "green" }));
+    expect(renamed.notes[0]).toMatchObject({ text: "Plans", color: "green", locked: true });
+    // Typing from a page that showed it elsewhere keeps its place.
+    expect(
+      applied(locked, put("s", { text: "P", x: 90, y: 90, keeps: "rest" })).notes[0],
+    ).toMatchObject({ x: 10, y: 10, locked: true });
+    // The change that unlocks it may move it too.
+    const moved = applied(locked, put("s", { text: "Plan", x: 50, y: 10, locked: false }));
+    expect(moved.notes[0]).toMatchObject({ x: 50, y: 10 });
+    expect(moved.notes[0]).not.toHaveProperty("locked");
+  });
+
   it("lets only a card's person, or the owner, remove it, rename a thread box or pick its model", () => {
     const eve = GuestId.make("guest:eve");
     const board: RoomBoard = {
@@ -1336,6 +1382,33 @@ describe("applyRoomBoardChange", () => {
         shape: "elbow",
       }).edges?.at(-1),
     ).toEqual({ id: "g", from: "note:t", to: "card:thread", guestId: sam, shape: "elbow" });
+
+    // A label is a few words, trimmed; empty takes it off, and a new line can start with one.
+    const labelled = applied(pinned, { type: "edge.label", edgeId: "e", label: "  then  " });
+    expect(labelled.edges?.[0]).toEqual({ ...pinned.edges?.[0], label: "then" });
+    expect(applied(labelled, { type: "edge.label", edgeId: "e", label: "then" })).toBe(labelled);
+    expect(applied(labelled, { type: "edge.label", edgeId: "e", label: " " }).edges?.[0]).toEqual(
+      pinned.edges?.[0],
+    );
+    expect(Result.isFailure(apply(board, { type: "edge.label", edgeId: "gone", label: "x" }))).toBe(
+      true,
+    );
+    expect(
+      applied(board, {
+        type: "edge.put",
+        edgeId: "g",
+        from: "note:t",
+        to: "card:thread",
+        label: "yes",
+      }).edges?.at(-1),
+    ).toEqual({ id: "g", from: "note:t", to: "card:thread", guestId: sam, label: "yes" });
+    expect(() =>
+      decodeChange({
+        type: "edge.label",
+        edgeId: "e",
+        label: "x".repeat(ROOM_BOARD_EDGE_LABEL_MAX_LENGTH + 1),
+      }),
+    ).toThrow();
   });
 
   it("plans a task: its status agrees with done, and its due day and order stay until changed", () => {

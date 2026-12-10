@@ -3,7 +3,7 @@ import {
   type RoomBoardNote,
   type RoomBoardNoteColor,
 } from "@t3tools/contracts";
-import { XIcon } from "lucide-react";
+import { LockIcon, XIcon } from "lucide-react";
 import { type PointerEvent, type ReactNode, use, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -49,6 +49,7 @@ export function BoardSection({
   canRename,
   canDelete,
   canMove,
+  onUnlock,
   onMove,
   onDrop,
   handles,
@@ -63,6 +64,8 @@ export function BoardSection({
   readonly canDelete: boolean;
   /** Whether this person may move it; for whoever may not, a press on it pans the board. */
   readonly canMove: boolean;
+  /** Set on a locked section for whoever may edit the board. */
+  readonly onUnlock?: (() => void) | undefined;
   /** Dragged by this far, in screen pixels, and let go. */
   readonly onMove: (dx: number, dy: number) => void;
   readonly onDrop: () => void;
@@ -121,6 +124,7 @@ export function BoardSection({
       }}
       data-board-item={ref}
       data-board-section=""
+      data-board-locked={note.locked === true ? "" : undefined}
       data-board-selected={marked}
     >
       <div
@@ -131,6 +135,28 @@ export function BoardSection({
         data-board-selected={marked}
         {...grab}
       >
+        {note.locked !== true ? null : onUnlock === undefined ? (
+          <span
+            aria-label="Locked"
+            role="img"
+            className={cn(
+              "flex size-6 items-center justify-center",
+              sectionLabelClassName(note.color),
+            )}
+          >
+            <LockIcon className="size-3.5" />
+          </span>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Unlock ${sectionName}`}
+            className={BOARD_ICON_BUTTON_CLASS}
+            onPointerDown={stopPointer}
+            onClick={onUnlock}
+          >
+            <LockIcon className="size-3.5" />
+          </button>
+        )}
         <div className={cn("flex items-center gap-1", !selected && BOARD_HOVER_CHROME_CLASS)}>
           {onPickColor === undefined ? null : (
             <NoteColorPicker color={note.color ?? "grey"} onPick={onPickColor} section />

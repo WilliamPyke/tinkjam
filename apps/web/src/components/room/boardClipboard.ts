@@ -9,7 +9,7 @@ import {
   ROOM_BOARD_MAX_SLIDES,
   type RoomBoard,
   RoomArtifactContent,
-  type RoomBoardEdge,
+  RoomBoardEdge,
   RoomBoardNote,
   roomBoardNoteRef,
 } from "@t3tools/contracts";
@@ -53,6 +53,7 @@ export interface BoardCopy {
     readonly from: number;
     readonly to: number;
     readonly shape?: "elbow";
+    readonly label?: string;
   }>;
 }
 
@@ -127,7 +128,14 @@ export function boardCopyOfSelection(input: {
     const from = indexOf.get(edge.from);
     const to = indexOf.get(edge.to);
     if (from === undefined || to === undefined || from === to) return [];
-    return [{ from, to, ...(edge.shape === "elbow" ? { shape: "elbow" as const } : {}) }];
+    return [
+      {
+        from,
+        to,
+        ...(edge.shape === "elbow" ? { shape: "elbow" as const } : {}),
+        ...(edge.label === undefined ? {} : { label: edge.label }),
+      },
+    ];
   });
   return {
     copy: {
@@ -238,7 +246,7 @@ export function boardPastePlan(
       ...(page === undefined ? {} : { page }),
     });
   }
-  const joined = copy.lines.flatMap(({ from, to, shape }) => {
+  const joined = copy.lines.flatMap(({ from, to, shape, label }) => {
     const a = ids[from];
     const b = ids[to];
     return a == null || b == null
@@ -249,6 +257,7 @@ export function boardPastePlan(
             from: roomBoardNoteRef(a),
             to: roomBoardNoteRef(b),
             ...(shape === undefined ? {} : { shape }),
+            ...(label === undefined ? {} : { label }),
           },
         ];
   });
@@ -310,6 +319,7 @@ const ClipLine = Schema.Struct({
   from: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: BOARD_CLIP_MAX_CARDS - 1 })),
   to: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: BOARD_CLIP_MAX_CARDS - 1 })),
   shape: Schema.optional(Schema.Literal("elbow")),
+  label: RoomBoardEdge.fields.label,
 });
 const decodeCard = Schema.decodeUnknownOption(ClipCard);
 const decodeLine = Schema.decodeUnknownOption(ClipLine);
@@ -380,7 +390,14 @@ export function boardClipRead(raw: string, maxLength = BOARD_CLIP_MAX_LENGTH): B
       const from = read === null ? null : (places[read.from] ?? null);
       const to = read === null ? null : (places[read.to] ?? null);
       if (read === null || from === null || to === null || from === to) return [];
-      return [{ from, to, ...(read.shape === undefined ? {} : { shape: read.shape }) }];
+      return [
+        {
+          from,
+          to,
+          ...(read.shape === undefined ? {} : { shape: read.shape }),
+          ...(read.label === undefined ? {} : { label: read.label }),
+        },
+      ];
     });
   return { cards: kept, lines: joined };
 }

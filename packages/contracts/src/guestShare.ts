@@ -273,6 +273,8 @@ export const RoomBoardPoint = Schema.Struct({ x: RoomBoardCoordinate, y: RoomBoa
 export type RoomBoardPoint = typeof RoomBoardPoint.Type;
 
 export const ROOM_BOARD_MAX_EDGES = 100;
+/** The most a line's label says. */
+export const ROOM_BOARD_EDGE_LABEL_MAX_LENGTH = 80;
 const ROOM_BOARD_URL_MAX_LENGTH = 2_048;
 
 /** Whether a link card may hold this address: an http or https URL with a host. */
@@ -948,6 +950,11 @@ export const RoomBoardNote = Schema.Struct({
    */
   section: Schema.optional(Schema.Literal(true)),
   /**
+   * A section no one moves, resizes or deletes until someone unlocks it. The cards over it stay
+   * free. A client that predates it moves it like any other.
+   */
+  locked: Schema.optional(Schema.Literal(true)),
+  /**
    * The Scribe meeting a section was made from, so anyone on the board can find it again. Only a
    * section has one, set when it is added, never after. A copy of the board leaves it out.
    */
@@ -1064,6 +1071,10 @@ export const RoomBoardEdge = Schema.Struct({
   pinned: Schema.optional(Schema.Literal(true)),
   /** Drawn with straight runs and square corners, around other cards. Absent: a curve. */
   shape: Schema.optional(Schema.Literal("elbow")),
+  /** A few words drawn at its middle. */
+  label: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(ROOM_BOARD_EDGE_LABEL_MAX_LENGTH)),
+  ),
 });
 export type RoomBoardEdge = typeof RoomBoardEdge.Type;
 
@@ -1270,6 +1281,10 @@ export const RoomBoardAgentUpdateInput = Schema.Struct({
       assignee: Schema.optional(Schema.NullOr(RoomBoardAgentPerson)),
       section: Schema.optional(RoomBoardAgentCardText),
       lineTo: Schema.optional(RoomBoardAgentCardId),
+      /** With `lineTo`: a few words on that line, or on the one already there. Empty clears it. */
+      lineLabel: Schema.optional(
+        Schema.String.check(Schema.isMaxLength(ROOM_BOARD_EDGE_LABEL_MAX_LENGTH)),
+      ),
       /** Removes the line between this card and that one, whichever way it goes. */
       removeLineTo: Schema.optional(RoomBoardAgentCardId),
       page: Schema.optional(
@@ -1537,6 +1552,8 @@ export const RoomBoardAgentView = Schema.Struct({
       url: Schema.optional(Schema.String),
       /** A slide: its `text` is its title. Absent from an older server. */
       slide: Schema.optional(Schema.Literal(true)),
+      /** A locked section: it cannot be moved, resized or removed until a person unlocks it. */
+      locked: Schema.optional(Schema.Literal(true)),
     }),
   ),
   /** Each section that holds slides: a deck, its slides by id in reading order. */
@@ -1559,7 +1576,13 @@ export const RoomBoardAgentView = Schema.Struct({
   ),
   /** How to write a slide, for a read that named slides. */
   slideFormat: Schema.optional(Schema.String),
-  lines: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
+  lines: Schema.Array(
+    Schema.Struct({
+      from: Schema.String,
+      to: Schema.String,
+      label: Schema.optional(Schema.String),
+    }),
+  ),
   /** Cards with a line to or from this thread's box, and the cards in a section that has one. */
   attachedToYou: Schema.optional(Schema.Array(Schema.String)),
   /** Who a task can be for; `me` marks this box's user. */
@@ -1708,6 +1731,8 @@ export const RoomBoardChange = Schema.Union([
     color: RoomBoardNote.fields.color,
     /** Absent keeps what it had, as an older client's edit does; false clears it. */
     framed: Schema.optional(Schema.Boolean),
+    /** Locks a section, or with false unlocks it. Absent keeps what it had. */
+    locked: Schema.optional(Schema.Boolean),
     section: RoomBoardNote.fields.section,
     meetingId: RoomBoardNote.fields.meetingId,
     slide: RoomBoardNote.fields.slide,
@@ -1735,8 +1760,15 @@ export const RoomBoardChange = Schema.Union([
     from: RoomBoardEdge.fields.from,
     to: RoomBoardEdge.fields.to,
     shape: RoomBoardEdge.fields.shape,
+    label: RoomBoardEdge.fields.label,
   }),
   Schema.Struct({ type: Schema.Literal("edge.remove"), edgeId: RoomBoardEdge.fields.id }),
+  /** Writes an arrow's label. Empty takes it off. */
+  Schema.Struct({
+    type: Schema.Literal("edge.label"),
+    edgeId: RoomBoardEdge.fields.id,
+    label: TrimmedString.check(Schema.isMaxLength(ROOM_BOARD_EDGE_LABEL_MAX_LENGTH)),
+  }),
   /** Draws an arrow as a curve or with square corners. */
   Schema.Struct({
     type: Schema.Literal("edge.shape"),

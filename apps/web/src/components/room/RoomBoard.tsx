@@ -9,6 +9,7 @@ import {
   ROOM_BOARD_MAX_REACTIONS,
   ROOM_COMMENT_MAX_REACTIONS,
   roomPullRequestOf,
+  ROOM_BOARD_EDGE_LABEL_MAX_LENGTH,
   ROOM_BOARD_MAX_EDGES,
   ROOM_BOARD_MAX_NOTES,
   SCRIBE_PROMPT_MEETINGS_MAX,
@@ -82,6 +83,7 @@ import {
   SquareTerminalIcon,
   ThumbsUpIcon,
   Trash2Icon,
+  TypeIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -292,7 +294,12 @@ import {
   boardPromptCard,
   boardPromptContext,
   boardThreadBoxTitle,
+  boardLineRef,
+  boardMovesLockedSection,
+  boardSelectedLines,
   boardSelectionItems,
+  boardSelectionWithLines,
+  boardSelectionWithoutLines,
   boardSelectionRemoval,
   boardCommentsOn,
   boardDeletion,
@@ -500,6 +507,8 @@ import {
   type BoardLineEnd,
   type BoardLineObstacle,
   BoardEdgeLine,
+  BoardLineLabelField,
+  type BoardLinePress,
   BoardScaleContext,
   BoardScaled,
   boardScaleStyle,
@@ -1816,7 +1825,8 @@ export function RoomBoard({
     readonly on: string;
     readonly label: string;
   } | null>(null);
-  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  // The line whose label is being written: only while it is selected alone.
+  const [labelling, setLabelling] = useState<string | null>(null);
   // Where on the board the selected line was pressed, which its controls open beside.
   const [edgePress, setEdgePress] = useState<{
     readonly id: string;
@@ -1916,7 +1926,13 @@ export function RoomBoard({
   const [showResolved, setShowResolved] = useState(false);
   // The colour this viewer last gave a note, which their new notes take.
   const [noteColor, setNoteColor] = useLastNoteColor();
+  // Cards by ref, and lines by `boardLineRef`.
   const [selection, setSelection] = useState<ReadonlySet<string>>(NO_SELECTION);
+  // A line picked alone, which takes the selection; null takes only the lines out of it.
+  const setSelectedEdge = (edgeId: string | null) =>
+    setSelection((current) =>
+      edgeId === null ? boardSelectionWithoutLines(current) : new Set([boardLineRef(edgeId)]),
+    );
   // A press on a card (its ref) or on the empty board (null), to tell a click from a drag.
   const press = useRef<{
     readonly on: string | null;
@@ -1937,8 +1953,14 @@ export function RoomBoard({
       return ref === undefined ? [] : [{ ref, rect: drawnRect(element) }];
     });
     const touched = boardItemsInRect(items, clientRectToBoard(view, area, rect));
-    // Plain drag replaces the selection, as in FigJam; Shift, Ctrl or Cmd adds to it.
-    setSelection((current) => (additive ? new Set([...current, ...touched]) : new Set(touched)));
+    // Plain drag replaces the selection, as in FigJam; Shift, Ctrl or Cmd adds to it. Either
+    // way it takes the lines between the cards it ends with.
+    setSelection((current) =>
+      boardSelectionWithLines(
+        edges,
+        additive ? new Set([...current, ...touched]) : new Set(touched),
+      ),
+    );
   });
   const sendCursor = useStableCallback((presence: BoardPresence) => onCursor?.(presence));
   const [cursor] = useState(() => cursorSender(sendCursor));
@@ -2226,10 +2248,15 @@ export function RoomBoard({
   const selected: ReadonlySet<string> = new Set(
     selectedItems.map(({ target }) => boardEditKey(target)),
   );
+  const selectedLines = boardSelectedLines(edges, selection);
+  // A line selected alone shows its own controls.
+  const selectedEdge =
+    selected.size === 0 && selectedLines.size === 1 ? ([...selectedLines][0] ?? null) : null;
+  const labellingEdge = labelling !== null && labelling === selectedEdge ? labelling : null;
   // On a narrow board the selection's bar docks along the bottom, where the minimap would be.
   const dockedSelection = selectionDocked && selected.size > 0;
   const removal = boardSelectionRemoval(shown, selected, viewer);
-  const { ref: linesRef, ...lineHover } = useBoardLineFocus(selected, selectedEdge, edges.length);
+  const { ref: linesRef, ...lineHover } = useBoardLineFocus(selected, selectedLines, edges.length);
   const inGroup = (target: BoardTarget) => selected.size > 1 && selected.has(boardEditKey(target));
   const commentNotes = shown.notes.filter((note) => note.kind === "comment");
   const resolvedComments = commentNotes.filter((note) => note.resolved === true).length;
@@ -2668,6 +2695,20 @@ export function RoomBoard({
     onRefused?: () => void,
   ) => {
     if (onChange === undefined) return;
+    if (
+      target.kind === "note" &&
+      boardMovesLockedSection(
+        shown.notes.find((note) => note.id === target.id),
+        value,
+      )
+    ) {
+      toastManager.add({
+        type: "info",
+        title: "This section is locked",
+        description: "Unlock it from its menu to move, resize or delete it.",
+      });
+      return;
+    }
     const key = boardEditKey(target);
     stopSavingTyping(key);
     held.current.delete(key);
@@ -2716,7 +2757,9 @@ export function RoomBoard({
           title:
             outgrows === "size"
               ? "That card cannot be made bigger"
-              : `This board can hold ${ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH} characters a card for now`,
+              : outgrows === "label"
+                ? "That line cannot have a label yet"
+                : `This board can hold ${ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH} characters a card for now`,
           description:
             "The computer keeping this board has an older version of Tinkjam. Update it there, then try again.",
         });
@@ -6170,9 +6213,16 @@ export function RoomBoard({
     shape: BoardLineShape,
     after?: string,
     onRefused?: () => void,
+    label?: string,
   ) => {
     const id = randomUUID();
-    const line = { id, from, to, ...(shape === "elbow" ? { shape } : {}) };
+    const line = {
+      id,
+      from,
+      to,
+      ...(shape === "elbow" ? { shape } : {}),
+      ...(label === undefined ? {} : { label }),
+    };
     const queue = boardChangeQueueKey(shown, { kind: "edge", id }, line);
     send({ kind: "edge", id }, line, after === undefined ? undefined : [queue, after], onRefused);
     viewArtifactAlong(from, to, queue);
@@ -6204,15 +6254,24 @@ export function RoomBoard({
     const old = { kind: "edge", id: edge.id } as const;
     const after = boardChangeQueueKey(shown, old, null);
     send(old, null);
-    const id = putEdge(from, to, edge.shape ?? "curve", after, () => {
-      if (onChange === undefined) return;
-      const change = boardChangeOf(old, edge);
-      setEdits((current) => putBoardEdit(board, current, old, edge, false));
-      setSelectedEdge((selected) => (selected === id ? edge.id : selected));
-      void queueChange(after, (retry) => onChange(change, retry), change).then((taken) => {
-        if (!taken) setEdits((current) => dropBoardEdit(current, old, edge));
-      });
-    });
+    const id = putEdge(
+      from,
+      to,
+      edge.shape ?? "curve",
+      after,
+      () => {
+        if (onChange === undefined) return;
+        const change = boardChangeOf(old, edge);
+        setEdits((current) => putBoardEdit(board, current, old, edge, false));
+        setSelection((current) =>
+          current.has(boardLineRef(id)) ? new Set([boardLineRef(edge.id)]) : current,
+        );
+        void queueChange(after, (retry) => onChange(change, retry), change).then((taken) => {
+          if (!taken) setEdits((current) => dropBoardEdit(current, old, edge));
+        });
+      },
+      edge.label,
+    );
     setSelectedEdge(id);
   };
   // The line as it is now: someone may have changed or deleted it while its end was moving.
@@ -6221,14 +6280,35 @@ export function RoomBoard({
     if (edge === undefined) return;
     redrawEdge(edge, end === "from" ? ref : edge.from, end === "to" ? ref : edge.to);
   };
-  const selectEdgeAt = useStableCallback(
-    (id: string, press: { readonly clientX: number; readonly clientY: number }) => {
-      // A click made by the keyboard has no place of its own.
-      const at = press.clientX === 0 && press.clientY === 0 ? null : pointerOnBoard(press);
-      setEdgePress(at === null ? null : { id, at });
-      setSelectedEdge(id);
-    },
-  );
+  const selectEdgeAt = useStableCallback((id: string, press: BoardLinePress) => {
+    // Shift, Ctrl or Cmd and a click on a line adds it to the selection, or takes it out.
+    if (press.shiftKey || press.metaKey || (press.ctrlKey && !isMacPlatform(navigator.platform))) {
+      const ref = boardLineRef(id);
+      setSelection((current) => {
+        const next = new Set(current);
+        if (!next.delete(ref)) next.add(ref);
+        return next;
+      });
+      return;
+    }
+    // A click made by the keyboard has no place of its own.
+    const at = press.clientX === 0 && press.clientY === 0 ? null : pointerOnBoard(press);
+    setEdgePress(at === null ? null : { id, at });
+    setSelectedEdge(id);
+  });
+  // A double-click on a line, or its label, writes its label.
+  const editEdgeLabel = useStableCallback((id: string) => {
+    if (!canEdit) return;
+    setSelectedEdge(id);
+    setLabelling(id);
+  });
+  const labelEdge = (edge: RoomBoardEdge, text: string) => {
+    setLabelling(null);
+    const label = text.trim().slice(0, ROOM_BOARD_EDGE_LABEL_MAX_LENGTH);
+    if ((edge.label ?? "") === label) return;
+    const { label: _label, ...rest } = edge;
+    send({ kind: "edge", id: edge.id }, label === "" ? rest : { ...rest, label });
+  };
   const grabEdgeEnd = useStableCallback(
     (id: string, end: BoardLineEnd, event: PointerEvent<SVGElement>) => {
       const edge = edges.find((each) => each.id === id);
@@ -6677,9 +6757,10 @@ export function RoomBoard({
   const selectableRefs = () =>
     [
       ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
-        "[data-board-item]:not([data-board-pin])",
+        "[data-board-item]:not([data-board-pin]):not([data-board-locked])",
       ) ?? []),
     ].flatMap((element) => element.dataset.boardItem ?? []);
+  const selectAll = () => setSelection(boardSelectionWithLines(edges, new Set(selectableRefs())));
   const toggleSelected = (ref: string) =>
     setSelection((current) => {
       const next = new Set(current);
@@ -6793,6 +6874,13 @@ export function RoomBoard({
   // What is someone else's stays on the board, and selected; what goes leaves the selection with
   // it, and comes back selected with an undo.
   const deleteSelection = () => {
+    // Lines on a card that goes, go with it, in the same step.
+    const going = new Set(removal.noteIds.map(noteRef));
+    for (const edge of edges) {
+      if (selectedLines.has(edge.id) && !going.has(edge.from) && !going.has(edge.to)) {
+        send({ kind: "edge", id: edge.id }, null);
+      }
+    }
     if (removal.noteIds.length > 0) deleteNotes(removal.noteIds);
     if (removal.left > 0) {
       toastManager.add({
@@ -6805,6 +6893,18 @@ export function RoomBoard({
   const resize: CardResize | undefined = canEdit
     ? { onResize: resizeCard, onEnd: endCardResize }
     : undefined;
+  // Locking keeps a section where it is; the cards over it stay free. It leaves the selection.
+  const lockSection = (note: RoomBoardNote, locked: boolean) => {
+    changeNote(note, ({ locked: _locked, ...rest }) =>
+      locked ? { ...rest, locked: true as const } : rest,
+    );
+    if (locked) {
+      setSelection((current) => {
+        const next = new Set(current);
+        return next.delete(noteRef(note.id)) ? next : current;
+      });
+    }
+  };
   const shapeEdge = (edge: RoomBoardEdge, shape: BoardLineShape) => {
     rememberBoardLineShape(lineBoard, shape);
     if ((edge.shape ?? "curve") === shape) return;
@@ -6853,7 +6953,7 @@ export function RoomBoard({
     const plain = note.kind === undefined && note.pinnedTo === undefined;
     const use = section ? undefined : messageOf(note);
     const give = section ? undefined : giveOf(note);
-    const canDelete = canEdit && isRoomCardOwnedBy(note, viewer);
+    const canDelete = canEdit && isRoomCardOwnedBy(note, viewer) && note.locked !== true;
     const task = note.kind === "task";
     const take = task ? takeOf(note) : undefined;
     const assignTo = (assignee: RoomBoardAssignee | undefined) =>
@@ -6888,6 +6988,13 @@ export function RoomBoard({
           : undefined,
       actions: [
         ...(section && canEdit ? [{ label: "Tidy", run: () => tidySection(note) }] : []),
+        ...(section && canEdit
+          ? [
+              note.locked === true
+                ? { label: "Unlock section", run: () => lockSection(note, false) }
+                : { label: "Lock section", run: () => lockSection(note, true) },
+            ]
+          : []),
         ...(section && runTargets.length > 0
           ? [{ label: "Run this section's tasks", run: () => runSection(note) }]
           : []),
@@ -7127,7 +7234,7 @@ export function RoomBoard({
       "select-all": {
         label: "Select all",
         shortcut: boardKeyLabel({ key: "A", mod: true }, isMacPlatform(navigator.platform)),
-        run: () => setSelection(new Set(selectableRefs())),
+        run: selectAll,
       },
       fit: {
         label: "Fit to view",
@@ -8231,7 +8338,7 @@ export function RoomBoard({
       glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
-    onSelectAll: canEdit ? () => setSelection(new Set(selectableRefs())) : undefined,
+    onSelectAll: canEdit ? selectAll : undefined,
     onUndo: canEdit ? () => travelTold("undo") : undefined,
     onRedo: canEdit ? () => travelTold("redo") : undefined,
     view: planShown ? pickedView : "board",
@@ -9126,7 +9233,8 @@ export function RoomBoard({
           }}
           onPointerDown={(event) => {
             if (!isInside(event)) return;
-            setSelectedEdge(null);
+            // With Shift, Ctrl or Cmd a marquee adds to the selection, its lines too.
+            if (!event.shiftKey && !event.metaKey && !event.ctrlKey) setSelectedEdge(null);
             if (boardPressKind(event.target) !== "gesture") return;
             // A mouse or pen drag on the empty board draws the selection box, as in FigJam;
             // moving around is the hand tool, Space, or the wheel. A finger's drag still pans.
@@ -9166,7 +9274,7 @@ export function RoomBoard({
                 stopLinking();
                 setLineTool(false);
               } else if (openComment !== null) closeComment();
-              else if (selected.size > 0 && isBoardKey(event.target)) setSelection(NO_SELECTION);
+              else if (selection.size > 0 && isBoardKey(event.target)) setSelection(NO_SELECTION);
               return;
             }
             // Ctrl+Enter on a note selected alone, or while typing in one, starts the next beside it.
@@ -9210,7 +9318,7 @@ export function RoomBoard({
               }
               if (key === "a" && !event.shiftKey && canEdit) {
                 event.preventDefault();
-                setSelection(new Set(selectableRefs()));
+                selectAll();
                 return;
               }
             }
@@ -9295,7 +9403,7 @@ export function RoomBoard({
               boardPressKind(event.target) !== "text" &&
               isBoardKey(event.target) &&
               canEdit &&
-              (removal.noteIds.length > 0 || removal.left > 0)
+              (removal.noteIds.length > 0 || removal.left > 0 || selectedLines.size > 0)
             ) {
               event.preventDefault();
               deleteSelection();
@@ -9414,13 +9522,15 @@ export function RoomBoard({
                   if (note.section !== true) return null;
                   const target = { kind: "note", id: note.id } as const;
                   const own = canEdit && isRoomCardOwnedBy(note, viewer);
+                  const locked = note.locked === true;
                   return (
                     <BoardSection
                       key={note.id}
                       note={note}
                       canRename={own}
-                      canDelete={own}
-                      canMove={canEdit}
+                      canDelete={own && !locked}
+                      canMove={canEdit && !locked}
+                      onUnlock={canEdit && locked ? () => lockSection(note, false) : undefined}
                       onMove={(dx, dy) => dragBy(target, note, dx, dy)}
                       onDrop={() => dropItem(target)}
                       handles={
@@ -9429,7 +9539,7 @@ export function RoomBoard({
                           link={link}
                           frame
                           onResize={
-                            canEdit
+                            canEdit && !locked
                               ? (edges, from, dx, dy) => resizeNote(note, edges, from, dx, dy)
                               : undefined
                           }
@@ -9507,7 +9617,7 @@ export function RoomBoard({
                       const to = boxes.get(edge.to);
                       if (from === undefined || to === undefined) return null;
                       if (linking?.again?.edge.id === edge.id) return null;
-                      const selected = selectedEdge === edge.id;
+                      const selected = selectedLines.has(edge.id);
                       const state: EdgeStroke = selected ? "selected" : edgeRole(edge.id);
                       const slots = lineSlots.get(edge.id);
                       return (
@@ -9534,7 +9644,9 @@ export function RoomBoard({
                           }
                           selectable={canEdit}
                           onSelect={selectEdgeAt}
-                          onGrabEnd={selected && canEdit ? grabEdgeEnd : undefined}
+                          onEditLabel={canEdit ? editEdgeLabel : undefined}
+                          label={labellingEdge === edge.id ? undefined : edge.label}
+                          onGrabEnd={selectedEdge === edge.id && canEdit ? grabEdgeEnd : undefined}
                           onPickEnd={pickEdgeEnd}
                           over={edgesOver}
                         />
@@ -9943,6 +10055,18 @@ export function RoomBoard({
                   const flipped = edges.some(
                     (other) => other.from === edge.to && other.to === edge.from,
                   );
+                  if (labellingEdge === edge.id) {
+                    return (
+                      <BoardLineLabelField
+                        key={edge.id}
+                        at={middle}
+                        style={scales}
+                        initial={edge.label ?? ""}
+                        onDone={(text) => thenBoard(() => labelEdge(edge, text))}
+                        onCancel={() => thenBoard(() => setLabelling(null))}
+                      />
+                    );
+                  }
                   return (
                     <div
                       key={edge.id}
@@ -9976,6 +10100,27 @@ export function RoomBoard({
                         <Toggle value="curve">Curved</Toggle>
                         <Toggle value="elbow">Elbow</Toggle>
                       </ToggleGroup>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              aria-label={edge.label === undefined ? "Add label" : "Edit label"}
+                              onPointerDown={stopPointer}
+                              onClick={() => setLabelling(edge.id)}
+                            />
+                          }
+                        >
+                          <TypeIcon />
+                          <span className="hidden sm:inline">
+                            {edge.label === undefined ? "Add label" : "Edit label"}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">
+                          {edge.label === undefined ? "Add label" : "Edit label"}
+                        </TooltipPopup>
+                      </Tooltip>
                       <Tooltip>
                         <TooltipTrigger
                           render={
