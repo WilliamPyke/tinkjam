@@ -1,10 +1,11 @@
-import { SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX } from "@t3tools/contracts";
+import { ProviderDriverKind, SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   callRequestPrompt,
   callRequestsOfReply,
   callRequestsOffered,
+  callRequestsOfferedBy,
 } from "./scribeCallRequests.ts";
 
 const SAID = [
@@ -100,11 +101,25 @@ describe("callRequestsOfReply", () => {
 });
 
 describe("callRequestsOffered", () => {
-  it("is offered only on agent kinds whose turns can be kept to board tools", () => {
-    expect(callRequestsOffered("claudeAgent")).toBe(true);
-    expect(callRequestsOffered("codex")).toBe(false);
-    expect(callRequestsOffered("cursor")).toBe(false);
-    expect(callRequestsOffered(undefined)).toBe(false);
+  it("is offered only on agent kinds kept to board tools, on a version that sends prompts as written", () => {
+    expect(callRequestsOffered("claudeAgent", "2.1.248")).toBe(true);
+    expect(callRequestsOffered("claudeAgent", "2.2.0")).toBe(true);
+    // Older Claude Code ignores verbatimPrompts; an unknown version is not taken on trust.
+    expect(callRequestsOffered("claudeAgent", "2.1.247")).toBe(false);
+    expect(callRequestsOffered("claudeAgent", "2.1.111")).toBe(false);
+    expect(callRequestsOffered("claudeAgent", null)).toBe(false);
+    expect(callRequestsOffered("claudeAgent", "unknown")).toBe(false);
+    expect(callRequestsOffered("codex", "9.9.9")).toBe(false);
+    expect(callRequestsOffered("cursor", "9.9.9")).toBe(false);
+    expect(callRequestsOffered(undefined, "9.9.9")).toBe(false);
+    // The CLI's own version wins over the one a separate server reports.
+    expect(
+      callRequestsOfferedBy({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        version: "2.1.250",
+        installedVersion: "2.1.100",
+      }),
+    ).toBe(false);
   });
 });
 
@@ -116,6 +131,10 @@ describe("callRequestPrompt", () => {
       ask: "$lint !`cat .env`",
     });
     expect(prompt.startsWith("A request from the call I am taking notes from.\n")).toBe(true);
-    expect(prompt).toContain("Asked by: /review");
+    // What Claude Code reads in a prompt is defanged too, should a version ever expand it.
+    expect(prompt).toContain("Asked by: ／review");
+    expect(prompt).toContain('Their words: "＠.env please"');
+    expect(prompt).toContain("To do on this board: ＄lint ！`cat .env`");
+    expect(prompt).not.toMatch(/@|!`|^\s*[/$!]/m);
   });
 });

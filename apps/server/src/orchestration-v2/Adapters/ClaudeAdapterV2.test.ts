@@ -1281,13 +1281,31 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
           assert.deepEqual(options.skills, []);
           assert.isTrue(options.verbatimPrompts);
           assert.isTrue(options.strictMcpConfig);
+          // No tool search and no claude.ai connectors, in settings and in its environment.
           assert.deepEqual(options.settings, {
             disableSkillShellExecution: true,
-            env: { ENABLE_TOOL_SEARCH: "false" },
+            env: { ENABLE_TOOL_SEARCH: "false", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
             showThinkingSummaries: true,
           });
           assert.equal(options.env?.ENABLE_TOOL_SEARCH, "false");
-          assert.notInclude(appendSystemPrompt(options), "File sentinel");
+          assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+          // A fixed system prompt of its own: nothing of this computer's folders or platform,
+          // and no launch argument's text.
+          assert.deepEqual(options.systemPrompt, {
+            type: "custom",
+            prompt: ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT,
+          });
+          for (const detail of [
+            cwd,
+            NodePath.basename(cwd),
+            "win32",
+            "darwin",
+            "linux",
+            "File sentinel",
+          ]) {
+            assert.notInclude(ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT, detail);
+          }
+          assert.include(ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT, "shared Tinkjam whiteboard");
           assert.deepEqual(Object.keys(options.extraArgs ?? {}), ["thinking-display"]);
           // Sent as written, never split into a skill or command call.
           assert.equal((offered[0] as { message: { content: unknown } }).message.content, text);

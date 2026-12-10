@@ -70,12 +70,23 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
 const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+// A Claude Code too old to send a prompt as written.
+const oldClaudeInstanceId = ProviderInstanceId.make("claudeOld");
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
-    driverKind: instanceId === claudeInstanceId ? "claudeAgent" : instanceId,
+    driverKind:
+      instanceId === claudeInstanceId || instanceId === oldClaudeInstanceId
+        ? "claudeAgent"
+        : instanceId,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
+        version:
+          instanceId === claudeInstanceId
+            ? "2.1.250"
+            : instanceId === oldClaudeInstanceId
+              ? "2.1.200"
+              : null,
       } as ServerProvider),
     },
   }) as ProviderInstance;
@@ -180,6 +191,11 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       // Never run with every tool instead: a Codex turn on it is refused.
       const codex = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
       assert.equal(codex._tag, "RuntimePolicyResolveError");
+      // Nor on a Claude Code that would read `@path` in the prompt as a file.
+      const old = yield* policy
+        .resolve({ thread, modelSelection: { instanceId: oldClaudeInstanceId, model: "x" } })
+        .pipe(Effect.flip);
+      assert.equal(old._tag, "RuntimePolicyResolveError");
       // Out of the room it stays so, whoever sends to it.
       const left = yield* policy.resolve({
         thread: { ...makeThread({ now, worktreePath: null }), roomLink: null, boardOnly: true },

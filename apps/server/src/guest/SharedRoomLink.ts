@@ -63,7 +63,7 @@ import {
   roomCommentContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
-import { callRequestPrompt, callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+import { callRequestPrompt, callRequestsOfferedBy } from "@t3tools/shared/scribeCallRequests";
 
 const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
@@ -936,11 +936,9 @@ const make = Effect.gen(function* () {
     call: { readonly meetingId: string } | null,
   ) {
     const commandId = CommandId.make(`server:room-box:${batch}`);
-    const driverOf = (selection: ModelSelection) =>
-      Effect.map(
-        providerRegistry.getProviders,
-        (providers) =>
-          providers.find((provider) => provider.instanceId === selection.instanceId)?.driver,
+    const providerOf = (selection: ModelSelection) =>
+      Effect.map(providerRegistry.getProviders, (providers) =>
+        providers.find((provider) => provider.instanceId === selection.instanceId),
       );
     // Null: the thread left the room since it was found.
     const delivered = yield* boxThreads
@@ -967,7 +965,7 @@ const make = Effect.gen(function* () {
           if (call !== null) {
             const selection =
               message.modelSelection ?? current?.modelSelection ?? room.modelSelection;
-            if (!callRequestsOffered(yield* driverOf(selection))) {
+            if (!callRequestsOfferedBy(yield* providerOf(selection))) {
               return "board_tools_unavailable" as const;
             }
             // A box whose thread can use every tool never takes a request from a call.

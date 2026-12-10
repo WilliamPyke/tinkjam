@@ -261,10 +261,15 @@ it("asks before it is turned on for every call, and before it acts on requests i
   await userEvent.click(screen.getByRole("button", { name: "Stop acting" }));
   await expect.element(screen.getByRole("button", { name: "Act on requests" })).toBeVisible();
 
-  // An agent that cannot be kept to the board's tools is not offered it.
+  // An agent that cannot be kept to the board's tools, or a Claude Code too old to send a
+  // prompt as written, is not offered it.
   await screen.rerender(<Setting claude={false} />);
   await expect
-    .element(screen.getByText("Acting on requests in the call works with a Claude agent."))
+    .element(
+      screen.getByText(
+        "Acting on requests in the call needs a Claude agent, on Claude Code 2.1.248 or newer.",
+      ),
+    )
     .toBeVisible();
 });
 
@@ -297,6 +302,10 @@ it("acts on requests heard in the call one at a time, saying who asked, with Sto
   // Who asked, in their words, and what waits behind it.
   await expect
     .element(screen.getByText('Rosa: "make a page comparing the three plans" 1 more waits.'))
+    .toBeVisible();
+  // What it runs, the agent's reading of those words, shows beside them.
+  await expect
+    .element(screen.getByText("Your agent took it as: A page comparing the plans"))
     .toBeVisible();
   expect(box.ran).toEqual(["call-box: A page comparing the plans"]);
 

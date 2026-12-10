@@ -15,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+import { callRequestsOfferedBy } from "@t3tools/shared/scribeCallRequests";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -161,18 +161,28 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
-        // Refused, never run with every tool: only some agent kinds can be kept to the board's.
-        if (boardOnly(input.thread) && !callRequestsOffered(instance?.driverKind)) {
+        const snapshot = instance === undefined ? undefined : yield* instance.snapshot.getSnapshot;
+        // Refused, never run with every tool: only some agent kinds, on new enough versions,
+        // can be kept to the board's and send a prompt as written.
+        if (
+          boardOnly(input.thread) &&
+          (instance === undefined ||
+            !callRequestsOfferedBy({
+              driver: instance.driverKind,
+              version: snapshot?.version ?? null,
+              ...(snapshot?.installedVersion === undefined
+                ? {}
+                : { installedVersion: snapshot.installedVersion }),
+            }))
+        ) {
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
-            cause: "This agent kind cannot be kept to the board's tools.",
+            cause:
+              "This agent cannot be kept to the board's tools: it needs Claude Code 2.1.248 or newer.",
           });
         }
-        const supportedRuntimeModes =
-          instance === undefined
-            ? undefined
-            : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
+        const supportedRuntimeModes = snapshot?.supportedRuntimeModes;
         const cwd =
           input.thread.worktreePath ??
           (yield* projects.get(input.thread.projectId).pipe(

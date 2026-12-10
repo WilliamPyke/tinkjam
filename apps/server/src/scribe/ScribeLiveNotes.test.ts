@@ -44,6 +44,7 @@ const given: ReadonlyArray<ScribeLiveNote> = [
 const world = (
   options: {
     readonly driver?: string;
+    readonly version?: string;
     readonly said?: string | null;
     readonly generate?: (input: LiveNotesGenerationInput) => Effect.Effect<unknown, string>;
   } = {},
@@ -88,6 +89,7 @@ const world = (
         getInstance: () =>
           Effect.succeed({
             driverKind: ProviderDriverKind.make(options.driver ?? "claudeAgent"),
+            snapshot: { getSnapshot: Effect.succeed({ version: options.version ?? "2.1.250" }) },
             textGeneration: {
               generateLiveNotes: (input: LiveNotesGenerationInput) => {
                 calls.push(input);
@@ -288,6 +290,12 @@ it.effect(
       const plain = yield* quiet.update().pipe(Effect.provide(quiet.layer));
       assert.isUndefined(quiet.calls[0]?.requests);
       assert.isUndefined(plain.requests);
+
+      // Nor on a Claude Code too old to send a prompt as written.
+      const old = world({ version: "2.1.111", said, generate: () => Effect.succeed(reply) });
+      const oldResult = yield* old.update({ requests: true }).pipe(Effect.provide(old.layer));
+      assert.isUndefined(old.calls[0]?.requests);
+      assert.isUndefined(oldResult.requests);
 
       // A Codex agent takes live notes, but cannot be kept to the board's tools to act on any.
       const codex = world({ driver: "codex", said, generate: () => Effect.succeed(reply) });

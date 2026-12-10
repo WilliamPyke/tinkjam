@@ -289,6 +289,13 @@ const world = Effect.fn(function* (
           {
             instanceId: "claudeAgent",
             driver: "claudeAgent",
+            version: "2.1.250",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          } as never,
+          {
+            instanceId: "claudeOld",
+            driver: "claudeAgent",
+            version: "2.1.200",
             models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
           } as never,
         ]),
@@ -1521,6 +1528,11 @@ it.effect(
         // On the joined thread's Codex agent, which cannot be kept to the board: nothing runs.
         const codex = yield* Effect.flip(ask("box:call"));
         assert.equal(codex.reason, "board_tools_unavailable");
+        // Nor on a Claude Code too old to send the prompt as written.
+        const old = yield* Effect.flip(
+          ask("box:call", { instanceId: "claudeOld", model: "claude-opus-5-5" } as never),
+        );
+        assert.equal(old.reason, "board_tools_unavailable");
         assert.lengthOf(yield* Ref.get(launched), 0);
         assert.lengthOf(yield* Ref.get(sent), 0);
 

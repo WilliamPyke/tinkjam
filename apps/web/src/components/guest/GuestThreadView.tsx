@@ -42,7 +42,7 @@ import {
   type ThreadId,
   type ThreadGuest,
 } from "@t3tools/contracts";
-import { callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+import { callRequestsOfferedBy } from "@t3tools/shared/scribeCallRequests";
 import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -882,7 +882,7 @@ function GuestThreadSession({
   // A box this guest adds starts on the model they last picked for one of theirs here.
   const newBoxSelection = guestId === undefined ? undefined : boardNewBoxModel(view.board, guestId);
   // The agent kind a new box runs on, which says whether requests from a call can run here.
-  const callRequestDriver =
+  const callRequestAgent =
     machine == null
       ? undefined
       : ownProviders
@@ -891,7 +891,7 @@ function GuestThreadSession({
             (provider) =>
               provider.instanceId ===
               (newBoxSelection ?? ownAgentThread?.modelSelection)?.instanceId,
-          )?.driver;
+          );
   /**
    * The model one of this guest's boxes runs on, on their machine: none leaves the box's own
    * thread on its model, or a box without one on the joined thread's.
@@ -1457,7 +1457,7 @@ function GuestThreadSession({
                       canAsk: agents && machine != null,
                       agentThreadId: machine?.threadId,
                       boardMeeting: cloud || view.boardMeeting === true,
-                      callRequests: callRequestsOffered(callRequestDriver),
+                      callRequests: callRequestsOfferedBy(callRequestAgent),
                     }
               }
               stopBox={agents ? stopBox : undefined}

@@ -4,7 +4,7 @@ import type {
   LiveNotesGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
 import { ownSuggestionsOffered } from "@t3tools/shared/ownSuggestions";
-import { callRequestsOfReply, callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+import { callRequestsOfReply, callRequestsOfferedBy } from "@t3tools/shared/scribeCallRequests";
 import { liveNotesDue, liveNotesOfReply } from "@t3tools/shared/scribeLiveNotes";
 import { defaultTextGenerationModel } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
@@ -74,10 +74,11 @@ const make = Effect.gen(function* () {
         ? instance.textGeneration.generateLiveNotes
         : undefined;
     if (generate === undefined) return undefined;
+    const snapshot = yield* instance.snapshot.getSnapshot;
     return {
       generate,
-      // Requests are found only for an agent kind that can then act on them with board tools.
-      findsRequests: callRequestsOffered(instance.driverKind),
+      // Requests are found only for an agent that can then act on them with board tools alone.
+      findsRequests: callRequestsOfferedBy({ ...snapshot, driver: instance.driverKind }),
       // The agent kind's small model: notes need no more, and it spares the person's plan.
       modelSelection: {
         instanceId: thread.modelSelection.instanceId,

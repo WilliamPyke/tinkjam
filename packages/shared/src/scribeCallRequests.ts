@@ -4,7 +4,10 @@ import {
   SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS,
   SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX,
   type ScribeCallRequest,
+  type ServerProvider,
 } from "@t3tools/contracts";
+
+import { compareSemverVersions, parseSemver } from "./semver.ts";
 
 /**
  * The agent kinds requests from a call run on: the ones whose turns can be kept to Tinkjam's
@@ -13,8 +16,36 @@ import {
  */
 const CALL_REQUEST_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent"]);
 
-export const callRequestsOffered = (driver: ProviderDriverKind | string | undefined): boolean =>
-  driver !== undefined && CALL_REQUEST_DRIVERS.has(driver);
+/**
+ * The oldest Claude Code that sends a prompt as written (`verbatimPrompts`). An older one ignores
+ * the option and would read `@path` in what someone said as a file to put in the prompt.
+ */
+const CALL_REQUEST_MIN_CLAUDE_VERSION = "2.1.248";
+
+/** What the person is told when their agent cannot do requests from a call. */
+export const CALL_REQUESTS_UNAVAILABLE =
+  "Acting on requests in the call needs a Claude agent, on Claude Code 2.1.248 or newer.";
+
+/**
+ * Whether an agent can do requests from a call: a kind kept to the board's tools, on a version
+ * known to send prompts as written. An unknown version cannot.
+ */
+export const callRequestsOffered = (
+  driver: ProviderDriverKind | string | undefined,
+  version: string | null | undefined,
+): boolean =>
+  driver !== undefined &&
+  CALL_REQUEST_DRIVERS.has(driver) &&
+  version != null &&
+  parseSemver(version) !== null &&
+  compareSemverVersions(version, CALL_REQUEST_MIN_CLAUDE_VERSION) >= 0;
+
+/** The same, for an agent as its computer describes it: the version of the CLI it runs. */
+export const callRequestsOfferedBy = (
+  provider: Pick<ServerProvider, "driver" | "version" | "installedVersion"> | undefined,
+): boolean =>
+  provider !== undefined &&
+  callRequestsOffered(provider.driver, provider.installedVersion ?? provider.version);
 
 // A transcript line as Scribe writes it: `[00:00:23] **Speaker:** text`.
 const SPEAKER_LINE = /^\[\d{1,2}:\d{2}(?::\d{2})?\]\s*\*\*([^*\n]+):\*\*(.*)$/;
@@ -113,13 +144,23 @@ export function callRequestsOfReply(
  * The prompt a request from a call runs with on the person's own box: who asked, their words,
  * and what to do. The box's agent has the board's tools alone, and reads the board itself.
  */
+// Lookalikes for what Claude Code reads in a prompt: `@path` anywhere, and `/command`, `$skill`
+// or `!shell` at the start of a line or inline as `!`.
+const defanged = (text: string) =>
+  text
+    .replace(/@/g, "＠")
+    .replace(/!`/g, "！`")
+    .replace(/^\s*\//, "／")
+    .replace(/^\s*\$/, "＄")
+    .replace(/^\s*!/, "！");
+
 export function callRequestPrompt(request: Pick<ScribeCallRequest, "speaker" | "quote" | "ask">) {
   // Fixed words come first: nothing someone said, or a run wrote, ever starts the prompt.
   return [
     "A request from the call I am taking notes from.",
-    `Asked by: ${request.speaker}`,
-    `Their words: "${request.quote}"`,
-    `To do on this board: ${request.ask}`,
+    `Asked by: ${defanged(request.speaker)}`,
+    `Their words: "${defanged(request.quote)}"`,
+    `To do on this board: ${defanged(request.ask)}`,
     "",
     "Read the board first, and change only what this asks for. Your tools are the board's alone. If it cannot be done on the board, say so in one line.",
   ].join("\n");

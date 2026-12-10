@@ -8,6 +8,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
+import { CALL_REQUESTS_UNAVAILABLE } from "@t3tools/shared/scribeCallRequests";
 import { MessageSquareQuoteIcon, NotebookPenIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -553,6 +554,8 @@ export function useBoardLiveNotes(input: {
     readonly line: string;
     readonly actions: ReactNode;
     readonly request?: boolean;
+    /** A second line, for what the agent does. */
+    readonly detail?: string;
   }) => (
     <div
       className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
@@ -568,6 +571,9 @@ export function useBoardLiveNotes(input: {
       <div role="status" className="min-w-0 flex-1">
         <p className="truncate font-medium">{body.title}</p>
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.line}</p>
+        {body.detail === undefined ? null : (
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.detail}</p>
+        )}
       </div>
       {body.actions}
     </div>
@@ -697,6 +703,8 @@ export function useBoardLiveNotes(input: {
             ]
               .filter(Boolean)
               .join(" "),
+            // What the agent runs is its own reading of the words, so it shows too.
+            detail: `Your agent took it as: ${shownRequest.ask}`,
             actions: (
               <>
                 {calls.boxId === null ? null : (
@@ -827,7 +835,7 @@ export function useBoardLiveNotes(input: {
         takesCallRequests &&
         ready.host.calls !== undefined &&
         input.callRequests !== true
-          ? "Acting on requests in the call works with a Claude agent."
+          ? CALL_REQUESTS_UNAVAILABLE
           : null,
       on: stored.act === true,
       turnOn: () => setConfirmingActs(true),
