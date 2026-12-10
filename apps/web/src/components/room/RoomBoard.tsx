@@ -2290,6 +2290,16 @@ export function RoomBoard({
     document.addEventListener("scroll", unscroll, true);
     return () => document.removeEventListener("scroll", unscroll, true);
   }, []);
+  const headerRef = useRef<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the rail starts below the header as drawn, which a narrow board wraps onto more rows
+  useEffect(() => {
+    const header = headerRef.current;
+    const room = header?.parentElement?.parentElement;
+    if (header === null || room === null || room === undefined) return;
+    return observeResize(header, () =>
+      room.style.setProperty("--board-header-height", `${header.offsetHeight}px`),
+    );
+  }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the board's on-screen size, which a conversation opening beside it shrinks
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -4850,13 +4860,23 @@ export function RoomBoard({
       comments: slideComments.get(note.id),
     };
   };
-  /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
-  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null, shape = armedShape) => {
+  /**
+   * Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in
+   * it. `clear` when `at` was only pointed at, as by a key: it goes beside a card already there.
+   */
+  const addToolCard = (
+    tool: ArmedCardTool,
+    at: BoardPoint | null,
+    shape = armedShape,
+    clear = false,
+  ) => {
     if (tool === "shape" || tool === "text") {
       const fields = boardNewShapeOrText(tool, shape);
       const size = fields.size ?? BOARD_NEW_TEXT_SIZE;
       const wanted =
-        at === null ? freeSpot(undefined, size) : boardPointedSpot(size, at, seenRect(), []);
+        at === null
+          ? freeSpot(undefined, size)
+          : boardPointedSpot(size, at, seenRect(), clear ? takenRects() : []);
       addAndType(() => (!canEdit || full ? null : newNote(fields, wanted)));
       return;
     }
@@ -4866,7 +4886,11 @@ export function RoomBoard({
         : boardNewNoteSize(tool === "task" ? "task" : undefined);
     // Notes and tasks land where tapped. A default-sized section looks for clear space nearby.
     const obstacles =
-      tool === "section" ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)] : [];
+      tool === "section"
+        ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)]
+        : clear
+          ? takenRects()
+          : [];
     const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), obstacles);
     addAndType(() =>
       tool === "section"
@@ -5314,9 +5338,19 @@ export function RoomBoard({
   };
   // Whether the pointer is over the board now: a paste after it left lands mid-view.
   const pointerOver = useRef(false);
-  // N, T or S pressed with the pointer on the board adds the card under the pointer.
-  const toolPoint = (atPointer: boolean | undefined) =>
-    atPointer === true && pointerOver.current ? lastPointer.current : null;
+  // N, T or S pressed with the pointer on the board adds the card under the pointer, or beside
+  // the card already there.
+  const addAtPointer = (
+    tool: ArmedCardTool,
+    atPointer: boolean | undefined,
+    shape: RoomBoardShape = armedShape,
+  ) =>
+    addToolCard(
+      tool,
+      atPointer === true && pointerOver.current ? lastPointer.current : null,
+      shape,
+      true,
+    );
   const pasteOnBoard = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!isBoardKey(event.target)) return;
     const data = boardPasteDataOf(event.clipboardData);
@@ -8765,17 +8799,17 @@ export function RoomBoard({
     },
     ...(cannotAdd === null && !viewOnly
       ? {
-          onAddNote: (atPointer?: boolean) => addToolCard("note", toolPoint(atPointer)),
-          onAddTask: (atPointer?: boolean) => addToolCard("task", toolPoint(atPointer)),
+          onAddNote: (atPointer?: boolean) => addAtPointer("note", atPointer),
+          onAddTask: (atPointer?: boolean) => addAtPointer("task", atPointer),
           onAddSection:
             cards === undefined
-              ? (atPointer?: boolean) => addToolCard("section", toolPoint(atPointer))
+              ? (atPointer?: boolean) => addAtPointer("section", atPointer)
               : undefined,
           ...(keepsShapes
             ? {
                 onAddShape: (shape: RoomBoardShape, atPointer?: boolean) =>
-                  addToolCard("shape", toolPoint(atPointer), shape),
-                onAddText: (atPointer?: boolean) => addToolCard("text", toolPoint(atPointer)),
+                  addAtPointer("shape", atPointer, shape),
+                onAddText: (atPointer?: boolean) => addAtPointer("text", atPointer),
               }
             : {}),
           onAddLink: (url: string | null) =>
@@ -8921,6 +8955,7 @@ export function RoomBoard({
         <div className="relative z-30 shrink-0">
           {/* One bar above the canvas and the Plan alike: the board's name, its views, its people. */}
           <header
+            ref={headerRef}
             data-board-chrome="top"
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
