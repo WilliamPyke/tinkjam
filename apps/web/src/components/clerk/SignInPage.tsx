@@ -4,6 +4,7 @@ import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { cloudBoardsOrigin } from "~/guest/cloudBoardsHost";
+import { isHostedStaticApp } from "~/hostedPairing";
 import { PRIVACY_POLICY_URL } from "~/legalLinks";
 
 import { BrandArtPanel } from "../brand/BrandArtPanel";
@@ -12,7 +13,7 @@ import { Copyright, SplitScreen, splitLinkClassName } from "../brand/SplitScreen
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { signInScreenAppearance } from "./clerkAppearance";
-import { signInFromBoard, type SignInPageRequest } from "./authRedirect";
+import { boardHomeSignUpRedirect, signInFromBoard, type SignInPageRequest } from "./authRedirect";
 import { useClerkMounted } from "./clerkHooks";
 import { requestClerk, retryClerk, useClerkLoadFailed } from "./lazyClerk";
 import { clearSignInPageRequestOnLeave, readSignInPageRequest } from "./signInPageRequest";
@@ -111,6 +112,11 @@ function SignInForm({ request }: { readonly request: SignInPageRequest }) {
 }
 
 function SignInWidget({ request }: { readonly request: SignInPageRequest }) {
+  const firstBoardRedirect =
+    request.withSignUp && isHostedStaticApp() && cloudBoardsOrigin() !== null
+      ? boardHomeSignUpRedirect(request.from, window.location.origin)
+      : undefined;
+  const signUpRedirect = firstBoardRedirect ?? request.signUpForceRedirectUrl;
   const widget = useRef<HTMLDivElement>(null);
   const [verifying, setVerifying] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches Clerk's widget DOM, which React does not own, for its verification state
@@ -133,9 +139,7 @@ function SignInWidget({ request }: { readonly request: SignInPageRequest }) {
           appearance={signInScreenAppearance}
           withSignUp={request.withSignUp}
           {...(request.forceRedirectUrl ? { forceRedirectUrl: request.forceRedirectUrl } : {})}
-          {...(request.signUpForceRedirectUrl
-            ? { signUpForceRedirectUrl: request.signUpForceRedirectUrl }
-            : {})}
+          {...(signUpRedirect ? { signUpForceRedirectUrl: signUpRedirect } : {})}
         />
       </div>
       <div aria-live="polite">

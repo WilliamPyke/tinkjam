@@ -416,6 +416,26 @@ export function homeContent(input: {
 
 export type HomeContent = "boards" | "loading" | "unavailable" | "welcome";
 
+export function shouldStartFirstBoard(input: {
+  readonly fromSignUp: boolean;
+  readonly signedIn: boolean;
+  readonly accountBoardsRead: boolean;
+  readonly machinesLoaded: boolean;
+  readonly boards: number;
+  readonly workspaces: number | null;
+  readonly hasComputer: boolean;
+}): boolean {
+  return (
+    input.fromSignUp &&
+    input.signedIn &&
+    input.accountBoardsRead &&
+    input.machinesLoaded &&
+    input.boards === 0 &&
+    input.workspaces === 0 &&
+    !input.hasComputer
+  );
+}
+
 /**
  * Whether the home has the window to itself, with no sidebar beside it: where that is offered,
  * until it has boards to list. Before it has shown anything it counts as having none, so the

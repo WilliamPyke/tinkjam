@@ -113,6 +113,7 @@ export function rememberBoardName(name: string) {
 export async function createCloudBoard(input: {
   readonly name: string;
   readonly title?: string;
+  readonly accountId?: string;
 }): Promise<JoinedGuestShare | string> {
   const origin = cloudBoardsOrigin();
   const host = cloudBoardsHost();
@@ -120,7 +121,12 @@ export async function createCloudBoard(input: {
   try {
     // Signed in, the board is the account's from the start, on every device it signs in on.
     const account = await boardJoinAuth();
-    if (account === "unconfirmed") return SIGN_IN_UNCONFIRMED;
+    if (
+      account === "unconfirmed" ||
+      (input.accountId !== undefined && account?.userId !== input.accountId)
+    ) {
+      return SIGN_IN_UNCONFIRMED;
+    }
     const response = await fetch(`${origin}${CLOUD_BOARD_ROUTE}`, {
       method: "POST",
       headers: {

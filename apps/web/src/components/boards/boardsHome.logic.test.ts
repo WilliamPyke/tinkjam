@@ -27,6 +27,7 @@ import {
   boardThumbnail,
   boardTimeLabel,
   boardsInScope,
+  shouldStartFirstBoard,
   homeContent,
   homeIsFocused,
   sortHomeBoards,
@@ -314,6 +315,31 @@ describe("the home's order and what it shows", () => {
     expect(homeContent({ ...loaded, boards: 0, accountFailed: true, machinesLoaded: false })).toBe(
       "loading",
     );
+  });
+
+  it("starts a board only after a sign-up with no boards, workspaces or computer", () => {
+    const ready = {
+      fromSignUp: true,
+      signedIn: true,
+      accountBoardsRead: true,
+      machinesLoaded: true,
+      boards: 0,
+      workspaces: 0,
+      hasComputer: false,
+    };
+    expect(shouldStartFirstBoard(ready)).toBe(true);
+    for (const incomplete of [
+      { fromSignUp: false },
+      { signedIn: false },
+      { accountBoardsRead: false },
+      { machinesLoaded: false },
+      { boards: 1 },
+      { workspaces: null },
+      { workspaces: 1 },
+      { hasComputer: true },
+    ]) {
+      expect(shouldStartFirstBoard({ ...ready, ...incomplete })).toBe(false);
+    }
   });
 
   it("gives the home the window to itself until it has boards, only where that is offered", () => {

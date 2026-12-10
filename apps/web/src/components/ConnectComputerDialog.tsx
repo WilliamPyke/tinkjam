@@ -106,8 +106,6 @@ function useAddComputersComingOnline(computers: ReadonlyArray<BringAgentComputer
   }, [newlyOnlineKey]);
 }
 
-const NO_COMPUTERS: ReadonlySet<EnvironmentId> = new Set();
-
 const readyIds = (computers: ReadonlyArray<BringAgentComputer>) =>
   new Set(
     computers
@@ -118,24 +116,18 @@ const readyIds = (computers: ReadonlyArray<BringAgentComputer>) =>
 interface ConnectComputerFlowProps {
   /** Top right of the page, such as a way to close it. */
   readonly corner: ReactNode;
-  /** A line above the heading, such as which step of a first run this is. */
-  readonly eyebrow?: string;
   readonly onSkip: () => void;
   /** What to do next once a computer is connected. */
   readonly done: ReactNode;
-  /** A computer connected before this opened counts as the one set up. */
-  readonly countConnected?: boolean;
 }
 
 /** Getting Tinkjam Sync, then the computer it connected and its agents, as a full page. */
-export function ConnectComputerFlow(props: ConnectComputerFlowProps) {
+function ConnectComputerFlow(props: ConnectComputerFlowProps) {
   const list = useYourComputers({ active: true, pollEveryMs: DISCOVERY_REFRESH_MS });
   useAddComputersComingOnline(list.computers);
   // The computers already connected when this opened, once the account has said: a computer
   // that connects after that is the one just set up.
-  const [before, setBefore] = useState<ReadonlySet<EnvironmentId> | null>(
-    props.countConnected === true ? NO_COMPUTERS : null,
-  );
+  const [before, setBefore] = useState<ReadonlySet<EnvironmentId> | null>(null);
   if (before === null && !list.loading) setBefore(readyIds(list.computers));
   const connected =
     before === null
@@ -185,7 +177,6 @@ function GetSyncScreen({
         </BrandArtPanel>
       }
     >
-      <StepEyebrow>{flow.eyebrow}</StepEyebrow>
       <SplitHeading>Connect your computer</SplitHeading>
       <p className="mt-3 text-base text-muted-foreground">
         Tinkjam Sync lets your own agent work on the board.
@@ -405,13 +396,6 @@ function ConnectedScreen({
         </button>
       </div>
     </SplitScreen>
-  );
-}
-
-/** Which step of a first run a page is, above its heading. */
-export function StepEyebrow({ children }: { readonly children: string | undefined }) {
-  return children === undefined ? null : (
-    <p className="mb-3 text-ui-sm font-semibold text-muted-foreground">{children}</p>
   );
 }
 
