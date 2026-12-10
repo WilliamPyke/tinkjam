@@ -3,6 +3,8 @@ import {
   CLOUD_BOARD_ACCOUNT_OPEN_ROUTE,
   CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE,
   CLOUD_BOARD_ACCOUNT_ROUTE,
+  CLOUD_BOARD_ACCOUNT_TRASH_ROUTE,
+  type CloudBoardAccountBoard,
   CloudBoardAccountList,
   CloudBoardAccountOpenResult,
   GUEST_SHARE_PARAM,
@@ -96,6 +98,12 @@ export type BoardAccountState =
       readonly listFailed: boolean;
     };
 
+/** The boards the signed-in account made and deleted, which it can still restore. */
+export const accountTrashAtom = Atom.make<ReadonlyArray<CloudBoardAccountBoard>>([]).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("account-trash"),
+);
+
 // How the signed-in account's list of boards was last read since sign-in. Once read, a later
 // failure keeps the list already read.
 const accountListReadAtom = Atom.make<"pending" | "read" | "failed">("pending").pipe(
@@ -188,6 +196,14 @@ const readBoardAccount = () => appAtomRegistry.get(boardAccountAtom);
 export const isAccountBoard = (shareId: string) =>
   readBoardAccount() !== null &&
   (appAtomRegistry.get(accountBoardsAtom)?.some((board) => board.shareId === shareId) ?? false);
+
+/** The signed-in account's listing of a board it made, if it has one. */
+export const madeAccountBoard = (shareId: string): CloudBoardAccountBoard | undefined =>
+  readBoardAccount() === null
+    ? undefined
+    : appAtomRegistry
+        .get(accountBoardsAtom)
+        ?.find((board) => board.shareId === shareId && board.maker);
 
 /**
  * The signed-in account and a fresh session token for a request to the cloud board host, or null
@@ -293,7 +309,9 @@ export async function refreshAccountBoards(): Promise<void> {
   const write = reader === undefined ? 0 : beginAccountBoardsWrite();
   const listed = await listedOf(await accountRequest(CLOUD_BOARD_ACCOUNT_ROUTE));
   if (reader === undefined || readBoardAccount()?.userId !== reader) return;
-  if (listed !== null) applyAccountBoards(write, listed.boards);
+  if (listed !== null && applyAccountBoards(write, listed.boards)) {
+    appAtomRegistry.set(accountTrashAtom, listed.trashed ?? []);
+  }
   if (listed !== null || appAtomRegistry.get(accountListReadAtom) === "pending") {
     appAtomRegistry.set(accountListReadAtom, listed === null ? "failed" : "read");
   }
@@ -331,6 +349,7 @@ async function claimLocalBoards(): Promise<void> {
     const account = readBoardAccount();
     if (account?.userId !== claiming.userId) return;
     writeAccountBoards(listed.boards);
+    appAtomRegistry.set(accountTrashAtom, listed.trashed ?? []);
     // The account's now: they go from this browser when it signs out, like any of its boards.
     const taken = new Set<string>(listed.boards.map((board) => board.shareId));
     for (const share of claim) {
@@ -365,6 +384,7 @@ export function syncBoardAccount(session: BoardAccountSession | null): void {
   }
   appAtomRegistry.set(boardAccountAtom, session);
   writeAccountBoards(null);
+  appAtomRegistry.set(accountTrashAtom, []);
   cancelReopeningShares();
   appAtomRegistry.set(accountListReadAtom, "pending");
   triedClaims.clear();
@@ -459,4 +479,48 @@ export async function leaveAccountBoard(shareId: string): Promise<string | null>
   if (response === null || !response.ok) return "Could not reach Tinkjam. Try again.";
   forgetGuestShare(shareId);
   return null;
+}
+
+/**
+ * Shows a board the account just deleted in Recently deleted at once, before its list is read
+ * again.
+ */
+export function noteAccountBoardDeleted(board: CloudBoardAccountBoard): void {
+  const trashed = appAtomRegistry.get(accountTrashAtom);
+  appAtomRegistry.set(accountTrashAtom, [
+    ...trashed.filter((other) => other.shareId !== board.shareId),
+    { ...board, deletedAt: new Date().toISOString() },
+  ]);
+  void refreshAccountBoards();
+}
+
+/**
+ * Restores a board the account deleted (`restore`) or deletes it for good. Resolves to why not,
+ * or null; either way it leaves Recently deleted once the host says it is no longer there.
+ */
+export async function settleTrashedBoard(
+  shareId: string,
+  action: "restore" | "delete",
+): Promise<string | null> {
+  const response = await accountRequest(
+    `${CLOUD_BOARD_ACCOUNT_TRASH_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
+    { method: action === "restore" ? "POST" : "DELETE" },
+  );
+  if (response === null) return "Could not reach Tinkjam. Try again.";
+  const json: unknown = response.ok ? null : await response.json().catch(() => null);
+  if (response.ok || response.status === 410) {
+    appAtomRegistry.set(
+      accountTrashAtom,
+      appAtomRegistry.get(accountTrashAtom).filter((board) => board.shareId !== shareId),
+    );
+    void refreshAccountBoards();
+  }
+  if (response.ok) return null;
+  return Option.match(decodeMessage(json), {
+    onNone: () =>
+      action === "restore"
+        ? "Tinkjam did not restore the board. Try again."
+        : "Tinkjam did not delete the board. Try again.",
+    onSome: ({ message }) => message,
+  });
 }

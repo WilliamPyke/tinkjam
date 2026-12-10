@@ -281,7 +281,8 @@ export const accountOfGuest = (room: CloudRoom | null, guestId: GuestId): string
 
 /**
  * The account's list with `board` in it, once. A board already listed keeps when it was added
- * and its invite; past the cap, the oldest added goes.
+ * and its invite; past the cap, the oldest added goes. Deleted boards waiting to be restored do
+ * not count towards the cap, and a board listed again is no longer deleted.
  */
 export function withAccountBoard(
   boards: ReadonlyArray<CloudBoardAccountBoard>,
@@ -296,11 +297,25 @@ export function withAccountBoard(
     ...(credential === undefined ? {} : { credential }),
     ...(preview === undefined ? {} : { preview }),
   };
-  const others = boards.filter((existing) => existing.shareId !== board.shareId);
-  return [...others, kept]
-    .toSorted((left, right) => left.addedAt.localeCompare(right.addedAt))
+  const { deletedAt: _restored, ...entry } = kept;
+  const all: ReadonlyArray<CloudBoardAccountBoard> = [
+    ...boards.filter((existing) => existing.shareId !== board.shareId),
+    entry,
+  ].toSorted((left, right) => left.addedAt.localeCompare(right.addedAt));
+  const trashed = all.filter((existing) => existing.deletedAt !== undefined);
+  const opened = all
+    .filter((existing) => existing.deletedAt === undefined)
     .slice(-CLOUD_BOARD_ACCOUNT_MAX_BOARDS);
+  return trashed.length === 0
+    ? opened
+    : [...opened, ...trashed].toSorted((left, right) => left.addedAt.localeCompare(right.addedAt));
 }
+
+/** What the account is shown of its list: the boards it opens, and those it made and deleted. */
+export const accountListOf = (all: ReadonlyArray<CloudBoardAccountBoard>) => ({
+  boards: all.filter((board) => board.deletedAt === undefined),
+  trashed: all.filter((board) => board.deletedAt !== undefined && board.maker),
+});
 
 export const withoutAccountBoard = (
   boards: ReadonlyArray<CloudBoardAccountBoard>,

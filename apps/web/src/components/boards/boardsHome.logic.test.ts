@@ -37,6 +37,7 @@ import {
   newBoardStart,
   newCloudBoardAgent,
   teamBoardShapes,
+  trashedBoardsShown,
   withWorkspaceBoards,
 } from "./boardsHome.logic";
 import { boardCardBox, boardConnector } from "../room/roomBoard.logic";
@@ -341,6 +342,23 @@ describe("the home's order and what it shows", () => {
     expect(label("2026-03-04T09:00:00.000Z")).toBe("Mar 4");
     expect(label("2025-03-04T09:00:00.000Z")).toBe("Mar 4, 2025");
     expect(label("not a date")).toBeNull();
+  });
+
+  it("lists Recently deleted last deleted first, with the days each has left", () => {
+    const now = Date.parse("2026-12-10T12:00:00.000Z");
+    const shown = trashedBoardsShown(
+      [
+        { shareId: "share-old", title: "Q3 plan", deletedAt: "2026-11-10T13:00:00.000Z" },
+        { shareId: "share-new", title: "  ", deletedAt: "2026-12-10T11:00:00.000Z" },
+        { shareId: "share-mid", title: "Retro", deletedAt: "2026-12-01T12:00:00.000Z" },
+      ],
+      now,
+    );
+    expect(shown).toEqual([
+      { shareId: "share-new", title: "Untitled board", daysLeft: 30 },
+      { shareId: "share-mid", title: "Retro", daysLeft: 21 },
+      { shareId: "share-old", title: "Q3 plan", daysLeft: 1 },
+    ]);
   });
 
   it("gives a workspace's boards its colour, and every other board a steady one of its own", () => {

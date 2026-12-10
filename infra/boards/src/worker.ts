@@ -2,6 +2,8 @@
 import {
   CLOUD_BOARD_ACCOUNT_CLAIM_ROUTE,
   CLOUD_BOARD_ACCOUNT_OPEN_ROUTE,
+  CLOUD_BOARD_ACCOUNT_TRASH_ROUTE,
+  CLOUD_BOARD_TRASH_DAYS,
   CLOUD_BOARD_ACCOUNT_OUTLINE_ROUTE,
   CLOUD_BOARD_ACCOUNT_PICTURE_ROUTE,
   CLOUD_BOARD_OUTLINE_ROUTE,
@@ -34,6 +36,7 @@ import {
   CloudBoardCreateResult,
   GuestRedeemResult,
   type CloudBoardAccountBoard,
+  type CloudBoardAccountList,
   type CloudBoardAccountOpenResult,
   type CloudBoardAccessRequest,
   type CloudInbox,
@@ -169,6 +172,7 @@ import {
   accountBoardOf,
   accountGuestOf,
   lockedOutRefusal,
+  accountListOf,
   accountOfGuest,
   accountsOn,
   linkAccount,
@@ -261,6 +265,7 @@ import {
   placeBoard,
   seatMember,
   workspaceBoardOf,
+  withLeftMembersLockedOut,
   type BoardPlacement,
 } from "./workspace.ts";
 import { BoardWorkspace } from "./workspaceObject.ts";
@@ -494,7 +499,7 @@ async function accountRoute(request: Request, env: Env, url: URL): Promise<Respo
   const index = accountIndexOf(env, account);
   const path = url.pathname;
   const listed = (boards: ReadonlyArray<CloudBoardAccountBoard>) =>
-    Response.json({ boards }, { headers: NO_STORE });
+    Response.json(accountListOf(boards) satisfies CloudBoardAccountList, { headers: NO_STORE });
   if (path === CLOUD_BOARD_ACCOUNT_ROUTE && request.method === "GET") {
     return listed(await index.list());
   }
@@ -523,7 +528,8 @@ async function accountRoute(request: Request, env: Env, url: URL): Promise<Respo
   if (path === CLOUD_BOARD_ACCOUNT_OPEN_ROUTE && request.method === "POST") {
     const opened = await boardOf(env, shareId).openAsAccount(account);
     if (opened === null) {
-      await index.forget(shareId);
+      // A board in the trash stays listed, for its maker to restore and for everyone after.
+      if (!(await boardOf(env, shareId).inTrash())) await index.forget(shareId);
       return failureResponse(roomFailure("ended"));
     }
     // The list keeps the board's invite, which the board itself keeps only as a hash.
@@ -547,6 +553,18 @@ async function accountRoute(request: Request, env: Env, url: URL): Promise<Respo
     return outline === null
       ? failureResponse(roomFailure("ended"))
       : Response.json(outline, { headers: NO_STORE });
+  }
+  if (path === CLOUD_BOARD_ACCOUNT_TRASH_ROUTE && request.method === "POST") {
+    const refused = await boardOf(env, shareId).restoreAsAccount(account);
+    if (refused?.reason === "ended") await index.forget(shareId);
+    return refused === null ? noContent() : failureResponse(refused);
+  }
+  if (path === CLOUD_BOARD_ACCOUNT_TRASH_ROUTE && request.method === "DELETE") {
+    const refused = await boardOf(env, shareId).purgeAsAccount(account);
+    if (refused !== null) return failureResponse(refused);
+    // Already gone: the list may still have held it.
+    await index.forget(shareId);
+    return noContent();
   }
   if (path === CLOUD_BOARD_ACCOUNT_ROUTE && request.method === "DELETE") {
     await boardOf(env, shareId).leaveAsAccount(account);
@@ -807,6 +825,9 @@ interface OpenStream {
 
 // The room as it was kept before it was kept in pieces.
 const ROOM_KEY = "room";
+// When its maker deleted the board, epoch ms; absent while it is not in the trash.
+const TRASHED_KEY = "trashed";
+const TRASH_KEEP_MS = CLOUD_BOARD_TRASH_DAYS * 24 * 60 * 60_000;
 const CHUNK_COUNT_KEY = "room:chunks";
 // The board's preview, kept apart from the room so writing it shows nobody a new view.
 const PREVIEW_KEY = "preview";
@@ -861,6 +882,11 @@ export class BoardRoom extends DurableObject<Env> {
   private alarmAt: number | null = null;
   /** Deleted while this object lived: nothing may keep it again. */
   private deleted = false;
+  /**
+   * Its maker deleted it at `at` (epoch ms): it waits `CLOUD_BOARD_TRASH_DAYS` for them to restore
+   * it, and is nobody's to open meanwhile, so `room` is null as for a board deleted for good.
+   */
+  private trashed: { readonly room: CloudRoom; readonly at: number } | undefined;
   /** The preview the board's lists were last given; empty before the board changed. */
   private preview = "";
   private previewSentAt = 0;
@@ -869,7 +895,7 @@ export class BoardRoom extends DurableObject<Env> {
   private readonly history = new DeckHistory(
     this.ctx.storage,
     () => crypto.randomUUID(),
-    () => !this.deleted,
+    () => !this.closed,
   );
   private historyTimer: ReturnType<typeof setTimeout> | null = null;
   /** Joins go one at a time, so two at once on a full board never free the same seat. */
@@ -880,18 +906,28 @@ export class BoardRoom extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       this.alarmAt = await ctx.storage.getAlarm();
       this.preview = (await ctx.storage.get<string>(PREVIEW_KEY)) ?? "";
-      const count = await ctx.storage.get<number>(CHUNK_COUNT_KEY);
-      if (count === undefined) {
-        this.room = (await ctx.storage.get<CloudRoom>(ROOM_KEY)) ?? null;
-        return;
-      }
-      const keys = Array.from({ length: count }, (_, index) => chunkKey(index));
-      const read = await Promise.all(
-        storageBatches(keys).map((batch) => ctx.storage.get<string>([...batch])),
-      );
-      const chunks = new Map(read.flatMap((batch) => [...batch]));
-      this.room = roomOfChunks(keys.map((key) => chunks.get(key) ?? ""));
+      const room = await this.readRoom();
+      const trashedAt = await ctx.storage.get<number>(TRASHED_KEY);
+      if (room !== null && trashedAt !== undefined) this.trashed = { room, at: trashedAt };
+      else this.room = room;
     });
+  }
+
+  private async readRoom(): Promise<CloudRoom | null> {
+    const storage = this.ctx.storage;
+    const count = await storage.get<number>(CHUNK_COUNT_KEY);
+    if (count === undefined) return (await storage.get<CloudRoom>(ROOM_KEY)) ?? null;
+    const keys = Array.from({ length: count }, (_, index) => chunkKey(index));
+    const read = await Promise.all(
+      storageBatches(keys).map((batch) => storage.get<string>([...batch])),
+    );
+    const chunks = new Map(read.flatMap((batch) => [...batch]));
+    return roomOfChunks(keys.map((key) => chunks.get(key) ?? ""));
+  }
+
+  /** Deleted, or in the trash: nothing may change it. */
+  private get closed(): boolean {
+    return this.deleted || this.trashed !== undefined;
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -914,12 +950,53 @@ export class BoardRoom extends DurableObject<Env> {
     await this.end();
   }
 
-  /** Deletes the board: everyone with it open is told it ended, and nothing of it is kept. */
+  /** Deletes the board for good: everyone with it open is told it ended, and nothing of it is kept. */
   private async end(): Promise<void> {
-    const accounts = accountsOn(this.room);
-    const shareId = this.room?.shareId;
-    const workspaceId = this.room?.workspaceId;
+    const room = this.room ?? this.trashed?.room ?? null;
+    const accounts = accountsOn(room);
+    const shareId = room?.shareId;
+    const workspaceId = room?.workspaceId;
     this.deleted = true;
+    this.trashed = undefined;
+    this.closePages();
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    if (shareId !== undefined) {
+      await this.tellAccounts(accounts, (index) => index.forget(shareId));
+      if (workspaceId !== undefined) {
+        await workspaceOf(this.env, workspaceId)
+          .forgetBoard(shareId)
+          .catch(() => undefined);
+      }
+    }
+  }
+
+  /**
+   * Its maker deletes the board: it goes to the trash, kept as it is for
+   * `CLOUD_BOARD_TRASH_DAYS`. Everyone with it open is told it ended, as for a board deleted for
+   * good, and nothing opens it until its maker restores it.
+   */
+  private async trash(room: CloudRoom): Promise<void> {
+    // What changed in its decks a moment ago is a version to come back to.
+    await this.keepDeckHistory(false);
+    const at = Date.now();
+    this.trashed = { room, at };
+    this.closePages();
+    this.alarmAt = at + TRASH_KEEP_MS;
+    await this.ctx.storage.put(TRASHED_KEY, at);
+    await this.ctx.storage.setAlarm(this.alarmAt);
+    const deletedAt = new Date(at).toISOString();
+    await this.tellAccounts(accountsOn(room), (index) => index.trash(room.shareId, deletedAt));
+    if (room.workspaceId !== undefined) {
+      // A board waiting in the trash takes none of its workspace's room. Restoring lists it again.
+      await workspaceOf(this.env, room.workspaceId)
+        .forgetBoard(room.shareId)
+        .catch(() => undefined);
+    }
+  }
+
+  /** Ends everything live on the board: each open page is told it ended. */
+  private closePages(): void {
     this.room = null;
     if (this.previewTimer !== null) clearTimeout(this.previewTimer);
     this.previewTimer = null;
@@ -931,16 +1008,6 @@ export class BoardRoom extends DurableObject<Env> {
     this.keepAwayTimer();
     this.editors = EMPTY_EDITORS;
     this.agents = EMPTY_AGENTS;
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-    if (shareId !== undefined) {
-      await this.tellAccounts(accounts, (index) => index.forget(shareId));
-      if (workspaceId !== undefined) {
-        await workspaceOf(this.env, workspaceId)
-          .forgetBoard(shareId)
-          .catch(() => undefined);
-      }
-    }
   }
 
   private async handle(request: Request): Promise<Response> {
@@ -1036,7 +1103,9 @@ export class BoardRoom extends DurableObject<Env> {
       case CLOUD_BOARD_ROUTE: {
         const refused = checkDelete(room, guest.id);
         if (refused !== null) return failureResponse(refused);
-        await this.end();
+        // Only an account sees its Recently deleted: a maker signed in nowhere deletes it for good.
+        if (accountOfGuest(room, guest.id) === undefined) await this.end();
+        else await this.trash(this.room ?? room);
         return noContent();
       }
       case CLOUD_BOARD_PEOPLE_REMOVE_ROUTE: {
@@ -1861,6 +1930,65 @@ export class BoardRoom extends DurableObject<Env> {
     await this.storePicture(index, id, picture.type, picture.bytes, []);
   }
 
+  /** Whether the board waits in the trash, so lists keep it for its maker to restore. */
+  async inTrash(): Promise<boolean> {
+    return this.trashed !== undefined;
+  }
+
+  /**
+   * Called by the Worker once it verified `account`: its maker brings the board back from the
+   * trash, with its links and everyone on it as they were. A board that was in a workspace goes
+   * back in it, unless the workspace was deleted meanwhile.
+   */
+  async restoreAsAccount(account: string): Promise<RoomFailure | null> {
+    const trashed = this.trashed;
+    if (trashed === undefined) return this.room === null ? roomFailure("ended") : null;
+    const maker = accountGuestOf(trashed.room, account);
+    if (maker === undefined || maker.id !== trashed.room.maker) return roomFailure("not_maker");
+    // Restoring uses the board, so it is not deleted again as one never changed.
+    let room: CloudRoom = { ...trashed.room, updatedAt: nowIso() };
+    if (room.workspaceId !== undefined) {
+      const workspaceId = room.workspaceId;
+      const taken = await workspaceOf(this.env, workspaceId).takeBack(
+        account,
+        this.withPreview(workspaceBoardOf(room, { addedAt: nowIso() })),
+      );
+      if (taken === null) {
+        const { workspaceId: _gone, ...rest } = room;
+        room = rest;
+      } else if ("failure" in taken) {
+        return taken.failure.reason === "not_member" ? REMOVED_FROM_WORKSPACE : taken.failure;
+      } else {
+        room = withLeftMembersLockedOut(room, workspaceId, new Set(taken.value));
+      }
+    }
+    // Deleted for good, or restored, while the workspace answered.
+    if (this.trashed !== trashed) return this.room === null ? roomFailure("ended") : null;
+    this.trashed = undefined;
+    await this.ctx.storage.delete(TRASHED_KEY);
+    await this.save(room);
+    await this.keepAlarm();
+    // Someone its workspace took out meanwhile goes from it, as the workspace would have done.
+    const accounts = accountsOn(room);
+    const locked = accounts.filter((other) => lockedOutRefusal(room, other) !== null);
+    await this.tellAccounts(
+      accounts.filter((other) => !locked.includes(other)),
+      (index) => index.restore(room.shareId),
+    );
+    await this.tellAccounts(locked, (index) => index.forget(room.shareId));
+    return null;
+  }
+
+  /** Called by the Worker once it verified `account`: its maker deletes the board for good now. */
+  async purgeAsAccount(account: string): Promise<RoomFailure | null> {
+    const trashed = this.trashed;
+    if (trashed === undefined) return this.room === null ? null : roomFailure("bad_request");
+    const maker = accountGuestOf(trashed.room, account);
+    if (maker === undefined || maker.id !== trashed.room.maker) return roomFailure("not_maker");
+    await this.end();
+    return null;
+  }
+
   /** Called by the Worker once it verified `account`: the account's person leaves the board. */
   async leaveAsAccount(account: string): Promise<void> {
     const guest = accountGuestOf(this.room, account);
@@ -1968,7 +2096,7 @@ export class BoardRoom extends DurableObject<Env> {
 
   /** Tells the decks' history who changed them; a deck's changes are kept once they wait a step. */
   private async noteDeckChange(before: CloudRoom, next: CloudRoom, author: GuestId) {
-    if (this.deleted || before.board === next.board) return;
+    if (this.closed || before.board === next.board) return;
     const name = next.guests.find((guest) => guest.id === author)?.name ?? "Someone";
     await this.history.changed(
       before.board ?? EMPTY_ROOM_BOARD,
@@ -1978,7 +2106,7 @@ export class BoardRoom extends DurableObject<Env> {
     );
     if (this.historyTimer !== null) return;
     const due = await this.history.nextDue();
-    if (due === null || this.historyTimer !== null || this.deleted) return;
+    if (due === null || this.historyTimer !== null || this.closed) return;
     this.historyTimer = setTimeout(
       () => {
         this.historyTimer = null;
@@ -1991,7 +2119,7 @@ export class BoardRoom extends DurableObject<Env> {
   /** Keeps each deck's waiting changes as a version (`due`: those that waited a step). */
   private async keepDeckHistory(due: boolean): Promise<void> {
     const board = this.room?.board;
-    if (board === undefined || this.deleted) return;
+    if (board === undefined || this.closed) return;
     await this.history.settle(board, Date.now(), due);
   }
 
@@ -2241,7 +2369,7 @@ export class BoardRoom extends DurableObject<Env> {
     bytes: Uint8Array,
     drop: ReadonlyArray<string>,
   ): Promise<void> {
-    if (this.deleted) return;
+    if (this.closed) return;
     const chunks = pictureChunks(bytes);
     const kept = Object.entries(index).filter(([other]) => !drop.includes(other));
     const stored: StoredPicture = {
@@ -2263,7 +2391,7 @@ export class BoardRoom extends DurableObject<Env> {
   /** Keeps the room, then shows it to everyone with the board open. */
   private async save(room: CloudRoom): Promise<void> {
     // A request that read the board before it was deleted keeps nothing of it.
-    if (room === this.room || this.deleted) return;
+    if (room === this.room || this.closed) return;
     const chunks = roomChunks(room);
     // Every limit of a room keeps it far below this; see the worst case in the tests.
     if (chunks.length > ROOM_MAX_CHUNKS) throw new Error("A board grew past what it can keep.");
@@ -2334,7 +2462,7 @@ export class BoardRoom extends DurableObject<Env> {
     if (this.previewTimer !== null) clearTimeout(this.previewTimer);
     this.previewTimer = null;
     const room = this.room;
-    if (room === null || this.deleted) return;
+    if (room === null || this.closed) return;
     const preview = encodeBoardPreview(room.board);
     if (preview === this.preview) return;
     this.preview = preview;
@@ -2515,6 +2643,8 @@ const ACCOUNT_WORKSPACE_PREFIX = "workspace:";
 const ACCOUNT_INBOX_PREFIX = "inbox:";
 // One key per board, holding the account's tasks there.
 const ACCOUNT_TASKS_PREFIX = "tasks:";
+// The tasks of a board in the trash, out of "My tasks" until it is restored.
+const ACCOUNT_TRASHED_TASKS_PREFIX = "trashed-tasks:";
 
 /**
  * One account's list of its cloud boards, keyed by its Clerk user id. Only the Worker calls it,
@@ -2540,7 +2670,36 @@ export class BoardAccount extends DurableObject<Env> {
   async forget(shareId: string): Promise<void> {
     const before = await this.list();
     await this.keep(before, withoutAccountBoard(before, shareId));
-    await this.ctx.storage.delete(ACCOUNT_TASKS_PREFIX + shareId);
+    await this.ctx.storage.delete([
+      ACCOUNT_TASKS_PREFIX + shareId,
+      ACCOUNT_TRASHED_TASKS_PREFIX + shareId,
+    ]);
+  }
+
+  /** The board went to the trash at `deletedAt`: listed as deleted, its tasks put aside. */
+  async trash(shareId: string, deletedAt: string): Promise<void> {
+    const key = ACCOUNT_BOARD_PREFIX + shareId;
+    const listed = await this.ctx.storage.get<CloudBoardAccountBoard>(key);
+    if (listed !== undefined) await this.ctx.storage.put(key, { ...listed, deletedAt });
+    await this.moveTasks(ACCOUNT_TASKS_PREFIX + shareId, ACCOUNT_TRASHED_TASKS_PREFIX + shareId);
+  }
+
+  /** The board came back from the trash: listed as before, with its tasks. */
+  async restore(shareId: string): Promise<void> {
+    const key = ACCOUNT_BOARD_PREFIX + shareId;
+    const listed = await this.ctx.storage.get<CloudBoardAccountBoard>(key);
+    if (listed?.deletedAt !== undefined) {
+      const { deletedAt: _restored, ...rest } = listed;
+      await this.ctx.storage.put(key, rest);
+    }
+    await this.moveTasks(ACCOUNT_TRASHED_TASKS_PREFIX + shareId, ACCOUNT_TASKS_PREFIX + shareId);
+  }
+
+  private async moveTasks(from: string, to: string): Promise<void> {
+    const tasks = await this.ctx.storage.get<ReadonlyArray<CloudMyTask>>(from);
+    if (tasks === undefined) return;
+    await this.ctx.storage.put(to, tasks);
+    await this.ctx.storage.delete(from);
   }
 
   /** The inbox as kept: each item its own key, those past their days or the cap dropped here. */

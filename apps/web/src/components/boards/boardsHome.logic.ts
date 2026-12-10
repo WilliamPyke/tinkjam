@@ -1,4 +1,5 @@
 import {
+  CLOUD_BOARD_TRASH_DAYS,
   type CloudBoardAccountBoard,
   ROOM_BOARD_NOTE_COLORS,
   ROOM_BOARD_SUMMARY_MAX_SHAPES,
@@ -386,6 +387,41 @@ export function boardTimeLabel(iso: string, nowMs: number): string | null {
   const year =
     date.getUTCFullYear() === new Date(nowMs).getUTCFullYear() ? "" : `, ${date.getUTCFullYear()}`;
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}${year}`;
+}
+
+/** A board in Recently deleted, with the days left before it is deleted for good. */
+export interface TrashedBoard {
+  readonly shareId: string;
+  readonly title: string;
+  readonly daysLeft: number;
+}
+
+/**
+ * The boards in Recently deleted, last deleted first. A board's last day counts as one left: it
+ * goes during that day.
+ */
+export function trashedBoardsShown(
+  boards: ReadonlyArray<{
+    readonly shareId: string;
+    readonly title: string;
+    readonly deletedAt?: string | undefined;
+  }>,
+  nowMs: number,
+): ReadonlyArray<TrashedBoard> {
+  const deletedMs = (board: (typeof boards)[number]) => Date.parse(board.deletedAt ?? "") || nowMs;
+  return boards
+    .toSorted((left, right) => deletedMs(right) - deletedMs(left))
+    .map((board) => ({
+      shareId: board.shareId,
+      title: board.title.trim() || UNTITLED_BOARD,
+      daysLeft: Math.min(
+        CLOUD_BOARD_TRASH_DAYS,
+        Math.max(
+          1,
+          Math.ceil((deletedMs(board) + CLOUD_BOARD_TRASH_DAYS * DAY_MS - nowMs) / DAY_MS),
+        ),
+      ),
+    }));
 }
 
 /**

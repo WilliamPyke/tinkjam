@@ -14,6 +14,7 @@ import { type MouseEvent, useEffect, useId, useLayoutEffect, useState } from "re
 
 import { isElectron } from "~/env";
 import {
+  accountTrashAtom,
   type BoardAccountState,
   refreshAccountBoards,
   useBoardAccount,
@@ -47,6 +48,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardsWelcome } from "./BoardsWelcome";
 import { FirstRun, useFirstRunSteps } from "./FirstRun";
 import { ConnectComputerNudge } from "./ConnectComputerNudge";
+import { RecentlyDeleted } from "./RecentlyDeleted";
 import { ViewedBoards } from "./ViewedBoards";
 import { SignInNudge } from "./SignInNudge";
 import { BoardThumbnail } from "./BoardThumbnail";
@@ -116,6 +118,7 @@ export function BoardsHome() {
   const sources = useHomeBoardSources();
   const joined = useAtomValue(guestSharesAtom);
   const account = useBoardAccount();
+  const trashed = useAtomValue(accountTrashAtom);
   const accountSettled = useAccountSettled(account);
   const [sort, setSort] = useState(readSort);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the account's boards and workspaces again from the board service each time the home opens
@@ -146,8 +149,9 @@ export function BoardsHome() {
   // The home is only drawn at "/": any other address is a page still loading.
   const leaving = useLocation({ select: (location) => location.pathname !== "/" });
   const content = homeContent({
-    // A board only looked at from a view link (the sample) leaves the welcome in place.
-    boards: all.length,
+    // A board only looked at from a view link (the sample) leaves the welcome in place. One in
+    // Recently deleted does not: that is where it is restored from.
+    boards: all.length + trashed.length,
     workspaces: workspaces?.length ?? 0,
     machinesLoaded: bootstrapped,
     accountLoaded: accountSettled,
@@ -385,6 +389,7 @@ export function BoardsHome() {
             </section>
           ) : null}
           {searching ? null : <ViewedBoards />}
+          {searching ? null : <RecentlyDeleted boards={trashed} nowMs={nowMs} />}
         </div>
       )}
     </SidebarInset>
