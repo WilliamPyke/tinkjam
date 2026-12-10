@@ -20,6 +20,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Ctrl+F (Cmd+F) on a board searches its cards; pick one to go to it.",
       "Bring everyone here, in the list of people on a board, asks the others to follow your view. On boards saved in Tinkjam.",
       "Moving a card no longer undoes a teammate's tick, colour, due date or assignee from the same moment, and a card someone deleted no longer comes back when someone else was still moving it. Undo after Delete brings back votes and reactions.",
+      "With the Section tool, drag to draw a section at the size you want; a click places one clear of the cards already there. A locked section shows its lock next to its name.",
+      "On a tablet, with Select chosen, one finger draws a selection box; two fingers move and zoom.",
       "Download board as PNG shows pictures and lines as the board draws them, and Download selection as PNG saves just what you picked. Cancelling a delete keeps the lines too, and Redo works after moving cards with the arrow keys.",
     ],
   },
