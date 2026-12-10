@@ -2298,6 +2298,8 @@ export interface BoardPresence {
   readonly at: BoardPoint | null;
   readonly view?: RoomBoardViewport | null;
   readonly drag?: RoomBoardDrag;
+  /** Asks everyone else to come to this view; sent with it. */
+  readonly summon?: true;
 }
 
 const samePoint = (a: BoardPoint | null, b: BoardPoint | null) =>
@@ -2321,12 +2323,15 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
   let sentView: RoomBoardViewport | null = null;
   let sentDrag: RoomBoardDrag | null = null;
   let lastSend = Number.NEGATIVE_INFINITY;
+  let summoning = false;
   const flush = (again = false) => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     const point =
       at ?? (drag === null ? null : (parked ?? (view === null ? null : { x: view.x, y: view.y })));
-    const viewChanged = !sameViewport(view, sentView);
+    const summon = summoning && view !== null;
+    summoning = false;
+    const viewChanged = summon || !sameViewport(view, sentView);
     const dragChanged = JSON.stringify(drag) !== JSON.stringify(sentDrag);
     if (!again && samePoint(point, sentAt) && !viewChanged && !dragChanged) return;
     const sentWith = point === null ? null : drag;
@@ -2343,6 +2348,7 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
       at: point,
       ...(viewChanged ? { view } : {}),
       ...(sentWith === null ? {} : { drag: sentWith }),
+      ...(summon ? { summon: true } : {}),
     });
     if (sentWith?.done === true) {
       drag = null;
@@ -2376,6 +2382,13 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
     leave: () => {
       at = null;
       flush();
+    },
+    /** Asks everyone else to come to this view, now. False before the board has a view. */
+    summon: () => {
+      if (view === null) return false;
+      summoning = true;
+      flush();
+      return true;
     },
     close: () => {
       if (timer !== null) clearTimeout(timer);

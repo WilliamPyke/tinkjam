@@ -19,6 +19,8 @@ import {
   type RoomAgentsEvent,
   type RoomBoardDrag,
   type RoomCursorsEvent,
+  ROOM_SUMMON_EVERY_MS,
+  ROOM_SUMMON_TTL_MS,
   type RoomPresentingEvent,
   type RoomDrawEvent,
   type RoomAudienceEvent,
@@ -1053,10 +1055,20 @@ export interface RoomLive {
   readonly cursors: ReadonlyMap<GuestId, LiveCursor>;
   readonly views: ReadonlyMap<GuestId, LiveView>;
   readonly moves: ReadonlyMap<GuestId, ReadonlyArray<number>>;
+  /** When each person last asked everyone to come to their view. */
+  readonly summons: ReadonlyMap<GuestId, number>;
 }
-export const EMPTY_LIVE: RoomLive = { cursors: new Map(), views: new Map(), moves: new Map() };
+export const EMPTY_LIVE: RoomLive = {
+  cursors: new Map(),
+  views: new Map(),
+  moves: new Map(),
+  summons: new Map(),
+};
 
-/** Moves a guest's pointer and view, or says they move too fast. */
+/**
+ * Moves a guest's pointer and view, or says they move too fast. An ask to come to their view goes
+ * with a view, and once in `ROOM_SUMMON_EVERY_MS`: one sooner is let go quietly.
+ */
 export function moveCursor(
   live: RoomLive,
   guestId: GuestId,
@@ -1077,25 +1089,40 @@ export function moveCursor(
       until: now + CURSOR_TTL_MS,
     });
   }
-  if (request.view === undefined) return Result.succeed({ ...live, cursors, moves });
+  const last = live.summons.get(guestId);
+  const summons =
+    request.summon === true &&
+    request.view !== undefined &&
+    request.view !== null &&
+    (last === undefined || last <= now - ROOM_SUMMON_EVERY_MS)
+      ? new Map(live.summons).set(guestId, now)
+      : live.summons;
+  if (request.view === undefined) return Result.succeed({ ...live, cursors, moves, summons });
   const views = new Map(live.views);
   if (request.view === null) views.delete(guestId);
   else views.set(guestId, { ...request.view, until: now + VIEW_TTL_MS });
-  return Result.succeed({ cursors, views, moves });
+  return Result.succeed({ cursors, views, moves, summons });
 }
 
 /** The room once a guest has no stream open: their pointer and view go. */
 export function withoutPerson(live: RoomLive, guestId: GuestId): RoomLive {
-  if (!live.cursors.has(guestId) && !live.views.has(guestId) && !live.moves.has(guestId)) {
+  if (
+    !live.cursors.has(guestId) &&
+    !live.views.has(guestId) &&
+    !live.moves.has(guestId) &&
+    !live.summons.has(guestId)
+  ) {
     return live;
   }
   const cursors = new Map(live.cursors);
   const views = new Map(live.views);
   const moves = new Map(live.moves);
+  const summons = new Map(live.summons);
   cursors.delete(guestId);
   views.delete(guestId);
   moves.delete(guestId);
-  return { cursors, views, moves };
+  summons.delete(guestId);
+  return { cursors, views, moves, summons };
 }
 
 /** Everyone else's unexpired pointers and views, as `reader` gets them. */
@@ -1112,6 +1139,9 @@ export function cursorsEventFor(live: RoomLive, reader: GuestId, now: number): R
         : { guestId, x, y, drag },
     ),
     views: others(live.views).map(([guestId, { x, y, zoom }]) => ({ guestId, x, y, zoom })),
+    summons: [...live.summons]
+      .filter(([guestId, at]) => guestId !== reader && at > now - ROOM_SUMMON_TTL_MS)
+      .map(([guestId, at]) => ({ guestId, at })),
   };
 }
 

@@ -14,6 +14,7 @@ import {
   GuestShareId,
   GuestStreamEvent,
   ROOM_SLIDE_RESTORED_STATUS,
+  ROOM_SUMMON_TTL_MS,
   ThreadId,
   isCloudBoardViewCredential,
   roomBoardAgentCard,
@@ -78,6 +79,7 @@ import {
   type BoardChangeMarks,
   type CloudGuest,
   type CloudRoom,
+  type RoomLive,
   type SeatUse,
 } from "./room.ts";
 import { hashSecret, makeSecret, makeViewSecret, shareOfSecret } from "./secrets.ts";
@@ -1445,6 +1447,32 @@ describe("cloud room", () => {
     expect(decodeEvent(JSON.stringify(seen))).toMatchObject({ type: "cursors" });
     expect(cursorsEventFor(moved, other, now).cursors).toEqual([]);
     expect(cursorsEventFor(withoutPerson(moved, other), maker, now).cursors).toEqual([]);
+  });
+
+  it("passes on an ask to come to someone's view to the others, once in ten seconds, for a while", () => {
+    const other = GuestId.make("guest-two");
+    const view = { x: 0, y: 0, zoom: 1 };
+    const ask = (live: RoomLive, at: number) =>
+      Result.getOrThrow(moveCursor(live, other, { at: null, view, summon: true }, at));
+    const asked = ask(EMPTY_LIVE, 1_000);
+    const seen = cursorsEventFor(asked, maker, 1_000);
+    expect(seen.summons).toEqual([{ guestId: other, at: 1_000 }]);
+    expect(decodeEvent(JSON.stringify(seen))).toMatchObject({ summons: [{ guestId: other }] });
+    expect(cursorsEventFor(asked, other, 1_000).summons).toEqual([]);
+    // Asked again too soon, the first ask stands; ten seconds on, a new one replaces it.
+    expect(cursorsEventFor(ask(asked, 5_000), maker, 5_000).summons).toEqual([
+      { guestId: other, at: 1_000 },
+    ]);
+    expect(cursorsEventFor(ask(asked, 11_000), maker, 11_000).summons).toEqual([
+      { guestId: other, at: 11_000 },
+    ]);
+    // Without a view there is nowhere to come to.
+    const viewless = Result.getOrThrow(
+      moveCursor(EMPTY_LIVE, other, { at: { x: 1, y: 1 }, summon: true }, 1_000),
+    );
+    expect(cursorsEventFor(viewless, maker, 1_000).summons).toEqual([]);
+    expect(cursorsEventFor(asked, maker, 1_000 + ROOM_SUMMON_TTL_MS).summons).toEqual([]);
+    expect(cursorsEventFor(withoutPerson(asked, other), maker, 1_000).summons).toEqual([]);
   });
 });
 

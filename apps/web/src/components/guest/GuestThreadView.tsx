@@ -53,6 +53,7 @@ import {
   guestRoomAudienceAtom,
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
+  guestRoomSummonsAtom,
   guestRoomDrawingsAtom,
   guestRoomEditingAtom,
   guestRoomEditorsAtom,
@@ -1650,7 +1651,16 @@ function GuestBoardCursors({
 }) {
   const cursors = useAtomValue(guestRoomCursorsAtom(shareId));
   const views = useAtomValue(guestRoomViewsAtom(shareId));
-  return <RoomCursors cursors={cursors} views={views} guests={guests} ownerName={ownerName} />;
+  const summons = useAtomValue(guestRoomSummonsAtom(shareId));
+  return (
+    <RoomCursors
+      cursors={cursors}
+      views={views}
+      summons={summons}
+      guests={guests}
+      ownerName={ownerName}
+    />
+  );
 }
 
 // No guest has this id: the board's own rules then treat whoever looks as nobody on it.

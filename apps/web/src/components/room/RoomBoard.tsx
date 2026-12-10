@@ -39,6 +39,7 @@ import {
   type RoomTaskStatus,
   type RoomCodeState,
   type RoomCursor,
+  type RoomSummon,
   type RoomViewport,
   type ThreadGuest,
   type ThreadGuestMessage,
@@ -406,6 +407,9 @@ import {
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace } from "./BoardFaces";
+import { BoardAlignMenu } from "./BoardAlign";
+import { useBoardSummons } from "./BoardSummon";
+import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
@@ -5246,6 +5250,39 @@ export function RoomBoard({
       }),
     );
   const tidySelection = () => tidyItems(selectedItems, false, sectionOfSelection());
+  // Lines the selection up or spaces it out, sent as Tidy sends, in one undo step. A section
+  // takes what sits over it; a card over a selected section moves with it.
+  const arrangeSelection = (how: BoardArrangement) => {
+    if (!canEdit || selectedItems.length < 2) return;
+    const groups = new Map(
+      selectedItems.map((item) => [boardEditKey(item.target), sectionGroup(item.target) ?? [item]]),
+    );
+    const carriedAlong = new Set(
+      [...groups].flatMap(([ref, group]) =>
+        group.map((one) => boardEditKey(one.target)).filter((key) => key !== ref),
+      ),
+    );
+    const units = selectedItems.flatMap((item) => {
+      const ref = boardEditKey(item.target);
+      const element = drawnItem(ref);
+      if (carriedAlong.has(ref) || element === null) return [];
+      // A comment's pin on a slide goes where the slide goes.
+      if ("text" in item.value && !pinFree(item.value)) return [];
+      return [{ ref, rect: drawnRect(element) }];
+    });
+    const moved = new Map<string, BoardSelected>();
+    for (const { ref, dx, dy } of boardArrange(units, how)) {
+      const now = (groups.get(ref) ?? []).map((item) =>
+        "text" in item.value ? { ...item, value: noteNow(item.value) } : item,
+      );
+      for (const item of boardGroupMove(now, dx, dy)) {
+        const key = boardEditKey(item.target);
+        if (!moved.has(key)) moved.set(key, item);
+      }
+    }
+    carried.current.clear();
+    for (const { target, value } of moved.values()) send(target, settleBoardValue(value));
+  };
   const showChange = (note: RoomBoardNote) => {
     const ref = noteRef(note.id);
     const element = drawnItem(ref);
@@ -7372,6 +7409,12 @@ export function RoomBoard({
   const personName = (person: string) =>
     agentActivity.nameOf(person) ??
     boardPersonName(people, person === boardPersonKey(undefined) ? undefined : person);
+  const summons = useBoardSummons({
+    summon: cloud !== undefined && pointing && !viewOnly ? cursor.summon : undefined,
+    following: following?.person ?? null,
+    onFollow: (person) => follow.onFollow(person),
+    nameOf: personName,
+  });
   const followView = useStableCallback((viewport: RoomBoardViewport) => {
     const area = boardAreaOf(surfaceRef.current);
     if (area === null) return;
@@ -7407,6 +7450,8 @@ export function RoomBoard({
     },
     onView: followView,
     onGone: followGone,
+    onBringEveryone: summons.bringEveryone,
+    onSummons: summons.onSummons,
   };
   const isFollowing = following !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape stops following wherever focus is, as in FigJam: the header that starts it sits outside the board
@@ -8346,6 +8391,7 @@ export function RoomBoard({
       glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
+    onArrange: canEdit ? arrangeSelection : undefined,
     onSelectAll: canEdit ? selectAll : undefined,
     onUndo: canEdit ? () => travelTold("undo") : undefined,
     onRedo: canEdit ? () => travelTold("redo") : undefined,
@@ -8521,6 +8567,7 @@ export function RoomBoard({
                 </span>
               </BoardFloat>
             )}
+            {summons.prompt}
             <PresentingNotices
               link={livePresent}
               decks={slideDecks}
@@ -9354,6 +9401,12 @@ export function RoomBoard({
             if (isBoardVoteKey(event) && isBoardKey(event.target) && selected.size > 0) {
               event.preventDefault();
               voteOn(selectedNotes);
+              return;
+            }
+            const arrangement = boardArrangeKey(event);
+            if (arrangement !== null && isBoardKey(event.target) && canEdit && selected.size > 1) {
+              event.preventDefault();
+              arrangeSelection(arrangement);
               return;
             }
             if (
@@ -10301,6 +10354,13 @@ export function RoomBoard({
             >
               {canEdit && cards === undefined && colorable.length > 0 ? (
                 <NoteColorPicker color={sharedColor} onPick={colorSelection} />
+              ) : null}
+              {canEdit ? (
+                <BoardAlignMenu
+                  count={selected.size}
+                  docked={selectionDocked}
+                  onArrange={arrangeSelection}
+                />
               ) : null}
             </SelectionBar>
           )}
@@ -12622,17 +12682,25 @@ function GuestDetails({
 export function RoomCursors({
   cursors,
   views,
+  summons,
   guests,
   ownerName,
 }: {
   readonly cursors: ReadonlyArray<RoomCursor>;
   /** Absent from an older server, which sends no views. */
   readonly views: ReadonlyArray<RoomViewport> | undefined;
+  /** Others' asks to come to their view: a cloud board's only. */
+  readonly summons?: ReadonlyArray<RoomSummon> | undefined;
   readonly guests: ReadonlyArray<ThreadGuest>;
   /** What the owner's pointer is labelled; "Owner" when they set no name. */
   readonly ownerName: string | undefined;
 }) {
-  const { following, onView, onGone, onFollow } = use(BoardFollowContext) ?? NOT_FOLLOWING;
+  const { following, onView, onGone, onFollow, onSummons } =
+    use(BoardFollowContext) ?? NOT_FOLLOWING;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands others' asks to come to their view, which arrive on the room's live stream, to the board's prompt
+  useEffect(() => {
+    if (summons !== undefined) onSummons?.(summons);
+  }, [summons, onSummons]);
   const followed =
     following === null
       ? undefined

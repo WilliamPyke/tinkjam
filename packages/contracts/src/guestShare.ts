@@ -2063,12 +2063,26 @@ export const RoomAgentsEvent = Schema.Struct({
 });
 export type RoomAgentsEvent = typeof RoomAgentsEvent.Type;
 
+/**
+ * Someone asked everyone on the board to come to their view, at `at` (ms since the epoch), which
+ * also tells one ask from the next. Live only, and only on a cloud board.
+ */
+export const RoomSummon = Schema.Struct({ guestId: GuestId, at: Schema.Number });
+export type RoomSummon = typeof RoomSummon.Type;
+
+/** How long a cloud board keeps offering someone's ask to come to their view. */
+export const ROOM_SUMMON_TTL_MS = 30_000;
+/** How often one person may ask everyone to come to their view. */
+export const ROOM_SUMMON_EVERY_MS = 10_000;
+
 /** Everyone else's pointers on the board, sent whenever one moves. Never the reader's own. */
 export const RoomCursorsEvent = Schema.Struct({
   type: Schema.Literal("cursors"),
   cursors: Schema.Array(RoomCursor),
   /** Everyone else's view of the board, so one can follow another. Absent from an older server. */
   views: Schema.optional(Schema.Array(RoomViewport)),
+  /** Asks from others to come to their view, still open. Absent off a cloud board. */
+  summons: Schema.optional(Schema.Array(RoomSummon)),
 });
 export type RoomCursorsEvent = typeof RoomCursorsEvent.Type;
 
@@ -2095,8 +2109,14 @@ export const RoomCursorInput = Schema.Struct({
 });
 export type RoomCursorInput = typeof RoomCursorInput.Type;
 
-/** A guest's pointer and view on the board. */
-export const GuestCursorRequest = Schema.Struct(RoomCursorFields);
+/**
+ * A guest's pointer and view on the board. `summon` asks everyone else to come to that view; only
+ * a cloud board hears it.
+ */
+export const GuestCursorRequest = Schema.Struct({
+  ...RoomCursorFields,
+  summon: Schema.optional(Schema.Literal(true)),
+});
 export type GuestCursorRequest = typeof GuestCursorRequest.Type;
 
 /** The reactions someone following a presentation can send. */
