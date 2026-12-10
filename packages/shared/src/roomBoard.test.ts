@@ -6,6 +6,7 @@ import {
   ROOM_ARTIFACT_MAX_LENGTH,
   ROOM_BOARD_AGENT_TURNS_MAX,
   ROOM_BOARD_EDGE_LABEL_MAX_LENGTH,
+  ROOM_BOARD_REMOVED_MAX,
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_CODE_WINDOWS,
@@ -261,6 +262,43 @@ describe("applyRoomBoardChange", () => {
       { type: "note.remove", noteId: "p" },
     );
     expect(plain.removed).toBeUndefined();
+    // Cards with reactions deleted after a comment never push the comment out of the undo slots.
+    const replies = [{ id: "r", text: "Agreed", at }];
+    const many: RoomBoard = {
+      positions: {},
+      notes: [
+        { id: "c", text: "Ship it?", x: 0, y: 0, kind: "comment", guestId: sam, replies },
+        ...Array.from({ length: ROOM_BOARD_REMOVED_MAX + 2 }, (_, index) => ({
+          id: `v${index}`,
+          text: "",
+          x: 0,
+          y: 0,
+          guestId: sam,
+          reactions,
+        })),
+      ],
+    };
+    const cleared = many.notes.reduce(
+      (current, note) => applied(current, { type: "note.remove", noteId: note.id }),
+      many,
+    );
+    expect(cleared.removed).toHaveLength(ROOM_BOARD_REMOVED_MAX);
+    expect(cleared.removed?.at(-1)?.note.id).toBe(`v${ROOM_BOARD_REMOVED_MAX + 1}`);
+    expect(
+      applied(cleared, put("c", { kind: "comment", text: "Ship it?" })).notes.find(
+        (note) => note.id === "c",
+      )?.replies,
+    ).toEqual(replies);
+    // A comment deleted when every slot is full pushes out the oldest reactions first.
+    const comments = applied(
+      { ...cleared, notes: [{ id: "d", text: "Why?", x: 0, y: 0, kind: "comment", guestId: sam }] },
+      { type: "note.remove", noteId: "d" },
+    );
+    expect(comments.removed?.map((entry) => entry.note.id)).toEqual([
+      "c",
+      ...Array.from({ length: ROOM_BOARD_REMOVED_MAX - 2 }, (_, index) => `v${index + 4}`),
+      "d",
+    ]);
   });
 
   it("moves, sizes or colours a note without its words, and takes typed words without the rest", () => {
@@ -1584,6 +1622,23 @@ describe("applyRoomBoardChange", () => {
         label: "yes",
       }).edges?.at(-1),
     ).toEqual({ id: "g", from: "note:t", to: "card:thread", guestId: sam, label: "yes" });
+    // Every agent on the board reads a label, so characters nobody sees are taken out of it.
+    const hidden = "\u{E0049}\u{E0067}\u{E006E}\u202E";
+    expect(
+      applied(pinned, { type: "edge.label", edgeId: "e", label: `go${hidden} on` }).edges?.[0],
+    ).toEqual({ ...pinned.edges?.[0], label: "go on" });
+    expect(
+      applied(labelled, { type: "edge.label", edgeId: "e", label: hidden }).edges?.[0],
+    ).toEqual(pinned.edges?.[0]);
+    expect(
+      applied(board, {
+        type: "edge.put",
+        edgeId: "g",
+        from: "note:t",
+        to: "card:thread",
+        label: hidden,
+      }).edges?.at(-1),
+    ).toEqual({ id: "g", from: "note:t", to: "card:thread", guestId: sam });
     expect(() =>
       decodeChange({
         type: "edge.label",
