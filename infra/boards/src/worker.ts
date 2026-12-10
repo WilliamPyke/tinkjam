@@ -272,6 +272,7 @@ import {
   EMPTY_WORKSHOP,
   nextWorkshopDue,
   settleWorkshop,
+  countWorkshopRequest,
   workshopEventFor,
   workshopRequest,
   type RoomWorkshop,
@@ -1372,12 +1373,16 @@ export class BoardRoom extends DurableObject<Env> {
         if (Option.isNone(body)) return failureResponse(roomFailure("bad_request"));
         if (!this.isOnline(guest.id)) return failureResponse(roomFailure("inactive"));
         await this.settleWorkshop(Date.now());
-        const current = this.room ?? room;
+        const counted = countWorkshopRequest(this.workshop, guest.id, body.value.type, Date.now());
+        if (Result.isFailure(counted)) return failureResponse(counted.failure);
+        this.workshop = counted.success;
         const ending = body.value.type === "vote.end" || body.value.type === "vote.cancel";
         const manages =
           ending && this.workshop.vote !== null && this.workshop.vote.startedBy !== guest.id
-            ? await this.manages(current, guest)
+            ? await this.manages(this.room ?? room, guest)
             : false;
+        // Read after the lookup: results go on the board as it is, never on a copy from before.
+        const current = this.room ?? room;
         const next = workshopRequest(this.workshop, { guestId: guest.id, manages }, body.value, {
           now: Date.now(),
           board: current.board ?? EMPTY_ROOM_BOARD,
