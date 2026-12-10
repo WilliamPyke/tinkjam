@@ -113,13 +113,13 @@ export function CardActionsMenu({
   // the menu holds no items, so it renders again only when it opens.
   const [open, setOpen] = useState(false);
   const [showing, setShowing] = useState(false);
-  const choseAction = useRef(false);
+  const [choseAction, setChoseAction] = useState(false);
   if (isEmpty(menu)) return null;
   return (
     <Menu
       open={open}
       onOpenChange={(next, details) => {
-        choseAction.current = !next && details.reason === "item-press";
+        setChoseAction(!next && details.reason === "item-press");
         setOpen(next);
         if (next) setShowing(true);
       }}
@@ -141,7 +141,9 @@ export function CardActionsMenu({
       </MenuTrigger>
       <MenuPopup
         align="end"
-        finalFocus={() => (choseAction.current ? (boardFocusTarget?.() ?? true) : true)}
+        // Only after an action: a target given otherwise would take focus back from whatever the
+        // click that closed this menu opened.
+        finalFocus={choseAction && boardFocusTarget !== undefined ? boardFocusTarget : true}
       >
         {showing ? <CardMenuItems {...menu} /> : null}
       </MenuPopup>
