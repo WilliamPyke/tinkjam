@@ -88,6 +88,7 @@ export function BoardAskPopover({
   finalFocus,
   board,
   onSend,
+  onNewPage,
   onClose,
 }: {
   /** Where the selected cards are drawn now. */
@@ -117,6 +118,8 @@ export function BoardAskPopover({
   /** The board surface, whose header and toolbar it stays between. */
   readonly board: RefObject<HTMLElement | null>;
   readonly onSend: (target: string, text: string) => void;
+  /** A `newPage` suggestion picked: add the page and write its prompt in, sending nothing. */
+  readonly onNewPage: (target: string, prompt: string) => void;
   readonly onClose: () => void;
 }) {
   const bounds = useBoardAskBounds(board);
@@ -133,7 +136,7 @@ export function BoardAskPopover({
           deckSlides !== undefined
             ? `Edit the deck "${artifactTitle}", ${deckSlides} ${deckSlides === 1 ? "slide" : "slides"}`
             : artifactTitle === ""
-              ? "Edit this artifact"
+              ? "Edit this page"
               : `Edit "${artifactTitle}"`,
           cardsPart,
         ]
@@ -190,7 +193,11 @@ export function BoardAskPopover({
                 size="micro"
                 variant="outline"
                 disabled={refusal !== null}
-                onClick={() => send(suggestion.prompt)}
+                onClick={() =>
+                  suggestion.newPage === true
+                    ? onNewPage(target, suggestion.prompt)
+                    : send(suggestion.prompt)
+                }
               >
                 {suggestion.label}
               </Button>

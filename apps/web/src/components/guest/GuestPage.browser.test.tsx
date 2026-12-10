@@ -165,7 +165,7 @@ describe("GuestPage", () => {
         {
           reason: "invalid",
           message:
-            "This board's link now only lets people look at it. Ask whoever shared it for the view link.",
+            "This board's link now only lets people look at it. Ask whoever shared it for the view-only link.",
           detail: "view_only",
         },
         { status: 403 },
@@ -176,7 +176,7 @@ describe("GuestPage", () => {
       .element(screen.getByText("This board's link now only lets people look at it"))
       .toBeVisible();
     await expect
-      .element(screen.getByText("Ask whoever shared it for the view link."))
+      .element(screen.getByText("Ask whoever shared it for the view-only link."))
       .toBeVisible();
     expect(readGuestShares()).toEqual([]);
   });

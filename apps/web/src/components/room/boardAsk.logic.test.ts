@@ -121,6 +121,20 @@ describe("boardAskSuggestions", () => {
     expect(boardAskSuggestions(kinds).map((one) => one.label)).toEqual(labels);
   });
 
+  it("offers a page written from notes where one can be added, its prompt only written in", () => {
+    expect(boardAskSuggestions([{}, {}], null, false, true).at(-1)).toEqual({
+      label: "Write a page from these",
+      prompt: "Write this page from the cards I sent.",
+      newPage: true,
+    });
+    expect(boardAskSuggestions([{}], null, false, true).at(-1)?.label).toBe(
+      "Write a page from this",
+    );
+    expect(
+      boardAskSuggestions([{ kind: "task" }], null, false, true).some((one) => one.newPage),
+    ).toBe(false);
+  });
+
   const content = (body: string) => ({ artifact: { body } });
   it.each([
     ["an empty artifact", [], {}, ["Write a first draft", "Make a web page", "Make slides"]],

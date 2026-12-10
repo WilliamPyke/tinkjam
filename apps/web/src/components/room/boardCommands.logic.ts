@@ -32,7 +32,7 @@ export function boardCommandsByRecent<Command extends { readonly id: string }>(
 const KIND_NAMES: Readonly<Record<NonNullable<RoomBoardNote["kind"]>, string>> = {
   task: "Task",
   link: "Link",
-  artifact: "Artifact",
+  artifact: "Page",
   thread: "Agent box",
   comment: "Comment",
   code: "Code window",

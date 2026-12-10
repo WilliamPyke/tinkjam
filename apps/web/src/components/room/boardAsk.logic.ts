@@ -88,9 +88,13 @@ export interface BoardAskSuggestion {
   readonly label: string;
   /** What is sent when it is picked. */
   readonly prompt: string;
+  /** Picked, it adds an empty page and only writes `prompt` in, for this person to send. */
+  readonly newPage?: true;
 }
 
 const suggestion = (label: string, prompt: string): BoardAskSuggestion => ({ label, prompt });
+
+const BOARD_ASK_NEW_PAGE_PROMPT = "Write this page from the cards I sent.";
 
 /**
  * A few asks that fit what is selected: edits to the artifact the ask rewrites when there is one,
@@ -100,6 +104,8 @@ export function boardAskSuggestions(
   notes: ReadonlyArray<Pick<RoomBoardNote, "kind">>,
   artifact: { readonly artifact?: { readonly body: string } | undefined } | null = null,
   deck = false,
+  /** This person can add a page here. */
+  canAddPage = false,
 ): ReadonlyArray<BoardAskSuggestion> {
   if (deck) {
     return [
@@ -113,27 +119,27 @@ export function boardAskSuggestions(
     const body = artifact.artifact?.body.trim() ?? "";
     if (body === "") {
       return [
-        suggestion("Write a first draft", "Write a first draft of this artifact."),
+        suggestion("Write a first draft", "Write a first draft of this page."),
         ...(withCards
-          ? [suggestion("Write it from the cards", "Write this artifact from the cards I sent.")]
+          ? [suggestion("Write it from the cards", "Write this page from the cards I sent.")]
           : []),
-        suggestion("Make a web page", "Write this artifact as a complete web page."),
+        suggestion("Make a web page", "Write this page as a complete web page."),
         suggestion("Make slides", "Make a short slide deck for this."),
       ];
     }
     return [
-      suggestion("Rewrite this", "Rewrite this artifact so it reads clearly."),
-      suggestion("Make it shorter", "Make this artifact shorter, keeping what matters."),
+      suggestion("Rewrite this", "Rewrite this page so it reads clearly."),
+      suggestion("Make it shorter", "Make this page shorter, keeping what matters."),
       ...(isBoardSlide(body)
         ? []
         : [
             isBoardHtmlArtifact(body)
               ? suggestion("Make it a document", "Rewrite this page as a plain markdown document.")
-              : suggestion("Make it a web page", "Write this artifact as a complete web page."),
-            suggestion("Make it slides", "Turn this artifact into a short slide deck."),
+              : suggestion("Make it a web page", "Write this page as a complete web page."),
+            suggestion("Make it slides", "Turn this page into a short slide deck."),
           ]),
       ...(withCards
-        ? [suggestion("Work in the cards", "Rewrite this artifact to take in the cards I sent.")]
+        ? [suggestion("Work in the cards", "Rewrite this page to take in the cards I sent.")]
         : []),
     ];
   }
@@ -150,6 +156,15 @@ export function boardAskSuggestions(
         ? suggestion("Expand on this", "Expand on this note.")
         : suggestion("Group by theme", "Group these notes by theme."),
       summarise,
+      ...(canAddPage
+        ? [
+            {
+              label: one ? "Write a page from this" : "Write a page from these",
+              prompt: BOARD_ASK_NEW_PAGE_PROMPT,
+              newPage: true as const,
+            },
+          ]
+        : []),
     ];
   }
   if (all("task")) {

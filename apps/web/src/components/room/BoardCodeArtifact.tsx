@@ -112,7 +112,7 @@ export function BoardCodeArtifactPane({
   return (
     <aside
       ref={observeRow}
-      aria-label="Artifact"
+      aria-label="Page"
       data-code-artifact={shown.id}
       className={cn(
         "@container/artifact relative flex min-h-0 max-w-[max(50%,calc(100%-20rem))] shrink-0 flex-col border-s border-board-hairline bg-card text-card-foreground",
@@ -128,7 +128,7 @@ export function BoardCodeArtifactPane({
     >
       <RightPanelResizeHandle
         handlers={handlers}
-        label="Resize the artifact"
+        label="Resize the page"
         className="@max-xl/board:hidden"
         onDoubleClick={() => setWidth(ARTIFACT_DEFAULT_WIDTH)}
       />
@@ -142,7 +142,7 @@ export function BoardCodeArtifactPane({
               {tabs ? (
                 <div className="flex min-w-0 @max-md/artifact:hidden">
                   <ToggleGroup
-                    aria-label="Artifact shown"
+                    aria-label="Page shown"
                     value={[shown.id]}
                     onValueChange={(next) => pickId(next[0])}
                   >
@@ -156,7 +156,7 @@ export function BoardCodeArtifactPane({
               ) : null}
               <div className={cn("min-w-0 flex-1", tabs && "hidden @max-md/artifact:block")}>
                 <Select value={shown.id} onValueChange={pickId}>
-                  <SelectTrigger size="xs" aria-label="Artifact shown">
+                  <SelectTrigger size="xs" aria-label="Page shown">
                     <SelectValue>
                       <ArtifactChoice artifact={shown} />
                     </SelectValue>
@@ -195,14 +195,14 @@ export function BoardCodeArtifactPane({
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label="Hide the artifact"
+                  aria-label="Hide the page"
                   onClick={onHide}
                 />
               }
             >
               <PanelRightCloseIcon />
             </TooltipTrigger>
-            <TooltipPopup side="bottom">Hide the artifact</TooltipPopup>
+            <TooltipPopup side="bottom">Hide the page</TooltipPopup>
           </Tooltip>
         </span>
       </header>

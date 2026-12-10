@@ -1,6 +1,6 @@
 import type { RoomBoardChange } from "@t3tools/contracts";
 
-const BOARD_GUIDE_STEP_IDS = ["note", "line", "invite", "agent"] as const;
+const BOARD_GUIDE_STEP_IDS = ["note", "invite", "workshop", "agent"] as const;
 export type BoardGuideStepId = (typeof BOARD_GUIDE_STEP_IDS)[number];
 
 interface BoardGuideStep {
@@ -15,6 +15,8 @@ export interface BoardGuideInput {
   readonly canInvite: boolean;
   /** Someone other than the viewer has joined the board. */
   readonly othersJoined: boolean;
+  /** The viewer can start a timer or a dot vote on this board. */
+  readonly canWorkshop: boolean;
   /** The viewer's own agent on this board; `none` where the board takes none of theirs. */
   readonly agent: "here" | "absent" | "none";
   /** The steps this person did before, as this browser remembers them for them. */
@@ -50,9 +52,12 @@ export function boardGuideSteps(input: BoardGuideInput): ReadonlyArray<BoardGuid
   const did = (id: BoardGuideStepId) => input.done.includes(id);
   return [
     { id: "note" as const, done: did("note") },
-    { id: "line" as const, done: did("line") },
     ...(input.canInvite
       ? [{ id: "invite" as const, done: did("invite") || input.othersJoined }]
+      : []),
+    // "line" was this step's place in the guide before; it keeps that person's count where it was.
+    ...(input.canWorkshop
+      ? [{ id: "workshop" as const, done: did("workshop") || input.done.includes("line") }]
       : []),
     ...(input.agent === "none"
       ? []
@@ -61,15 +66,14 @@ export function boardGuideSteps(input: BoardGuideInput): ReadonlyArray<BoardGuid
 }
 
 /**
- * The step a change the board took completes: this person's first sticky note or task, or a line
- * between two cards. `isNew` is false for an edit of something already there.
+ * The step a change the board took completes: this person's first sticky note or task. `isNew`
+ * is false for an edit of something already there.
  */
 export function boardGuideStepOfChange(
   change: RoomBoardChange,
   isNew: boolean,
 ): BoardGuideStepId | null {
   if (!isNew) return null;
-  if (change.type === "edge.put") return "line";
   if (change.type !== "note.put" || change.section === true) return null;
   return change.kind === undefined || change.kind === "task" ? "note" : null;
 }

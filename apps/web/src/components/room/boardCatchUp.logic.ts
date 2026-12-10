@@ -85,7 +85,7 @@ const CARD_NOUNS: Readonly<Record<NonNullable<RoomBoardNote["kind"]>, string>> =
   link: "link",
   comment: "comment",
   thread: "agent box",
-  artifact: "artifact",
+  artifact: "page",
   code: "code window",
   "pull-request": "pull request window",
 };

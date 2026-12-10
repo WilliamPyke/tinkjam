@@ -356,7 +356,7 @@ const NO_PINS: ReadonlyArray<BoardMarkPin> = [];
 function artifactFrameName(title: string | undefined, slide: boolean) {
   const named = title?.trim() ?? "";
   if (slide) return named === "" ? "Slide" : `Slide: ${named}`;
-  return named === "" ? "Artifact page" : `${named} artifact page`;
+  return named === "" ? "Page" : `Page: ${named}`;
 }
 
 interface PressedLink {
@@ -398,7 +398,7 @@ function ArtifactLinkMenu({
   const actions: ReadonlyArray<CardAction> = [
     ...(onOpenBeside === undefined || link.kind === "tab" || link.kind === "other"
       ? []
-      : [{ label: "Open beside this artifact", run: () => onOpenBeside(link) }]),
+      : [{ label: "Open beside this page", run: () => onOpenBeside(link) }]),
     ...(link.kind === "site" || link.kind === "tab"
       ? [{ label: "Open in a new tab", run: () => openInNewTab(link.url) }]
       : []),
@@ -893,7 +893,7 @@ function RoomArtifactEditor({
       }}
     >
       <textarea
-        aria-label="Artifact text"
+        aria-label="Page text"
         // Focused without scrolling: on the moved board, the browser would scroll its box.
         ref={(field) => field?.focus({ preventScroll: true })}
         value={text}

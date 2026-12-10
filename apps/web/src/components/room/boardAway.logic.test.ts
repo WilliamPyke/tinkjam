@@ -128,7 +128,7 @@ describe("boardAwaySummary", () => {
       ...by(maya, at(2)),
     });
     expect(summary([page], { seen: new Set(["page"]) })).toEqual([
-      { label: "Maya changed 1 artifact", noteIds: ["page"] },
+      { label: "Maya changed 1 page", noteIds: ["page"] },
       { label: "Sam's agent rewrote page", noteIds: ["page"] },
     ]);
   });
@@ -171,7 +171,7 @@ describe("boardAwaySummary", () => {
     expect(
       summary(notes, { turns: [handTurn, turn, undone], seen: new Set(["hand", "typed"]) }),
     ).toEqual([
-      { label: "Maya changed 1 artifact", noteIds: ["typed"] },
+      { label: "Maya changed 1 page", noteIds: ["typed"] },
       { label: "Sam changed 1 note", noteIds: ["hand"] },
       { label: "Sam's agent added 1 note and changed 1 note", noteIds: ["new", "old"] },
       { label: "Sam's agent rewrote Onboarding page", noteIds: ["page"] },

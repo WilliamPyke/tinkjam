@@ -48,6 +48,7 @@ import {
   BOARD_SPLIT_DIVIDER,
   besideBoardItem,
   boardBounds,
+  boardCardsUsedNote,
   boardBoxColumn,
   boardDragItems,
   boardTakenRects,
@@ -216,6 +217,22 @@ import {
   zoomBoardStep,
 } from "./roomBoard.logic";
 import { boardEvenResize } from "./boardShape.logic";
+
+describe("boardCardsUsedNote", () => {
+  it("speaks up 20 cards before the limit, whatever the limit", () => {
+    expect(boardCardsUsedNote(109, 130)).toBeNull();
+    expect(boardCardsUsedNote(110, 130)).toBe(
+      "110 of 130 used. Notes, sections and comments all count.",
+    );
+    expect(boardCardsUsedNote(130, 130)).toBe(
+      "130 of 130 used. Notes, sections and comments all count.",
+    );
+    expect(boardCardsUsedNote(79, 100)).toBeNull();
+    expect(boardCardsUsedNote(80, 100)).toBe(
+      "80 of 100 used. Notes, sections and comments all count.",
+    );
+  });
+});
 
 describe("zoomBoardAt", () => {
   it("keeps the board point under the cursor where it is, within the zoom limits", () => {
@@ -2654,7 +2671,7 @@ describe("boardPromptContext", () => {
       ],
       ["Comment from You on a reply", 'On the reply: "The token TTL is 900s."\nWhy?'],
       ["Comment from Owner on a reply", 'On the reply: "Use a 15 minute TTL"\nAgreed'],
-      ['Artifact "Mockup"', "Mockup\n\n<!doctype html><p>Hi</p>"],
+      ['Page "Mockup"', "Mockup\n\n<!doctype html><p>Hi</p>"],
       // A code window carries its files and counts, never a patch.
       [
         'Code window "Login fix"',
@@ -2680,7 +2697,7 @@ describe("boardPromptContext", () => {
       ["Figma link from the owner", "Checkout flow"],
       ["Comment from Sam on a reply", "Why?"],
       ["Comment from the owner on a reply", "Agreed"],
-      ['Artifact "Mockup"', ""],
+      ['Page "Mockup"', ""],
       ['Code window "Login fix"', ""],
       ['Pull request #12 "Fix login"', ""],
     ]);

@@ -190,7 +190,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<BoardShortcutGroup> = [
       { label: "Card menu", keys: [{ key: "F10", shift: true }, { key: "Menu" }] },
       { label: "Ask an agent about the selection", keys: [{ key: "A", alt: true }] },
       { label: "Agents on this board", keys: [{ key: "G", alt: true }] },
-      { label: "Vote for the selection", keys: [{ key: "V", alt: true }] },
+      { label: "+1 the selection", keys: [{ key: "V", alt: true }] },
       { label: "This list", keys: [{ key: "?" }] },
     ],
   },
