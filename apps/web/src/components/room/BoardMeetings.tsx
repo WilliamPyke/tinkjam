@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { useWaitingBarAgents } from "./AgentWaiting";
 import { type BoardLiveNotesHost, useBoardLiveNotes } from "./BoardLiveNotes";
+import { useBoardMeetingNotes } from "./BoardMeetingNotes";
 import { BoardScribeFolder } from "./BoardScribeFolder";
 import {
   type BoardCallWatch,
@@ -146,6 +147,11 @@ export function useBoardMeetings(input: {
   readonly open: (() => void) | undefined;
   readonly dialog: ReactNode;
   readonly notice: ReactNode;
+  /**
+   * Asks to write a pasted or dropped meeting note's notes with the person's agent; false when it
+   * cannot, and `otherwise` puts the note down if they choose that instead.
+   */
+  readonly offerNotes: ((note: ScribeMeetingNote, otherwise: () => void) => boolean) | undefined;
 } {
   const { source } = input;
   const computerId = source?.computerId ?? null;
@@ -164,7 +170,15 @@ export function useBoardMeetings(input: {
     session,
     host: input.liveNotes,
   });
-  if (source === undefined || !readsScribe) return { open: undefined, dialog: null, notice: null };
+  const meetingNotes = useBoardMeetingNotes({
+    computerId,
+    agentThreadId: source?.canAsk === true ? source.agentThreadId : undefined,
+    host: input.liveNotes,
+  });
+  if (source === undefined || !readsScribe) {
+    return { open: undefined, dialog: null, notice: null, offerNotes: undefined };
+  }
+  const busy = adding !== null || meetingNotes.writing !== null;
 
   const open = () => {
     if (computerId === null) return;
@@ -180,7 +194,7 @@ export function useBoardMeetings(input: {
     );
   };
   /** Reads a meeting's enhanced note from the computer and puts it on the board. */
-  const add = async (meeting: BoardPromptMeeting): Promise<boolean> => {
+  const addNote = async (meeting: BoardPromptMeeting): Promise<boolean> => {
     if (computerId === null || adding !== null) return false;
     setAdding(meeting.meetingId);
     const result = await readMeeting({
@@ -208,6 +222,12 @@ export function useBoardMeetings(input: {
       meetingId: meeting.meetingId,
       title: note.title === "" ? meeting.title : note.title,
     });
+    return true;
+  };
+  /** The person's agent writes the meeting's notes where it can; its note goes down otherwise. */
+  const add = async (meeting: BoardPromptMeeting): Promise<boolean> => {
+    if (!meetingNotes.available) return addNote(meeting);
+    meetingNotes.add(meeting, () => void addNote(meeting));
     return true;
   };
 
@@ -258,7 +278,7 @@ export function useBoardMeetings(input: {
               size="compact"
               variant="outline"
               aria-label={`Add ${title} to the board`}
-              disabled={adding !== null}
+              disabled={busy}
               onClick={() =>
                 void add({ meetingId: meeting.meetingId, title }).then((added) => {
                   if (added) setListing(null);
@@ -285,8 +305,10 @@ export function useBoardMeetings(input: {
           <DialogHeader>
             <DialogTitle>Meetings</DialogTitle>
             <DialogDescription>
-              Your recent meetings in Scribe on your computer. Adding one puts its summary, topics,
-              decisions and tasks on this board.
+              Your recent meetings in Scribe on your computer.{" "}
+              {meetingNotes.available
+                ? "Adding one runs your agent: it reads the call's transcript and writes the notes on this board."
+                : "Adding one puts its summary, topics, decisions and tasks on this board."}
             </DialogDescription>
           </DialogHeader>
           {liveNotes.available ? (
@@ -349,7 +371,7 @@ export function useBoardMeetings(input: {
       {computerId === null ? null : (
         <CallEndedWatch computerId={computerId} onOffer={setOffer} onSession={setSession} />
       )}
-      {offer === null && liveNotes.notice === null ? null : (
+      {offer === null && liveNotes.notice === null && meetingNotes.notice === null ? null : (
         <div
           className={cn(
             "pointer-events-none fixed inset-x-0 z-[45] flex flex-col items-center gap-2 px-4",
@@ -358,6 +380,7 @@ export function useBoardMeetings(input: {
           )}
         >
           {liveNotes.notice}
+          {meetingNotes.notice}
           {offer === null ? null : (
             <div
               className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
@@ -365,11 +388,14 @@ export function useBoardMeetings(input: {
             >
               <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
               <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {called} just ended. Put its decisions and tasks on this board?
+                {called} just ended.{" "}
+                {meetingNotes.available
+                  ? "Your agent can read its transcript and write the notes here."
+                  : "Put its notes on this board?"}
               </p>
               <Button
                 size="compact"
-                disabled={adding !== null}
+                disabled={busy}
                 onClick={() =>
                   void add(offer).then((added) => {
                     if (added) setOffer(null);
@@ -391,9 +417,12 @@ export function useBoardMeetings(input: {
     <>
       {picker}
       {liveNotes.dialog}
+      {meetingNotes.dialog}
     </>
   );
-  return { open, dialog, notice };
+  const offerNotes = (note: ScribeMeetingNote, otherwise: () => void) =>
+    meetingNotes.offer({ meetingId: note.meetingId, title: note.title }, otherwise);
+  return { open, dialog, notice, offerNotes };
 }
 
 /**

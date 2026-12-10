@@ -123,6 +123,9 @@ export type LiveNotesStored = typeof LiveNotesStored.Type;
 
 export const LIVE_NOTES_OFF: LiveNotesStored = { on: false, run: null };
 
+/** Where this browser keeps live notes of a board, which adding a meeting shares. */
+export const liveNotesStoreKey = (boardKey: string) => `t3code:live-notes:v1:${boardKey}`;
+
 /** A run as this browser keeps it: nothing of an update on its way. */
 export function liveNotesKept(run: LiveNotesRun | null): LiveNotesStored["run"] {
   if (run === null) return null;
