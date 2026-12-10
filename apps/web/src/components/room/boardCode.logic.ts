@@ -306,10 +306,6 @@ export function boardCodeDeckMarks(
   return { marked, open: marked[0] ?? deck.slides[0] };
 }
 
-/** "1 slide", "12 slides". */
-export const boardCodeSlideCount = (count: number): string =>
-  `${count} ${count === 1 ? "slide" : "slides"}`;
-
 /** The most artifacts the pane names side by side; more are picked from a menu. */
 export const BOARD_CODE_ARTIFACT_TABS = 3;
 

@@ -436,7 +436,7 @@ export function BoardCode({
         )}
         <div
           className={cn(
-            "flex min-h-12 shrink-0 items-center border-b border-board-hairline @max-xl/board:hidden",
+            "flex h-12 shrink-0 items-center border-b border-board-hairline @max-xl/board:hidden",
             folded ? "justify-center" : "gap-2 ps-4 pe-2",
           )}
         >
@@ -586,100 +586,112 @@ export function BoardCode({
       </nav>
       <section
         aria-label={shown === undefined ? "Agent" : shown.entry.name}
-        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !opened && "@max-xl/board:hidden")}
+        className={cn("flex min-h-0 min-w-0 flex-1", !opened && "@max-xl/board:hidden")}
       >
         {shown === undefined ? null : (
           <>
-            <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-board-hairline px-3 py-1.5">
-              <span className="hidden @max-xl/board:flex">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={artifactFull ? "Back to the conversation" : "Back to the agents"}
-                  onClick={() => (artifactFull ? setArtifactOpenFor(null) : onPick(null))}
-                >
-                  <ArrowLeftIcon />
-                </Button>
-              </span>
-              <AgentFace
-                name={shown.entry.personName}
-                color={shown.entry.color}
-                imageUrl={shown.entry.picture}
-                icon={boardAgentIcon([shown.run?.model ?? shown.entry.model])}
-                className="size-6 text-2xs"
-              />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <h2 className="truncate text-ui-sm font-medium text-foreground">
-                  {shown.entry.name}
-                </h2>
-                <p className="truncate text-xs text-muted-foreground">
-                  {[
-                    shown.own ? "Your agent" : `${shown.whose}'s agent`,
-                    shown.run?.model ?? shown.entry.model,
-                  ]
-                    .filter((part) => part !== undefined && part !== "")
-                    .join(" · ")}
-                </p>
-              </div>
-              <StateLine
-                status={shown.status}
-                line={lineOf(shown)}
-                className="max-w-[40%] @max-xl/board:hidden"
-              />
-              {artifact === undefined || artifactFull ? null : (
-                <span className={artifactHidden ? "flex" : "hidden @max-xl/board:flex"}>
+            <div
+              className={cn(
+                "flex min-h-0 min-w-0 flex-1 flex-col",
+                artifactFull && "@max-xl/board:hidden",
+              )}
+            >
+              {/* As tall as the list's top and the artifact's header: one row across the view. */}
+              <header className="flex h-12 shrink-0 items-center gap-2 border-b border-board-hairline px-3">
+                <span className="hidden @max-xl/board:flex">
                   <Button
-                    size="sm"
-                    variant="outline"
-                    data-code-artifact-show
-                    onClick={() => {
-                      setArtifactHidden(false);
-                      setArtifactOpenFor(shown.id);
-                    }}
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Back to the agents"
+                    onClick={() => onPick(null)}
                   >
-                    <PanelRightOpenIcon />
-                    <span className="max-w-40 truncate @max-xl/board:max-w-28">
-                      Show {boardCodeArtifactName(artifact)}
-                    </span>
+                    <ArrowLeftIcon />
                   </Button>
                 </span>
-              )}
-              <Button size="sm" variant="outline" onClick={() => onShowOnBoard(shown.id)}>
-                <LocateFixedIcon />
-                <span className="@max-xl/board:sr-only">Go to it on the board</span>
-              </Button>
-            </header>
-            <div className="flex min-h-0 flex-1">
-              <div
-                className={cn(
-                  "flex min-h-0 min-w-0 flex-1 flex-col",
-                  artifactFull && "@max-xl/board:hidden",
+                <AgentFace
+                  name={shown.entry.personName}
+                  color={shown.entry.color}
+                  imageUrl={shown.entry.picture}
+                  icon={boardAgentIcon([shown.run?.model ?? shown.entry.model])}
+                  className="size-6 text-2xs"
+                />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <h2 className="truncate text-ui-sm font-medium text-foreground">
+                    {shown.entry.name}
+                  </h2>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {[
+                      shown.own ? "Your agent" : `${shown.whose}'s agent`,
+                      shown.run?.model ?? shown.entry.model,
+                    ]
+                      .filter((part) => part !== undefined && part !== "")
+                      .join(" · ")}
+                  </p>
+                </div>
+                {/* The open list says what each agent is doing; a folded one shows only a mark. */}
+                {folded ? (
+                  <StateLine
+                    status={shown.status}
+                    line={lineOf(shown)}
+                    className="max-w-[40%] @max-xl/board:hidden"
+                  />
+                ) : null}
+                {artifact === undefined ? null : (
+                  <span className={artifactHidden ? "flex" : "hidden @max-xl/board:flex"}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      data-code-artifact-show
+                      onClick={() => {
+                        setArtifactHidden(false);
+                        setArtifactOpenFor(shown.id);
+                      }}
+                    >
+                      <PanelRightOpenIcon />
+                      <span className="max-w-40 truncate @max-xl/board:max-w-28">
+                        Show {boardCodeArtifactName(artifact)}
+                      </span>
+                    </Button>
+                  </span>
                 )}
-              >
-                {renderAgent(shown.entry)}
-              </div>
-              {artifact === undefined || connected === undefined || drawn === null ? null : (
-                <BoardCodeArtifactPane
-                  artifacts={connected.artifacts}
-                  shown={artifact}
-                  onPick={(next) => onPickArtifact(shown.entry, next)}
-                  line={
-                    shown.own
-                      ? boardCodeRewritesLine(connected.artifacts, connected.rewrites)
-                      : null
-                  }
-                  tools={drawn.tools}
-                  full={artifactFull}
-                  onShowOnBoard={() => onShowArtifactOnBoard(artifact)}
-                  onHide={() => {
-                    setArtifactHidden(true);
-                    setArtifactOpenFor(null);
-                  }}
-                >
-                  {drawn.node}
-                </BoardCodeArtifactPane>
-              )}
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Go to it on the board"
+                        onClick={() => onShowOnBoard(shown.id)}
+                      />
+                    }
+                  >
+                    <LocateFixedIcon />
+                  </TooltipTrigger>
+                  <TooltipPopup side="bottom">Go to it on the board</TooltipPopup>
+                </Tooltip>
+              </header>
+              <div className="flex min-h-0 flex-1 flex-col">{renderAgent(shown.entry)}</div>
             </div>
+            {artifact === undefined || connected === undefined || drawn === null ? null : (
+              <BoardCodeArtifactPane
+                artifacts={connected.artifacts}
+                shown={artifact}
+                onPick={(next) => onPickArtifact(shown.entry, next)}
+                line={
+                  shown.own ? boardCodeRewritesLine(connected.artifacts, connected.rewrites) : null
+                }
+                tools={drawn.tools}
+                full={artifactFull}
+                onBack={() => setArtifactOpenFor(null)}
+                onShowOnBoard={() => onShowArtifactOnBoard(artifact)}
+                onHide={() => {
+                  setArtifactHidden(true);
+                  setArtifactOpenFor(null);
+                }}
+              >
+                {drawn.node}
+              </BoardCodeArtifactPane>
+            )}
           </>
         )}
       </section>

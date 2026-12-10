@@ -54,7 +54,11 @@ export function BoardConversation({
   };
   return (
     // Marked as an embedded chat, so the chat's shortcuts answer only while focus is inside it.
-    <div data-side-chat-pane className="flex h-full min-h-0 flex-col">
+    // The chat's marks for each turn, down its side, are noise beside a board.
+    <div
+      data-side-chat-pane
+      className="flex h-full min-h-0 flex-col [&_[data-timeline-minimap]]:hidden"
+    >
       {header}
       <Suspense
         fallback={

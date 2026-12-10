@@ -42,6 +42,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -121,7 +122,9 @@ import {
   restoreComposerDraft,
 } from "./chatViewSend";
 import {
+  dropRoomBoardCardDraft,
   readRoomArtifactDraft,
+  readRoomBoardCardDraft,
   readRoomTaskDraft,
   takeRoomArtifactToDraft,
   takeRoomTaskToDraft,
@@ -507,6 +510,56 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       onAdvanceActivePendingUserInput();
+      return;
+    }
+    const boardCardKey = threadKey(scopeThreadRef(activeThread.environmentId, activeThread.id));
+    const boardCard = readRoomBoardCardDraft(boardCardKey);
+    if (boardCard !== undefined && sendCtx && !directAnnotation && !queuedRunEdit.isEditing) {
+      if (
+        sendCtx.images.length > 0 ||
+        sendCtx.files.length > 0 ||
+        filterTerminalContextsWithText(sendCtx.terminalContexts).length > 0 ||
+        sendCtx.previewAnnotations.length > 0 ||
+        sendCtx.reviewComments.length > 0 ||
+        sendCtx.threadContexts.length > 0 ||
+        sendCtx.environmentContexts.length > 0 ||
+        sendCtx.roomUpdatesContexts.length > 0
+      ) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: "A board card goes with words only",
+            description: "Remove the attachments and context, or the card, then send it again.",
+          }),
+        );
+        return;
+      }
+      const text = promptAtSend.trim();
+      if (text === "") return;
+      sendInFlightRef.current = true;
+      const sent = await boardCard.send(text).finally(() => {
+        sendInFlightRef.current = false;
+      });
+      if (!sent) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not send it",
+            description: "Nothing was added to the board. Try again.",
+          }),
+        );
+        return;
+      }
+      dropRoomBoardCardDraft(boardCardKey, boardCard);
+      // Clear only what was sent; the user may have edited the draft or left meanwhile.
+      if (
+        currentRouteThreadKeyRef.current === routeThreadKey &&
+        promptRef.current === promptAtSend
+      ) {
+        promptRef.current = "";
+        setComposerDraftPrompt(composerDraftTarget, "");
+        composerRef.current?.resetCursorState();
+      }
       return;
     }
     if (!sendCtx?.providerAvailable) {

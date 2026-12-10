@@ -1,11 +1,12 @@
 import * as Schema from "effect/Schema";
 import {
   AppWindowIcon,
+  ArrowLeftIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
   PresentationIcon,
 } from "lucide-react";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactNode, createContext, useState } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -59,6 +60,9 @@ export const useBoardCodeArtifactHidden = () =>
 
 const ARTIFACT_DEFAULT_WIDTH = 520;
 
+/** Where an artifact puts controls of its own: in the pane's header, so the pane has one bar. */
+export const BoardCodeArtifactBar = createContext<HTMLElement | null>(null);
+
 /**
  * The artifact an agent is connected to, beside its conversation: which one when it has several,
  * what its replies rewrite, and the artifact itself as its card shows it. In a narrow window it
@@ -71,6 +75,7 @@ export function BoardCodeArtifactPane({
   line,
   tools,
   full,
+  onBack,
   onShowOnBoard,
   onHide,
   children,
@@ -84,6 +89,8 @@ export function BoardCodeArtifactPane({
   readonly tools: boolean;
   /** A narrow window opened it over the conversation. */
   readonly full: boolean;
+  /** Back to the conversation, where a narrow window opened it over that. */
+  readonly onBack: () => void;
   readonly onShowOnBoard: () => void;
   readonly onHide: () => void;
   readonly children: ReactNode;
@@ -109,6 +116,9 @@ export function BoardCodeArtifactPane({
     if (next !== undefined && next.id !== shown.id) onPick(next);
   };
   const tabs = artifacts.length <= BOARD_CODE_ARTIFACT_TABS;
+  // A deck's slide numbers share the row: its names stay in a menu until the pane is wide.
+  const deck = shown.deck !== undefined;
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
     <aside
       ref={observeRow}
@@ -132,15 +142,32 @@ export function BoardCodeArtifactPane({
         className="@max-xl/board:hidden"
         onDoubleClick={() => setWidth(ARTIFACT_DEFAULT_WIDTH)}
       />
-      <header className="flex min-h-11 shrink-0 items-center gap-1.5 border-b border-board-hairline px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-board-hairline px-3">
+        {full ? (
+          <span className="hidden @max-xl/board:flex">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Back to the conversation"
+              onClick={onBack}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          </span>
+        ) : null}
+        <div className="flex max-w-[60%] min-w-0 items-center">
           {artifacts.length === 1 ? (
             <h3 className="truncate text-ui-sm font-semibold">{boardCodeArtifactName(shown)}</h3>
           ) : (
             <>
               {/* Their names side by side while few and the pane has the room; else a menu. */}
               {tabs ? (
-                <div className="flex min-w-0 @max-md/artifact:hidden">
+                <div
+                  className={cn(
+                    "flex min-w-0",
+                    deck ? "@max-3xl/artifact:hidden" : "@max-md/artifact:hidden",
+                  )}
+                >
                   <ToggleGroup
                     aria-label="Page shown"
                     value={[shown.id]}
@@ -154,7 +181,13 @@ export function BoardCodeArtifactPane({
                   </ToggleGroup>
                 </div>
               ) : null}
-              <div className={cn("min-w-0 flex-1", tabs && "hidden @max-md/artifact:block")}>
+              <div
+                className={cn(
+                  "min-w-0",
+                  tabs &&
+                    (deck ? "hidden @max-3xl/artifact:block" : "hidden @max-md/artifact:block"),
+                )}
+              >
                 <Select value={shown.id} onValueChange={pickId}>
                   <SelectTrigger size="xs" aria-label="Page shown">
                     <SelectValue>
@@ -173,6 +206,7 @@ export function BoardCodeArtifactPane({
             </>
           )}
         </div>
+        <div ref={setBar} className="flex min-w-0 flex-1 items-center justify-end gap-1" />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -209,7 +243,7 @@ export function BoardCodeArtifactPane({
       {line === null ? null : (
         <p
           data-code-artifact-line
-          className="shrink-0 truncate border-b border-board-hairline px-3 py-1.5 text-xs text-muted-foreground"
+          className="shrink-0 truncate px-3 pt-2 text-xs text-muted-foreground"
         >
           {line}
         </p>
@@ -221,7 +255,7 @@ export function BoardCodeArtifactPane({
           data-board-selected=""
           className="group/item relative flex min-h-0 flex-1 flex-col"
         >
-          {children}
+          <BoardCodeArtifactBar value={bar}>{children}</BoardCodeArtifactBar>
         </div>
       </div>
     </aside>

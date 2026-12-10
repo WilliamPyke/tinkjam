@@ -688,6 +688,7 @@ import { suggestionCard } from "./boardSuggestions.logic";
 import type { BoardSuggestions } from "./useOwnSuggestions";
 import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
+import { dropRoomBoardCardDraft, takeRoomBoardCardToDraft } from "../chat/roomTaskDraft";
 import { SlideCommentCount } from "./slides/SlideComments";
 import {
   boardWithSlideCommentSpots,
@@ -1778,6 +1779,21 @@ export function RoomBoard({
   const [codeArtifactPicks, pickCodeArtifact] = useBoardCodeArtifactPicks();
   // The slide the deck in Code's pane shows first, which "Go to it on the board" centres.
   const codeDeckSlide = useRef<string | null>(null);
+  // The page or slide last opened in Chats from its card, beside the agent it opened with. Kept in
+  // this tab, told to no one.
+  const [chatsCard, setChatsCard] = useState<{
+    readonly boxId: string;
+    readonly artifactId: string;
+  } | null>(null);
+  // The composer it waits in sends through this board, so it goes when the board does.
+  const chatsCardKey = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the card from a composer store that outlives the board
+  useEffect(
+    () => () => {
+      if (chatsCardKey.current !== null) dropRoomBoardCardDraft(chatsCardKey.current);
+    },
+    [],
+  );
   const hasComputer = useHasComputer();
   const running = useRoomRunning();
   const hasProgress = useRoomHasProgress();
@@ -6093,8 +6109,8 @@ export function RoomBoard({
     target: string,
     text: string,
     ask: Pick<BoardAsking, "refs" | "newBoxId">,
-    // An ask from the slide editor: the slide or deck it edits, not the board's selection.
-    about?: SlideAskAbout,
+    // An ask from the slide editor or Chats: the card it edits, not the board's selection.
+    about?: Pick<SlideAskAbout, "artifactId" | "focus">,
   ): Promise<boolean> => {
     if (onPromptBox === undefined || onChange === undefined) return false;
     const made = target === BOARD_ASK_NEW_BOX;
@@ -6164,6 +6180,15 @@ export function RoomBoard({
     revealItem(boxRef);
     return true;
   };
+  // Send from a Chats composer a card was opened into: Ask on that card alone, as the board is now.
+  const sendChatsCard = useStableCallback((boxId: string, artifactId: string, text: string) =>
+    askAgent(
+      boxId,
+      text,
+      { refs: new Set([noteRef(artifactId)]), newBoxId: boxId },
+      { artifactId },
+    ),
+  );
   // Running tasks with an agent: as with an ask, each task goes along a line into its box as a
   // card, first marked as run there so everyone sees which box has it; that box's next turn on the
   // board answers it. Only idle boxes are offered, so that next turn is the run's.
@@ -7486,6 +7511,10 @@ export function RoomBoard({
       ...exportActions(note.id),
     ];
   };
+  const chatsMenuAction = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
+    const open = chatsOpenerFor(note);
+    return open === undefined ? [] : [{ label: "Open in Chats", run: open }];
+  };
   // A section made from a meeting in Scribe, which the viewer's own computer is asked for.
   const sectionMeetingActions = (note: RoomBoardNote): ReadonlyArray<CardAction> => {
     if (
@@ -7592,6 +7621,7 @@ export function RoomBoard({
               },
             ]
           : []),
+        ...chatsMenuAction(note),
         ...slideMenuActions(note),
         ...(note.kind === "artifact" ? removeDoneAction(artifactNotes(note)) : []),
         ...(canDelete
@@ -8685,30 +8715,53 @@ export function RoomBoard({
       </div>
     );
   };
+  const codeDeckOf = (noteId: string) => {
+    const deck = slidePlaces.get(noteId)?.deck;
+    return deck === undefined
+      ? undefined
+      : {
+          sectionId: deck.sectionId,
+          title: deck.title,
+          slides: deck.slides.map((slide) => slide.id),
+        };
+  };
+  /** A page or slide as Code lists it beside an agent with no line to it or to its deck. */
+  const codeArtifactOf = (note: RoomBoardNote) => {
+    const [artifact] = boardCodeArtifacts({
+      rewritable: [],
+      carried: [note],
+      nameOf: artifactName,
+      deckOf: codeDeckOf,
+    });
+    return artifact?.deck === undefined
+      ? artifact
+      : { ...artifact, deck: { ...artifact.deck, connected: [] } };
+  };
   /** The artifacts an agent in the Code view is connected to, and the one its replies rewrite. */
   const codeArtifactsOf = (entry: BoardAgentEntry) => {
     const context = contexts.get(entry.id);
+    const artifacts =
+      context === undefined
+        ? NO_CODE_ARTIFACTS
+        : boardCodeArtifacts({
+            rewritable: context.artifacts,
+            carried: context.cards.map((card) =>
+              roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id),
+            ),
+            nameOf: artifactName,
+            deckOf: codeDeckOf,
+          });
+    // A card opened in Chats with this agent shows beside it, connected or not.
+    const openedNote =
+      chatsCard?.boxId === entry.id
+        ? shown.notes.find((note) => note.id === chatsCard.artifactId)
+        : undefined;
+    const opened = openedNote === undefined ? undefined : codeArtifactOf(openedNote);
     return {
       artifacts:
-        context === undefined
-          ? NO_CODE_ARTIFACTS
-          : boardCodeArtifacts({
-              rewritable: context.artifacts,
-              carried: context.cards.map((card) =>
-                roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id),
-              ),
-              nameOf: artifactName,
-              deckOf: (noteId) => {
-                const deck = slidePlaces.get(noteId)?.deck;
-                return deck === undefined
-                  ? undefined
-                  : {
-                      sectionId: deck.sectionId,
-                      title: deck.title,
-                      slides: deck.slides.map((slide) => slide.id),
-                    };
-              },
-            }),
+        opened === undefined || artifacts.some((artifact) => artifact.id === opened.id)
+          ? artifacts
+          : [...artifacts, opened],
       rewrites: context?.artifact?.id ?? null,
     };
   };
@@ -8727,6 +8780,73 @@ export function RoomBoard({
     if (artifact.deck === undefined && artifact.rewritable && ownCodeAgent(entry)) {
       setReplyCards((current) => keepReplyCards({ ...current, [entry.id]: artifact.id }));
     }
+  };
+  /**
+   * Opens a page or slide in Chats beside this person's agent that rewrites it, else one connected
+   * to it, else the one used last, with the card waiting in its prompt as Ask would send it. Nothing
+   * goes until they press Send. Someone who cannot prompt sees it beside an agent connected to it.
+   */
+  const chatsOpenerFor = (note: RoomBoardNote): (() => void) | undefined => {
+    if (openInCode === undefined || note.kind !== "artifact") return undefined;
+    const source = roomArtifactSource(shown, note.id) ?? note;
+    const deck = slidePlaces.get(source.id)?.deck;
+    const inDeck = deck !== undefined && deck.slides.length > 1;
+    // A slide's agent may work on another slide of its deck: Chats shows the deck.
+    const ids = new Set([source.id, ...(inDeck ? deck.slides.map((slide) => slide.id) : [])]);
+    const rewrites = (entry: BoardAgentEntry) => {
+      const artifact = contexts.get(entry.id)?.artifact;
+      return artifact != null && ids.has(artifact.id);
+    };
+    const connected = (entry: BoardAgentEntry) => {
+      const context = contexts.get(entry.id);
+      return (
+        context !== undefined &&
+        (context.artifacts.some((artifact) => ids.has(artifact.id)) ||
+          context.cards.some((card) => {
+            const carried = roomArtifactSource(shown, roomBoardNoteOfRef(shown, card.ref)?.id);
+            return carried !== undefined && ids.has(carried.id);
+          }))
+      );
+    };
+    const pickFrom = (entries: ReadonlyArray<BoardAgentEntry>) =>
+      entries.find(rewrites) ??
+      entries.find(connected) ??
+      entries.toSorted((a, b) => b.activity - a.activity)[0];
+    // As Ask does: with no agent of this person's here, it brings one first.
+    if (canEdit && bringAgent !== undefined) return bringAgent;
+    const own = agentEntries.filter((entry) => askTargets.some((target) => target.id === entry.id));
+    const agent =
+      own.length > 0
+        ? pickFrom(own)
+        : pickFrom(agentEntries.filter((entry) => rewrites(entry) || connected(entry)));
+    if (agent === undefined) return undefined;
+    return () => {
+      setSelection(NO_SELECTION);
+      setSelectedEdge(null);
+      setCodeAgent(agent.id);
+      setChatsCard({ boxId: agent.id, artifactId: source.id });
+      pickCodeArtifact(agent.id, codeArtifactOf(source)?.id ?? source.id);
+      if (inDeck) codeDeckSlide.current = source.id;
+      pickView("code");
+      if (!own.includes(agent)) return;
+      // As picking it in Chats does: a page its replies can rewrite becomes the one they do.
+      if (!inDeck && contexts.get(agent.id)?.artifacts.some((one) => one.id === source.id)) {
+        setReplyCards((current) => keepReplyCards({ ...current, [agent.id]: source.id }));
+      }
+      const key = boxThreadKey?.(agent.id);
+      if (key === undefined) return;
+      // One card waits at a time.
+      if (chatsCardKey.current !== null && chatsCardKey.current !== key) {
+        dropRoomBoardCardDraft(chatsCardKey.current);
+      }
+      chatsCardKey.current = key;
+      takeRoomBoardCardToDraft(key, {
+        title: artifactName(source),
+        slide: slideCardOf(source) !== undefined,
+        send: (text) => sendChatsCard(agent.id, source.id, text),
+        focus: true,
+      });
+    };
   };
   /**
    * A deck in the Code view: all its slides, ringed where the agent is connected to some of them or
@@ -8766,7 +8886,11 @@ export function RoomBoard({
           slides={slides}
           marked={marks.marked}
           mark={deck.connected.length < deck.slides.length ? "Connected" : "Changed last"}
-          open={marks.open}
+          open={
+            chatsCard?.boxId === entry.id && deck.slides.includes(chatsCard.artifactId)
+              ? chatsCard.artifactId
+              : marks.open
+          }
           boxName={boxName}
           onPresent={presentSlides}
           onEdit={edits ? openSlideEditor : undefined}
@@ -10924,6 +11048,15 @@ export function RoomBoard({
                           ? () => askAboutArtifact(note)
                           : undefined
                       }
+                      onOpenInChats={
+                        note.kind === "artifact" && openInCode !== undefined
+                          ? () => {
+                              const open = chatsOpenerFor(note);
+                              open?.();
+                              return open !== undefined;
+                            }
+                          : undefined
+                      }
                       onPickColor={pickColor}
                       onFramePage={framePage}
                       onReact={reactTo}
@@ -12311,6 +12444,7 @@ function BoardNote({
   onAttachAgent,
   onWrite,
   onAsk,
+  onOpenInChats,
   onPickColor,
   onFramePage,
   onReact,
@@ -12431,6 +12565,8 @@ function BoardNote({
     | undefined;
   /** Opens Ask an agent on this artifact alone. Absent where the viewer cannot ask. */
   readonly onAsk?: (() => void) | undefined;
+  /** Opens this page or slide in Chats; false where nothing opened. Absent where Chats is not. */
+  readonly onOpenInChats?: (() => boolean) | undefined;
   /** Saves an artifact's text a person wrote by hand. Absent where they may not. */
   readonly onWrite?: ((body: string) => Promise<boolean>) | undefined;
   /** Colours a plain note. Absent where notes are not coloured. */
@@ -12800,7 +12936,7 @@ function BoardNote({
         typesAt(field, event.clientX, event.clientY);
         if (!opensOnDoubleClick(under, event.currentTarget)) return;
         box?.onOpen?.();
-        slideCard?.onEdit?.();
+        if (!artifact || onOpenInChats?.() !== true) slideCard?.onEdit?.();
       }}
     >
       {image === null ? null : (
