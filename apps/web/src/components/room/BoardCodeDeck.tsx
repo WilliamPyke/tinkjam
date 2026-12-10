@@ -11,7 +11,12 @@ import { BoardChip } from "./BoardChrome";
 import { BoardCodeArtifactBar } from "./BoardCodeArtifact";
 import { boardSlidePage } from "./boardSlide.logic";
 import { FrameStandIn, useNearRows } from "./LiveFrames";
-import { BoardProgressLine } from "./RoomBoardArtifact";
+import {
+  type ArtifactMarking,
+  ArtifactMarkUpButton,
+  ArtifactPage,
+  BoardProgressLine,
+} from "./RoomBoardArtifact";
 import { useArtifactProgress } from "./roomBoardLive";
 
 /** A slide as the Code view's deck shows it. */
@@ -27,6 +32,8 @@ export interface BoardCodeDeckSlide {
 /** The room a slide scrolled to keeps above it, in px: the column's own padding. */
 const ROW_LEAD = 12;
 
+const nothing = () => {};
+
 const frameName = (title: string) => (title.trim() === "" ? "Slide" : `Slide: ${title.trim()}`);
 
 function DeckSlide({
@@ -36,6 +43,10 @@ function DeckSlide({
   mark,
   boxName,
   onEdit,
+  marks,
+  markingUp,
+  onMarkUp,
+  onStopMarking,
 }: {
   readonly slide: BoardCodeDeckSlide;
   readonly number: number;
@@ -45,6 +56,13 @@ function DeckSlide({
   readonly mark: string | null;
   readonly boxName: (boxId: string) => string;
   readonly onEdit: (() => void) | undefined;
+  /** Marking up the slide. Absent where this person may not add to the board. */
+  readonly marks: ArtifactMarking | undefined;
+  /** Whether this is the slide being marked up. */
+  readonly markingUp: boolean;
+  /** Starts or ends marking up this slide. */
+  readonly onMarkUp: () => void;
+  readonly onStopMarking: () => void;
 }) {
   const progress = useArtifactProgress(slide.id);
   const busy = progress !== undefined || slide.writing !== null;
@@ -55,7 +73,7 @@ function DeckSlide({
       data-near-row={slide.id}
       data-code-slide={slide.id}
       data-code-slide-marked={mark === null ? undefined : ""}
-      className="group/slide flex flex-col gap-1"
+      className="flex flex-col gap-1"
     >
       <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
         <span
@@ -68,26 +86,20 @@ function DeckSlide({
         </span>
         <span className="min-w-0 flex-1 truncate">{slide.title}</span>
         {mark === null ? null : <span className="shrink-0 text-primary">{mark}</span>}
+        {marks === undefined ? null : (
+          <ArtifactMarkUpButton on={markingUp} onToggle={onMarkUp} variant="outline" />
+        )}
         {edit === undefined ? null : (
-          // A mouse finds it on the slide it points at; touch and the keyboard always do.
-          <span className="flex pointer-fine:opacity-0 pointer-fine:group-hover/slide:opacity-100 pointer-fine:group-focus-within/slide:opacity-100">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="Edit"
-                    data-code-slide-edit
-                    onClick={edit}
-                  />
-                }
-              >
-                <PencilIcon />
-              </TooltipTrigger>
-              <TooltipPopup side="bottom">Edit</TooltipPopup>
-            </Tooltip>
-          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={`Edit slide ${number}`}
+            data-code-slide-edit
+            onClick={edit}
+          >
+            <PencilIcon />
+            Edit
+          </Button>
         )}
       </div>
       <div
@@ -97,7 +109,20 @@ function DeckSlide({
         )}
         onDoubleClick={edit}
       >
-        {live || busy ? (
+        {markingUp && marks !== undefined ? (
+          // The page that can be pointed at, in place of the slide's still frame.
+          <div className="absolute inset-0 flex flex-col">
+            <ArtifactPage
+              slide
+              body={slide.page}
+              active={false}
+              marking={{ ...marks, onStop: onStopMarking }}
+              links={undefined}
+              onRelease={nothing}
+              title={slide.title}
+            />
+          </div>
+        ) : live || busy ? (
           <iframe
             title={frameName(slide.title)}
             sandbox="allow-scripts"
@@ -143,6 +168,7 @@ export function BoardCodeDeckView({
   boxName,
   onPresent,
   onEdit,
+  marksOf,
   onView,
 }: {
   readonly slides: ReadonlyArray<BoardCodeDeckSlide>;
@@ -157,6 +183,8 @@ export function BoardCodeDeckView({
   readonly onPresent: (slideId: string) => void;
   /** Opens the slide editor on this slide. Absent where this person only looks. */
   readonly onEdit: ((slideId: string) => void) | undefined;
+  /** Marking up a slide, each mark a note for the next prompt. Absent where this person only looks. */
+  readonly marksOf: ((slideId: string) => ArtifactMarking) | undefined;
   /** Says which slide the column shows first, as it is scrolled. */
   readonly onView: (slideId: string) => void;
 }) {
@@ -165,6 +193,8 @@ export function BoardCodeDeckView({
   const column = useRef<HTMLOListElement | null>(null);
   const numbers = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(open ?? slides[0]?.id);
+  // One slide is marked up at a time.
+  const [markingUp, setMarkingUp] = useState<string | null>(null);
   // The slide a number just jumped to, until the column is scrolled away from the end.
   const jumped = useRef<string | null>(null);
   const shown = slides.some((slide) => slide.id === inView) ? inView : slides[0]?.id;
@@ -293,6 +323,10 @@ export function BoardCodeDeckView({
             mark={marked.includes(slide.id) ? mark : null}
             boxName={boxName}
             onEdit={onEdit === undefined ? undefined : () => onEdit(slide.id)}
+            marks={marksOf?.(slide.id)}
+            markingUp={markingUp === slide.id}
+            onMarkUp={() => setMarkingUp((current) => (current === slide.id ? null : slide.id))}
+            onStopMarking={() => setMarkingUp(null)}
           />
         ))}
       </ol>

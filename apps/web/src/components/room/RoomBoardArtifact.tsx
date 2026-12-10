@@ -10,6 +10,7 @@ import {
   type RoomBoxProgress,
 } from "@t3tools/contracts";
 import {
+  CheckIcon,
   CodeXmlIcon,
   PencilIcon,
   PenLineIcon,
@@ -17,7 +18,17 @@ import {
   RefreshCwIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  lazy,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -52,8 +63,11 @@ import {
   isBoardHtmlArtifact,
 } from "./roomBoard.logic";
 import { useArtifactProgress, useBoardNow } from "./roomBoardLive";
+import { boardPageCodeLaidOut } from "./boardPageCode.logic";
 import { boardSlidePage } from "./boardSlide.logic";
 import { FrameStandIn } from "./LiveFrames";
+
+const RoomArtifactCodeColors = lazy(() => import("./RoomArtifactCodeColors"));
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 const nothing = () => {};
@@ -233,7 +247,7 @@ export function RoomArtifactBody({
  * takes the pointer only once clicked or while marked up, and never while something on the board
  * is dragged, so a drag over it does not stall.
  */
-function ArtifactPage({
+export function ArtifactPage({
   body,
   active,
   marking,
@@ -860,9 +874,18 @@ export function RoomSlideMeta({
   return line === "" ? null : <>{line}</>;
 }
 
+// The field and the coloured copy under it set their text alike, so each character lies on its own.
+// Once, as it opens: the field renders again as its colours catch up, and must not take focus
+// back from Cancel or Done. Without scrolling: on the moved board, the browser would scroll its box.
+const focusField = (field: HTMLTextAreaElement | null) => field?.focus({ preventScroll: true });
+
+const CODE_TEXT =
+  "m-0 p-0 font-mono text-xs leading-snug whitespace-pre-wrap break-words [scrollbar-gutter:stable]";
+
 /**
- * A person writing an artifact's text by hand: its Markdown or page source, saved when they
- * leave the editor or press Ctrl+Enter; Escape drops the change. Empty or unchanged saves nothing.
+ * A person writing an artifact's text by hand: its Markdown or page source, coloured as code, a
+ * squeezed page laid out one block per line. Done, Ctrl+Enter or leaving the editor saves; Cancel
+ * or Escape drops the change. Empty or unchanged saves nothing.
  */
 function RoomArtifactEditor({
   initial,
@@ -871,7 +894,15 @@ function RoomArtifactEditor({
   readonly initial: string;
   readonly onDone: (body: string | null) => Promise<boolean>;
 }) {
-  const [text, setText] = useState(initial);
+  // Laid out only to read: unless the person changes something, nothing is saved.
+  const [shown] = useState(() => {
+    const laidOut = isBoardHtmlArtifact(initial) ? boardPageCodeLaidOut(initial) : null;
+    return laidOut !== null && laidOut.length <= ROOM_ARTIFACT_MAX_LENGTH ? laidOut : initial;
+  });
+  const [text, setText] = useState(shown);
+  // Coloured a moment behind the typing, so a long page never slows the field.
+  const colouring = useDeferredValue(text);
+  const colours = useRef<HTMLPreElement | null>(null);
   // Ctrl+Enter or Escape closes the field, and the blur that may follow must not save again.
   const done = useRef(false);
   // A touch browser may blur the field on Cancel's press, before its click.
@@ -880,50 +911,74 @@ function RoomArtifactEditor({
     if (done.current) return;
     done.current = true;
     const body = text.trim();
-    void onDone(save && body !== "" && body !== initial.trim() ? body : null).then((close) => {
+    const changed = body !== "" && body !== shown.trim() && body !== initial.trim();
+    void onDone(save && changed ? body : null).then((close) => {
       if (!close) done.current = false;
     });
   };
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-1 border-t border-board-hairline px-3 py-2"
-      // Focus moving to Save or Cancel is still the editor's: only leaving it saves.
+      // Focus moving to Done or Cancel is still the editor's: only leaving it saves.
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) finish(!cancelling.current);
       }}
     >
-      <textarea
-        aria-label="Page text"
-        // Focused without scrolling: on the moved board, the browser would scroll its box.
-        ref={(field) => field?.focus({ preventScroll: true })}
-        value={text}
-        maxLength={ROOM_ARTIFACT_MAX_LENGTH}
-        placeholder="Write here. Headings and lists work. Paste a web page's code to show the page."
-        className="min-h-24 flex-1 resize-none bg-transparent font-mono text-xs leading-snug outline-none placeholder:text-placeholder"
-        data-board-text
-        onPointerDown={stopPointer}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          // The board's own keys stay out of a field someone is typing in.
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            finish(false);
-          } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-            event.preventDefault();
-            finish(true);
-          }
-        }}
-      />
-      <div className="flex shrink-0 items-end gap-1.5">
-        <p className="min-w-0 flex-1 text-2xs text-muted-foreground">
-          {boardTouchFirst()
-            ? "Saves when you tap away."
-            : "Saves when you click away or press Ctrl+Enter. Esc cancels."}
-          {text.length > ROOM_ARTIFACT_MAX_LENGTH * 0.9
-            ? ` ${text.length.toLocaleString()} of ${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString()} characters.`
-            : ""}
-        </p>
+      <div className="relative min-h-24 flex-1">
+        <pre
+          aria-hidden
+          ref={colours}
+          className={cn(CODE_TEXT, "pointer-events-none absolute inset-0 overflow-hidden")}
+        >
+          <Suspense fallback={colouring}>
+            <RoomArtifactCodeColors
+              code={colouring}
+              language={isBoardHtmlArtifact(colouring) ? "html" : "markdown"}
+            />
+          </Suspense>
+          {/* A last empty line still takes its height, as it does in the field. */}
+          {"\n"}
+        </pre>
+        <textarea
+          aria-label="Page text"
+          ref={focusField}
+          value={text}
+          maxLength={ROOM_ARTIFACT_MAX_LENGTH}
+          spellCheck={false}
+          placeholder="Write here. Headings and lists work. Paste a web page's code to show the page."
+          className={cn(
+            CODE_TEXT,
+            "absolute inset-0 resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none selection:bg-primary/25 selection:text-transparent placeholder:text-placeholder",
+          )}
+          data-board-text
+          onPointerDown={stopPointer}
+          onScroll={(event) => {
+            if (colours.current !== null) colours.current.scrollTop = event.currentTarget.scrollTop;
+          }}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // The board's own keys stay out of a field someone is typing in.
+            event.stopPropagation();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              finish(false);
+            } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              finish(true);
+            }
+          }}
+        />
+      </div>
+      <p className="shrink-0 text-2xs text-muted-foreground">
+        {boardTouchFirst()
+          ? "Saves when you tap away."
+          : "Saves when you click away or press Ctrl+Enter. Esc cancels."}
+        {text.length > ROOM_ARTIFACT_MAX_LENGTH * 0.9
+          ? ` ${text.length.toLocaleString()} of ${ROOM_ARTIFACT_MAX_LENGTH.toLocaleString()} characters.`
+          : ""}
+      </p>
+      {/* Where the page's own actions were, in sight the whole time: the way back to the page. */}
+      <ArtifactToolPill pinned>
         <Button
           type="button"
           size="xs"
@@ -939,22 +994,94 @@ function RoomArtifactEditor({
         <Button
           type="button"
           size="xs"
-          disabled={text.trim() === "" || text.trim() === initial.trim()}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => finish(true)}
         >
-          Save
+          <CheckIcon />
+          Done
         </Button>
-      </div>
+      </ArtifactToolPill>
     </div>
   );
 }
 
 /**
- * An artifact's actions, in a bar floating above the card while it is hovered, focused or
- * selected: reload its page, mark it up, write it by hand, and go back to the version it replaced
- * (or forward again). Out of sight it takes no presses, so the board above the card stays the
+ * The bar floating above an artifact's card, shown while the card is hovered, focused or selected,
+ * or always while `pinned`. Out of sight it takes no presses, so the board above the card stays the
  * board's.
+ */
+function ArtifactToolPill({
+  pinned,
+  children,
+}: {
+  readonly pinned: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      data-artifact-toolbar
+      className={cn(
+        // Its gap is its own padding, so the pointer crosses from the card to it without leaving.
+        "pointer-events-none invisible absolute bottom-full left-1/2 z-20 flex -translate-x-1/2 pb-2.5",
+        "[@media(hover:hover)]:group-hover/item:pointer-events-auto [@media(hover:hover)]:group-hover/item:visible",
+        "group-focus-within/item:pointer-events-auto group-focus-within/item:visible",
+        "group-data-[board-selected]/item:pointer-events-auto group-data-[board-selected]/item:visible",
+        "has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:visible",
+        pinned && "pointer-events-auto visible",
+      )}
+      onPointerDown={stopPointer}
+    >
+      <div
+        className={cn(
+          "flex items-center gap-0.5 rounded-xl border border-board-hairline bg-card p-1 whitespace-nowrap text-card-foreground shadow-board",
+          BOARD_CARD_TOUCH_CLASS,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Turns pointing at parts of a page or slide on and off. */
+export function ArtifactMarkUpButton({
+  on,
+  onToggle,
+  variant,
+}: {
+  readonly on: boolean;
+  readonly onToggle: () => void;
+  /** Its look while off: quiet in a bar of actions, outlined on its own. */
+  readonly variant: "ghost" | "outline";
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="xs"
+            variant={on ? "secondary" : variant}
+            aria-pressed={on}
+            onClick={onToggle}
+            data-artifact-mark
+          />
+        }
+      >
+        <PenLineIcon />
+        {on ? "Done marking" : "Mark up"}
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        {on
+          ? "Stop pointing at the page"
+          : "Point at part of the page and say what should change. Each becomes a note for your next prompt."}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/**
+ * An artifact's actions, floating above its card: reload its page, mark it up, write it by hand,
+ * and go back to the version it replaced (or forward again).
  */
 function RoomArtifactToolbar({
   artifact,
@@ -997,93 +1124,54 @@ function RoomArtifactToolbar({
     return null;
   }
   return (
-    <div
-      data-artifact-toolbar
-      className={cn(
-        // Its gap is its own padding, so the pointer crosses from the card to it without leaving.
-        "pointer-events-none invisible absolute bottom-full left-1/2 z-20 flex -translate-x-1/2 pb-2.5",
-        "[@media(hover:hover)]:group-hover/item:pointer-events-auto [@media(hover:hover)]:group-hover/item:visible",
-        "group-focus-within/item:pointer-events-auto group-focus-within/item:visible",
-        "group-data-[board-selected]/item:pointer-events-auto group-data-[board-selected]/item:visible",
-        "has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:visible",
-        markUp?.on === true && "pointer-events-auto visible",
+    <ArtifactToolPill pinned={markUp?.on === true}>
+      {slide && onEdit !== undefined ? (
+        <Button size="xs" onClick={onEdit} data-slide-edit>
+          <PencilIcon />
+          Edit
+        </Button>
+      ) : null}
+      {onPresent === undefined ? null : (
+        <Button size="xs" variant="ghost" onClick={onPresent} data-slide-present>
+          <PlayIcon />
+          Present
+        </Button>
       )}
-      onPointerDown={stopPointer}
-    >
-      <div
-        className={cn(
-          "flex items-center gap-0.5 rounded-xl border border-board-hairline bg-card p-1 whitespace-nowrap text-card-foreground shadow-board",
-          BOARD_CARD_TOUCH_CLASS,
-        )}
-      >
-        {slide && onEdit !== undefined ? (
-          <Button size="xs" onClick={onEdit} data-slide-edit>
-            <PencilIcon />
-            Edit
+      {onRefresh === undefined ? null : (
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label="Refresh page"
+          onClick={onRefresh}
+          data-artifact-refresh
+        >
+          <RefreshCwIcon />
+          Refresh
+        </Button>
+      )}
+      {markUp === undefined ? null : (
+        <ArtifactMarkUpButton on={markUp.on} onToggle={markUp.toggle} variant="ghost" />
+      )}
+      {slide || onEdit === undefined ? null : (
+        <Button size="xs" variant="ghost" onClick={onEdit} data-artifact-edit>
+          <CodeXmlIcon />
+          Edit
+        </Button>
+      )}
+      {!restorable || artifact === undefined ? null : (
+        <>
+          <span aria-hidden className="mx-0.5 h-4.5 w-px shrink-0 bg-board-hairline" />
+          <Button size="xs" variant="ghost" disabled={restoring} onClick={() => void restore()}>
+            <RotateCcwIcon />
+            {restoring
+              ? "Restoring..."
+              : artifact.previous === undefined
+                ? "Restore previous"
+                : boardRestoreLabel({ ...artifact, previous: artifact.previous })}
           </Button>
-        ) : null}
-        {onPresent === undefined ? null : (
-          <Button size="xs" variant="ghost" onClick={onPresent} data-slide-present>
-            <PlayIcon />
-            Present
-          </Button>
-        )}
-        {onRefresh === undefined ? null : (
-          <Button
-            size="xs"
-            variant="ghost"
-            aria-label="Refresh page"
-            onClick={onRefresh}
-            data-artifact-refresh
-          >
-            <RefreshCwIcon />
-            Refresh
-          </Button>
-        )}
-        {markUp === undefined ? null : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="xs"
-                  variant={markUp.on ? "secondary" : "ghost"}
-                  aria-pressed={markUp.on}
-                  onClick={markUp.toggle}
-                  data-artifact-mark
-                />
-              }
-            >
-              <PenLineIcon />
-              {markUp.on ? "Done marking" : "Mark up"}
-            </TooltipTrigger>
-            <TooltipPopup side="top">
-              {markUp.on
-                ? "Stop pointing at the page"
-                : "Point at part of the page and say what should change. Each becomes a note for your next prompt."}
-            </TooltipPopup>
-          </Tooltip>
-        )}
-        {slide || onEdit === undefined ? null : (
-          <Button size="xs" variant="ghost" onClick={onEdit} data-artifact-edit>
-            <CodeXmlIcon />
-            Edit
-          </Button>
-        )}
-        {!restorable || artifact === undefined ? null : (
-          <>
-            <span aria-hidden className="mx-0.5 h-4.5 w-px shrink-0 bg-board-hairline" />
-            <Button size="xs" variant="ghost" disabled={restoring} onClick={() => void restore()}>
-              <RotateCcwIcon />
-              {restoring
-                ? "Restoring..."
-                : artifact.previous === undefined
-                  ? "Restore previous"
-                  : boardRestoreLabel({ ...artifact, previous: artifact.previous })}
-            </Button>
-          </>
-        )}
-      </div>
-    </div>
+        </>
+      )}
+    </ArtifactToolPill>
   );
 }
 
