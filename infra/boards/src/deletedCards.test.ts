@@ -185,6 +185,7 @@ describe("cards deleted from a cloud board", () => {
         id: "id1",
         at: new Date(T0 + 1000).toISOString(),
         by: "Ada",
+        byId: ada,
         cards: [
           { id: "a", kind: "note", label: "Card a" },
           { id: "b", kind: "task", label: "Card b" },

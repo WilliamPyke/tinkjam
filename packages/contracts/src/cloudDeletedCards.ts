@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { GuestId, IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { CLOUD_BOARD_ROUTE } from "./guestShare.ts";
 
 /**
@@ -55,6 +55,7 @@ export const CloudDeletedGroup = Schema.Struct({
   at: IsoDateTime,
   /** Their name as it was then. */
   by: Schema.String,
+  byId: GuestId,
   cards: Schema.Array(CloudDeletedCard),
 });
 export type CloudDeletedGroup = typeof CloudDeletedGroup.Type;

@@ -267,7 +267,9 @@ export class DeletedCards {
         const cards = group.cards
           .filter((card) => !on.has(card.id))
           .map(({ id, kind, label }) => ({ id, kind, label }));
-        return cards.length === 0 ? [] : [{ id: group.id, at: group.at, by: group.by, cards }];
+        return cards.length === 0
+          ? []
+          : [{ id: group.id, at: group.at, by: group.by, byId: group.byId, cards }];
       });
     return { groups };
   }

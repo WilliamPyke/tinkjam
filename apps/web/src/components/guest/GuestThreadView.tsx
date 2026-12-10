@@ -84,6 +84,7 @@ import {
   uploadCloudBoardPicture,
 } from "~/guest/cloudBoards";
 import { cloudDeckHistory } from "~/guest/cloudDeckHistory";
+import { cloudDeletedCards } from "~/guest/cloudDeletedCards";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
 import { endBoardLanding, isLandingOnBoard } from "~/guestPage";
@@ -1350,6 +1351,7 @@ function GuestThreadSession({
               slideHistory={
                 cloud && !viewOnly ? (deck) => cloudDeckHistory(share, deck) : undefined
               }
+              deletedCards={cloud && !viewOnly ? cloudDeletedCards(share) : undefined}
               marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
               viewer={boardViewer}
               ownerName={view.ownerName}
