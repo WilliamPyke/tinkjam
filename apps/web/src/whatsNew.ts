@@ -26,7 +26,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Add from template, in the board menu and Ctrl+K, puts a template's sections and notes in the middle of your view. New workshop templates: Brainstorm, 2×2 priorities, Affinity map and User journey.",
       "With the Section tool, drag to draw a section at the size you want; a click places one clear of the cards already there. A locked section shows its lock next to its name.",
       "On a tablet, with Select chosen, one finger draws a selection box; two fingers move and zoom.",
-      "Download board as PNG shows pictures and lines as the board draws them, and Download selection as PNG saves just what you picked. Cancelling a delete keeps the lines too, and Redo works after moving cards with the arrow keys.",
+      "Download board as PNG shows pictures and lines as the board draws them, and Download selection as PNG saves just what you picked. Cancelling a delete keeps the lines too, and Redo works after moving cards with the arrow keys. The board's header no longer hides Copy invite link on smaller screens.",
     ],
   },
   {
