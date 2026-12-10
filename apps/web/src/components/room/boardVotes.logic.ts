@@ -1,17 +1,14 @@
-import type { RoomBoardNote, RoomBoardReactionEmoji } from "@t3tools/contracts";
-
-/** A vote is the 👍 reaction: one per person per card, which a second vote takes back. */
-export const BOARD_VOTE: RoomBoardReactionEmoji = "👍";
+import type { RoomBoardNote } from "@t3tools/contracts";
+import { ROOM_BOARD_VOTE, roomBoardVotable } from "@t3tools/shared/roomVote";
 
 /**
- * Cards that take votes: anything a reaction goes on, but not a section, a comment pin, a shape
- * or plain text, which show no reactions.
+ * A vote is the 👍 reaction: by hand one per person per card, which a second vote takes back. A
+ * voting session's results can give a person several on one card.
  */
-export const boardVotable = (note: RoomBoardNote) =>
-  note.section !== true &&
-  note.kind !== "comment" &&
-  note.shape === undefined &&
-  note.textStyle === undefined;
+export const BOARD_VOTE = ROOM_BOARD_VOTE;
+
+/** Cards that take votes; see `roomBoardVotable`. */
+export const boardVotable = roomBoardVotable;
 
 export const boardVoteCount = (note: RoomBoardNote) =>
   note.reactions?.filter((reaction) => reaction.emoji === BOARD_VOTE).length ?? 0;

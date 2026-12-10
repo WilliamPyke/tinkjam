@@ -15,6 +15,7 @@ import {
   ThreadGuestMessage,
   ThreadGuestTurn,
 } from "./guestShare.ts";
+import { RoomWorkshopEvent } from "./boardWorkshop.ts";
 import { OrchestrationV2ThreadStreamItem } from "./orchestrationV2.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 
@@ -140,6 +141,7 @@ export const GuestStreamEvent = Schema.Union([
   RoomEditingEvent,
   RoomDrawEvent,
   RoomAudienceEvent,
+  RoomWorkshopEvent,
   Schema.Struct({
     type: Schema.Literal("ended"),
     /** Why it ended, where the host can name it; absent from an older host or a lost session. */
