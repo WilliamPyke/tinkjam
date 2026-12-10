@@ -639,7 +639,11 @@ export function ThreadRoomBoard({
               openingPullRequest={pullRequest.opening}
               onPromptBox={canPrompt ? promptBox : undefined}
               // The board is kept on this person's computer, which is where their Scribe is read.
-              meetings={{ computerId: threadRef.environmentId, canAsk: canPrompt }}
+              meetings={{
+                computerId: threadRef.environmentId,
+                canAsk: canPrompt,
+                agentThreadId: threadRef.threadId,
+              }}
               stopBox={canPrompt ? stopBox : undefined}
               resumeBox={canPrompt ? resumeBox : undefined}
               boxChatDeleter={boxChatDeleter}

@@ -4,6 +4,8 @@ import type {
   RoomBoardNote,
   ScribeMeeting,
   ScribeMeetingsListResult,
+  ScribeSession,
+  ThreadId,
 } from "@t3tools/contracts";
 import { type ScribeMeetingNote, parseScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import * as Schema from "effect/Schema";
@@ -22,6 +24,8 @@ import { cn } from "~/lib/utils";
 
 import { toastManager } from "../ui/toast";
 import { useWaitingBarAgents } from "./AgentWaiting";
+import { type BoardLiveNotesHost, useBoardLiveNotes } from "./BoardLiveNotes";
+import { BoardScribeFolder } from "./BoardScribeFolder";
 import {
   type BoardCallWatch,
   type BoardPromptMeeting,
@@ -39,6 +43,8 @@ export interface BoardMeetingsSource {
   readonly computerId: EnvironmentId | null;
   /** The viewer's own agent boxes run on their own agent, so a meeting can go with a prompt. */
   readonly canAsk: boolean;
+  /** The thread on that computer that the viewer's agent on this board runs from, if it is there. */
+  readonly agentThreadId?: ThreadId | undefined;
 }
 
 const MEETINGS_HELP =
@@ -94,9 +100,11 @@ type Listing =
 function CallEndedWatch({
   computerId,
   onOffer,
+  onSession,
 }: {
   readonly computerId: EnvironmentId;
   readonly onOffer: (meeting: BoardPromptMeeting) => void;
+  readonly onSession: (session: ScribeSession) => void;
 }) {
   const session = AsyncResult.getOrElse(
     useAtomValue(scribeEnvironment.session({ environmentId: computerId, input: {} })),
@@ -107,12 +115,13 @@ function CallEndedWatch({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scribe runs on the person's computer: each state it reports is one more look, timed and remembered outside React
   useEffect(() => {
     if (session === null) return;
+    onSession(session);
     const step = boardCallWatch(watch.current, session, Date.now(), new Set(readOffered()));
     watch.current = step.watch;
     if (step.offer === null) return;
     rememberOffered(step.offer.meetingId);
     onOffer(step.offer);
-  }, [session, onOffer]);
+  }, [session, onOffer, onSession]);
   return null;
 }
 
@@ -127,6 +136,8 @@ export function useBoardMeetings(input: {
   readonly onAdd: (note: ScribeMeetingNote) => void;
   /** Attaches a meeting to the next prompt of one of the viewer's own agent boxes. */
   readonly onAsk: ((meeting: BoardPromptMeeting) => void) | undefined;
+  /** The board, for live notes from a call being recorded; absent where they cannot run. */
+  readonly liveNotes?: BoardLiveNotesHost | undefined;
 }): {
   /**
    * Opens the picker; absent where the board has no meetings to offer, including while the
@@ -146,6 +157,13 @@ export function useBoardMeetings(input: {
   const belowWaiting = useWaitingBarAgents().length > 0;
   const readsScribe =
     useEnvironment(computerId)?.serverConfig?.environment.capabilities.scribeMeetings === true;
+  const [session, setSession] = useState<ScribeSession | null>(null);
+  const liveNotes = useBoardLiveNotes({
+    computerId,
+    agentThreadId: source?.canAsk === true ? source.agentThreadId : undefined,
+    session,
+    host: input.liveNotes,
+  });
   if (source === undefined || !readsScribe) return { open: undefined, dialog: null, notice: null };
 
   const open = () => {
@@ -207,7 +225,19 @@ export function useBoardMeetings(input: {
           <p className="truncate text-sm font-medium">{title}</p>
           {line === "" ? null : <p className="truncate text-xs text-muted-foreground">{line}</p>}
         </div>
-        {blocked !== null ? (
+        {liveNotes.recording?.meetingId === meeting.meetingId ? (
+          <Button
+            size="compact"
+            variant="outline"
+            aria-label={`Take live notes on ${title}`}
+            onClick={() => {
+              setListing(null);
+              liveNotes.turnOn();
+            }}
+          >
+            Take live notes
+          </Button>
+        ) : blocked !== null ? (
           <p className="max-w-40 shrink-0 text-end text-xs text-muted-foreground">{blocked}</p>
         ) : (
           <>
@@ -243,7 +273,7 @@ export function useBoardMeetings(input: {
     );
   };
 
-  const dialog =
+  const picker =
     listing === null ? null : (
       <Dialog
         open
@@ -259,6 +289,28 @@ export function useBoardMeetings(input: {
               and shout-outs on this board.
             </DialogDescription>
           </DialogHeader>
+          {liveNotes.available ? (
+            <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-live-notes-setting>
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                {liveNotes.on
+                  ? "Live notes are on: your agent takes notes on this board while Scribe records."
+                  : "Live notes: your agent can take notes on this board while Scribe records."}
+              </p>
+              <Button
+                size="compact"
+                variant="outline"
+                onClick={() => {
+                  if (liveNotes.on) liveNotes.turnOff();
+                  else {
+                    setListing(null);
+                    liveNotes.turnOn();
+                  }
+                }}
+              >
+                {liveNotes.on ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+          ) : null}
           <div className="px-6 pb-6" data-board-meetings>
             {listing.status === "loading" ? (
               <p role="status" className="text-sm text-muted-foreground">
@@ -270,7 +322,12 @@ export function useBoardMeetings(input: {
                 again.
               </p>
             ) : !listing.result.found ? (
-              <p className="text-sm text-muted-foreground">{MEETINGS_HELP}</p>
+              <>
+                <p className="text-sm text-muted-foreground">{MEETINGS_HELP}</p>
+                {computerId === null ? null : (
+                  <BoardScribeFolder computerId={computerId} onSaved={open} />
+                )}
+              </>
             ) : listing.result.meetings.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No meetings in Scribe yet. Once Scribe has recorded a call, it shows here.
@@ -289,38 +346,51 @@ export function useBoardMeetings(input: {
     offer === null ? "" : offer.title === "" ? "Your call" : `Your call "${offer.title}"`;
   const notice = (
     <>
-      {computerId === null ? null : <CallEndedWatch computerId={computerId} onOffer={setOffer} />}
-      {offer === null ? null : (
+      {computerId === null ? null : (
+        <CallEndedWatch computerId={computerId} onOffer={setOffer} onSession={setSession} />
+      )}
+      {offer === null && liveNotes.notice === null ? null : (
         <div
           className={cn(
-            "pointer-events-none fixed inset-x-0 z-[45] flex justify-center px-4",
+            "pointer-events-none fixed inset-x-0 z-[45] flex flex-col items-center gap-2 px-4",
             // Below the note that an agent waits, while it shows.
             belowWaiting ? "top-[6.75rem] max-md:top-[8.5rem]" : "top-14 max-md:top-[5.25rem]",
           )}
-          data-call-ended={offer.meetingId}
         >
-          <div className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border">
-            <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-            <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {called} just ended. Put its decisions and tasks on this board?
-            </p>
-            <Button
-              size="compact"
-              disabled={adding !== null}
-              onClick={() =>
-                void add(offer).then((added) => {
-                  if (added) setOffer(null);
-                })
-              }
+          {liveNotes.notice}
+          {offer === null ? null : (
+            <div
+              className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+              data-call-ended={offer.meetingId}
             >
-              Add
-            </Button>
-            <Button size="compact" variant="ghost" onClick={() => setOffer(null)}>
-              Not now
-            </Button>
-          </div>
+              <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+              <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {called} just ended. Put its decisions and tasks on this board?
+              </p>
+              <Button
+                size="compact"
+                disabled={adding !== null}
+                onClick={() =>
+                  void add(offer).then((added) => {
+                    if (added) setOffer(null);
+                  })
+                }
+              >
+                Add
+              </Button>
+              <Button size="compact" variant="ghost" onClick={() => setOffer(null)}>
+                Not now
+              </Button>
+            </div>
+          )}
         </div>
       )}
+    </>
+  );
+  const dialog = (
+    <>
+      {picker}
+      {liveNotes.dialog}
     </>
   );
   return { open, dialog, notice };

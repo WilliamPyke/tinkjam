@@ -12,6 +12,7 @@
     "test-signal": "node --env-file-if-exists=../.env test-signal/run.ts",
     "slide-writing": "node --env-file-if-exists=../.env slide-writing/run.ts",
     "own-suggestions": "node --env-file-if-exists=../.env own-suggestions/run.ts",
+    "live-notes": "node --env-file-if-exists=../.env live-notes/run.ts",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../vite.config.ts --dir ."
   },

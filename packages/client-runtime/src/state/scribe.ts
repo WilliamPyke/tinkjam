@@ -20,6 +20,11 @@ export function createScribeEnvironmentAtoms<R, E>(
       label: "environment-data:scribe:read-meeting",
       tag: WS_METHODS.scribeReadMeeting,
     }),
+    // Runs the person's own agent once, with every tool off, on that computer.
+    updateLiveNotes: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:update-live-notes",
+      tag: WS_METHODS.scribeUpdateLiveNotes,
+    }),
     // The computer reads Scribe's session file only while this is mounted.
     session: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:scribe:session",

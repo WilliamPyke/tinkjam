@@ -6456,6 +6456,30 @@ export function RoomBoard({
     source: cards === undefined && canEdit ? meetings : undefined,
     onAdd: (note) => landScribe(note, null),
     onAsk: onPromptBox === undefined || meetings?.canAsk !== true ? undefined : askAboutMeeting,
+    liveNotes:
+      !canEdit || onChange === undefined
+        ? undefined
+        : {
+            boardKey: viewKey ?? shareId ?? title,
+            board: shown,
+            viewer,
+            older: cloud === undefined,
+            cardsLeft: maxCards - usage.cards,
+            // Live notes' own cards, as this person's, kept out of their undo.
+            write: ({ puts, removes, section }) =>
+              withFlag(unrecorded, () => {
+                for (const note of [...puts, ...(section === null ? [] : [section])]) {
+                  send({ kind: "note", id: note.id }, settleBoardValue(note));
+                }
+                for (const id of removes) send({ kind: "note", id }, null);
+              }),
+            placeSection: (size) =>
+              boardPointedSpot(size, null, seenRect(), [
+                ...takenRects(),
+                ...shown.notes.filter((note) => note.section === true).map(boardNoteRect),
+              ]),
+            reveal: (rect) => reveal(rect, true),
+          },
   });
   const fitAll = () => {
     const area = boardAreaOf(surfaceRef.current);
@@ -8955,9 +8979,9 @@ export function RoomBoard({
             onRestore={edits ? restoreOf(note) : undefined}
             onWrite={edits ? writeOf(note) : undefined}
             people={people}
-            active={embedInUse === note.id}
-            onUse={() => setEmbedInUse(note.id)}
-            onRelease={() => setEmbedInUse(null)}
+            // No canvas pans or drags under it here, so the page is always in use, as a frame
+            // elsewhere on the page is; only its card on the board lies under a cover.
+            active
             marks={artifactMarks}
             links={links}
           />

@@ -190,6 +190,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.filesystemGetMetadata]: "workspace",
   [WS_METHODS.scribeListMeetings]: "workspace",
   [WS_METHODS.scribeReadMeeting]: "workspace",
+  [WS_METHODS.scribeUpdateLiveNotes]: "workspace",
   [WS_METHODS.subscribeScribeSession]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",

@@ -5,14 +5,18 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
 
 const idOf = (number: number) => `0192f3a1-0000-7000-8000-${String(number).padStart(12, "0")}`;
+/** A process id no running process has. */
+const DEAD = 2_147_483_646;
 
 interface Call {
   readonly id?: string;
@@ -36,8 +40,8 @@ const world = Effect.gen(function* () {
   yield* fs.makeDirectory(vault, { recursive: true });
   yield* fs.makeDirectory(path.dirname(sessionFile), { recursive: true });
 
-  const call = Effect.fn(function* (folder: string, input: Call = {}) {
-    const dir = path.join(vault, folder);
+  const callIn = Effect.fn(function* (root: string, folder: string, input: Call = {}) {
+    const dir = path.join(root, folder);
     const id = input.id ?? idOf(1);
     yield* fs.makeDirectory(dir, { recursive: true });
     yield* fs.writeFileString(
@@ -71,22 +75,32 @@ const world = Effect.gen(function* () {
     }
     return dir;
   });
+  const call = (folder: string, input: Call = {}) => callIn(vault, folder, input);
 
   const run = <A, E>(
     use: Effect.Effect<A, E, ScribeMeetings.ScribeMeetings>,
     env: NodeJS.ProcessEnv = {},
+    options: { readonly platform?: NodeJS.Platform; readonly scribeFolder?: string } = {},
   ) =>
     use.pipe(
-      Effect.provide(ScribeMeetings.layer),
+      Effect.provide(
+        ScribeMeetings.layer.pipe(
+          Layer.provide(
+            ServerSettings.layerTest(
+              options.scribeFolder === undefined ? {} : { scribeFolder: options.scribeFolder },
+            ),
+          ),
+        ),
+      ),
       Effect.provideService(HostProcess.HomeDirectory, home),
       Effect.provideService(HostProcess.Environment, env),
-      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Platform, options.platform ?? "linux"),
     );
   const scribe = <A>(
     use: (service: ScribeMeetings.ScribeMeetings["Service"]) => Effect.Effect<A>,
   ) => run(Effect.flatMap(ScribeMeetings.ScribeMeetings, use));
 
-  return { fs, path, home, vault, sessionFile, call, run, scribe };
+  return { fs, path, home, vault, sessionFile, call, callIn, run, scribe };
 });
 
 const ENHANCED = [
@@ -125,7 +139,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
 
     it.effect("lists calls newest first, from their frontmatter", () =>
       Effect.gen(function* () {
-        const { fs, path, vault, call, scribe } = yield* world;
+        const { fs, path, vault, sessionFile, call, scribe } = yield* world;
         yield* call("2026-08-11-standup", {
           id: idOf(2),
           title: "Standup",
@@ -140,10 +154,17 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           enhanced: ENHANCED,
         });
         // The same day, later: a recording in progress has no `duration_s`.
-        yield* call("2026-08-12-meeting-1900", {
+        const recording = yield* call("2026-08-12-meeting-1900", {
           id: idOf(3),
           created: "2026-08-12T19:00:00-04:00",
         });
+        const recordingSession = JSON.stringify({
+          active: true,
+          kind: "meeting",
+          file: path.join(recording, "transcript.md"),
+          pid: process.pid,
+        });
+        yield* fs.writeFileString(sessionFile, recordingSession);
         // Not calls: a note with no transcript, a flat note, and the names Scribe keeps.
         yield* fs.makeDirectory(path.join(vault, "2026-08-13-roadmap"));
         yield* fs.writeFileString(path.join(vault, "2026-08-13-roadmap", "notes.md"), "# Roadmap");
@@ -182,6 +203,16 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
             finished: true,
           },
         ]);
+
+        // Once Scribe records nothing, a transcript it never closed (it quit mid-call) is over.
+        for (const state of [
+          { active: false },
+          { active: true, kind: "meeting", file: path.join(recording, "transcript.md"), pid: DEAD },
+        ]) {
+          yield* fs.writeFileString(sessionFile, JSON.stringify(state));
+          const after = yield* scribe((service) => service.list);
+          expect(after.meetings.map((meeting) => meeting.finished)).toEqual([true, true, true]);
+        }
       }),
     );
 
@@ -209,15 +240,19 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
 
     it.effect("reads only the top of a huge transcript, and survives broken files", () =>
       Effect.gen(function* () {
-        const { fs, path, vault, call, scribe } = yield* world;
+        const { fs, path, vault, sessionFile, call, scribe } = yield* world;
         yield* call("2026-08-12-long", {
           id: idOf(1),
           duration: "7200",
           // A finished marker far past the frontmatter is the transcript's words, not its state.
           said: `${"x".repeat(3_000_000)}\n---\nduration_s: 1\n`,
         });
-        // Not a whole number of seconds: not finished.
-        yield* call("2026-08-11-torn", { id: idOf(2), duration: "12.5" });
+        // Not a whole number of seconds: not finished, while Scribe records it.
+        const torn = yield* call("2026-08-11-torn", { id: idOf(2), duration: "12.5" });
+        yield* fs.writeFileString(
+          sessionFile,
+          JSON.stringify({ active: true, kind: "meeting", file: path.join(torn, "transcript.md") }),
+        );
         // No frontmatter, an id that is not one, and a frontmatter that never closes.
         const broken = path.join(vault, "2026-08-10-broken");
         yield* fs.makeDirectory(broken);
@@ -274,9 +309,47 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
         expect(yield* ids()).toEqual([idOf(2)]);
         expect(yield* ids({ [ScribeMeetings.SCRIBE_DIR_ENV]: mine })).toEqual([idOf(3)]);
 
-        // A config this cannot read names nothing: the default folder stands.
+        // A config naming a folder that is not there leaves the usual places.
         yield* fs.writeFileString(config, '[output]\nfile_dir = "C:\\q\\notes"\n');
         expect(yield* ids()).toEqual([idOf(1)]);
+      }),
+    );
+
+    it.effect("finds Scribe in OneDrive's Documents on Windows, and where the person chose", () =>
+      Effect.gen(function* () {
+        const { fs, path, home, vault, callIn, run } = yield* world;
+        yield* fs.remove(vault, { recursive: true });
+        const ids = (env: NodeJS.ProcessEnv, options: { readonly scribeFolder?: string } = {}) =>
+          run(
+            Effect.flatMap(ScribeMeetings.ScribeMeetings, (service) => service.list),
+            env,
+            { platform: "win32", ...options },
+          ).pipe(
+            Effect.map((listed) =>
+              listed.found ? listed.meetings.map((meeting) => meeting.meetingId) : null,
+            ),
+          );
+        yield* callIn(path.join(home, "OneDrive", "Documents", "Scribe"), "2026-08-12-a", {
+          id: idOf(1),
+        });
+        expect(yield* ids({})).toEqual([idOf(1)]);
+        // Windows names the OneDrive folder, which may not be the usual one.
+        yield* callIn(path.join(home, "Cloud", "Documents", "Scribe"), "2026-08-12-b", {
+          id: idOf(2),
+        });
+        expect(yield* ids({ OneDrive: path.join(home, "Cloud") })).toEqual([idOf(2)]);
+
+        // Scribe's config, written as people write Windows paths: `~`, either slash, no escapes.
+        yield* callIn(path.join(home, "Elsewhere", "Scribe"), "2026-08-12-c", { id: idOf(3) });
+        const config = path.join(home, "AppData", "Local", "scribe", "config.toml");
+        yield* fs.makeDirectory(path.dirname(config), { recursive: true });
+        yield* fs.writeFileString(config, '[output]\nfile_dir = "~/Elsewhere\\Scribe"\n');
+        expect(yield* ids({})).toEqual([idOf(3)]);
+
+        // The person's own choice comes first, and one that is not there finds nothing.
+        yield* callIn(path.join(home, "Mine"), "2026-08-12-d", { id: idOf(4) });
+        expect(yield* ids({}, { scribeFolder: "~\\Mine" })).toEqual([idOf(4)]);
+        expect(yield* ids({}, { scribeFolder: "~/Missing" })).toBeNull();
       }),
     );
   });
@@ -371,6 +444,90 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
     );
   });
 
+  describe("transcript", () => {
+    const encoder = new TextEncoder();
+    const bytes = (text: string) => encoder.encode(text).length;
+
+    it.effect(
+      "reads on from where the last read stopped, in whole lines, without frontmatter",
+      () =>
+        Effect.gen(function* () {
+          const { fs, path, call, scribe } = yield* world;
+          const said =
+            "[00:00:01] **Rosa:** We keep the café plan.\n[00:00:09] **Marc:** I will dra";
+          const dir = yield* call("2026-08-12-live", { id: idOf(1), said });
+          const file = path.join(dir, "transcript.md");
+          const whole = yield* fs.readFileString(file);
+
+          const first = yield* scribe((service) => service.transcript(idOf(1), 0, false));
+          expect(first?.meeting.meetingId).toBe(idOf(1));
+          expect(first?.from).toBe(0);
+          // The line still being said waits; the offset counts bytes, not characters.
+          expect(first?.text.trim()).toBe("[00:00:01] **Rosa:** We keep the café plan.");
+          expect(first?.next).toBe(bytes(whole) - bytes("[00:00:09] **Marc:** I will dra"));
+
+          yield* fs.writeFileString(file, "ft the page.\n[00:00:15] **Rosa:** Thanks.\n", {
+            flag: "a",
+          });
+          const second = yield* scribe((service) =>
+            service.transcript(idOf(1), first?.next ?? 0, false),
+          );
+          expect(second?.text).toBe(
+            "[00:00:09] **Marc:** I will draft the page.\n[00:00:15] **Rosa:** Thanks.\n",
+          );
+          const end = second?.next ?? 0;
+          expect(yield* scribe((service) => service.transcript(idOf(1), end, false))).toEqual({
+            meeting: second?.meeting,
+            from: end,
+            text: "",
+            next: end,
+          });
+
+          // Once the call ended, the last line counts even with no line break after it.
+          yield* fs.writeFileString(file, "[00:00:20] **Marc:** Bye", { flag: "a" });
+          expect((yield* scribe((service) => service.transcript(idOf(1), end, false)))?.text).toBe(
+            "",
+          );
+          expect((yield* scribe((service) => service.transcript(idOf(1), end, true)))?.text).toBe(
+            "[00:00:20] **Marc:** Bye",
+          );
+
+          // A transcript Scribe wrote anew, shorter than where the last read stopped, starts over.
+          yield* fs.writeFileString(
+            file,
+            `---\nmeeting_id: ${idOf(1)}\n---\n[00:00:01] **Me:** Hi\n`,
+          );
+          const again = yield* scribe((service) => service.transcript(idOf(1), end, false));
+          expect(again?.from).toBe(0);
+          expect(again?.text).toBe("[00:00:01] **Me:** Hi\n");
+
+          expect(yield* scribe((service) => service.transcript(idOf(9), 0, false))).toBeNull();
+        }),
+    );
+
+    it.effect("reads a long transcript a part at a time, and never past its bound", () =>
+      Effect.gen(function* () {
+        const { call, scribe } = yield* world;
+        const line = (n: number) =>
+          `[00:${String(n % 60).padStart(2, "0")}:00] **Rosa:** ${"x".repeat(90)}\n`;
+        yield* call("2026-08-12-long", {
+          id: idOf(1),
+          said: Array.from({ length: 2_000 }, (_, n) => line(n)).join(""),
+        });
+        const first = yield* scribe((service) => service.transcript(idOf(1), 0, false));
+        expect(first?.next).toBeLessThanOrEqual(ScribeMeetings.SCRIBE_TRANSCRIPT_PART_BYTES);
+        expect(first?.text.endsWith("\n")).toBe(true);
+        const second = yield* scribe((service) =>
+          service.transcript(idOf(1), first?.next ?? 0, false),
+        );
+        expect(second?.text.startsWith("[00:")).toBe(true);
+        expect((second?.next ?? 0) - (first?.next ?? 0)).toBeLessThanOrEqual(
+          ScribeMeetings.SCRIBE_TRANSCRIPT_PART_BYTES,
+        );
+      }),
+    );
+  });
+
   describe("session", () => {
     it.effect("says what is recording, and what ended last", () =>
       Effect.gen(function* () {
@@ -388,7 +545,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           file: path.join(dir, "transcript.md"),
           note: path.join(dir, "notes.md"),
           started: "2026-08-12T14:30:22-04:00",
-          pid: 1,
+          pid: process.pid,
           pending_stop: null,
           something_new: [1, 2],
         });
@@ -397,6 +554,15 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           recording: true,
           meeting: { meetingId: idOf(1), title: "Pricing sync", finished: false },
         });
+
+        // Scribe quit mid-call: its process is gone, so nothing records.
+        yield* write({
+          active: true,
+          kind: "meeting",
+          file: path.join(dir, "transcript.md"),
+          pid: DEAD,
+        });
+        expect(yield* session).toMatchObject({ recording: false, meeting: { meetingId: idOf(1) } });
 
         // A dictation is not a meeting; an earlier Scribe said `mode`.
         yield* write({ active: true, kind: "dictation", file: path.join(dir, "notes.md") });

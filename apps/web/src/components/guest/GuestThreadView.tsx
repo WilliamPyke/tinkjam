@@ -1411,6 +1411,7 @@ function GuestThreadSession({
                         computers.find((computer) => computer.connected)?.environmentId ??
                         null,
                       canAsk: agents && machine != null,
+                      agentThreadId: machine?.threadId,
                     }
               }
               stopBox={agents ? stopBox : undefined}

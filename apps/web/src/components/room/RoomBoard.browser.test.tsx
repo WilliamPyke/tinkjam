@@ -639,6 +639,8 @@ describe("RoomBoard view", () => {
     // The one its replies rewrite, as its card shows it, and said in words.
     await expect.element(pane.getByText("The Web Landing words")).toBeInTheDocument();
     await expect.element(pane.getByText('Replies rewrite "Web Landing"')).toBeInTheDocument();
+    // No board pans under it here: it is in use at once, under no cover.
+    expect(pane.element().querySelector("[data-board-embed-cover]")).toBeNull();
 
     await userEvent.click(pane.getByRole("button", { name: "Mobile Landing" }));
     await expect.element(pane.getByText("The Mobile Landing words")).toBeInTheDocument();

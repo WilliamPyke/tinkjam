@@ -211,6 +211,7 @@ import {
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
+import * as ScribeLiveNotes from "./scribe/ScribeLiveNotes.ts";
 import * as ScribeMeetings from "./scribe/ScribeMeetings.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
@@ -1531,6 +1532,7 @@ export const layerWsRpc = (
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const scribeMeetings = yield* ScribeMeetings.ScribeMeetings;
+      const scribeLiveNotes = yield* ScribeLiveNotes.ScribeLiveNotes;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -3149,6 +3151,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.scribeListMeetings]: () => scribeMeetings.list,
         [WS_METHODS.scribeReadMeeting]: (input) => scribeMeetings.read(input.meetingId),
+        [WS_METHODS.scribeUpdateLiveNotes]: (input) => scribeLiveNotes.update(input),
         [WS_METHODS.subscribeScribeSession]: () => scribeMeetings.sessionChanges,
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),

@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { NonNegativeInt, ThreadId } from "./baseSchemas.ts";
+
 /** How many recent meetings one listing gives. */
 export const SCRIBE_MEETINGS_MAX = 50;
 /** An enhanced note longer than this is not read: Scribe writes a few thousand characters. */
@@ -72,3 +74,60 @@ export type ScribeSession = typeof ScribeSession.Type;
 
 export const ScribeSessionSubscribeInput = Schema.Struct({});
 export type ScribeSessionSubscribeInput = typeof ScribeSessionSubscribeInput.Type;
+
+/** How many cards a section of live notes holds. */
+export const SCRIBE_LIVE_NOTES_MAX = 40;
+/** How long one live note's words are. A card shows about this much. */
+export const SCRIBE_LIVE_NOTE_MAX_CHARS = 200;
+
+/** What a live note is: each kind is a column of its section. */
+export const ScribeLiveNoteKind = Schema.Literals(["decision", "task", "question", "point"]);
+export type ScribeLiveNoteKind = typeof ScribeLiveNoteKind.Type;
+
+/** One card of a section of live notes, as live notes last wrote it. */
+export const ScribeLiveNote = Schema.Struct({
+  /** A short name the browser gives the card for this update alone. */
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  kind: ScribeLiveNoteKind,
+  text: Bounded(SCRIBE_LIVE_NOTE_MAX_CHARS),
+});
+export type ScribeLiveNote = typeof ScribeLiveNote.Type;
+
+/**
+ * One update of live notes for a call being recorded. Sent by the person's own browser, with
+ * only the cards that live notes wrote and that nobody changed since: never other cards.
+ */
+export const ScribeLiveNotesInput = Schema.Struct({
+  /** The thread on this computer that the person's agent on the board runs from. */
+  threadId: ThreadId,
+  meetingId: ScribeMeetingId,
+  /** Where in the transcript the last update stopped reading, from the last answer; 0 at first. */
+  from: NonNegativeInt,
+  /** The call ended: read what is left, however little. */
+  final: Schema.Boolean,
+  notes: Schema.Array(ScribeLiveNote).check(Schema.isMaxLength(SCRIBE_LIVE_NOTES_MAX)),
+});
+export type ScribeLiveNotesInput = typeof ScribeLiveNotesInput.Type;
+
+export const ScribeLiveNotesResult = Schema.Struct({
+  /**
+   * `updated`: `notes` is the section now. `quiet`: too little was said since to update.
+   * `busy`: the person's agent is working for them, so this update was skipped.
+   * `unavailable`: that agent's kind cannot run with every tool off, or the thread is gone.
+   * `no_meeting`: this computer has no transcript of the call. `failed`: the run wrote nothing usable.
+   */
+  status: Schema.Literals(["updated", "quiet", "busy", "unavailable", "no_meeting", "failed"]),
+  /** Where the next update starts reading. */
+  next: NonNegativeInt,
+  /** With `updated`. Each keeps the `id` of a card it was given, or has none when it is new. */
+  notes: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.optional(ScribeLiveNote.fields.id),
+        kind: ScribeLiveNoteKind,
+        text: ScribeLiveNote.fields.text,
+      }),
+    ).check(Schema.isMaxLength(SCRIBE_LIVE_NOTES_MAX)),
+  ),
+});
+export type ScribeLiveNotesResult = typeof ScribeLiveNotesResult.Type;

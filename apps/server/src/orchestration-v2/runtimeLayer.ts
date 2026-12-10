@@ -10,6 +10,7 @@ import * as RoomCodeDiffs from "../guest/RoomCodeDiffs.ts";
 import * as RoomPullRequests from "../guest/RoomPullRequests.ts";
 import * as SharedRoomLink from "../guest/SharedRoomLink.ts";
 import * as OwnSuggestions from "../suggestions/OwnSuggestions.ts";
+import * as ScribeLiveNotes from "../scribe/ScribeLiveNotes.ts";
 import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
 import * as SharedThreadJoin from "../guest/SharedThreadJoin.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -431,6 +432,9 @@ export const layerProduction = Layer.mergeAll(
   layerRoomBoxesProvided,
   layerRoomBoardAgentProvided,
   OwnSuggestions.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  ScribeLiveNotes.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, ScribeMeetings.layer)),
+  ),
   SharedThreadJoin.layer.pipe(
     Layer.provide(
       Layer.mergeAll(layerThreadLaunchProvided, layerSharedRoomLinkProvided, layerProjectService),

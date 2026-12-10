@@ -13,6 +13,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [test-signal](test-signal/)         | Whether a cheap model running the test-signal check flags low-signal tests.                          |
 | [slide-writing](slide-writing/)     | Whether agents write Tinkjam slides, and change part of a deck, the way the board reads them.        |
 | [own-suggestions](own-suggestions/) | Whether an agent suggests concrete next steps from one person's own notes, and nothing it made up.   |
+| [live-notes](live-notes/)           | Whether an agent keeps a call's notes as tidy cards, merged, without clutter or names it made up.    |
 
 ## Run an eval
 

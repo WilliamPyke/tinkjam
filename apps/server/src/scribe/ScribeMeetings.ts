@@ -20,13 +20,19 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ServerSettings from "../serverSettings.ts";
+import { isProcessAlive } from "../serverRuntimeState.ts";
+
 /** Points this server at another Scribe folder, for development and tests. */
 export const SCRIBE_DIR_ENV = "T3CODE_SCRIBE_DIR";
 /** Points this server at another Scribe session file, for development and tests. */
 const SCRIBE_SESSION_FILE_ENV = "T3CODE_SCRIBE_SESSION_FILE";
 
-/** How often Scribe's session file is read while someone listens. Scribe checks at this pace too. */
-export const SCRIBE_SESSION_POLL = Duration.seconds(15);
+/** How much of a transcript one read gives. A few minutes of talk is a few thousand bytes. */
+export const SCRIBE_TRANSCRIPT_PART_BYTES = 60_000;
+
+/** How often Scribe's session file is read while someone listens: a small file, so a call that ends shows soon. */
+export const SCRIBE_SESSION_POLL = Duration.seconds(5);
 
 // Frontmatter sits at the top of a file: a transcript is never read past this.
 const HEAD_BYTES = 16_384;
@@ -38,6 +44,8 @@ const SCAN_FOLDERS_MAX = 400;
 // The names Scribe keeps for itself at the top of its folder.
 const RESERVED = new Set(["assets", "trash"]);
 const DATED = /^\d{4}-\d{2}-\d{2}(?!\d)/;
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+const NEWLINE = 0x0a;
 
 const isMeetingId = Schema.is(ScribeMeetingId);
 
@@ -49,14 +57,16 @@ const SessionFile = Schema.Struct({
   file: Schema.optional(Schema.NullOr(Schema.String)),
   last_file: Schema.optional(Schema.NullOr(Schema.String)),
   last_ended: Schema.optional(Schema.NullOr(Schema.String)),
+  pid: Schema.optional(Schema.NullOr(Schema.Number)),
 });
 const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(SessionFile));
 
 const tomlString = (value: string): string | null => {
   const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(value);
   if (basic?.[1] !== undefined) {
-    // Only the escapes a path uses; any other is not guessed at.
-    return /\\[^"\\]/.test(basic[1]) ? null : basic[1].replace(/\\(["\\])/g, "$1");
+    // Only the escapes a path uses. A Windows path is often written with bare backslashes,
+    // which TOML does not allow but people do: those stay as they are.
+    return basic[1].replace(/\\(["\\])/g, "$1");
   }
   return /^'([^']*)'\s*(?:#.*)?$/.exec(value)?.[1] ?? null;
 };
@@ -99,6 +109,17 @@ export interface ScribeMeetingContext {
   readonly transcriptPath: string;
 }
 
+/** Some of a call's transcript, read on from where the last read stopped. */
+interface ScribeTranscriptPart {
+  readonly meeting: ScribeMeeting;
+  /** Where this read started: 0 again when Scribe wrote the transcript anew. */
+  readonly from: number;
+  /** Whole lines said from there, without the file's frontmatter. */
+  readonly text: string;
+  /** Where the next read starts. */
+  readonly next: number;
+}
+
 /**
  * The person's meetings in Scribe on this computer, read from the folder Scribe writes and from
  * its session file. Read-only, and confined to that folder: nothing outside it is opened, through
@@ -113,6 +134,16 @@ export class ScribeMeetings extends Context.Service<
     readonly read: (meetingId: string) => Effect.Effect<ScribeMeetingReadResult>;
     /** One call as an agent here is given it; null when it is gone or not enhanced yet. */
     readonly context: (meetingId: string) => Effect.Effect<ScribeMeetingContext | null>;
+    /**
+     * A call's transcript from byte `from` on, at most `SCRIBE_TRANSCRIPT_PART_BYTES` of it and
+     * only whole lines, as a call still recording may be partway through one; `toEnd` takes the
+     * last line too. Null when this computer has no such call.
+     */
+    readonly transcript: (
+      meetingId: string,
+      from: number,
+      toEnd: boolean,
+    ) => Effect.Effect<ScribeTranscriptPart | null>;
     /** What Scribe is doing now, or did last. */
     readonly session: Effect.Effect<ScribeSession>;
     /**
@@ -129,6 +160,7 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
+  const settings = yield* ServerSettings.ServerSettingsService;
 
   const configFile =
     platform === "win32"
@@ -145,22 +177,57 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** A folder as a person or Scribe wrote it: `~` is their home, and Windows takes either slash. */
+  const absolute = (dir: string): string | null => {
+    const written = platform === "win32" ? dir.trim().replaceAll("\\", "/") : dir.trim();
+    const expanded = expandHomePath(written, home);
+    return expanded !== "" && path.isAbsolute(expanded) ? path.normalize(expanded) : null;
+  };
+
   const configuredDir = Effect.gen(function* () {
     if (!(yield* fileOfSize(configFile, CONFIG_MAX_BYTES))) return null;
     const toml = yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => ""));
     const dir = fileDirIn(toml);
-    const expanded = dir === null ? null : expandHomePath(dir.trim(), home);
-    return expanded !== null && path.isAbsolute(expanded) ? expanded : null;
+    return dir === null ? null : absolute(dir);
   });
 
-  /** The Scribe folder as the disk names it, or null when this computer has none. */
+  const directory = (dir: string) =>
+    fs.realPath(dir).pipe(
+      Effect.flatMap((real) =>
+        Effect.map(fs.stat(real), (info) => (info.type === "Directory" ? real : null)),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+
+  /**
+   * The Scribe folder as the disk names it, or null when this computer has none: the one the
+   * person chose, else where Scribe's config says, else the usual places.
+   */
   const vault = Effect.gen(function* () {
-    const dir =
-      env[SCRIBE_DIR_ENV] ?? (yield* configuredDir) ?? path.join(home, "Documents", "Scribe");
-    const real = yield* fs.realPath(dir).pipe(Effect.option);
-    if (Option.isNone(real)) return null;
-    const info = yield* fs.stat(real.value).pipe(Effect.option);
-    return Option.isSome(info) && info.value.type === "Directory" ? real.value : null;
+    const override = env[SCRIBE_DIR_ENV];
+    if (override !== undefined) return yield* directory(override);
+    // The person's own choice stands alone: a folder that is not there says so.
+    const chosen = yield* settings.getSettings.pipe(
+      Effect.map((current) => absolute(current.scribeFolder)),
+      Effect.orElseSucceed(() => null),
+    );
+    if (chosen !== null) return yield* directory(chosen);
+    const places = [
+      yield* configuredDir,
+      path.join(home, "Documents", "Scribe"),
+      // Windows often keeps Documents in OneDrive, whose folder it names.
+      ...(platform === "win32"
+        ? [
+            ...(env.OneDrive === undefined ? [] : [path.join(env.OneDrive, "Documents", "Scribe")]),
+            path.join(home, "OneDrive", "Documents", "Scribe"),
+          ]
+        : []),
+    ];
+    for (const place of places) {
+      const found = place === null ? null : yield* directory(place);
+      if (found !== null) return found;
+    }
+    return null;
   });
 
   /** `target` as the disk names it when it is inside `root`, following every link; else null. */
@@ -247,9 +314,19 @@ const make = Effect.gen(function* () {
         meetings.set(call.meeting.meetingId, call.meeting);
       }
     }
+    // A transcript Scribe stopped writing without closing (it quit or crashed) says it still
+    // records: only the call the session records now is unfinished.
+    const now = yield* session;
+    const recording = now.recording ? (now.meeting?.meetingId ?? null) : undefined;
     return {
       found: true,
-      meetings: [...meetings.values()].toSorted((a, b) => startedAt(b) - startedAt(a)),
+      meetings: [...meetings.values()]
+        .map((meeting) =>
+          meeting.finished || recording === null || meeting.meetingId === recording
+            ? meeting
+            : { ...meeting, finished: true },
+        )
+        .toSorted((a, b) => startedAt(b) - startedAt(a)),
     };
   }).pipe(Effect.withSpan("ScribeMeetings.list"));
 
@@ -283,6 +360,44 @@ const make = Effect.gen(function* () {
       : { meeting: call.meeting, note, transcriptPath: call.transcriptFile.path };
   });
 
+  const transcript = Effect.fn("ScribeMeetings.transcript")(function* (
+    meetingId: string,
+    from: number,
+    toEnd: boolean,
+  ) {
+    const call = yield* find(meetingId);
+    if (call === null) return null;
+    const { size } = call.transcriptFile;
+    const start = from > size ? 0 : from;
+    const length = Math.min(size - start, SCRIBE_TRANSCRIPT_PART_BYTES);
+    const bytes =
+      length <= 0
+        ? Option.none<Uint8Array>()
+        : yield* Effect.scoped(
+            Effect.flatMap(fs.open(call.transcriptFile.path, { flag: "r" }), (opened) =>
+              opened.readAlloc(length, { position: BigInt(start) }),
+            ),
+          ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    const read = Option.getOrElse(bytes, () => new Uint8Array());
+    const lastLine = read.lastIndexOf(NEWLINE);
+    // A line longer than a whole part would never end here, so it is taken as it is.
+    const kept =
+      toEnd && start + read.length >= size
+        ? read.length
+        : lastLine !== -1
+          ? lastLine + 1
+          : read.length >= SCRIBE_TRANSCRIPT_PART_BYTES
+            ? read.length
+            : 0;
+    const text = new TextDecoder().decode(read.subarray(0, kept));
+    return {
+      meeting: call.meeting,
+      from: start,
+      text: start === 0 ? text.replace(FRONTMATTER, "") : text,
+      next: start + kept,
+    };
+  });
+
   /** The call a path in the session file is of: the folder that holds it, when it is a call. */
   const callOf = Effect.fnUntraced(function* (file: string | null | undefined) {
     if (file == null || !path.isAbsolute(file)) return null;
@@ -300,7 +415,12 @@ const make = Effect.gen(function* () {
     const text = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => ""));
     const state = decodeSession(text);
     if (Option.isNone(state)) return idle;
-    const { active, kind, mode, file, last_file, last_ended } = state.value;
+    const { active, kind, mode, file, last_file, last_ended, pid } = state.value;
+    // Scribe that quit or crashed mid-call leaves its session saying it records.
+    if (active === true && pid != null && !isProcessAlive(pid)) {
+      const last = yield* callOf(file);
+      return { ...idle, meeting: last?.meeting ?? null };
+    }
     if (active !== true) {
       const last = yield* callOf(last_file);
       return {
@@ -322,7 +442,7 @@ const make = Effect.gen(function* () {
     Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
   );
 
-  return ScribeMeetings.of({ list, read, context, session, sessionChanges });
+  return ScribeMeetings.of({ list, read, context, transcript, session, sessionChanges });
 });
 
 export const layer = Layer.effect(ScribeMeetings, make);
