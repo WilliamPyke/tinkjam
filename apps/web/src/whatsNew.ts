@@ -15,6 +15,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-12-10",
     title: "Timer, voting, shapes, text, align, and edits that stay put",
     items: [
+      "Select notes and choose Make tasks to turn them into tasks in the Plan. After a dot vote on the whole board, Sort each section by votes puts each section's cards in order. On boards saved in Tinkjam.",
+      "The Code view is now Chats, where you talk with each agent on the board.",
       "The 👍 on a card is now +1, and Vote in the header is Dot vote. Artifacts are now pages. Share calls its links Invite link (can edit) and View-only link everywhere, and a board warns you 20 cards before its limit.",
       "Recently deleted, in the board menu and Ctrl+K, lists the cards deleted from a board in the last 30 days. Restore one card or a whole group, even after the page that deleted them is closed. On boards saved in Tinkjam.",
       "Timer, in a board's header, starts a countdown everyone sees, with pause, an extra minute and a soft sound at zero you can mute. On boards saved in Tinkjam.",
