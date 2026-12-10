@@ -3283,6 +3283,7 @@ describe("RoomBoard lines", () => {
     });
     await vi.waitFor(() => expect(stroke("bc")).toBe("var(--color-primary)"));
     expect(stroke("ab")).toBe("var(--color-primary)");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("5 selected");
     await userEvent.keyboard("{Delete}");
     await vi.waitFor(() => {
       const sent = onChange.mock.calls.map(([change]) =>

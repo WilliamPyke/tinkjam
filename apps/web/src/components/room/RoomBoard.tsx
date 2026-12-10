@@ -10220,8 +10220,9 @@ export function RoomBoard({
               refs={selected}
               hidden={moving}
               docked={selectionDocked}
-              count={selected.size}
-              removable={canEdit ? removal.noteIds.length : 0}
+              // Lines in the selection go with it, so they count too.
+              count={selected.size + selectedLines.size}
+              removable={canEdit ? removal.noteIds.length + selectedLines.size : 0}
               kept={canEdit ? removal.left : 0}
               onDelete={() => thenBoard(deleteSelection)}
               onClear={() => thenBoard(() => setSelection(NO_SELECTION))}
