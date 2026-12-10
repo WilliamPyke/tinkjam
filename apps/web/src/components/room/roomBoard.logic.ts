@@ -4482,6 +4482,83 @@ export function boardPushedBelow(
 }
 
 /**
+ * Sort by votes in every section, each as its own Sort by votes lays it out, top section first.
+ * A section that grows pushes what is below it down before the next is laid out, so each works
+ * from where everything is by then rather than where the page last drew it. A locked section
+ * that would have to grow stays as it is; `locked` counts those. Cards in no section stay put.
+ */
+export function boardSortSectionsByVotes(
+  sections: ReadonlyArray<{
+    readonly ref: string;
+    readonly rect: BoardRect;
+    readonly locked: boolean;
+  }>,
+  items: ReadonlyArray<{ readonly ref: string; readonly rect: BoardRect; readonly votes: number }>,
+): {
+  readonly places: ReadonlyMap<string, BoardPoint>;
+  readonly sizes: ReadonlyMap<string, RoomBoardSize>;
+  readonly locked: number;
+} {
+  const rects = new Map<string, BoardRect>(
+    [...sections, ...items].map(({ ref, rect }) => [ref, rect]),
+  );
+  const votes = new Map(items.map(({ ref, votes }) => [ref, votes]));
+  const sizes = new Map<string, RoomBoardSize>();
+  const sorted = new Set<string>();
+  const now = (ref: string) => rects.get(ref) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const byVotes = <T extends { readonly ref: string }>(inOrder: ReadonlyArray<T>) =>
+    inOrder
+      .map((item, index) => ({ item, index }))
+      .toSorted(
+        (left, right) =>
+          (votes.get(right.item.ref) ?? 0) - (votes.get(left.item.ref) ?? 0) ||
+          left.index - right.index,
+      )
+      .map(({ item }) => item);
+  let locked = 0;
+  for (const section of boardReadingOrder(sections)) {
+    const from = now(section.ref);
+    const inside = new Set(
+      boardItemsCentredIn(
+        items.map(({ ref }) => ({ ref, rect: now(ref) })),
+        from,
+        section.ref,
+      ).filter((ref) => !sorted.has(ref)),
+    );
+    if (inside.size === 0) continue;
+    const members = [...inside].map((ref) => ({ ref, rect: now(ref) }));
+    const laid = boardTidySection(members, from, byVotes);
+    if (section.locked && !laid.fits) {
+      locked++;
+      continue;
+    }
+    for (const { ref, x, y } of laid.places) {
+      rects.set(ref, { ...now(ref), x, y });
+      sorted.add(ref);
+    }
+    if (laid.size.w <= from.width && laid.size.h <= from.height) continue;
+    const grown = { ...from, width: laid.size.w, height: laid.size.h };
+    rects.set(section.ref, grown);
+    sizes.set(section.ref, laid.size);
+    const others = [
+      ...sections.map(({ ref }) => ({ ref, rect: now(ref), section: true })),
+      ...items.map(({ ref }) => ({ ref, rect: now(ref) })),
+    ].filter(({ ref }) => ref !== section.ref && !inside.has(ref));
+    const pushed = boardPushedBelow(from, grown, others);
+    for (const ref of pushed.refs) {
+      const rect = now(ref);
+      rects.set(ref, { ...rect, y: rect.y + pushed.dy });
+    }
+  }
+  const places = new Map<string, BoardPoint>();
+  for (const { ref, rect } of [...sections, ...items]) {
+    const at = now(ref);
+    if (at.x !== rect.x || at.y !== rect.y) places.set(ref, { x: at.x, y: at.y });
+  }
+  return { places, sizes, locked };
+}
+
+/**
  * Room for a card of `size` right of `rect`, a card gap away and level with its top: where it
  * goes, and what it would cover pushed right as `boardPushedBelow` pushes down. A section `rect`
  * sits in stays. Null when something `fixed` would have to move: the card goes elsewhere then.

@@ -226,3 +226,29 @@ it("casts this person's votes on cards, shows only their own, and reveals everyo
   await userEvent.click(screen.getByRole("button", { name: "Sort by votes" }));
   expect(onSortByVotes).toHaveBeenCalledWith({ kind: "board" });
 });
+
+it("offers to sort each section by votes after a whole-board vote on a board with sections", async () => {
+  const { link, hear } = fakeLink();
+  const onSortByVotes = vi.fn();
+  const sectioned: RoomBoard = {
+    ...BOARD,
+    notes: [{ id: "ideas", text: "Ideas", x: 0, y: 0, section: true }, ...BOARD.notes],
+  };
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <BoardVoteBanner
+        link={link}
+        board={sectioned}
+        closed={null}
+        onClose={() => undefined}
+        onSortByVotes={onSortByVotes}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await hear({
+    timer: null,
+    vote: { ...openVote([]), status: "revealed", results: [{ noteId: "two", votes: 2 }] },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Sort each section by votes" }));
+  expect(onSortByVotes).toHaveBeenCalledWith({ kind: "board" });
+});

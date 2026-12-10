@@ -244,6 +244,7 @@ import {
   boardNoteCanBeTask,
   boardNoteChange,
   boardNoteMoveOf,
+  boardSortSectionsByVotes,
   type BoardNoteMove,
   boardNoteWordsOnly,
   boardChangeOutgrowsOlderHosts,
@@ -5608,10 +5609,66 @@ export function RoomBoard({
     if (scope.kind === "cards") {
       tidyItems(boardSelectionItems(shown, positions, scope.noteIds.map(noteRef)), true);
     }
-    // Offered only for a board without sections, where its cards are laid out as Tidy does.
-    if (scope.kind === "board") {
+    // A board with sections sorts inside each, as their places mean something.
+    if (scope.kind === "board" && shown.notes.some((note) => note.section === true)) {
+      sortSectionsByVotes();
+    } else if (scope.kind === "board") {
       const ids = [...boardVoteCardIds(shown, scope)];
       tidyItems(boardSelectionItems(shown, positions, ids.map(noteRef)), true);
+    }
+  };
+  // Every section sorted by votes, sent together as one step to undo.
+  const sortSectionsByVotes = () => {
+    if (!canEdit) return;
+    const drawn = [
+      ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
+        "[data-board-item]:not([data-board-pin])",
+      ) ?? []),
+    ].map((element) => ({
+      ref: element.dataset.boardItem ?? "",
+      rect: drawnRect(element),
+      section: element.hasAttribute("data-board-section"),
+    }));
+    const found = boardSelectionItems(
+      shown,
+      positions,
+      drawn.map(({ ref }) => ref),
+    );
+    const valueOf = new Map(found.map((item) => [boardEditKey(item.target), item]));
+    const laid = boardSortSectionsByVotes(
+      drawn.flatMap(({ ref, rect, section }) => {
+        const value = valueOf.get(ref)?.value;
+        return section && value !== undefined && "text" in value
+          ? [{ ref, rect, locked: value.locked === true }]
+          : [];
+      }),
+      drawn.flatMap(({ ref, rect, section }) => {
+        const value = valueOf.get(ref)?.value;
+        return section || value === undefined
+          ? []
+          : [{ ref, rect, votes: "text" in value ? boardVoteCount(value) : 0 }];
+      }),
+    );
+    if (laid.locked > 0) {
+      toastManager.add({
+        type: "info",
+        title:
+          laid.locked === 1
+            ? "A locked section stayed as it is"
+            : `${laid.locked} locked sections stayed as they are`,
+        description: "Unlock a section to make room in it.",
+      });
+    }
+    for (const ref of new Set([...laid.places.keys(), ...laid.sizes.keys()])) {
+      const item = valueOf.get(ref);
+      if (item === undefined) continue;
+      const at = laid.places.get(ref);
+      const size = laid.sizes.get(ref);
+      const now = "text" in item.value ? noteNow(item.value) : item.value;
+      send(
+        item.target,
+        settleBoardValue({ ...now, ...at, ...(size === undefined ? {} : { size }) }),
+      );
     }
   };
   const soleSection =
