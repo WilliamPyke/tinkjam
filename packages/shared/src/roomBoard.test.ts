@@ -1733,6 +1733,91 @@ describe("applyRoomBoardChange", () => {
       "a due day is a date",
     ).toBe(false);
   });
+
+  it("makes a plain note a task and back only when a change says so, keeping its words and place", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: [
+        {
+          id: "n",
+          text: "Try a waitlist",
+          x: 40,
+          y: 60,
+          color: "pink",
+          size: { w: 220, h: 160 },
+          guestId: sam,
+        },
+        { id: "s", text: "Ideas", x: 0, y: 0, section: true },
+        { id: "shape", text: "", x: 0, y: 0, shape: "ellipse" },
+        { id: "words", text: "Title", x: 0, y: 0, textStyle: { size: "large" } },
+        { id: "link", text: "", x: 0, y: 0, kind: "link", url: "https://x.dev" },
+      ],
+    };
+    // An edit that does not say so keeps the kind, as an older client's or an agent's does.
+    expect(applied(board, put("n", { text: "Try a waitlist", x: 40, y: 60, kind: "task" }))).toBe(
+      board,
+    );
+    const task = applied(
+      board,
+      put("n", {
+        text: "Try a waitlist",
+        x: 40,
+        y: 60,
+        kind: "task",
+        changesKind: true,
+        done: false,
+        status: "todo",
+        due: null,
+        priority: null,
+        assignee: null,
+      }),
+    );
+    // A task has no colour; it keeps the size someone gave it.
+    expect(task.notes[0]).toEqual({
+      id: "n",
+      text: "Try a waitlist",
+      x: 40,
+      y: 60,
+      kind: "task",
+      size: { w: 220, h: 160 },
+      guestId: sam,
+      changed: { at, guestId: sam },
+    });
+    expect(roomTaskStatus(task.notes[0]!)).toBe("todo");
+    expect(isRoomBoard(task)).toBe(true);
+    // An edit that does not say so keeps the task a task.
+    expect(applied(task, put("n", { text: "Try a waitlist", x: 40, y: 60 }))).toBe(task);
+    const planned = applied(
+      task,
+      put("n", { text: "Try a waitlist", x: 40, y: 60, status: "doing", priority: "high" }),
+    );
+    // Back to a note, as undo does: what made it a task goes, and its colour comes back.
+    const note = applied(
+      planned,
+      put("n", { text: "Try a waitlist", x: 40, y: 60, changesKind: true, color: "pink" }),
+    );
+    expect(note.notes[0]).toEqual({
+      id: "n",
+      text: "Try a waitlist",
+      x: 40,
+      y: 60,
+      color: "pink",
+      size: { w: 220, h: 160 },
+      guestId: sam,
+      editedAt: at,
+      editedBy: sam,
+      changed: { at, guestId: sam },
+    });
+    for (const id of ["s", "shape", "words", "link"]) {
+      expect(Result.isFailure(apply(board, put(id, { kind: "task", changesKind: true }))), id).toBe(
+        true,
+      );
+    }
+    expect(
+      Result.isFailure(apply(board, put("n", { kind: "artifact", changesKind: true }))),
+      "only a task",
+    ).toBe(true);
+  });
 });
 
 describe("where new visitors start", () => {

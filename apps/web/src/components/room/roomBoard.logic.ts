@@ -48,6 +48,7 @@ import {
   canUndoRoomAgentTurn,
   isRoomCardOwnedBy,
   isRoomEdgePinnedForSomeoneElse,
+  isRoomNoteOrTask,
   ROOM_BOARD_NOTE_SIZE,
   ROOM_BOARD_SECTION_SIZE,
   ROOM_BOARD_SHAPE_SIZE,
@@ -2211,6 +2212,13 @@ export function boardChangeOf(
   const wasLocked =
     before !== undefined && before !== null && "text" in before && before.locked === true;
   if (value === null || !("text" in value)) return { type: "note.remove", noteId: target.id };
+  const changesKind =
+    before !== undefined &&
+    before !== null &&
+    "text" in before &&
+    before.kind !== value.kind &&
+    isRoomNoteOrTask(before) &&
+    isRoomNoteOrTask(value);
   return {
     type: "note.put",
     noteId: target.id,
@@ -2237,6 +2245,7 @@ export function boardChangeOf(
     ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
+    ...(changesKind ? { changesKind: true } : {}),
     ...(value.kind === "task"
       ? {
           done: value.done === true,
@@ -2330,6 +2339,16 @@ export function boardNoteChange(
   return boardNoteWordsOnly(before, value) ? { ...edit, keeps: "rest" } : edit;
 }
 
+/** Whether "Make it a task" can turn this card into a task: only a plain note. */
+export const boardNoteCanBeTask = (note: RoomBoardNote): boolean =>
+  note.kind === undefined && isRoomNoteOrTask(note);
+
+/** The note as a task, with its words and place; a task has no colour. */
+export const boardNoteAsTask = ({ color: _color, ...note }: RoomBoardNote): RoomBoardNote => ({
+  ...note,
+  kind: "task",
+});
+
 /** Where a `note.put` puts its note. */
 export interface BoardNoteMove {
   readonly noteId: string;
@@ -2339,7 +2358,9 @@ export interface BoardNoteMove {
 
 /** Where a change puts a note, when that is all it changes. */
 export function boardNoteMoveOf(change: RoomBoardChange): BoardNoteMove | undefined {
-  if (change.type !== "note.put" || change.keeps !== "text") return undefined;
+  if (change.type !== "note.put" || change.keeps !== "text" || change.changesKind === true) {
+    return undefined;
+  }
   if (NOTE_KEPT_WHEN_LEFT_OUT.some((field) => change[field] !== undefined)) return undefined;
   // A restyle keeps the words too, but a batch of moves carries only places.
   if (change.textStyle !== undefined || change.shape !== undefined) return undefined;

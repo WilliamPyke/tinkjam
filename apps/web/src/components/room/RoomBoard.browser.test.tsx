@@ -1234,6 +1234,58 @@ describe("RoomBoard selection", () => {
     });
   });
 
+  it("makes the selected notes tasks on a cloud board, and undoes it in one step", async () => {
+    const notes: ReadonlyArray<RoomBoardNote> = [
+      { id: "a", text: "First", x: 0, y: 0, color: "pink" },
+      { id: "b", text: "Second", x: 300, y: 0 },
+      { id: "s", text: "", x: 600, y: 0, shape: "ellipse" },
+    ];
+    const select = async (container: HTMLElement) => {
+      await userEvent.keyboard("{Shift>}");
+      for (const id of ["a", "b", "s"]) {
+        const header = container.querySelector(`[data-board-item="note:${id}"] > div`);
+        if (header === null) throw new Error(`The board did not draw note ${id}`);
+        await userEvent.click(header);
+      }
+      await userEvent.keyboard("{/Shift}");
+    };
+    {
+      // A computer's older Tinkjam Sync would keep them notes, so it is not offered there.
+      const board = renderBoard(notes);
+      await using screen = await board.screen;
+      await select(screen.container);
+      await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+      await expect
+        .element(screen.getByRole("button", { name: "Make tasks" }))
+        .not.toBeInTheDocument();
+    }
+    const board = renderBoard(notes, undefined, { cloud: { agents: true } });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await select(screen.container);
+    await userEvent.click(screen.getByRole("button", { name: "Make tasks" }));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+      expect.objectContaining({ noteId: "a", text: "First", kind: "task", changesKind: true }),
+      expect.objectContaining({ noteId: "b", text: "Second", kind: "task", changesKind: true }),
+    ]);
+    // Only plain notes become tasks; once they are, there is nothing left to make one.
+    await expect
+      .element(screen.getByRole("button", { name: "Make tasks" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(4));
+    const undone = onChange.mock.calls.slice(2).map(([change]) => change);
+    expect(undone).toEqual([
+      expect.objectContaining({ noteId: "b", changesKind: true }),
+      expect.objectContaining({ noteId: "a", changesKind: true, color: "pink" }),
+    ]);
+    expect(undone.every((change) => change.type === "note.put" && change.kind === undefined)).toBe(
+      true,
+    );
+  });
+
   it("leaves the cards and neighbours in place when Tidy cannot fit inside a locked section", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([

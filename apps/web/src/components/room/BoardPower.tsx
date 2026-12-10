@@ -131,6 +131,8 @@ export interface BoardPowerProps {
   readonly onZoomBy: (factor: number) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onGroup?: (() => void) | undefined;
+  /** Makes the selection's plain notes tasks; absent when it has none or the board cannot. */
+  readonly onMakeTasks?: (() => void) | undefined;
   /** Lines the selection up or spaces it out. */
   readonly onArrange?: ((how: BoardArrangement) => void) | undefined;
   readonly onSelectAll?: (() => void) | undefined;
@@ -511,6 +513,13 @@ export function useBoardPower(props: BoardPowerProps): {
                   run,
                 }))
               : []),
+            ...has(props.onMakeTasks, (run) => ({
+              id: "make-tasks",
+              title: "Make tasks",
+              keywords: ["task", "to do", "plan", "turn into"],
+              icon: icon(ListTodoIcon),
+              run,
+            })),
           ]
         : []),
       ...(props.onView === undefined

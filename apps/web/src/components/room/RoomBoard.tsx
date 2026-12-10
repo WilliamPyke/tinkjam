@@ -240,6 +240,8 @@ import {
   boardCardBox,
   boardChangeOf,
   boardMovesTogether,
+  boardNoteAsTask,
+  boardNoteCanBeTask,
   boardNoteChange,
   boardNoteMoveOf,
   type BoardNoteMove,
@@ -3990,6 +3992,14 @@ export function RoomBoard({
           changeNote(note, (current) => ({ ...current, color }));
         }
       : undefined;
+  // A computer's older Tinkjam Sync keeps a note's kind whatever a change says, so only a cloud
+  // board makes notes tasks. Sent together, they are one step to undo.
+  const canMakeTasks = canEdit && cloud !== undefined && cards === undefined;
+  const makeTasks = (notes: ReadonlyArray<RoomBoardNote>) => {
+    for (const note of notes) {
+      if (boardNoteCanBeTask(note)) changeNote(note, boardNoteAsTask);
+    }
+  };
   const openImage = (url: string | undefined) => {
     if (url !== undefined) window.open(url, "_blank", "noopener,noreferrer");
   };
@@ -5405,6 +5415,7 @@ export function RoomBoard({
       note.section !== true &&
       note.textStyle === undefined,
   );
+  const taskable = canMakeTasks ? selectedNotes.filter(boardNoteCanBeTask) : [];
   const paintOf = (note: RoomBoardNote) =>
     note.shape === undefined ? (note.color ?? "yellow") : boardShapeFill(note);
   const firstColor = colorable[0] === undefined ? "yellow" : paintOf(colorable[0]);
@@ -7418,6 +7429,9 @@ export function RoomBoard({
                   },
                 ]
               : []),
+        ...(canMakeTasks && boardNoteCanBeTask(note)
+          ? [{ label: "Make it a task", run: () => makeTasks([note]) }]
+          : []),
         ...(take === undefined ? [] : [{ label: "Take it to my agent", run: take }]),
         ...(task && canRunBoardTask(note, viewer) && runTargets.length > 0 && !taskBusy(note)
           ? [{ label: "Run with an agent", run: () => void openRun([note]) }]
@@ -8769,6 +8783,7 @@ export function RoomBoard({
       glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
+    onMakeTasks: taskable.length === 0 ? undefined : () => makeTasks(taskable),
     onArrange: canEdit ? arrangeSelection : undefined,
     onSelectAll: canEdit ? selectAll : undefined,
     onUndo: canEdit ? () => travelTold("undo") : undefined,
@@ -10819,6 +10834,15 @@ export function RoomBoard({
                       },
                     ]
                   : []),
+                ...(taskable.length === 0
+                  ? []
+                  : [
+                      {
+                        label: taskable.length === 1 ? "Make it a task" : "Make tasks",
+                        icon: <ListTodoIcon />,
+                        run: () => makeTasks(taskable),
+                      },
+                    ]),
                 ...(selected.size > 1 && reactTo !== undefined
                   ? [
                       {
@@ -11268,6 +11292,7 @@ export function RoomBoard({
             ownerAssignable={ownerAssignable}
             canEdit={canEdit}
             cannotAdd={cannotAdd}
+            notesMakeTasks={canMakeTasks}
             boxOf={planBox}
             workerOf={(task) => {
               const worker = running.find((agent) => agent.taskId === task.id);
