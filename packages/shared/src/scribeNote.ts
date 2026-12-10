@@ -8,6 +8,12 @@ export interface ScribeActionItem {
   readonly at: string;
 }
 
+/** One topic of a Scribe note written as topics: its heading and the points under it. */
+export interface ScribeTopic {
+  readonly title: string;
+  readonly points: ReadonlyArray<string>;
+}
+
 /** What a Scribe meeting note says, read from its markdown. */
 export interface ScribeMeetingNote {
   /** The call's `meeting_id`, which outlasts a rename; empty when the note carries none. */
@@ -20,7 +26,13 @@ export interface ScribeMeetingNote {
   readonly decisions: ReadonlyArray<string>;
   readonly actionItems: ReadonlyArray<ScribeActionItem>;
   readonly shoutOuts: ReadonlyArray<string>;
+  /**
+   * A note with decisions, action items or shout-outs: its Summary section. Otherwise the
+   * paragraphs it opens with, or its Summary section.
+   */
   readonly summary: string;
+  /** The topics of a note with no decisions, action items or shout-outs; its quotes are left out. */
+  readonly topics: ReadonlyArray<ScribeTopic>;
 }
 
 // Past these, the rest of a file is not read: a note's opening sections are short.
@@ -33,6 +45,8 @@ const MAX_ITEM_LENGTH = 2_000;
 const MAX_SUMMARY_LENGTH = 4_000;
 const MAX_PARTICIPANTS = 200;
 const MAX_OWNER_LENGTH = 80;
+const MAX_TOPICS = 50;
+const MAX_TOPIC_TITLE = 300;
 
 const NOTE_TYPES = new Set(["meeting-note", "enhanced-note"]);
 
@@ -164,6 +178,17 @@ const wordsOf = (markdown: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+/**
+ * Scribe's words as plain text: also without `_emphasis_`, and a name Scribe writes twice when
+ * someone's display and full names match ("Rosa Diaz (Rosa Diaz)") read once.
+ */
+const plainOf = (markdown: string): string =>
+  wordsOf(markdown)
+    .replace(/(^|[\s("])([*_])([^*_\s](?:[^*_]{0,600}?[^*_\s])?)\2(?=$|[\s).,;:!?"'])/g, "$1$3")
+    .replace(/ \(([^()]{1,200})\)/g, (whole, name: string, at: number, text: string) =>
+      text.slice(0, at).endsWith(name) ? "" : whole,
+    );
+
 const STAMP = /\s*\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\([^)]{0,600}\))?\s*$/;
 
 /** An item's words, and the moment of the call cited at its end. */
@@ -276,11 +301,66 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
     const into = block === "decisions" ? decisions : shoutOuts;
     if (text !== "" && into.length < MAX_ITEMS) into.push(text);
   };
+  // A note written as topics: the paragraphs before its first heading, then each heading's points.
+  const lead: Array<string> = [];
+  let leadLength = 0;
+  const topics: Array<{ readonly title: string; readonly points: Array<string> }> = [];
+  let inTopics = false;
+  let topic: (typeof topics)[number] | null = null;
+  let point: string | null = null;
+  let points = 0;
+  // Past a rule come the person's own notes, which stay in Scribe.
+  let ruled = false;
+  const closePoint = () => {
+    if (point === null || topic === null) return;
+    const raw = point.slice(0, MAX_ITEM_LENGTH);
+    const stamp = STAMP.exec(raw);
+    const text = plainOf(stamp === null ? raw : raw.slice(0, stamp.index));
+    point = null;
+    if (text === "" || points >= MAX_ITEMS) return;
+    topic.points.push(text);
+    points += 1;
+  };
+  const readOpen = (line: string) => {
+    const trimmed = line.trim();
+    if (ruled || /^#\s/.test(trimmed)) return;
+    const named = /^#{2,6}\s+(.+)$/.exec(trimmed);
+    if (named !== null) {
+      closePoint();
+      inTopics = true;
+      const title = plainOf(named[1] ?? "").slice(0, MAX_TOPIC_TITLE);
+      topic = title === "" || topics.length >= MAX_TOPICS ? null : { title, points: [] };
+      if (topic !== null) topics.push(topic);
+      return;
+    }
+    // A quote of what someone said stays in Scribe: one remark, not a point the meeting made.
+    if (trimmed === "" || trimmed.startsWith(">")) return closePoint();
+    if (/^(---|\*\*\*|___)$/.test(trimmed)) {
+      closePoint();
+      ruled = true;
+      return;
+    }
+    const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
+    if (!inTopics) {
+      if (leadLength >= MAX_SUMMARY_LENGTH) return;
+      const words = bullet === null ? trimmed : (bullet[1] ?? "");
+      lead.push(words);
+      leadLength += words.length + 1;
+      return;
+    }
+    if (topic === null) return;
+    if (bullet !== null) {
+      closePoint();
+      point = bullet[1] ?? "";
+    } else if (point === null) point = trimmed;
+    else if (point.length < MAX_ITEM_LENGTH) point += ` ${trimmed}`;
+  };
   let fenced = false;
   for (let index = frontmatter?.bodyFrom ?? 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     if (/^\s*(```|~~~)/.test(line)) {
       close();
+      closePoint();
       block = null;
       fenced = !fenced;
       continue;
@@ -289,6 +369,8 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
     const opened = blockOpened(line);
     if (opened !== null) {
       close();
+      closePoint();
+      topic = null;
       block = opened.block;
       if (opened.bold && (opened.block === "decisions" || opened.block === "actions")) {
         boldBlock = true;
@@ -296,28 +378,35 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
       continue;
     }
     if (heading === "" && /^#\s+\S/.test(line)) heading = wordsOf(line.replace(/^#\s+/, ""));
-    if (block === null) continue;
-    if (line.trim() === "") {
+    if (block !== null && line.trim() === "") {
       close();
       continue;
     }
     if (block === "summary") {
-      if (/^(#{1,6}\s|\s*(---|\*\*\*|___)\s*$)/.test(line)) block = null;
-      else summary.push(line.trim());
-      continue;
-    }
-    const bullet = /^ {0,3}[-*+]\s+(.*)$/.exec(line);
-    if (bullet !== null) {
-      close();
-      item = bullet[1] ?? "";
-    } else if (item !== null && /^\s/.test(line)) {
-      if (item.length < MAX_ITEM_LENGTH) item += ` ${line.trim().replace(/^[-*+]\s+/, "")}`;
-    } else {
+      // A heading or rule ends the summary, and is read as it would be outside it.
+      if (!/^(#{1,6}\s|\s*(---|\*\*\*|___)\s*$)/.test(line)) {
+        summary.push(line.trim());
+        continue;
+      }
+      block = null;
+    } else if (block !== null) {
+      const bullet = /^ {0,3}[-*+]\s+(.*)$/.exec(line);
+      if (bullet !== null) {
+        close();
+        item = bullet[1] ?? "";
+        continue;
+      }
+      if (item !== null && /^\s/.test(line)) {
+        if (item.length < MAX_ITEM_LENGTH) item += ` ${line.trim().replace(/^[-*+]\s+/, "")}`;
+        continue;
+      }
       close();
       block = null;
     }
+    readOpen(line);
   }
   close();
+  closePoint();
 
   // Without a type, only a note that opens the way Scribe writes one is taken for one.
   if (!typed && (!boldBlock || decisions.length + actionItems.length === 0)) return null;
@@ -333,6 +422,10 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
       .map(dayOf)
       .find((day) => day !== "") ?? "";
   const listed = frontmatter?.lists.get("participants") ?? [];
+  const opening = lead.join(" ");
+  // Scribe writes a call it found nothing in as one line in italics.
+  const notice = /^([*_])[^*_]+\1$/.test(opening);
+  const asTopics = decisions.length + actionItems.length + shoutOuts.length === 0;
   return {
     meetingId: wordsOf(scalars?.get("meeting_id") ?? "").slice(0, 128),
     title,
@@ -344,6 +437,9 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
     decisions,
     actionItems,
     shoutOuts,
-    summary: wordsOf(summary.join(" ").slice(0, MAX_SUMMARY_LENGTH)),
+    summary: asTopics
+      ? plainOf([notice ? "" : opening, ...summary].join(" ").slice(0, MAX_SUMMARY_LENGTH))
+      : wordsOf(summary.join(" ").slice(0, MAX_SUMMARY_LENGTH)),
+    topics: asTopics ? topics : [],
   };
 }

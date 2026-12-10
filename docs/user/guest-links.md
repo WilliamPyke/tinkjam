@@ -861,15 +861,18 @@ are saved, as a new section named after the file, and Undo takes the whole deck 
 Scribe writes an enhanced note for a call: the `enhanced.md` file in the call's folder. Drop that
 file on a board, or paste its text, and it becomes one section named after the meeting and its
 date, where your pointer is. Each decision is a note. Each action item is a task, ticked if it
-was ticked in Scribe. The shout-outs are one note. Undo takes all of it back in one step.
+was ticked in Scribe. The shout-outs are one note. A note Scribe wrote as a summary and topics
+instead puts down its summary, then a column for each topic: a blue note of the topic's title over
+a note for each of its points. Quotes stay in Scribe. Undo takes all of it back in one step.
 
 A task is given to the person on the board whose full name or first name matches the action
 item's owner. When nobody matches, or more than one person does, the task is given to no one and
 the owner's name stays at the start of its text.
 
-Only decisions, action items and shout-outs come onto the board. The rest of the note and the
-transcript stay in Scribe on your computer, and dropping a transcript does nothing. No agent is
-started and nothing is sent to an agent.
+Only those parts of the note come onto the board. The rest of the note and the transcript stay
+in Scribe on your computer, and dropping a transcript does nothing. No agent is started and
+nothing is sent to an agent, unless your agent can write the call's notes (see below): then the
+board first asks whether it should, or whether to add the note as it is.
 
 A cloud board holds 130 cards. A board kept on someone's computer holds 100. When a meeting
 does not fit, decisions and action items go down first and the board says how many were left out. A line longer than a note holds is cut and ends in
@@ -881,8 +884,14 @@ kept small enough for an older Tinkjam there, so a very long meeting may not fit
 With Tinkjam Sync running on the computer where Scribe runs, the board lists your recent meetings
 itself. Open the command menu and choose **Meetings**, or right-click the board and choose **Add
 from a meeting**. The list shows your 50 newest meetings, with their day and who was in them.
-**Add to board** puts a meeting down in the middle of your view, as dropping its note does. A
-meeting Scribe has not enhanced yet says "Enhance it in Scribe first" and cannot be added.
+**Add to board** runs your own agent: it reads the call's whole transcript on your computer and
+writes the notes in one section, "Notes: " and the call's name, the way live notes do. A bar under
+the top bar shows it working, with **Stop**. Without a Claude or Codex agent of yours on the
+board, or with an older Tinkjam Sync, Add puts the meeting's note down as dropping it does, and a
+meeting Scribe has not enhanced yet says "Enhance it in Scribe first".
+
+Live notes and Add keep one section a call. When live notes already wrote a section for the call,
+Add carries on in it from where they stopped, and a call whose notes are done is only shown.
 
 The list comes from your own computer. Other people on the board do not see it, and they see only
 what you add. Tinkjam reads the folder Scribe keeps its notes in and changes nothing there. It
@@ -892,7 +901,7 @@ needs the newest Tinkjam Sync on that computer.
 
 While a board is open and a call you are recording in Scribe ends, the board waits for Scribe to
 enhance it, for up to ten minutes. Then one note under the top bar asks whether to put the call's
-decisions and tasks on this board. **Add** does it; **Not now** closes the note. Each call is
+notes on this board. **Add** does it; **Not now** closes the note. Each call is
 offered once in a browser, and nothing is added unless you press Add.
 
 #### Ask your agent about a meeting

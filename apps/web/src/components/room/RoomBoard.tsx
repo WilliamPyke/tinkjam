@@ -5111,7 +5111,7 @@ export function RoomBoard({
       const meeting =
         image === null && cards === undefined ? parseScribeMeetingNote(data.text) : null;
       if (meeting !== null) {
-        landScribe(meeting, pointer);
+        landMeeting(meeting, pointer);
         return true;
       }
       if (image === null) return pasteText(data.text, pointer);
@@ -5265,13 +5265,19 @@ export function RoomBoard({
     );
     toastManager.add(boardScribeSaid(plan, maxCards));
   });
+  // A note of a call the person's agent can read: it offers to write the notes from the transcript.
+  const landMeeting = (meeting: ScribeMeetingNote, pointer: BoardPoint | null) => {
+    if (boardMeetings.offerNotes?.(meeting, () => landScribe(meeting, pointer)) !== true) {
+      landScribe(meeting, pointer);
+    }
+  };
   // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
   const addMarkdownFile = (file: File, pointer: BoardPoint | null, otherwise: () => void) => {
     void file.text().then(
       (text) => {
         const meeting = parseScribeMeetingNote(text);
         if (meeting === null) otherwise();
-        else landScribe(meeting, pointer);
+        else landMeeting(meeting, pointer);
       },
       () => otherwise(),
     );

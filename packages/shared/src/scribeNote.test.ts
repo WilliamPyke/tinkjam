@@ -40,7 +40,98 @@ Raw notes the person typed, which stay in Scribe.
 - A topic bullet that is not a decision
 `;
 
+const ROSA = "[Rosa Diaz](scribe://speaker/Me?card=person%3Arosa)";
+const TOPICS = `---
+type: meeting-note
+meeting_id: 0192f3a1-0000-7000-8000-000000000001
+date: 2026-09-03
+duration_s: 1204
+meeting_start: 2026-09-03T10:00:00-04:00
+participants: ["Rosa Diaz <rosa@example.com>"]
+entities: ["person:rosa-diaz"]
+enrich_model: example/model
+prompt_version: meeting-summarize@14
+---
+
+${ROSA} (${ROSA}) talked through how the launch should go. She said the
+pricing page _isn't ready_, and asked who signs off.
+
+## Launch timing
+
+* The pricing page isn't ready yet, so launch moves a week. [00:02:10]
+* Marketing needs the final copy by **Friday**.
+  Sam checks it first.
+
+> Hey, can we just ship it without the pricing page?
+>
+> — ${ROSA} · 00:03:12
+
+## Who signs off
+
+* In a big launch someone has to own the go/no-go call.
+Rosa will ask the board.
+
+## Quotes only
+
+> Nobody said anything else.
+`;
+
 describe("parseScribeMeetingNote", () => {
+  it("reads a note written as a summary and topics, leaving its quotes out", () => {
+    expect(parseScribeMeetingNote(TOPICS)).toEqual({
+      meetingId: "0192f3a1-0000-7000-8000-000000000001",
+      title: "",
+      date: "2026-09-03",
+      participants: ["Rosa Diaz"],
+      decisions: [],
+      actionItems: [],
+      shoutOuts: [],
+      summary:
+        "Rosa Diaz talked through how the launch should go. She said the pricing page isn't ready, and asked who signs off.",
+      topics: [
+        {
+          title: "Launch timing",
+          points: [
+            "The pricing page isn't ready yet, so launch moves a week.",
+            "Marketing needs the final copy by Friday. Sam checks it first.",
+          ],
+        },
+        {
+          title: "Who signs off",
+          points: [
+            "In a big launch someone has to own the go/no-go call. Rosa will ask the board.",
+          ],
+        },
+        { title: "Quotes only", points: [] },
+      ],
+    });
+  });
+
+  it.each([
+    ["the note Scribe writes of a call it found nothing in", "_No substantive discussion._\n", ""],
+    [
+      "names that differ",
+      "Rosa Diaz (Rosa) and Bo (Bo Lee) met.\n",
+      "Rosa Diaz (Rosa) and Bo (Bo Lee) met.",
+    ],
+    [
+      "a Summary section after the opening",
+      "We met.\n\n## Summary\nIt went well.\n",
+      "We met. It went well.",
+    ],
+  ])("reads the summary of %s", (_name, body, summary) => {
+    expect(
+      parseScribeMeetingNote(`---\ntype: meeting-note\ntitle: Call\n---\n${body}`)?.summary,
+    ).toBe(summary);
+  });
+
+  it("reads a bounded number of topics and points", () => {
+    const many = `---\ntype: meeting-note\n---\n${"## Topic\n- a point\n- another\n".repeat(400)}`;
+    const note = parseScribeMeetingNote(many);
+    expect(note?.topics).toHaveLength(50);
+    expect(note?.topics.flatMap((topic) => topic.points).length).toBeLessThanOrEqual(200);
+  });
+
   it("reads a full enhanced note", () => {
     expect(parseScribeMeetingNote(FULL)).toEqual({
       meetingId: "0192f3a1-0000-7000-8000-000000000000",
@@ -55,6 +146,8 @@ describe("parseScribeMeetingNote", () => {
       ],
       shoutOuts: ["Jane, for the churn numbers, from Rosa"],
       summary: "",
+      // Its headings past the rule are the person's own notes, and it lists decisions anyway.
+      topics: [],
     });
   });
 

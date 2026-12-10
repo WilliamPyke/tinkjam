@@ -46,13 +46,13 @@ import {
   liveNotesSection,
   liveNotesSectionTitle,
   liveNotesStart,
+  liveNotesStoreKey,
   liveNotesToStart,
 } from "./boardLiveNotes.logic";
 import type { BoardPoint, BoardRect } from "./roomBoard.logic";
 
 // How often running live notes look again; they ask the agent far less often.
 const LOOK_EVERY_MS = 15_000;
-const storeKey = (boardKey: string) => `t3code:live-notes:v1:${boardKey}`;
 
 /** What the board gives live notes: its cards as shown, and a way to write their own. */
 export interface BoardLiveNotesHost {
@@ -159,7 +159,7 @@ export function useBoardLiveNotes(input: {
   readonly dialog: ReactNode;
 } {
   const { computerId, agentThreadId, session, host } = input;
-  const key = storeKey(host?.boardKey ?? "");
+  const key = liveNotesStoreKey(host?.boardKey ?? "");
   const updateLiveNotes = useAtomCommand(scribeEnvironment.updateLiveNotes, {
     reportFailure: false,
   });
