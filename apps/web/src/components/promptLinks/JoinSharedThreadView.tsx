@@ -100,7 +100,7 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
     if (artifact !== undefined && taken === null) {
       // A room on an older server names no share, so the card cannot be read from it.
       placeLinkedPrompt(threadRef, artifact.prompt, [
-        "The room did not give the artifact, so the reply will not fill it.",
+        "The room did not give the page, so the reply will not fill it.",
       ]);
     } else if (artifact !== undefined && taken !== null) {
       const record = roomArtifactContextRecord({
@@ -114,7 +114,7 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
       placeLinkedPrompt(
         threadRef,
         artifact.prompt,
-        ["The artifact as it is now goes with it, and your agent's reply replaces it in the room."],
+        ["The page as it is now goes with it, and your agent's reply replaces it in the room."],
         () => takeRoomArtifactToDraft({ threadRef, record }),
       );
     }
@@ -153,14 +153,14 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
       if (isAtomCommandInterrupted(result)) return false;
       setState({
         status: "failed",
-        message: messageOf(squashAtomCommandFailure(result), "Could not read the artifact."),
+        message: messageOf(squashAtomCommandFailure(result), "Could not read the page."),
       });
       return true;
     }
     const { threadId, artifact: taken } = result.value;
     if (threadId === null) return false;
     if (taken === null) {
-      setState({ status: "failed", message: "This artifact is no longer on the board." });
+      setState({ status: "failed", message: "This page is no longer on the board." });
       return true;
     }
     openThread(environmentId, threadId, taken);
@@ -321,8 +321,8 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
     case "confirm":
       return artifact !== undefined ? (
         <JoinPage
-          title="Take this artifact to your agent?"
-          description={`"${artifact.prompt.text}" goes into your thread from this room as a draft, after you join it if you have not, with what the artifact shows now attached for your agent to revise. Nothing is sent until you send it. When your agent finishes, its reply replaces the artifact for everyone in the room.`}
+          title="Take this page to your agent?"
+          description={`"${artifact.prompt.text}" goes into your thread from this room as a draft, after you join it if you have not, with what the page shows now attached for your agent to revise. Nothing is sent until you send it. When your agent finishes, its reply replaces the page for everyone in the room.`}
         >
           <Button size="sm" onClick={() => void takeToJoinedThread()}>
             Continue
@@ -424,7 +424,7 @@ export function JoinSharedThreadView({ link }: { readonly link: JoinLink }) {
             task !== undefined
               ? " Once you join, the task goes into the thread as a draft."
               : artifact !== undefined
-                ? " Once you join, your request goes into the thread as a draft, with the artifact."
+                ? " Once you join, your request goes into the thread as a draft, with the page."
                 : ""
           }`}
         >

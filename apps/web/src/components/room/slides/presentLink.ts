@@ -57,9 +57,9 @@ export function presentLinkNote(link: PresentLink): string {
   if (link.opens === "anyone") return "Anyone with it can watch these slides, from this slide.";
   const members = "It opens these slides only for people already on this board.";
   if (link.turnOn === "share")
-    return `${members} To let anyone watch, turn on the view link in Share.`;
+    return `${members} To let anyone watch, turn on the view-only link in Share.`;
   if (link.turnOn === "ask") {
-    return `${members} To let anyone watch, ask whoever made the board to turn on its view link.`;
+    return `${members} To let anyone watch, ask whoever made the board to turn on its view-only link.`;
   }
   return members;
 }

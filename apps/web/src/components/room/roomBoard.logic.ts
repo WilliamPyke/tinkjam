@@ -720,6 +720,16 @@ export const boardPanelMaxWidth = (row: number): number =>
     row - Math.max(row / 2, Math.min(480, row - 320 - BOARD_SPLIT_DIVIDER)) - BOARD_SPLIT_DIVIDER,
   );
 
+/** What counts toward a board's card limit, said wherever the limit is. */
+export const BOARD_CARDS_COUNT = "Notes, sections and comments all count.";
+
+/** How close to its card limit a board is before it says so. */
+const BOARD_CARDS_WARN_LEFT = 20;
+
+/** "118 of 130 used. …" once a board is within 20 cards of its limit; null before that. */
+export const boardCardsUsedNote = (used: number, max: number): string | null =>
+  used < max - BOARD_CARDS_WARN_LEFT ? null : `${used} of ${max} used. ${BOARD_CARDS_COUNT}`;
+
 /** The smallest rect that holds all of these, or null for none. */
 export function boardBounds(rects: ReadonlyArray<BoardRect>): BoardRect | null {
   if (rects.length === 0) return null;
@@ -3201,7 +3211,7 @@ export function boardPromptCard(
   const labelBy = (by: string) => {
     switch (note.kind) {
       case "artifact":
-        return text === "" ? "Artifact" : `Artifact "${text}"`;
+        return text === "" ? "Page" : `Page "${text}"`;
       case "code":
         return text === "" ? "Code window" : `Code window "${text}"`;
       case "pull-request":
@@ -3289,9 +3299,9 @@ export function boardCommentPromptCard(
 /** What an agent asked from a comment thread is sent when the person asking typed nothing. */
 export const BOARD_COMMENT_ASK_TEXT = "Respond to the comments.";
 
-/** What a box is asked when someone puts the HTML page its agent last wrote in a new artifact. */
+/** What a box is asked when someone puts the HTML page its agent last wrote in a new board page. */
 export const BOARD_PAGE_TO_ARTIFACT_TEXT =
-  "Write the HTML page from your last reply into the artifact, unchanged.";
+  "Write the HTML page from your last reply into the new page, unchanged.";
 
 /**
  * The thread boxes someone can ask from a comment thread: their own, the room thread's card first

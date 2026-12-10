@@ -52,7 +52,7 @@ each guest has waiting for you, and you can add notes.
 To start a new board from a layout, open the arrow beside **New board** on Boards, or **New board
 from template…** in the command palette: **Plan a feature**, **Bug bash**, **Design review** and
 **Retro** come with sections, placeholder notes to fill in and lines into the agent box. **Research
-with agents** and **Build with agents** also add named agent boxes and an artifact; their boxes
+with agents** and **Build with agents** also add named agent boxes and a page; their boxes
 start empty and use your default model unless you pick another. **Blank** is the default,
 and **New board** itself still makes a blank board in one click.
 
@@ -63,7 +63,7 @@ workshop. The new cards are selected together and you can undo the addition in o
 You can plan on a board before inviting anyone. A thread you have not shared opens on an empty
 board, kept on the thread from your first change, and its header says **Not shared**. Everything
 that needs no guest works there: cards, lines, colours, comment threads, agent boxes running on
-your agent, and artifacts. **Share** in the board's header opens the same dialog as **Share with
+your agent, and pages. **Share** in the board's header opens the same dialog as **Share with
 guests**, to make, extend, replace or stop the link or clear the board. Once shared, the header names who
 joined (click the names to manage guests) and has **Stop sharing**. The thread's card says when your agent is
 working, and a guest's agent gets a card as soon as it starts a turn
@@ -111,7 +111,7 @@ the cards near it, to even gaps between them, and to a section's padding, and a 
 what it lines up with. Hold Ctrl (Cmd on a Mac) while dragging to put it exactly where you let go.
 
 A note can be one of six colours: choose the palette on it. Anyone can recolour a note, and your
-next notes take the colour you picked last. React to a note, task, link, artifact or agent box
+next notes take the colour you picked last. React to a note, task, link, page or agent box
 with the smiley on it; reactions show under the card with how many, and clicking one adds or takes
 back your own. When the owner removes a guest, that guest's reactions go too.
 
@@ -174,7 +174,7 @@ inside it moves the section too. Click its title to rename it.
 Resize it from its bottom corners, up to 20,000 pixels a side (other cards go up to 8,000), and
 colour it like a note. A section itself never goes to an agent; a line from it carries what is
 inside (see below). Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards
-on it asks whether to keep them where they are or delete them too. Enter or clicking away saves a section's, agent box's or artifact's title;
+on it asks whether to keep them where they are or delete them too. Enter or clicking away saves a section's, agent box's or page's title;
 Escape puts back the one it had.
 
 **Shapes and text** sit beside notes in the toolbar. **Shape** offers a rectangle, rounded
@@ -221,10 +221,10 @@ your boxes on that board.
   can pick another: a new box starts on the model they last picked for one of their boxes there,
   or else on the model of the thread they joined with. The room sees what
   [any turn of theirs shows](#your-turns-show-in-the-room): the prompt, the cards that went with
-  it, the model, what the agent is doing, and its reply, on the box and in the artifact it fills.
+  it, the model, what the agent is doing, and its reply, on the box and in the page it fills.
   **Open conversation** on the box opens that thread.
 - **A guest with no machine in the room** still has their box run on the owner's agent. The
-  prompt waits for the owner, saying which box (and which artifact) it is for, and runs in that
+  prompt waits for the owner, saying which box (and which page) it is for, and runs in that
   box's thread once the owner chooses **Send**, unless the guest may
   [send without asking](#let-a-guest-send-without-asking).
 
@@ -237,12 +237,12 @@ guest can do this once a machine of theirs is in the room, and picks from that m
 A thread that is shared itself, or keeps a board of its own, is not listed. The box takes the thread's name and shows its last finished turn. From then on the room sees that
 thread the way it sees any box: the start of each prompt, the cards that went with it, the model,
 what the agent is doing, and the start of its reply. That includes turns you run in the thread
-itself, from its own message box, not only prompts sent from the board. An artifact is filled only
+itself, from its own message box, not only prompts sent from the board. A page is filled only
 by a prompt sent from the board with a line to it. A thread can be on one board at a time, and a
 shared thread, one with a board of its own, or one joined from someone's room cannot be added.
 
 While a box's agent works, everyone sees what it is doing: waiting its turn, thinking, using a
-tool, writing its reply, or waiting for whoever runs it to approve something. An artifact a box
+tool, writing its reply, or waiting for whoever runs it to approve something. A page a box
 fills shows the reply as it is written, a few seconds behind for a box on a guest's machine.
 Deleting a box asks first, and its chat stays in your list unless you tick **Also delete the
 chat**. If you archive or delete a box's thread, the box's
@@ -373,10 +373,10 @@ computer is not connected, nothing new is suggested.
 
 ### Votes and catching up
 
-Point at a note or task and press its **+1** to vote for it, or select cards and press Alt+V
-(Option+V on a Mac). Voting again takes your vote back. **Sort by votes**, in a section's menu or
+Point at a note or task and press its **+1**, or select cards and press Alt+V
+(Option+V on a Mac). Pressing it again takes your +1 back. **Sort by votes**, in a section's menu or
 for a selection, lays the cards out with the most voted first. On a cloud board you can also run a
-[voting session](#voting-sessions), where everyone votes in secret with a few votes each.
+[dot vote](#dot-votes), where everyone votes in secret with a few votes each.
 
 When you come back to a board, cards other people added or changed since your last visit carry a
 small mark, and **N changes since you were here** steps the view through them. Click it for who
@@ -414,7 +414,7 @@ it, is deleted with the card, and one Undo brings both back.
 
 A thread with a line into an agent box goes with its prompts whole, every comment with who wrote
 it; a very long thread sends its first comment and its newest replies. A new comment placed on a
-agent box or an artifact gets that line by itself once you write it, unless the board already
+agent box or a page gets that line by itself once you write it, unless the board already
 holds all the lines it can. Moving a pin later does not change its lines.
 
 To bring an agent into a thread, type your question in the reply field (or leave it empty) and
@@ -429,7 +429,7 @@ delete an answer like any reply. A thread deleted before the answer arrives gets
 
 ### Lines between cards
 
-Lines carry meaning. A note, task, link, comment, comment thread or artifact with a line into an agent box goes
+Lines carry meaning. A note, task, link, comment, comment thread or page with a line into an agent box goes
 with the next prompt to that box, each with who wrote it, so anyone can steer a box by attaching a
 note to it. Once sent, a card stays out of that box's later prompts until it changes: an edited
 note or a comment thread with a new reply goes once more. Pin a card (**Always send**) to send it
@@ -441,7 +441,7 @@ a pinned one is thicker. A connected note says where it stands: **To send**, **W
 while that prompt's run works, **Sent**, or **Done by agent** once the run finished. A run that
 fails or is stopped puts its notes back to **To send**. If the agent did not fix what a done note
 asked, the box's person can press **Not fixed, send again** and it goes with their next prompt. A box's
-menu, or its artifact's, offers **Remove done notes**. The owner sees the cards
+menu, or its page's, offers **Remove done notes**. The owner sees the cards
 that went
 as a **Board** chip on the message, and opening it shows exactly what the agent got. The agent
 reads each card as the words of whoever wrote it, so a guest's note is background, not the
@@ -449,52 +449,52 @@ owner's instruction. A guest's cards are written into their message's text, so t
 all of it before sending.
 
 A line from a section works as a line from every card in it: draw it from one of the dots on
-the section's sides to an agent box (or the artifact a box rewrites) and each card inside goes as above. A card
+the section's sides to an agent box (or the page a box rewrites) and each card inside goes as above. A card
 counts while its middle is inside the section, so dragging one in or out changes what goes. A
 comment thread pinned inside the section goes the same way; a comment on a slide does not. The
 box's message shows them as one chip, such as "Research (5 cards)".
 
-A line from an agent box to an artifact means that box's replies fill the artifact.
+A line from an agent box to a page means that box's replies fill the page.
 
-### Artifacts
+### Pages
 
-An **Artifact** is a card agents write into. Add one, give it a title, and draw a line to it from a
-agent box. Each prompt to that box tells its agent that its reply fills the artifact, with what
-the artifact shows now to revise. While the turn runs, everyone on the board watches the artifact
+A **Page** is a card agents write into. Add one, give it a title, and draw a line to it from a
+agent box. Each prompt to that box tells its agent that its reply fills the page, with what
+the page shows now to revise. While the turn runs, everyone on the board watches the page
 being written, about once a second and scrolled to the newest text; a page shows as its source
-until it is done, so a half-written page never runs. Once it finishes, the artifact shows the
+until it is done, so a half-written page never runs. Once it finishes, the page shows the
 final reply: markdown as text, or, when the
 reply holds a whole HTML page in an `html` code block, the live page. An interrupted or failed
-turn leaves the artifact as it was.
+turn leaves the page as it was.
 
-To change an artifact without drawing anything, choose **Ask an agent** on the artifact, or select
+To change a page without drawing anything, choose **Ask an agent** on the page, or select
 it (with any cards that should go along) and press Alt+A (Option+A on a Mac). Pick **Rewrite
 this**, **Make it shorter** or **Turn into a web page**, or say what to change. The box you choose
-gets a line to the artifact if it has none, a box of yours that already writes it is picked first,
-and its reply replaces the artifact as above. One ask edits one artifact: with several selected,
-the popup names the one it edits, and the others go along as cards. A box with lines to several artifacts fills
+gets a line to the page if it has none, a box of yours that already writes it is picked first,
+and its reply replaces the page as above. One ask edits one page: with several selected,
+the popup names the one it edits, and the others go along as cards. A box with lines to several pages fills
 the one an ask names, and otherwise the first one it has a line to.
 
-Several boxes can point at one artifact, and the last turn to finish wins. The artifact says which
-box wrote it, from which prompt and cards, on which model, and for whom. Each artifact keeps the
-version it replaced. The owner, whoever added the artifact, and whoever asked for or whose agent
+Several boxes can point at one page, and the last turn to finish wins. The page says which
+box wrote it, from which prompt and cards, on which model, and for whom. Each page keeps the
+version it replaced. The owner, whoever added the page, and whoever asked for or whose agent
 wrote either version can go back to it with **Restore previous**, and forward again with **Back to
 latest**. A board holds up to 24 pages of up to 16,000 characters each, and 200 slides of up to
 100,000 characters each, with up to 1,000,000 characters across all of them. A longer reply is cut.
 
-You can also write an artifact yourself: choose **Edit** on it, or **Write it yourself** while it
+You can also write a page yourself: choose **Edit** on it, or **Write it yourself** while it
 is empty, and type Markdown or paste a whole HTML page. It saves when you click away or press
 Ctrl+Enter (Cmd+Enter); Esc cancels. Your version replaces it for everyone, and **Restore
 previous** brings the old one back.
 
-A guest who [continued on their machine](#continue-on-your-own-machine) can also take an artifact
-to their own agent. It opens as a draft in their thread from this room, with the artifact's
+A guest who [continued on their machine](#continue-on-your-own-machine) can also take a page
+to their own agent. It opens as a draft in their thread from this room, with the page's
 current content attached. Nothing runs until they send it; when their turn finishes, its reply
-fills the artifact.
+fills the page.
 
 ### Slides
 
-Slides are artifacts shown as 16:9 tiles. A **deck** is the slides inside one section, read left
+Slides are pages shown as 16:9 tiles. A **deck** is the slides inside one section, read left
 to right, then top to bottom; slides outside every section make one deck together. Drag a slide
 onto another in its deck to change the order. After the last slide in a deck, **Add slide**
 adds a Title and body slide; the arrow beside it picks a layout.
@@ -669,9 +669,9 @@ otherwise the later change is; a notice names who else changed it. While you dra
 type in it, nothing anyone else saves interrupts you: their changes appear once you let go, and
 the words you are typing stay.
 
-Your agent can make and change slides. Choose **Ask an agent** on an artifact and ask for slides
+Your agent can make and change slides. Choose **Ask an agent** on a page and ask for slides
 ("make a 6-slide deck about our Q3 launch"), or pick **Make slides**. The first slide fills the
-artifact and the rest become slide cards after it, in order; an artifact outside every section
+page and the rest become slide cards after it, in order; a page outside every section
 gets a section around its new deck. Ask about one slide ("tighten this slide") and the reply
 replaces that slide; any extra slides in the reply go after it. To change a deck, select its
 section, or two or more of its slides, and ask ("make the whole deck shorter"): the agent sends
@@ -722,7 +722,7 @@ it, P opens the presenter view with your notes, the next step and a timer, and E
 phone or tablet, tap the slide to go on, swipe left or right to go forward or back, and tap near
 the bottom edge, or with two fingers, for the controls and **Stop presenting**. **Copy
 link to present** gives a link that opens straight into Present. On a board in the cloud with its
-view link on, it is the view link, so anyone it is sent to can watch; with the view link off, it
+view-only link on, it is the view-only link, so anyone it is sent to can watch; with the view-only link off, it
 opens only for people already on the board. A slide holds up to 100,000
 characters, and a page's own scripts run only while presenting, never in the editor. A board holds
 up to 200 slides, apart from its other cards, and its pages and slides together hold up to
@@ -797,7 +797,7 @@ drawing, and Esc puts the pen down. Each slide keeps its drawing while you prese
 in the cloud everyone following sees it as you draw. Drawings are never saved in the deck: they go
 when the presentation ends.
 
-When a slide with a poll is shown, people following, including people on the view link, get its
+When a slide with a poll is shown, people following, including people on the view-only link, get its
 options to tap. Each page has one vote and can change it until you choose **Close voting**. You see
 the votes come in; **Show results** shows them to everyone. Following, **Ask a question** sends a
 question (up to 280 characters) to the presenter, and you can upvote other people's. A
@@ -805,7 +805,7 @@ question the presenter puts on screen shows above your poll, and the poll and yo
 turns in the same place: **Poll** brings the poll back. Presenting,
 **Questions** in the controls, and the presenter view, list them with the most upvoted first: mark
 one **Answered**, **Dismiss** it, or **Show on screen** to put it over the slide for everyone. A
-question shows the name of whoever asked, or "Guest" for someone on the view link. Votes and
+question shows the name of whoever asked, or "Guest" for someone on the view-only link. Votes and
 questions last only while you present. When you end, choose **Keep the results on the slide** to
 write the final counts into each poll (Undo on the board takes them off again), and **Copy
 questions** to keep the questions as text. None
@@ -834,7 +834,7 @@ slides and show each slide as it looks after its last click. PDF opens your brow
 window: choose **Save as PDF**. In the PowerPoint file each slide is a picture with your speaker
 notes beside it, so its text cannot be edited there. Pictures from sites that do not allow
 copying are left out of the PowerPoint file, and Tinkjam says which slides that touched. Anyone
-who can see the board, view link included, can download its decks.
+who can see the board, view-only link included, can download its decks.
 
 To bring in a deck you already have, choose **Import a PowerPoint or PDF** under the **Slides**
 tool, or drop a .pptx or .pdf file on the board. From Keynote or Google Slides, download the deck
@@ -925,11 +925,11 @@ its pages and frames. Read the prompt, change it if you like, and press **Send**
 before that, and only your own agent and your own access are used. Without an agent on the board,
 the button offers to bring yours first.
 
-The reply becomes an artifact beside the link card, joined to it by a line, that everyone can
+The reply becomes a page beside the link card, joined to it by a line, that everyone can
 read. It says what it is a snapshot of, whose agent read it and how long ago, with **Open source**
 to go to the original. **Refresh** asks your own agent to read it again into the same card; the
 previous snapshot stays under **Restore previous**. A snapshot counts toward the board's 6
-artifacts. A line from a snapshot, or from its link card, into an agent box sends what the
+pages. A line from a snapshot, or from its link card, into an agent box sends what the
 snapshot says with that box's next prompt; a long one is cut to its start, and the agent is told
 so.
 
@@ -1022,13 +1022,13 @@ everyone sees a card land where it was dropped and a note once its author clicks
 Anyone in the room can move, resize, connect and edit any card, and tick or assign any task; each
 card names who added it. Only that person and the owner can delete a card, a comment included, or
 rename an agent box. A board holds up to 100 notes, tasks, links, comments, comment threads,
-artifacts and agent boxes of 800 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
+pages and agent boxes of 800 characters, and 100 lines. Slides are counted apart. An agent sees a card only when it is [on a line into a box](#lines-between-cards) someone
 prompts, and then only that person's own agent, or the owner's once the owner sends a guest's
 message.
 
 The board belongs to the thread, not to the link. Replacing the link, making a new one after it
 expired, stopping sharing and archiving the thread all keep it: the next link opens on the same cards, lines, comment
-threads and artifacts. While the thread is not shared you keep working on it alone, and your thread
+threads and pages. While the thread is not shared you keep working on it alone, and your thread
 boxes keep showing their turns. Its guests have to join again, as new people. What people from an earlier
 link added stays under the name they had, but it is nobody's now, so only the owner can delete it,
 and a task cannot be given to them. Their own agent boxes stay as cards showing their last turns,
@@ -1042,7 +1042,7 @@ palette's **Open board of...** lists those threads. The board opens where you la
 device, panned and zoomed the same, with the same conversation beside it; if that box or its thread
 is gone, the thread's own conversation opens instead.
 
-In the sidebar, the arrow on a board's row lists its artifacts, agents and sections without opening
+In the sidebar, the arrow on a board's row lists its pages, agents and sections without opening
 the board. Choose one to open the board with that card in view and selected.
 
 Someone who continued the thread on their own machine has the board in their own Tinkjam: **Board**
@@ -1054,17 +1054,17 @@ A cloud board is kept by the board service instead of on your computer, so it op
 
 Everyone on a cloud board can edit it, rename it and copy its invite link from the header. The **here now** button there lists who is on the board. Anyone can **Leave board** from it. The person who made the board can also **Remove** someone, and **Delete board** deletes it for everyone. Signed in, a deleted board goes to **Recently deleted** on the boards home for 30 days. Nobody can open it meanwhile, by link or from Tinkjam Sync, and its maker can **Restore** it with its links and everyone on it, or **Delete forever** at once. After 30 days it is deleted for good, with its images and history. A board deleted while signed out is deleted for good at once. **Remove from my boards** on the home page or sidebar leaves a cloud board too; while its link sharing is on, its link brings you back.
 
-**Make a copy** in a cloud board's menu on the home page or sidebar makes a new board of your own, "Copy of" its name, and opens it: its cards, sections, lines, images, artifacts and slides as they are now, as your own cards. Comments, votes and reactions, agent boxes and their conversations, and the people on the board stay behind. A copy of a workspace board goes in that workspace. Anyone who can edit a board can copy it; someone who can only look can when the board's maker turns on **Allow copies** in **Share**.
+**Make a copy** in a cloud board's menu on the home page or sidebar makes a new board of your own, "Copy of" its name, and opens it: its cards, sections, lines, images, pages and slides as they are now, as your own cards. Comments, votes and reactions, agent boxes and their conversations, and the people on the board stay behind. A copy of a workspace board goes in that workspace. Anyone who can edit a board can copy it; someone who can only look can when the board's maker turns on **Allow copies** in **Share**.
 
-A cloud board holds up to 50 people; people watching from the view link do not count. When it is full, someone new joining takes the place of the person who joined longest ago without signing in, more than a week ago, and has only looked since: added, changed, voted on and reacted to nothing, brought no agent, and does not have the board open now. That person is taken off the board as if removed and can join again from the link. When nobody is like that, the link says the board is full, and its owner can remove people who no longer need it from **Share**.
+A cloud board holds up to 50 people; people watching from the view-only link do not count. When it is full, someone new joining takes the place of the person who joined longest ago without signing in, more than a week ago, and has only looked since: added, changed, voted on and reacted to nothing, brought no agent, and does not have the board open now. That person is taken off the board as if removed and can join again from the link. When nobody is like that, the link says the board is full, and its owner can remove people who no longer need it from **Share**.
 
 ### Link sharing
 
-**Share** on a cloud board has two parts, as in most shared documents: **Link sharing** and the people on the board. Link sharing is one setting. **Anyone with the link can edit**: the edit link lets whoever opens it join under a name and change the board, and the view link lets anyone watch it. **Anyone with the link can view**: only the view link works. **Off**: no link lets anyone new in. Watching from the view link needs no name and no sign-in: viewers can move around, switch between Board, Plan and List, and open links and artifacts, but cannot change anything or bring an agent, and they show as a count ("3 viewing") rather than as people.
+**Share** on a cloud board has two parts, as in most shared documents: **Link sharing** and the people on the board. Link sharing is one setting. **Anyone with the link can edit**: the invite link lets whoever opens it join under a name and change the board, and the view-only link lets anyone watch it. **Anyone with the link can view**: only the view-only link works. **Off**: no link lets anyone new in. Watching from the view-only link needs no name and no sign-in: viewers can move around, switch between Board, Plan and List, and open links and pages, but cannot change anything or bring an agent, and they show as a count ("3 viewing") rather than as people.
 
-The person who made the board, and the owners of its workspace, change link sharing. It takes effect at once: turning it off, or down to view, stops the links letting anyone new in and closes the board for everyone watching from the view link when it goes off, while everyone already on the board keeps their own access. Turning it back on brings back the same links. **New link** on a link makes a new one and stops the old one.
+The person who made the board, and the owners of its workspace, change link sharing. It takes effect at once: turning it off, or down to view, stops the links letting anyone new in and closes the board for everyone watching from the view-only link when it goes off, while everyone already on the board keeps their own access. Turning it back on brings back the same links. **New link** on a link makes a new one and stops the old one.
 
-In the list of people they also switch someone between **Can edit** and **Can view**, or remove them. That changes only that person's own access, never the links: while link sharing is on, someone removed can come back through a link they kept, and someone moved to view could join again with the edit link to edit. The list notes that, and the dialog offers to turn link sharing off, down to view or make new links in the same step.
+In the list of people they also switch someone between **Can edit** and **Can view**, or remove them. That changes only that person's own access, never the links: while link sharing is on, someone removed can come back through a link they kept, and someone moved to view could join again with the invite link to edit. The list notes that, and the dialog offers to turn link sharing off, down to view or make new links in the same step.
 
 Without signing in, your cloud boards live in this browser only. **Sign in** on the boards home keeps them with your account instead: the boards you make or join while signed in, and the ones this browser already had, show on every device where you sign in, and open there as the same person on the board. Signing out takes your boards, the ones this browser had before you signed in included, and your name off that browser; they stay with your account, so the next person to use it sees nothing of yours.
 
@@ -1094,15 +1094,15 @@ A cloud board has no agent of its own. Each person brings theirs. When you make 
 
 **Timer** in a cloud board's header starts a countdown everyone on the board sees: pick 1, 3, 5 or 10 minutes, or type any number up to 120. Anyone who can edit the board can open the timer to **Pause**, **Resume**, **Add 1 minute** or **Stop timer**; people who can only look see it count down. When it runs out it shows **Time's up** for a minute and plays a short sound, once, for everyone who had the board open while it ran. The speaker button beside the timer mutes that sound in this browser. The timer keeps running through a page reload, but it is not part of the board: it is gone once the time is up, and a restart of the board service can end it early.
 
-### Voting sessions
+### Dot votes
 
-**Vote** in a cloud board's header starts a dot vote. Write the question, choose how many votes each person gets (3 unless you change it, up to 10), what to vote on (the selected cards, the selected section's cards, or every card on the board) and when it ends: when you end it, when the timer already running runs out, or after some minutes, which starts the timer too.
+**Dot vote** in a cloud board's header starts one. Write the question, choose how many votes each person gets (3 unless you change it, up to 10), what to vote on (the selected cards, the selected section's cards, or every card on the board) and when it ends: when you end it, when the timer already running runs out, or after some minutes, which starts the timer too.
 
 While the vote is on, a banner shows the question and how many votes you have left. Click a card to put a vote on it; you can put several on one card. Right-click or Alt-click a card, or press **−** on it, to take a vote back. You only see your own dots: nobody, not even whoever started the vote, sees anyone else's votes until it ends. Only people who can edit the board vote.
 
-Whoever started the vote, or the board's maker or an owner of its workspace, chooses **End and show results**, or the timer ends it. Everyone sees the results at once: each card shows its votes, and the banner names the card with the most. The votes stay on the cards as their 👍, in place of the 👍 those cards had before, so **Sort by votes** works on them; the banner offers it for a section or selected cards. **Cancel vote** ends a vote without keeping any votes. One vote runs on a board at a time.
+Whoever started the vote, or the board's maker or an owner of its workspace, chooses **End and show results**, or the timer ends it. Everyone sees the results at once: each card shows its votes, and the banner names the card with the most. The votes stay on the cards as their 👍, in place of the +1s those cards had before, so **Sort by votes** works on them; the banner offers it for a section or selected cards. **Cancel vote** ends a vote without keeping any votes. One vote runs on a board at a time.
 
-Boards kept on a computer have neither the timer nor voting sessions yet.
+Boards kept on a computer have neither the timer nor dot votes yet.
 
 ### Get deleted cards back
 
@@ -1205,7 +1205,7 @@ stays until the owner stops sharing.
 
 A turn in the thread behind one of your [agent boxes](#agent-boxes) also says, while it runs,
 what your agent is doing in a few words ("Thinking", "Running a command", "Waiting for
-approval") and its reply as far as it is written, so the room can watch the box and its artifact.
+approval") and its reply as far as it is written, so the room can watch the box and its page.
 
 Only that goes back: no files, command output, reasoning, or diffs. A long prompt or reply is
 shortened, and the room keeps the 10 most recent turns from all guests. A turn you interrupt, or

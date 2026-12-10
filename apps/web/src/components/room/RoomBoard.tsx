@@ -202,7 +202,9 @@ import {
   INITIAL_BOARD_VIEW,
   NO_BOARD_EDITS,
   besideBoardItem,
+  BOARD_CARDS_COUNT,
   boardBounds,
+  boardCardsUsedNote,
   boardBoxColumn,
   boardDuplicates,
   boardNoteRect,
@@ -4040,6 +4042,9 @@ export function RoomBoard({
   };
   const usage = roomBoardUsage(shown);
   const full = usage.cards >= maxCards;
+  // Only someone who can add cards is told how close the board is to holding no more.
+  const cardsUsedNote =
+    room === null || !canEdit ? null : boardCardsUsedNote(usage.cards, maxCards);
   const artifactsFull = usage.pages >= ROOM_BOARD_MAX_ARTIFACTS;
   const threadsFull =
     shown.notes.filter((note) => note.kind === "thread").length >= ROOM_BOARD_MAX_THREADS;
@@ -4050,7 +4055,7 @@ export function RoomBoard({
       : !canEdit
         ? "This link lets you look at the board, not change it"
         : full
-          ? `The board holds ${maxCards} cards at most. Delete one to add another.`
+          ? `The board holds ${maxCards} cards at most. ${BOARD_CARDS_COUNT} Delete one to add another.`
           : null;
   const cannotAddLine =
     room === null || !canEdit
@@ -5904,6 +5909,25 @@ export function RoomBoard({
     setSelection(new Set([ref]));
     setAsking(newBoardAsking([ref]));
   };
+  // "Write a page from these": an empty page beside the cards asked about, and the ask open again
+  // on it and them with its prompt written in. Nothing is sent until they press Send.
+  const askForNewPage = (ask: BoardAsking, target: string, prompt: string) => {
+    if (cannotAddArtifact !== null) return;
+    const around = boardBounds(
+      [...ask.refs].flatMap((ref) => {
+        const element = drawnItem(ref);
+        return element === null ? [] : [drawnRect(element)];
+      }),
+    );
+    if (around === null) return;
+    const id = newNote(
+      { kind: "artifact" },
+      besideBoardItem(around, boardNewNoteSize("artifact"), takenRects()),
+    );
+    const refs = [noteRef(id), ...ask.refs];
+    setSelection(new Set(refs));
+    setAsking({ ...ask, refs: new Set(refs), text: prompt, target, failed: false });
+  };
   // It closes at once; a failure opens it again on the same cards, with what was typed.
   const sendAsk = (ask: BoardAsking, target: string, text: string) => {
     setAsking(null);
@@ -6382,10 +6406,10 @@ export function RoomBoard({
       label: "Attach my agent",
       hint:
         viewer === null
-          ? "Adds an agent box beside this artifact. What you prompt it runs on your agent, and its replies rewrite the artifact for everyone."
+          ? "Adds an agent box beside this page. What you prompt it runs on your agent, and its replies rewrite the page for everyone."
           : holds.room
-            ? "Adds an agent box of yours beside this artifact. What you prompt it runs on your own agent, on your computer, or asks the owner's agent when yours is not connected. Its replies rewrite the artifact for everyone."
-            : "Adds an agent box of yours beside this artifact. What you prompt it runs on your own agent, on your computer. Its replies rewrite the artifact for everyone.",
+            ? "Adds an agent box of yours beside this page. What you prompt it runs on your own agent, on your computer, or asks the owner's agent when yours is not connected. Its replies rewrite the page for everyone."
+            : "Adds an agent box of yours beside this page. What you prompt it runs on your own agent, on your computer. Its replies rewrite the page for everyone.",
       run: bringAgent ?? (() => addBeside(noteRef(note.id), "thread", "to")),
     };
   };
@@ -7413,7 +7437,7 @@ export function RoomBoard({
             : boardVotable(note)
               ? [
                   {
-                    label: boardVotedBy(note, viewer) ? "Remove my vote" : "Vote",
+                    label: boardVotedBy(note, viewer) ? "Remove my +1" : "+1",
                     run: () => voteOn([note]),
                   },
                 ]
@@ -7620,7 +7644,7 @@ export function RoomBoard({
         run: bringAgent ?? (() => typeAfterMenu(addCard({ kind: "thread" }, near("thread")))),
       },
       "add-artifact": {
-        label: "Add artifact",
+        label: "Add page",
         run: () => typeAfterMenu(addCard({ kind: "artifact" }, near("artifact"))),
       },
       "add-slides": {
@@ -7688,8 +7712,8 @@ export function RoomBoard({
       "sort-votes": { label: "Sort by votes", run: sortSelectionByVotes },
       vote: {
         label: boardVoteToggles(selectedNotes, viewer).every((one) => boardVotedBy(one, viewer))
-          ? "Remove my votes"
-          : "Vote",
+          ? "Remove my +1s"
+          : "+1",
         run: () => voteOn(selectedNotes),
       },
       group: {
@@ -7944,7 +7968,7 @@ export function RoomBoard({
     const { from, artifact, code, pullRequest, conversation, inCode } = boxActions(box);
     return [
       ...removeDoneAction(connectedNotes([box.id])),
-      ...(artifact ? [{ label: "New artifact", run: () => addBoxArtifact(from) }] : []),
+      ...(artifact ? [{ label: "New page", run: () => addBoxArtifact(from) }] : []),
       ...(code ? [{ label: "New code window", run: () => addBeside(from, "code", "from") }] : []),
       ...(pullRequest === null
         ? []
@@ -8054,7 +8078,7 @@ export function RoomBoard({
                 onClick={() => addBoxArtifact(actions.from)}
               >
                 <AppWindowIcon />
-                New artifact
+                New page
               </Button>
             ) : null}
             {actions.code ? (
@@ -8689,7 +8713,15 @@ export function RoomBoard({
   const noteFromGuide = useStableCallback((event: MouseEvent<HTMLElement>) =>
     pickCardTool("note", event),
   );
-  const lineFromGuide = useStableCallback(startLineTool);
+  // Dot vote where the header has room for it, else the one button for Timer and Dot vote.
+  const workshopFromGuide = useStableCallback(() => {
+    const start = [
+      ...(surfaceRef.current?.parentElement?.querySelectorAll<HTMLElement>(
+        "[data-board-vote-start], [data-board-workshop-start], [data-board-timer-start]",
+      ) ?? []),
+    ].find((element) => element.getClientRects().length > 0);
+    start?.click();
+  });
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const power = useBoardPower({
     surfaceRef,
@@ -8971,6 +9003,11 @@ export function RoomBoard({
                 </Button>
               </BoardFloat>
             )}
+            {cardsUsedNote === null ? null : (
+              <BoardFloat className="px-3 py-1.5" data-board-cards-used>
+                <span className="text-xs text-muted-foreground">{cardsUsedNote}</span>
+              </BoardFloat>
+            )}
             {notice === null ? null : (
               <BoardFloat className="px-3 py-1.5">
                 <span role="status" className="text-xs text-muted-foreground">
@@ -9187,8 +9224,8 @@ export function RoomBoard({
                   {cards === undefined ? (
                     <WhyNot reason={cannotAddArtifact}>
                       <BoardTool
-                        label="Artifact"
-                        hint="Artifact: a page an agent writes, or you write yourself, for everyone to see"
+                        label="Page"
+                        hint="Page: a document your agent writes, or you write, for everyone to see"
                         disabled={cannotAddArtifact !== null}
                         onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
                       >
@@ -9598,6 +9635,7 @@ export function RoomBoard({
           canEdit={canEdit && !viewOnly}
           canInvite={sharing !== undefined && (marksStart ?? viewer === null)}
           othersJoined={guests.some((guest) => guest.id !== viewer)}
+          canWorkshop={workshopLink?.canEdit === true && !viewOnly}
           agent={
             cards !== undefined || !holds.agents
               ? "none"
@@ -9610,8 +9648,8 @@ export function RoomBoard({
           hidden={planShown}
           noteColor={noteColor ?? undefined}
           onNote={cannotAdd === null ? noteFromGuide : undefined}
-          onLine={cannotAddLine === null ? lineFromGuide : undefined}
           onInvite={inviteFromGuide}
+          onWorkshop={workshopFromGuide}
           onAgent={bringAgent}
         />
         <div
@@ -10812,8 +10850,8 @@ export function RoomBoard({
                         label: boardVoteToggles(selectedNotes, viewer).every((one) =>
                           boardVotedBy(one, viewer),
                         )
-                          ? "Remove my votes"
-                          : "Vote",
+                          ? "Remove my +1s"
+                          : "+1",
                         icon: <ThumbsUpIcon />,
                         run: () => voteOn(selectedNotes),
                       },
@@ -11391,6 +11429,8 @@ export function RoomBoard({
         )}
         {asking === null || !canAsk ? null : (
           <BoardAskPopover
+            // A new page among the cards starts it again, with the prompt written in.
+            key={[...asking.refs].join(" ")}
             anchor={{ getBoundingClientRect: () => askAnchor(asking.refs) }}
             count={askCards.cards.length}
             left={askCards.left}
@@ -11406,6 +11446,7 @@ export function RoomBoard({
               ),
               askCards.artifact,
               askDeck !== null,
+              cannotAddArtifact === null,
             )}
             targets={askTargets}
             initialTarget={
@@ -11430,6 +11471,7 @@ export function RoomBoard({
             finalFocus={surfaceRef}
             board={surfaceRef}
             onSend={(target, text) => sendAsk(asking, target, text)}
+            onNewPage={(target, prompt) => askForNewPage(asking, target, prompt)}
             onClose={() => setAsking(null)}
           />
         )}
@@ -11552,8 +11594,8 @@ function LineLegend() {
         <div className="flex flex-col gap-1.5 text-2xs text-muted-foreground">
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-primary")} />
-            Into an agent box, or into an artifact its agent rewrites: the card goes to the agent
-            with the next message. From a section, every card in it goes.
+            Into an agent box, or into a page its agent rewrites: the card goes to the agent with
+            the next message. From a section, every card in it goes.
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-t-3 border-primary")} />
@@ -11565,8 +11607,8 @@ function LineLegend() {
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-person-2")} />
-            From an agent box to an artifact, in its owner's colour: the agent's answers rewrite the
-            artifact. To a code window: the window shows the files the agent changed.
+            From an agent box to a page, in its owner's colour: the agent's answers rewrite the
+            page. To a code window: the window shows the files the agent changed.
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-muted-foreground/70")} />
@@ -12088,7 +12130,7 @@ function BoardNote({
           : slideCard !== undefined
             ? `Slide ${slideCard.number}`
             : artifact
-              ? "Artifact"
+              ? "Page"
               : code
                 ? "Code window"
                 : pullRequest
@@ -12310,7 +12352,7 @@ function BoardNote({
               : thread
                 ? "Agent box"
                 : artifact
-                  ? "Artifact"
+                  ? "Page"
                   : code
                     ? "Code window"
                     : pullRequest
@@ -12429,7 +12471,7 @@ function BoardNote({
                 : note.kind === "link"
                   ? "Title"
                   : artifact
-                    ? "Artifact title"
+                    ? "Page title"
                     : code
                       ? "Code window title"
                       : pullRequest
@@ -12455,7 +12497,7 @@ function BoardNote({
                 : note.kind === "link"
                   ? (linked?.title ?? "Add a title")
                   : artifact
-                    ? "Name this artifact"
+                    ? "Name this page"
                     : code
                       ? "Name this code window"
                       : pullRequest
@@ -12612,7 +12654,7 @@ function BoardNote({
         (onAttachAgent !== undefined || onAsk !== undefined) ? (
           <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
             {onAsk === undefined ? null : (
-              <WhatItDoes hint="Ask one of your agent boxes to change this artifact. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
+              <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
                 <Button
                   size="micro-touch"
                   variant="outline"

@@ -87,7 +87,7 @@ export function removalNote(name: string, sharing: CloudBoardLinkSharing): strin
   if (sharing === "off") return null;
   return sharing === "edit"
     ? `Link sharing is on: anyone with the link can still join and edit, ${name} too if they kept it.`
-    : `Link sharing is on: anyone with the view link can still look at the board, ${name} too if they kept it.`;
+    : `Link sharing is on: anyone with the view-only link can still look at the board, ${name} too if they kept it.`;
 }
 
 /** What moving someone to view-only leaves open, or null when the link cannot let them edit. */

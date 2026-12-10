@@ -75,7 +75,7 @@ it("starts a timer for everyone, counts it down and says when time is up", async
   );
   await using screen = await render(
     <AppAtomRegistryProvider>
-      {/* As wide as a board with room for "Timer" and "Vote" side by side. */}
+      {/* As wide as a board with room for "Timer" and "Dot vote" side by side. */}
       <div className="@container/board" style={{ width: 1100 }}>
         <BoardWorkshopTools link={link} selectedNotes={[]} />
       </div>

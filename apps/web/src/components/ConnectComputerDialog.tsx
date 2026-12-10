@@ -20,6 +20,7 @@ import { ArtCard, ArtConnector, BrandArtPanel, LaptopGlyph } from "./brand/Brand
 import { Copyright, SplitHeading, SplitScreen, splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
 import { SyncInstallAction, SyncSteps, WaitingForSync } from "./connect/GetSync";
+import { SYNC_NEEDS_AGENT } from "./connect/syncSteps";
 import {
   type AgentState,
   type BringAgentComputer,
@@ -178,9 +179,7 @@ function GetSyncScreen({
       }
     >
       <SplitHeading>Connect your computer</SplitHeading>
-      <p className="mt-3 text-base text-muted-foreground">
-        Tinkjam Sync lets your own agent work on the board.
-      </p>
+      <p className="mt-3 text-base text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
       {os === null ? (
         <div className="mt-7 flex flex-col gap-3 text-base" data-sync-other-device>
           <p>

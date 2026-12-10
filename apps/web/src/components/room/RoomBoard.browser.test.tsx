@@ -628,7 +628,7 @@ describe("RoomBoard view", () => {
     await using screen = await board.screen;
     const agents = screen.getByRole("navigation", { name: "Agents on this board" });
     await userEvent.click(agents.getByRole("button", { name: /Review/ }));
-    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    const pane = screen.getByRole("complementary", { name: "Page" });
     // The one its replies rewrite, as its card shows it, and said in words.
     await expect.element(pane.getByText("The Web Landing words")).toBeInTheDocument();
     await expect.element(pane.getByText('Replies rewrite "Web Landing"')).toBeInTheDocument();
@@ -697,7 +697,7 @@ describe("RoomBoard view", () => {
     await using screen = await board.screen;
     const agents = screen.getByRole("navigation", { name: "Agents on this board" });
     await userEvent.click(agents.getByRole("button", { name: /Review/ }));
-    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    const pane = screen.getByRole("complementary", { name: "Page" });
     const slides = () =>
       [...pane.element().querySelectorAll("[data-code-slide]")].map((row) =>
         row.getAttribute("data-code-slide"),
@@ -708,7 +708,7 @@ describe("RoomBoard view", () => {
       );
     // Two slides of one deck are the deck, named once, with every slide of it in order.
     await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
-    expect(pane.element().querySelector('[aria-label="Artifact shown"]')).toBeNull();
+    expect(pane.element().querySelector('[aria-label="Page shown"]')).toBeNull();
     await expect.element(pane.getByText("4 slides")).toBeInTheDocument();
     expect(slides()).toEqual(["a", "b", "c", "d"]);
     expect(ringed()).toEqual(["b", "c"]);
@@ -1152,9 +1152,9 @@ describe("RoomBoard selection", () => {
     await expect.element(screen.getByRole("status")).toHaveTextContent("2 selected");
     const bar = screen.container.querySelector<HTMLElement>("[data-selection-bar]");
     const vote = [...(bar?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent?.trim() === "Vote",
+      (button) => button.textContent?.trim() === "+1",
     );
-    if (vote === undefined) throw new Error("The selection bar has no Vote action");
+    if (vote === undefined) throw new Error("The selection bar has no +1 action");
     await userEvent.click(vote);
     await vi.waitFor(() => {
       const votes = onChange.mock.calls.flatMap(([change]) =>
@@ -3035,7 +3035,7 @@ describe("RoomBoard controls", () => {
     expect(onOpenPullRequest).toHaveBeenCalledOnce();
   });
 
-  it("says why Artifact is off on a board that holds all the artifacts it can", async () => {
+  it("says why Page is off on a board that holds all the pages it can", async () => {
     const board = renderBoard(
       Array.from({ length: ROOM_BOARD_MAX_ARTIFACTS }, (_, index) => ({
         id: `art${index}`,
@@ -3046,7 +3046,7 @@ describe("RoomBoard controls", () => {
       })),
     );
     await using screen = await board.screen;
-    const artifact = screen.getByRole("button", { name: "Artifact", exact: true });
+    const artifact = screen.getByRole("button", { name: "Page", exact: true });
     await expect.element(artifact).toBeDisabled();
     await userEvent.hover(artifact.element().parentElement!);
     await expect
@@ -3421,6 +3421,39 @@ describe("RoomBoard notes and agents", () => {
     await vi.waitFor(() =>
       expect(onChange.mock.calls).toEqual([[{ type: "edge.resend", edgeId: "fix>thread" }]]),
     );
+  });
+});
+
+describe("RoomBoard ask for a page", () => {
+  it("adds an empty page beside the notes and writes the prompt in, sending nothing", async () => {
+    await using _viewport = await boardSizedViewport();
+    const onPromptBox = vi.fn(async () => true);
+    const board = renderBoard(
+      [
+        { id: "a", text: "Idea one", x: 0, y: 0 },
+        { id: "b", text: "Idea two", x: 260, y: 0 },
+        { id: "box", text: "Review", x: 700, y: 0, kind: "thread" },
+      ],
+      undefined,
+      { onPromptBox },
+    );
+    await using screen = await board.screen;
+    await userEvent.keyboard("{Shift>}");
+    for (const id of ["a", "b"]) {
+      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (header === null) throw new Error(`The board did not draw note ${id}`);
+      await userEvent.click(header);
+    }
+    await userEvent.keyboard("{/Shift}");
+    await userEvent.keyboard("{Alt>}a{/Alt}");
+    await userEvent.click(page.getByRole("button", { name: "Write a page from these" }));
+    await expect
+      .element(page.getByRole("textbox", { name: "What to ask" }))
+      .toHaveValue("Write this page from the cards I sent.");
+    expect(board.onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "note.put", kind: "artifact" }),
+    );
+    expect(onPromptBox).not.toHaveBeenCalled();
   });
 });
 
@@ -4963,34 +4996,6 @@ describe("RoomBoard guide", () => {
     expect(add).toHaveBeenCalledWith(
       expect.objectContaining({ type: "info", title: "You cannot invite anyone to this board" }),
     );
-  });
-});
-
-describe("RoomBoard guide steps", () => {
-  it("leaves Connect two cards unticked when an ask's lines come off as it fails to send", async () => {
-    await using _viewport = await boardSizedViewport();
-    const onPromptBox = vi.fn(async () => false);
-    const board = renderBoard(
-      [
-        { id: "idea", text: "Idea", x: 0, y: 0 },
-        { id: "box", text: "Review", x: 500, y: 0, kind: "thread" },
-      ],
-      undefined,
-      { onPromptBox },
-    );
-    await using screen = await board.screen;
-    const header = screen.container.querySelector('[data-board-item="note:idea"] > div');
-    if (header === null) throw new Error("The board did not draw the note");
-    await userEvent.click(header);
-    await userEvent.keyboard("{Alt>}a{/Alt}");
-    await userEvent.type(page.getByRole("textbox", { name: "What to ask" }), "Sum it up{Enter}");
-    await expect.element(page.getByText(/Could not send it/)).toBeInTheDocument();
-    // The line to the box went on and came off again, as part of the ask.
-    expect(board.onChange).toHaveBeenCalledWith(expect.objectContaining({ type: "edge.put" }));
-    const guide = JSON.parse(localStorage.getItem("t3code:board-guide:v2") ?? "{}") as {
-      readonly done?: ReadonlyArray<string>;
-    };
-    expect(guide.done ?? []).not.toContain("line");
   });
 });
 

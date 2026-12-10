@@ -32,7 +32,7 @@ const NOUNS: Readonly<Record<string, readonly [string, string]>> = {
   note: ["note", "notes"],
   task: ["task", "tasks"],
   link: ["link", "links"],
-  artifact: ["artifact", "artifacts"],
+  artifact: ["page", "pages"],
   thread: ["agent box", "agent boxes"],
   comment: ["comment", "comments"],
   code: ["code window", "code windows"],
@@ -103,7 +103,7 @@ export function boardAwaySummary(input: BoardAwayInput): ReadonlyArray<BoardAway
     if (!inVisit(artifact.updatedAt) || (artifact.guestId ?? null) === people.viewer) continue;
     rewrites.push({
       key: `rewrite:${note.id}`,
-      label: `${capital(boardAgentName(people, artifact.guestId))} rewrote ${artifactName(note, "an artifact")}`,
+      label: `${capital(boardAgentName(people, artifact.guestId))} rewrote ${artifactName(note, "a page")}`,
       noteIds: [note.id],
     });
   }

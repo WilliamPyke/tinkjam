@@ -90,14 +90,21 @@ import {
   viewingLabel,
 } from "./cloudBoardSharing.logic";
 
-const LINK_WORDS: Record<CloudBoardLinkKind, { readonly title: string; readonly hint: string }> = {
+const LINK_WORDS: Record<
+  CloudBoardLinkKind,
+  { readonly name: string; readonly title: string; readonly copied: string; readonly hint: string }
+> = {
   edit: {
-    title: "Edit link",
+    name: "invite link",
+    title: "Invite link (can edit)",
+    copied: "Invite link copied",
     hint: "Joins under a name and can change the board. Agents stay their owner's: nobody else can start yours.",
   },
   view: {
-    title: "View link",
-    hint: "Shows the board as it changes, with no name or sign-in. Nothing can be changed from it.",
+    name: "view-only link",
+    title: "View-only link",
+    copied: "View-only link copied",
+    hint: "Anyone with it can look, but not comment or change anything. To get comments, send the invite link.",
   },
 };
 
@@ -108,13 +115,13 @@ const SHARING_WORDS: Record<
   edit: {
     short: "Can edit",
     title: "Anyone with the link can edit",
-    hint: "The edit link lets anyone join and change the board. The view link lets anyone look.",
+    hint: "The invite link lets anyone join and change the board. The view-only link lets anyone look.",
     done: "Anyone with the link can edit",
   },
   view: {
     short: "Can view",
     title: "Anyone with the link can view",
-    hint: "The view link lets anyone look. The edit link lets nobody new in.",
+    hint: "The view-only link lets anyone look. The invite link lets nobody new in.",
     done: "Anyone with the link can view",
   },
   off: {
@@ -225,7 +232,7 @@ export function CloudBoardSharing({
   };
   const newLink = (kind: CloudBoardLinkKind, current: string | null) =>
     void (async () => {
-      const words = LINK_WORDS[kind].title.toLowerCase();
+      const words = LINK_WORDS[kind].name;
       if (current !== null) {
         const question = [
           `Make a new ${words}?`,
@@ -643,7 +650,7 @@ function BoardLinkRow({
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     onCopy: () => {
       markBoardGuideStep("invite");
-      toastManager.add({ type: "success", title: `${words.title} copied` });
+      toastManager.add({ type: "success", title: words.copied });
     },
     onError: () =>
       toastManager.add({
@@ -662,7 +669,7 @@ function BoardLinkRow({
             variant="ghost"
             disabled={busy}
             onClick={onNew}
-            aria-label={`New ${words.title.toLowerCase()}`}
+            aria-label={`New ${words.name}`}
             data-cloud-board-link-new
           >
             <RefreshCwIcon aria-hidden />
@@ -672,7 +679,7 @@ function BoardLinkRow({
       </div>
       {link === null ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground">No {words.title.toLowerCase()} yet.</p>
+          <p className="text-sm text-muted-foreground">No {words.name} yet.</p>
           {manage ? (
             <Button
               size="sm"

@@ -25,7 +25,7 @@ import { SYNC_INSTALLS, detectSyncOs, type SyncOs } from "~/syncDownloads";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { SyncInstallAction } from "../connect/GetSync";
-import { syncStepCopy } from "../connect/syncSteps";
+import { SYNC_NEEDS_AGENT, syncStepCopy } from "../connect/syncSteps";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -549,6 +549,7 @@ export function ConnectComputerRoutes({
           </div>
         ) : (
           <>
+            <p className="text-sm text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
             <SyncInstallAction os={os} onChoose={setOs} size="default" />
             <ol className="flex flex-col gap-2.5 text-sm">
               {steps.map((step, index) => (

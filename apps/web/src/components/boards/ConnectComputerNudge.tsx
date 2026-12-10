@@ -6,6 +6,7 @@ import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorag
 import { useHasComputer } from "~/state/environments";
 
 import { openConnectComputer } from "../ConnectComputerDialog";
+import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
 import { Button } from "../ui/button";
 
 // Per browser: the person said no thanks; the sidebar still offers it.
@@ -40,10 +41,7 @@ export function ConnectComputerNudge() {
           <h2 className="text-ui-md font-semibold text-foreground">
             Use your AI agents on your boards
           </h2>
-          <p className="text-body">
-            Tinkjam Sync is a small app for your computer. It lets Claude Code, Codex or another
-            agent you already use work on your boards.
-          </p>
+          <p className="text-body">{SYNC_NEEDS_AGENT}</p>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

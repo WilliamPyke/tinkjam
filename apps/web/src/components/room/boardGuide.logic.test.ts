@@ -13,6 +13,7 @@ const maker: BoardGuideInput = {
   canEdit: true,
   canInvite: true,
   othersJoined: false,
+  canWorkshop: true,
   agent: "absent",
   done: [],
 };
@@ -23,34 +24,49 @@ const shown = (input: BoardGuideInput) =>
 describe("boardGuideSteps", () => {
   it.each([
     {
-      name: "a board's maker with no agent yet has all four steps to do",
+      name: "a board's maker with no agent yet has all four steps to do, in order",
       input: maker,
-      steps: ["note:todo", "line:todo", "invite:todo", "agent:todo"],
+      steps: ["note:todo", "invite:todo", "workshop:todo", "agent:todo"],
     },
     {
       name: "steps done before in this browser stay ticked",
       input: { ...maker, done: ["note", "agent"] },
-      steps: ["note:done", "line:todo", "invite:todo", "agent:done"],
+      steps: ["note:done", "invite:todo", "workshop:todo", "agent:done"],
     },
     {
       name: "a copied invite link ticks inviting",
       input: { ...maker, done: ["invite"] },
-      steps: ["note:todo", "line:todo", "invite:done", "agent:todo"],
+      steps: ["note:todo", "invite:done", "workshop:todo", "agent:todo"],
+    },
+    {
+      name: "a timer or dot vote this person started ticks its step",
+      input: { ...maker, done: ["workshop"] },
+      steps: ["note:todo", "invite:todo", "workshop:done", "agent:todo"],
+    },
+    {
+      name: "the old Connect two cards step, done, counts for its place: the count stays where it was",
+      input: { ...maker, done: ["note", "line", "invite", "agent"] },
+      steps: ["note:done", "invite:done", "workshop:done", "agent:done"],
     },
     {
       name: "the board itself ticks inviting and the agent: someone joined, their agent is here",
       input: { ...maker, othersJoined: true, agent: "here" as const },
-      steps: ["note:todo", "line:todo", "invite:done", "agent:done"],
+      steps: ["note:todo", "invite:done", "workshop:todo", "agent:done"],
     },
     {
       name: "a guest on someone else's board is not asked to invite, whoever else is on it",
       input: { ...maker, canInvite: false, othersJoined: true },
-      steps: ["note:todo", "line:todo", "agent:todo"],
+      steps: ["note:todo", "workshop:todo", "agent:todo"],
+    },
+    {
+      name: "a board with no timer or dot vote, kept on a computer, has no step for them",
+      input: { ...maker, canWorkshop: false, done: ["workshop"] },
+      steps: ["note:todo", "invite:todo", "agent:todo"],
     },
     {
       name: "a board that takes no agent of theirs has no agent step, even one done elsewhere",
       input: { ...maker, agent: "none" as const, done: ["agent"] },
-      steps: ["note:todo", "line:todo", "invite:todo"],
+      steps: ["note:todo", "invite:todo", "workshop:todo"],
     },
     {
       name: "someone who can only look gets no steps",
@@ -75,7 +91,7 @@ describe("boardGuideStepOfChange", () => {
       name: "a new line between two cards",
       change: { type: "edge.put", edgeId: "e1", from: "note:n1", to: "note:n2" },
       isNew: true,
-      step: "line",
+      step: null,
     },
     {
       name: "a card moved",
