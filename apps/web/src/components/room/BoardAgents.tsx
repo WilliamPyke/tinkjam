@@ -578,7 +578,7 @@ export function BoardAgents({
           <TooltipTrigger
             render={
               <PopoverTrigger
-                render={<Button ref={trigger} size="sm" variant="outline" aria-label={label} />}
+                render={<Button ref={trigger} size="sm" variant="ghost" aria-label={label} />}
               />
             }
           >

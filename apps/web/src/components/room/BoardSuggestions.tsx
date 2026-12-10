@@ -60,7 +60,7 @@ export function BoardSuggestionsTray({
         <TooltipTrigger
           render={
             <PopoverTrigger
-              render={<Button size="sm" variant="outline" aria-label={label} data-suggestions />}
+              render={<Button size="sm" variant="ghost" aria-label={label} data-suggestions />}
             />
           }
         >

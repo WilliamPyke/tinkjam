@@ -1,12 +1,14 @@
 import { PencilIcon, PlayIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardChip } from "./BoardChrome";
-import { boardCodeSlideCount } from "./boardCode.logic";
+import { BoardCodeArtifactBar } from "./BoardCodeArtifact";
 import { boardSlidePage } from "./boardSlide.logic";
 import { FrameStandIn, useNearRows } from "./LiveFrames";
 import { BoardProgressLine } from "./RoomBoardArtifact";
@@ -56,20 +58,42 @@ function DeckSlide({
       className="group/slide flex flex-col gap-1"
     >
       <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-        <span className="shrink-0 font-medium text-foreground tabular-nums">{number}</span>
+        <span
+          className={cn(
+            "shrink-0 font-medium tabular-nums",
+            mark === null ? "text-foreground" : "text-primary",
+          )}
+        >
+          {number}
+        </span>
         <span className="min-w-0 flex-1 truncate">{slide.title}</span>
         {mark === null ? null : <span className="shrink-0 text-primary">{mark}</span>}
         {edit === undefined ? null : (
-          <Button size="xs" variant="ghost" data-code-slide-edit onClick={edit}>
-            <PencilIcon />
-            Edit
-          </Button>
+          // A mouse finds it on the slide it points at; touch and the keyboard always do.
+          <span className="flex pointer-fine:opacity-0 pointer-fine:group-hover/slide:opacity-100 pointer-fine:group-focus-within/slide:opacity-100">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Edit"
+                    data-code-slide-edit
+                    onClick={edit}
+                  />
+                }
+              >
+                <PencilIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">Edit</TooltipPopup>
+            </Tooltip>
+          </span>
         )}
       </div>
       <div
         className={cn(
-          "relative aspect-video w-full overflow-hidden rounded-lg border border-board-hairline bg-muted",
-          mark !== null && "ring-2 ring-primary",
+          "relative aspect-video w-full overflow-hidden rounded-lg border bg-muted",
+          mark === null ? "border-board-hairline" : "border-primary/50",
         )}
         onDoubleClick={edit}
       >
@@ -109,7 +133,7 @@ function DeckSlide({
 /**
  * A deck beside its agent's conversation: every slide in order in one scrolling column as wide as
  * the pane, each with its number. Only slides near what the column shows load their pages. It
- * opens scrolled to `open`, and the numbers along its top jump to a slide.
+ * opens scrolled to `open`, and the numbers in the pane's header jump to a slide.
  */
 export function BoardCodeDeckView({
   slides,
@@ -137,7 +161,9 @@ export function BoardCodeDeckView({
   readonly onView: (slideId: string) => void;
 }) {
   const { list, isLive } = useNearRows(slides.map((slide) => slide.id));
+  const bar = use(BoardCodeArtifactBar);
   const column = useRef<HTMLOListElement | null>(null);
+  const numbers = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(open ?? slides[0]?.id);
   // The slide a number just jumped to, until the column is scrolled away from the end.
   const jumped = useRef<string | null>(null);
@@ -162,9 +188,24 @@ export function BoardCodeDeckView({
     if (row !== null) element.scrollTop = row.offsetTop - ROW_LEAD;
     first.onView(first.open);
   });
+  // The numbers scroll sideways without a bar of their own: the one in view stays in sight.
+  const showNumber = (id: string | undefined) => {
+    const nav = numbers.current;
+    if (nav === null || id === undefined) return;
+    const number = nav.querySelector<HTMLElement>(`[data-code-slide-jump="${CSS.escape(id)}"]`);
+    if (number === null) return;
+    if (number.offsetLeft < nav.scrollLeft) nav.scrollLeft = number.offsetLeft;
+    else if (number.offsetLeft + number.offsetWidth > nav.scrollLeft + nav.clientWidth)
+      nav.scrollLeft = number.offsetLeft + number.offsetWidth - nav.clientWidth;
+  };
+  const mountNumbers = useStableCallback((nav: HTMLElement | null) => {
+    numbers.current = nav;
+    showNumber(shown);
+  });
   const view = (id: string) => {
     setInView(id);
     onView(id);
+    showNumber(id);
   };
   // The slide whose top half the column shows first; every row is as tall as the next.
   const scrolled = () => {
@@ -183,47 +224,61 @@ export function BoardCodeDeckView({
   };
   return (
     <div data-code-deck className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-board-hairline px-3 py-1.5">
-        <span className="shrink-0 text-xs text-muted-foreground" data-code-deck-count>
-          {boardCodeSlideCount(slides.length)}
-        </span>
-        <nav
-          aria-label="Go to a slide"
-          className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto py-0.5 [scrollbar-width:thin]"
-        >
-          {slides.map((slide, index) => (
-            <button
-              key={slide.id}
-              type="button"
-              aria-label={`Slide ${index + 1}`}
-              aria-current={slide.id === shown ? "true" : undefined}
-              data-code-slide-jump={slide.id}
-              className={cn(
-                "h-6 min-w-6 shrink-0 rounded-md px-1 text-2xs text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                marked.includes(slide.id) && "text-primary ring-1 ring-primary ring-inset",
-                slide.id === shown && "bg-accent text-foreground",
-              )}
-              onClick={() => {
-                jumped.current = slide.id;
-                scrollTo(slide.id);
-                view(slide.id);
-              }}
-            >
-              {index + 1}
-            </button>
-          ))}
-        </nav>
-        <Button
-          size="xs"
-          variant="outline"
-          data-slide-present
-          disabled={shown === undefined}
-          onClick={() => (shown === undefined ? undefined : onPresent(shown))}
-        >
-          <PlayIcon />
-          Present
-        </Button>
-      </div>
+      {bar === null
+        ? null
+        : createPortal(
+            <>
+              <nav
+                ref={mountNumbers}
+                aria-label="Go to a slide"
+                className="relative flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]"
+                onWheel={(event) => {
+                  // A mouse wheel only scrolls down: here that means along.
+                  if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY;
+                }}
+              >
+                {slides.map((slide, index) => (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    aria-label={`Slide ${index + 1}`}
+                    aria-current={slide.id === shown ? "true" : undefined}
+                    data-code-slide-jump={slide.id}
+                    className={cn(
+                      "h-6 min-w-6 shrink-0 rounded-md px-1 text-2xs text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      slide.id === shown && "bg-accent font-medium text-foreground",
+                      marked.includes(slide.id) && "text-primary hover:text-primary",
+                    )}
+                    onClick={() => {
+                      jumped.current = slide.id;
+                      scrollTo(slide.id);
+                      view(slide.id);
+                    }}
+                  >
+                    {index + 1}
+                  </button>
+                ))}
+              </nav>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      data-slide-present
+                      disabled={shown === undefined}
+                      onClick={() => (shown === undefined ? undefined : onPresent(shown))}
+                    />
+                  }
+                >
+                  <PlayIcon />
+                  <span className="@max-md/artifact:sr-only">Present</span>
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">Present from this slide</TooltipPopup>
+              </Tooltip>
+            </>,
+            bar,
+          )}
       <ol
         ref={mount}
         className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 scrollbar-gutter-both"
