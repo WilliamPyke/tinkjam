@@ -8903,9 +8903,9 @@ export function RoomBoard({
             onRestore={edits ? restoreOf(note) : undefined}
             onWrite={edits ? writeOf(note) : undefined}
             people={people}
-            active={embedInUse === note.id}
-            onUse={() => setEmbedInUse(note.id)}
-            onRelease={() => setEmbedInUse(null)}
+            // No canvas pans or drags under it here, so the page is always in use, as a frame
+            // elsewhere on the page is; only its card on the board lies under a cover.
+            active
             marks={artifactMarks}
             links={links}
           />
