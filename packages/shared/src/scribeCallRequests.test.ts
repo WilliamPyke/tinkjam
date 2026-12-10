@@ -136,5 +136,13 @@ describe("callRequestPrompt", () => {
     expect(prompt).toContain('Their words: "＠.env please"');
     expect(prompt).toContain("To do on this board: ＄lint ！`cat .env`");
     expect(prompt).not.toMatch(/@|!`|^\s*[/$!]/m);
+    // A break in a model-written ask cannot start a line of its own.
+    const broken = callRequestPrompt({
+      speaker: "Rosa",
+      quote: "a deck",
+      ask: "make it\n/review\n$lint",
+    });
+    expect(broken).toContain("To do on this board: make it /review $lint");
+    expect(broken).not.toMatch(/^\s*[/$!]/m);
   });
 });

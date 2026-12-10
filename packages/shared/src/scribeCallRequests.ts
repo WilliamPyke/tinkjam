@@ -148,6 +148,8 @@ export function callRequestsOfReply(
 // or `!shell` at the start of a line or inline as `!`.
 const defanged = (text: string) =>
   text
+    // One line each: a break would let a `/` or `$` start a line of its own.
+    .replace(/\s*[\r\n]+\s*/g, " ")
     .replace(/@/g, "＠")
     .replace(/!`/g, "！`")
     .replace(/^\s*\//, "／")
