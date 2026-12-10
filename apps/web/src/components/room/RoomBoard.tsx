@@ -1569,7 +1569,8 @@ export function RoomBoard({
   readonly sharingFolds?: boolean;
   /** Shown in place of the title in the header, to rename the board there. */
   readonly titleEditor?: ReactNode;
-  readonly backLabel?: string;
+  /** Null shows no way back in the header: a board opened from Boards has the sidebar for that. */
+  readonly backLabel?: string | null;
   /** Whether a task can be for the owner, who has no card of their own. */
   readonly ownerAssignable?: boolean;
   /** People named on a note who can no longer be given one. */
@@ -9071,11 +9072,15 @@ export function RoomBoard({
           >
             {/* Never narrower than its controls and the first word or so of the title. */}
             <div className="flex min-w-min flex-1 basis-0 items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
-                <ArrowLeftIcon />
-                <ToolLabel>{backLabel}</ToolLabel>
-              </Button>
-              <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
+              {backLabel === null ? null : (
+                <>
+                  <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
+                    <ArrowLeftIcon />
+                    <ToolLabel>{backLabel}</ToolLabel>
+                  </Button>
+                  <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
+                </>
+              )}
               <h1 className="w-24 max-w-max shrink-0 grow truncate text-ui-md font-semibold text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
