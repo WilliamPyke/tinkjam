@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off - Deleted cards are kept with plain ISO times, as the board host keeps them.
 import {
+  CLOUD_BOARD_PICTURES_ROUTE,
   CLOUD_DELETED_CARDS_DAYS,
   CLOUD_DELETED_CARDS_MAX,
   CLOUD_DELETED_CARDS_ROUTE,
@@ -25,6 +26,7 @@ import { checkAccess } from "./access.ts";
 import type { HistoryStorage } from "./deckHistory.ts";
 import { DELETED_GROUP_WINDOW_MS, DeletedCards } from "./deletedCards.ts";
 import { deletedCardsRoute } from "./deletedCardsRoutes.ts";
+import { BOARD_PICTURES_MAX_COUNT } from "./pictures.ts";
 import { changeBoard, createRoom, joinRoom, type CloudGuest, type CloudRoom } from "./room.ts";
 import { hashSecret, makeSecret } from "./secrets.ts";
 import { BoardRoom } from "./worker.ts";
@@ -488,5 +490,71 @@ describe("Recently deleted on the board's object", () => {
     ).json()) as CloudDeletedCards;
     expect(after.groups).toEqual([]);
     expect(storage.keys("deleted:card:")).toEqual([]);
+  });
+
+  it("keeps the images of cards it keeps when an upload makes room", async () => {
+    const share = "share-deleted-02";
+    const adaToken = makeSecret(share);
+    const room = createRoom({
+      shareId: GuestShareId.make(share),
+      threadId: ThreadId.make(`board-${share}`),
+      title: undefined,
+      inviteHash: "invite-hash",
+      maker: { id: ada, name: "Ada", sessionHash: await hashSecret(adaToken) },
+      now: NOW,
+    });
+    const pictureId = (index: number) => String(index).padStart(22, "p");
+    const address = (index: number) =>
+      `https://boards${CLOUD_BOARD_PICTURES_ROUTE}/${share}/${pictureId(index)}`;
+    // As many images as a board holds; the first two are on cards, the rest on nothing.
+    const index = Object.fromEntries(
+      Array.from({ length: BOARD_PICTURES_MAX_COUNT }, (_, at) => [
+        pictureId(at),
+        { type: "image/png", size: 16, chunks: 0, at: NOW },
+      ]),
+    );
+    const storage = new MemoryStorage();
+    await storage.put({ room, pictures: index });
+    let ready: Promise<unknown> = Promise.resolve();
+    const board = new BoardRoom(
+      {
+        storage: Object.assign(storage, {
+          getAlarm: async () => null,
+          setAlarm: async () => undefined,
+        }),
+        blockConcurrencyWhile: (load: () => Promise<unknown>) => (ready = load()),
+      } as never,
+      {} as never,
+    );
+    await ready;
+    const send = (path: string, body: BodyInit) =>
+      board.fetch(
+        new Request(`https://boards${path}?share=${share}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${adaToken}`, "content-type": "application/json" },
+          body,
+        }),
+      );
+    for (const [id, at] of [
+      ["a", 0],
+      ["b", 1],
+    ] as const) {
+      const added = await send(
+        GUEST_BOARD_ROUTE,
+        JSON.stringify(note(id, 120 * at, { text: `See ${address(at)}` })),
+      );
+      expect(added.status).toBe(204);
+    }
+    await send(GUEST_BOARD_ROUTE, JSON.stringify({ type: "note.remove", noteId: "a" }));
+
+    const png = new Uint8Array(16);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect((await send(CLOUD_BOARD_PICTURES_ROUTE, png)).status).toBe(200);
+    const kept = (storage.values.get("pictures") ?? {}) as Record<string, unknown>;
+    // The card in Recently deleted can come back with its image; only unnamed ones made room.
+    expect(kept[pictureId(0)]).toBeDefined();
+    expect(kept[pictureId(1)]).toBeDefined();
+    expect(kept[pictureId(2)]).toBeUndefined();
+    expect(Object.keys(kept)).toHaveLength(3);
   });
 });
