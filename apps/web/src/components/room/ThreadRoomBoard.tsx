@@ -202,7 +202,6 @@ export function ThreadRoomBoard({
     reportFailure: false,
   });
   // Boards come first: the header's way back is the boards home; the thread opens from its box.
-  const openBoards = useStableCallback(() => void navigate({ to: "/" }));
   const openPanel = (boxId: string = ROOM_BOARD_ROOM_BOX) => onChat(boxId);
   const putInDraft = (text: string) => {
     // Only a draft: the owner reads it and sends it themselves.
@@ -610,8 +609,7 @@ export function ThreadRoomBoard({
                 )
               }
               onOpenThread={() => openPanel()}
-              onBack={openBoards}
-              backLabel="Boards"
+              backLabel={null}
               onOpenReply={(messageId) => {
                 revealRoomReply(messageId);
                 openPanel();

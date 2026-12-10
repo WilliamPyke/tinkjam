@@ -1325,8 +1325,7 @@ function GuestThreadSession({
               }
               {...(cloud
                 ? {
-                    onBack: () => void navigate({ to: "/" }),
-                    backLabel: "Boards",
+                    backLabel: null,
                     titleEditor: viewOnly ? undefined : (
                       <BoardTitle
                         threadRef={threadRef}

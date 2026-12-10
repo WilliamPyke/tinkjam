@@ -1623,7 +1623,8 @@ export function RoomBoard({
   readonly sharingFolds?: boolean;
   /** Shown in place of the title in the header, to rename the board there. */
   readonly titleEditor?: ReactNode;
-  readonly backLabel?: string;
+  /** Null shows no way back in the header: a board opened from Boards has the sidebar for that. */
+  readonly backLabel?: string | null;
   /** Whether a task can be for the owner, who has no card of their own. */
   readonly ownerAssignable?: boolean;
   /** People named on a note who can no longer be given one. */
@@ -9202,16 +9203,23 @@ export function RoomBoard({
             )}
           >
             <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[42rem]/board:min-w-30">
-              {/* A crumb where there is room for its word; a narrow board keeps the arrow. */}
-              <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
-                <ArrowLeftIcon className="@5xl/board:hidden" />
-                <ToolLabel>
-                  <span className="font-normal text-muted-foreground">{backLabel}</span>
-                </ToolLabel>
-              </Button>
-              <span aria-hidden className="me-1.5 hidden text-ui-sm text-faint @5xl/board:inline">
-                /
-              </span>
+              {backLabel === null ? null : (
+                <>
+                  {/* A crumb where there is room for its word; a narrow board keeps the arrow. */}
+                  <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
+                    <ArrowLeftIcon className="@5xl/board:hidden" />
+                    <ToolLabel>
+                      <span className="font-normal text-muted-foreground">{backLabel}</span>
+                    </ToolLabel>
+                  </Button>
+                  <span
+                    aria-hidden
+                    className="me-1.5 hidden text-ui-sm text-faint @5xl/board:inline"
+                  >
+                    /
+                  </span>
+                </>
+              )}
               <h1 className="min-w-0 @max-[42rem]/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
