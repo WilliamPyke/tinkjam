@@ -664,15 +664,21 @@ describe("RoomBoard view", () => {
     await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
     const at = "2026-12-08T10:00:00.000Z";
-    const slide = (id: string, title: string, index: number): RoomBoardNote => ({
+    const slide = (id: string, title: string, index: number, script = ""): RoomBoardNote => ({
       id,
       text: "",
       x: 32 + index * (BOARD_SLIDE_CARD_SIZE.w + 24),
       y: 500,
       kind: "artifact",
       size: BOARD_SLIDE_CARD_SIZE,
-      artifact: { body: newBoardSlide(title), turnId: "t", updatedAt: at },
+      artifact: {
+        body: newBoardSlide(title).replace("</body>", `${script}</body>`),
+        turnId: "t",
+        updatedAt: at,
+      },
     });
+    // The slide clicks its own heading once it is told it is marked up, as a person would.
+    const clicksItsHeading = `<script>let clicked = false; addEventListener("message", (event) => { if (clicked || !event.data || event.data.type !== "mode" || !event.data.on) return; clicked = true; setTimeout(() => document.querySelector("h1").click()); });</script>`;
     const board = renderBoard(
       [
         { id: "mine", text: "Review", x: 0, y: 0, kind: "thread" },
@@ -686,7 +692,7 @@ describe("RoomBoard view", () => {
           size: { w: 4 * (BOARD_SLIDE_CARD_SIZE.w + 24) + 64, h: BOARD_SLIDE_CARD_SIZE.h + 120 },
         },
         slide("a", "Launch", 0),
-        slide("b", "Plan", 1),
+        slide("b", "Plan", 1, clicksItsHeading),
         slide("c", "Costs", 2),
         slide("d", "Thanks", 3),
       ],
@@ -728,20 +734,45 @@ describe("RoomBoard view", () => {
       expect(pane.element().querySelectorAll("iframe[title^='Slide']").length).toBeGreaterThan(1),
     );
 
-    // A slide's own Edit opens the slide editor on it.
-    await userEvent.click(pane.getByRole("button", { name: "Edit" }).nth(3));
+    // A slide's own Edit, in sight without pointing at the slide, opens the slide editor on it.
+    const editFourth = pane.getByRole("button", { name: "Edit slide 4" });
+    await expect.element(editFourth).toBeVisible();
+    await userEvent.click(editFourth);
     await vi.waitFor(() => expect(document.querySelector("[data-slide-editor]")).not.toBeNull());
     await userEvent.click(page.getByRole("button", { name: "Back to board" }));
     await vi.waitFor(() => expect(document.querySelector("[data-slide-editor]")).toBeNull());
+
+    // Mark up on a slide: one slide at a time, each mark a note joined to that slide.
+    const markUp = pane.getByRole("button", { name: "Mark up" });
+    await userEvent.click(markUp.nth(0));
+    await userEvent.click(markUp.nth(0));
+    const done = pane.getByRole("button", { name: "Done marking" });
+    await expect.element(done).toHaveAttribute("aria-pressed", "true");
+    expect(done.elements()).toHaveLength(1);
+    expect(done.element().closest("[data-code-slide]")?.getAttribute("data-code-slide")).toBe("b");
+    const field = pane.getByLabelText("What should change here?");
+    await userEvent.type(field, "Bigger{Enter}");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "edge.put", to: "note:b" }),
+      ),
+    );
+    expect(board.onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "note.put", text: expect.stringContaining("Bigger") }),
+    );
+    await userEvent.click(done);
+    await expect.element(done).not.toBeInTheDocument();
+    const marked = board.onChange.mock.calls.length;
 
     // Someone else's agent, connected to the whole deck: to look at, with nothing to change.
     await userEvent.click(agents.getByRole("button", { name: /Research/ }));
     await vi.waitFor(() => expect(slides()).toEqual(["a", "b", "c", "d"]));
     expect(ringed()).toEqual([]);
     expect(pane.element().querySelector("[data-code-slide-edit]")).toBeNull();
+    expect(pane.element().querySelector("[data-artifact-mark]")).toBeNull();
     expect(pane.element().querySelector("[data-code-artifact-line]")).toBeNull();
     await expect.element(pane.getByRole("button", { name: "Present" })).toBeInTheDocument();
-    expect(board.onChange).not.toHaveBeenCalled();
+    expect(board.onChange).toHaveBeenCalledTimes(marked);
   });
 
   it("opens a page in Chats on a double-click, waiting in the prompt of the agent that rewrites it", async () => {
@@ -5166,6 +5197,48 @@ describe("RoomBoard command menu", () => {
 });
 
 describe("RoomBoard card menus", () => {
+  it("leads the board's own menu with an agent box, and adds a comment where it was opened", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([]);
+    await using screen = await board.screen;
+    const area = screen.getByRole("application", { name: "Board", exact: true });
+    // The Menu key opens it too.
+    area.element().focus();
+    await userEvent.keyboard("{ContextMenu}");
+    await expect.element(page.getByRole("menuitem").first()).toHaveTextContent("Add agent box");
+    await expect.element(page.getByRole("menuitem", { name: "Add comment" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+
+    // A spot of open board, clear of the cards a board always has.
+    const bounds = area.element().getBoundingClientRect();
+    const at = [0.3, 0.5, 0.7]
+      .flatMap((fx) =>
+        [0.3, 0.5, 0.7].map((fy) => ({ x: bounds.width * fx, y: bounds.height * fy })),
+      )
+      .find(
+        ({ x, y }) => document.elementFromPoint(bounds.left + x, bounds.top + y) === area.element(),
+      );
+    if (at === undefined) throw new Error("The board has no open spot");
+    await area.click({ button: "right", position: at });
+    await expect.element(page.getByRole("menuitem").first()).toHaveTextContent("Add agent box");
+    await page.getByRole("menuitem", { name: "Add comment" }).click();
+    const field = screen.getByRole("textbox", { name: "Comment", exact: true });
+    await expect.element(field).toHaveFocus();
+    // Its pin is where the menu opened.
+    const pin = screen.container.querySelector("[data-board-pin]");
+    if (pin === null) throw new Error("The board did not draw the comment");
+    const drawn = pin.getBoundingClientRect();
+    expect(Math.abs(drawn.left + drawn.width / 2 - bounds.left - at.x)).toBeLessThan(2);
+    expect(Math.abs(drawn.top + drawn.height / 2 - bounds.top - at.y)).toBeLessThan(2);
+    await userEvent.keyboard("Here?{Enter}");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", kind: "comment", text: "Here?" }),
+      ),
+    );
+  });
+
   it("undoes making a task from the right-click menu without undoing earlier typing", async () => {
     const board = renderBoard(
       [
