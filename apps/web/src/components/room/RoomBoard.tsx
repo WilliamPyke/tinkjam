@@ -5908,6 +5908,8 @@ export function RoomBoard({
   // a line to it and the prompt names it, so the reply rewrites that artifact alone.
   const [asking, setAsking] = useState<BoardAsking | null>(null);
   const askAfterMenu = useRef(false);
+  // Where the menu's Add comment puts its comment, once the menu has closed and given focus back.
+  const commentAfterMenu = useRef<BoardPoint | null>(null);
   const askKey = viewKey ?? shareId ?? title;
   // A selected section of slides, or several of its slides, is a deck the ask rewrites whole: its
   // slides go as the deck, not as cards.
@@ -7780,6 +7782,12 @@ export function RoomBoard({
         label: "Add agent box",
         run: bringAgent ?? (() => typeAfterMenu(addCard({ kind: "thread" }, near("thread")))),
       },
+      "add-comment": {
+        label: "Add comment",
+        run: () => {
+          commentAfterMenu.current = at;
+        },
+      },
       "add-artifact": {
         label: "Add page",
         run: () => typeAfterMenu(addCard({ kind: "artifact" }, near("artifact"))),
@@ -7887,11 +7895,12 @@ export function RoomBoard({
       groups: [
         pick("edit", "connect"),
         pick(
+          "add-thread",
           "add-note",
           "add-task",
+          "add-comment",
           "add-section",
           "add-link",
-          "add-thread",
           "add-artifact",
           "add-slides",
           "add-meeting",
@@ -8836,23 +8845,36 @@ export function RoomBoard({
           : [{ id, at: Date.parse(version.updatedAt) || 0 }];
       }),
     ];
-    const marks = boardCodeDeckMarks(deck, changed);
+    const ringed = boardCodeDeckMarks(deck, changed);
     const edits = canEdit && onChange !== undefined && ownCodeAgent(entry);
     return {
       tools: false,
       node: (
         <BoardCodeDeckView
           slides={slides}
-          marked={marks.marked}
+          marked={ringed.marked}
           mark={deck.connected.length < deck.slides.length ? "Connected" : "Changed last"}
           open={
             chatsCard?.boxId === entry.id && deck.slides.includes(chatsCard.artifactId)
               ? chatsCard.artifactId
-              : marks.open
+              : ringed.open
           }
           boxName={boxName}
           onPresent={presentSlides}
           onEdit={edits ? openSlideEditor : undefined}
+          marksOf={
+            edits
+              ? (slideId) => {
+                  const note = roomArtifactSource(shown, slideId) ?? notes.get(slideId);
+                  return {
+                    pins: marks.pins.get(slideId) ?? NO_MARK_PINS,
+                    onAdd: (mark: RoomBoardMark, words: string) => {
+                      if (note !== undefined) markArtifact(note, note, mark, words);
+                    },
+                  };
+                }
+              : undefined
+          }
           onView={(slideId) => {
             codeDeckSlide.current = slideId;
           }}
@@ -11668,6 +11690,9 @@ export function RoomBoard({
                       askAfterMenu.current = false;
                       return openAsk();
                     }
+                    const commentAt = commentAfterMenu.current;
+                    commentAfterMenu.current = null;
+                    if (commentAt !== null) return placeCommentAt(commentAt, null);
                     if (runAfterMenu.current) {
                       runAfterMenu.current = false;
                       openRun(selectedNotes);

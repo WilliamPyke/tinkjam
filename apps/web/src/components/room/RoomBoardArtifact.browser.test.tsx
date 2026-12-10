@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser";
 
@@ -134,20 +135,29 @@ describe("RoomArtifactBody", () => {
   });
 });
 
+// As on its card, selected: the page's actions float above it.
+const onCard = (node: ReactNode) => (
+  <div data-board-selected="" className="group/item relative mt-24 flex h-80 w-96 flex-col">
+    {node}
+  </div>
+);
+
 describe("RoomArtifactLive", () => {
   it("opens an empty page for writing with the field focused", async () => {
     const onWrite = vi.fn().mockResolvedValue(true);
     await using screen = await render(
-      <RoomArtifactLive
-        noteId="art"
-        artifact={undefined}
-        author={undefined}
-        writingFallback={null}
-        boxName={() => "Agent"}
-        onRestore={undefined}
-        onWrite={onWrite}
-        people={{ guests: [], viewer: null, ownerName: "Sam" }}
-      />,
+      onCard(
+        <RoomArtifactLive
+          noteId="art"
+          artifact={undefined}
+          author={undefined}
+          writingFallback={null}
+          boxName={() => "Agent"}
+          onRestore={undefined}
+          onWrite={onWrite}
+          people={{ guests: [], viewer: null, ownerName: "Sam" }}
+        />,
+      ),
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
     const field = screen.getByRole("textbox", { name: "Page text" });
@@ -161,16 +171,18 @@ describe("RoomArtifactLive", () => {
   it("saves or drops what was written with visible buttons", async () => {
     const onWrite = vi.fn().mockResolvedValue(true);
     await using screen = await render(
-      <RoomArtifactLive
-        noteId="art"
-        artifact={undefined}
-        author={undefined}
-        writingFallback={null}
-        boxName={() => "Agent"}
-        onRestore={undefined}
-        onWrite={onWrite}
-        people={{ guests: [], viewer: null, ownerName: "Sam" }}
-      />,
+      onCard(
+        <RoomArtifactLive
+          noteId="art"
+          artifact={undefined}
+          author={undefined}
+          writingFallback={null}
+          boxName={() => "Agent"}
+          onRestore={undefined}
+          onWrite={onWrite}
+          people={{ guests: [], viewer: null, ownerName: "Sam" }}
+        />,
+      ),
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
     const field = screen.getByRole("textbox", { name: "Page text" });
@@ -201,23 +213,53 @@ describe("RoomArtifactLive", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Page text" }), "A page to keep");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await vi.waitFor(() => expect(onWrite).toHaveBeenCalledWith("A page to keep"));
+  });
+
+  it("keeps Done in sight while a page's code is edited, laid out to read, and saves nothing unchanged", async () => {
+    const onWrite = vi.fn().mockResolvedValue(true);
+    const squeezed = `<!doctype html><html><head><title>Roofs</title></head><body><main><h1>Roofs done right</h1><p>Tiles, slate and flat roofs, fixed the same week.</p><p>Call us for a quote, or ask for a visit any weekday morning.</p><p>We clear up after.</p></main></body></html>`;
+    await using screen = await render(
+      onCard(
+        <RoomArtifactLive
+          noteId="art"
+          artifact={{ body: squeezed, turnId: "t", updatedAt: "2026-12-10T00:00:00.000Z" }}
+          author={undefined}
+          writingFallback={null}
+          boxName={() => "Agent"}
+          onRestore={undefined}
+          onWrite={onWrite}
+          people={{ guests: [], viewer: null, ownerName: "Sam" }}
+        />,
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const field = screen.getByRole("textbox", { name: "Page text" });
+    await expect.element(field).toHaveValue(expect.stringContaining("\n    <main>\n      <h1>"));
+    const done = screen.getByRole("button", { name: "Done" });
+    await expect.element(done).toBeVisible();
+    await userEvent.click(done);
+    await expect.element(field).not.toBeInTheDocument();
+    expect(onWrite).not.toHaveBeenCalled();
+    await expect.element(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
   it("keeps what was typed when saving does not take, and can save it again", async () => {
     const onWrite = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await using screen = await render(
-      <RoomArtifactLive
-        noteId="art"
-        artifact={undefined}
-        author={undefined}
-        writingFallback={null}
-        boxName={() => "Agent"}
-        onRestore={undefined}
-        onWrite={onWrite}
-        people={{ guests: [], viewer: null, ownerName: "Sam" }}
-      />,
+      onCard(
+        <RoomArtifactLive
+          noteId="art"
+          artifact={undefined}
+          author={undefined}
+          writingFallback={null}
+          boxName={() => "Agent"}
+          onRestore={undefined}
+          onWrite={onWrite}
+          people={{ guests: [], viewer: null, ownerName: "Sam" }}
+        />,
+      ),
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
     const field = screen.getByRole("textbox", { name: "Page text" });
