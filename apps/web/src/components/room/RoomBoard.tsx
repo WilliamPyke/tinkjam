@@ -5169,7 +5169,7 @@ export function RoomBoard({
       const meeting =
         image === null && cards === undefined ? parseScribeMeetingNote(data.text) : null;
       if (meeting !== null) {
-        landScribe(meeting, pointer);
+        landMeeting(meeting, pointer);
         return true;
       }
       if (image === null) return pasteText(data.text, pointer);
@@ -5323,13 +5323,19 @@ export function RoomBoard({
     );
     toastManager.add(boardScribeSaid(plan, maxCards));
   });
+  // A note of a call the person's agent can read: it offers to write the notes from the transcript.
+  const landMeeting = (meeting: ScribeMeetingNote, pointer: BoardPoint | null) => {
+    if (boardMeetings.offerNotes?.(meeting, () => landScribe(meeting, pointer)) !== true) {
+      landScribe(meeting, pointer);
+    }
+  };
   // A markdown file that is not a Scribe meeting note goes on as a dropped file did before.
   const addMarkdownFile = (file: File, pointer: BoardPoint | null, otherwise: () => void) => {
     void file.text().then(
       (text) => {
         const meeting = parseScribeMeetingNote(text);
         if (meeting === null) otherwise();
-        else landScribe(meeting, pointer);
+        else landMeeting(meeting, pointer);
       },
       () => otherwise(),
     );
@@ -6456,6 +6462,16 @@ export function RoomBoard({
   };
   const boardMeetings = useBoardMeetings({
     source: cards === undefined && canEdit ? meetings : undefined,
+    boardKey: viewKey ?? shareId ?? title,
+    link:
+      cards !== undefined
+        ? undefined
+        : {
+            meeting: shown.meeting,
+            viewer,
+            nameOf: (guestId) => boardPersonOwnName(people, guestId),
+            send: onChange,
+          },
     onAdd: (note) => landScribe(note, null),
     onAsk: onPromptBox === undefined || meetings?.canAsk !== true ? undefined : askAboutMeeting,
     liveNotes:
@@ -9287,6 +9303,7 @@ export function RoomBoard({
             {/* Centred views need equal sides; a narrower board gives the people and Share their
                 full width and lets the title truncate instead. */}
             <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[60rem]/board:flex-none">
+              {boardMeetings.control}
               {workshopLink === undefined ? null : (
                 <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
               )}

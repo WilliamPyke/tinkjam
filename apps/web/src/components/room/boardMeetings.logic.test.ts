@@ -3,13 +3,20 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BOARD_CALL_WAIT_MS,
+  BOARD_NOTE_TAKER_MS,
   type BoardCallWatch,
+  type BoardMeetingLinkView,
   NO_CALL_WATCH,
   boardCallOffered,
   boardCallWatch,
+  boardLinkPrompt,
+  boardMeetingBadge,
   boardMeetingBlocked,
   boardMeetingLine,
+  boardMeetingsOrder,
+  boardScribeComputerLine,
   boardSectionMeetingOf,
+  boardTrustedSession,
 } from "./boardMeetings.logic";
 
 const meeting = (fields: Partial<ScribeMeeting> = {}): ScribeMeeting => ({
@@ -84,6 +91,18 @@ describe("boardCallWatch", () => {
     expect(watched([recording(), idle(enhanced)], new Set(["m1"]))).toEqual([null, null]);
   });
 
+  it("offers the call linked to the board once its note is there, even one it never saw end", () => {
+    const linked = { meetingId: "m1", title: "Linked" };
+    const step = (state: ScribeSession, offered: ReadonlySet<string> = NONE) =>
+      boardCallWatch(NO_CALL_WATCH, state, 0, offered, linked).offer?.title ?? null;
+    expect(step(idle(enhanced))).toBe("Pricing sync");
+    expect(step(idle(meeting({ title: "", enhanced: true, finished: true })))).toBe("Linked");
+    expect(step(idle(done))).toBeNull();
+    expect(step(recording(enhanced))).toBeNull();
+    expect(step(idle(enhanced), new Set(["m1"]))).toBeNull();
+    expect(step(idle(meeting({ meetingId: "m2", enhanced: true })))).toBeNull();
+  });
+
   it("takes the call's name from where Scribe says it ended, when its files named none at first", () => {
     expect(watched([recording(null), idle(meeting({ title: "Renamed", enhanced: true }))])).toEqual(
       [null, "Renamed"],
@@ -129,11 +148,110 @@ describe("boardMeetingLine", () => {
 
 describe("boardMeetingBlocked", () => {
   it("lets only an enhanced meeting onto the board, and says what to do otherwise", () => {
-    expect(boardMeetingBlocked({ enhanced: true, finished: true })).toBeNull();
-    expect(boardMeetingBlocked({ enhanced: false, finished: true })).toBe(
+    expect(boardMeetingBlocked({ meetingId: "m1", enhanced: true }, null)).toBeNull();
+    expect(boardMeetingBlocked({ meetingId: "m1", enhanced: false }, null)).toBe(
       "Enhance it in Scribe first",
     );
-    expect(boardMeetingBlocked({ enhanced: false, finished: false })).toMatch(/^Still recording/);
+    expect(boardMeetingBlocked({ meetingId: "m1", enhanced: false }, "m1")).toBe("Recording now");
+    // Only the session says a call records: an unclosed transcript of another call does not.
+    expect(boardMeetingBlocked({ meetingId: "m2", enhanced: false }, "m1")).toBe(
+      "Enhance it in Scribe first",
+    );
+  });
+
+  it("lists the call recording now first", () => {
+    const calls = [meeting({ meetingId: "a" }), meeting({ meetingId: "b" })];
+    expect(boardMeetingsOrder(calls, "b").map((call) => call.meetingId)).toEqual(["b", "a"]);
+    expect(boardMeetingsOrder(calls, null)).toBe(calls);
+  });
+});
+
+describe("what a computer's Scribe is said to do", () => {
+  const day = 24 * 60 * 60_000;
+  const at = Date.parse("2026-11-23T15:00:00Z");
+
+  it("doubts an earlier Sync that says a call from long ago still records", () => {
+    const old = recording(meeting({ started: "2026-11-23T14:00:00Z" }));
+    expect(boardTrustedSession(old, false, at + 60_000)).toBe(old);
+    expect(boardTrustedSession(old, false, at + 30 * day).recording).toBe(false);
+    // A Sync that checks Scribe still runs is believed.
+    expect(boardTrustedSession(old, true, at + 30 * day)).toBe(old);
+    // Known only by its day, it may have begun late on it.
+    const dated = recording(meeting({ started: "", date: "2026-11-23" }));
+    expect(boardTrustedSession(dated, false, at + 12 * 60 * 60_000).recording).toBe(true);
+    expect(boardTrustedSession(dated, false, at + 2 * day).recording).toBe(false);
+  });
+
+  it("names the computer in each state, and never says a call records unless it does", () => {
+    const line = (computer: Parameters<typeof boardScribeComputerLine>[1]) =>
+      boardScribeComputerLine("Studio Mac", computer);
+    expect(line({ kind: "offline" })).toBe("Studio Mac is offline.");
+    expect(line({ kind: "outdated" })).toBe(
+      "Update Tinkjam Sync on Studio Mac to see its meetings.",
+    );
+    const ready = { kind: "ready" as const, folder: true, since: null };
+    expect(line({ ...ready, session: recording(), since: "2:30 PM" })).toBe(
+      'Scribe is recording "Pricing sync" on Studio Mac (since 2:30 PM).',
+    );
+    expect(line({ ...ready, session: recording(null) })).toBe(
+      "Scribe is recording a call on Studio Mac.",
+    );
+    expect(line({ ...ready, session: idle(meeting()) })).toBe(
+      "Scribe isn't recording on Studio Mac.",
+    );
+    expect(line({ ...ready, folder: false, session: idle(null) })).toBe(
+      "Scribe isn't on Studio Mac.",
+    );
+    expect(line({ ...ready, session: null })).toBe("Asking Studio Mac…");
+  });
+});
+
+describe("linking a meeting to the board", () => {
+  const now = Date.parse("2026-12-10T15:00:00Z");
+  const call = { meetingId: "m1", title: "Pricing sync" };
+  const mine: BoardMeetingLinkView = { ...call, mine: true, name: "Ada", at: now };
+  const sams: BoardMeetingLinkView = {
+    meetingId: "s9",
+    title: "Pricing",
+    mine: false,
+    name: "Sam",
+    at: now,
+  };
+
+  it("says the viewer's linked call, who else takes notes, or what Scribe records", () => {
+    expect(boardMeetingBadge(mine, [call], now)).toEqual({
+      kind: "mine",
+      title: "Pricing sync",
+      recording: true,
+    });
+    expect(boardMeetingBadge(mine, [], now)).toMatchObject({ kind: "mine", recording: false });
+    expect(boardMeetingBadge(sams, [call], now)).toEqual({
+      kind: "other",
+      name: "Sam",
+      title: "Pricing",
+    });
+    // Hours later, Sam's link no longer says anyone takes notes.
+    expect(boardMeetingBadge(sams, [call], now + BOARD_NOTE_TAKER_MS)).toEqual({
+      kind: "recording",
+      title: "Pricing sync",
+    });
+    expect(boardMeetingBadge(null, [], now)).toEqual({ kind: "none" });
+  });
+
+  it("asks once per call, never while someone else takes notes, and links at once where live notes are on", () => {
+    const prompt = (input: Partial<Parameters<typeof boardLinkPrompt>[0]>) =>
+      boardLinkPrompt({ recording: call, link: null, asked: NONE, auto: false, now, ...input })
+        .kind;
+    expect(prompt({})).toBe("ask");
+    expect(prompt({ auto: true })).toBe("link");
+    expect(prompt({ asked: new Set(["m1"]) })).toBe("none");
+    expect(prompt({ link: mine })).toBe("none");
+    expect(prompt({ link: sams, auto: true })).toBe("none");
+    expect(prompt({ link: sams, now: now + BOARD_NOTE_TAKER_MS })).toBe("ask");
+    expect(prompt({ link: { ...mine, meetingId: "old" } })).toBe("ask");
+    expect(prompt({ recording: null })).toBe("none");
+    // A call whose files name none yet waits until they do.
+    expect(prompt({ recording: { meetingId: "", title: "" } })).toBe("none");
   });
 });
 

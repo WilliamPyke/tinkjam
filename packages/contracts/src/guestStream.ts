@@ -112,6 +112,8 @@ export const GuestShareView = Schema.Struct({
    * notes, so its board offers neither. A cloud board always keeps them.
    */
   boardShapes: Schema.optional(Schema.Literal(true)),
+  /** The board takes `board.meeting`. Absent from an older server; a cloud board always does. */
+  boardMeeting: Schema.optional(Schema.Literal(true)),
   /** With `cloud`: anyone who can see the board may make their own copy of it. */
   copies: Schema.optional(Schema.Literal(true)),
 });

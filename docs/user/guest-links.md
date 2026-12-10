@@ -861,15 +861,18 @@ are saved, as a new section named after the file, and Undo takes the whole deck 
 Scribe writes an enhanced note for a call: the `enhanced.md` file in the call's folder. Drop that
 file on a board, or paste its text, and it becomes one section named after the meeting and its
 date, where your pointer is. Each decision is a note. Each action item is a task, ticked if it
-was ticked in Scribe. The shout-outs are one note. Undo takes all of it back in one step.
+was ticked in Scribe. The shout-outs are one note. A note Scribe wrote as a summary and topics
+instead puts down its summary, then a column for each topic: a blue note of the topic's title over
+a note for each of its points. Quotes stay in Scribe. Undo takes all of it back in one step.
 
 A task is given to the person on the board whose full name or first name matches the action
 item's owner. When nobody matches, or more than one person does, the task is given to no one and
 the owner's name stays at the start of its text.
 
-Only decisions, action items and shout-outs come onto the board. The rest of the note and the
-transcript stay in Scribe on your computer, and dropping a transcript does nothing. No agent is
-started and nothing is sent to an agent.
+Only those parts of the note come onto the board. The rest of the note and the transcript stay
+in Scribe on your computer, and dropping a transcript does nothing. No agent is started and
+nothing is sent to an agent, unless your agent can write the call's notes (see below): then the
+board first asks whether it should, or whether to add the note as it is.
 
 A cloud board holds 130 cards. A board kept on someone's computer holds 100. When a meeting
 does not fit, decisions and action items go down first and the board says how many were left out. A line longer than a note holds is cut and ends in
@@ -879,20 +882,41 @@ kept small enough for an older Tinkjam there, so a very long meeting may not fit
 #### Pick a meeting instead of dropping a file
 
 With Tinkjam Sync running on the computer where Scribe runs, the board lists your recent meetings
-itself. Open the command menu and choose **Meetings**, or right-click the board and choose **Add
-from a meeting**. The list shows your 50 newest meetings, with their day and who was in them.
-**Add to board** puts a meeting down in the middle of your view, as dropping its note does. A
-meeting Scribe has not enhanced yet says "Enhance it in Scribe first" and cannot be added.
+itself. Choose the meeting button at the top of the board, open the command menu and choose
+**Meetings**, or right-click the board and choose **Add from a meeting**. The list shows your 50
+newest meetings, with their day and who was in them. **Add to board** runs your own agent: it
+reads the call's whole transcript on your computer and writes the notes in one section, "Notes: "
+and the call's name, the way live notes do. A bar under the top bar shows it working, with
+**Stop**. Without a Claude or Codex agent of yours on the board, for a call on another of your
+computers, or with an older Tinkjam Sync, Add puts the meeting's note down as dropping it does, and
+a meeting Scribe has not enhanced yet says "Enhance it in Scribe first".
 
-The list comes from your own computer. Other people on the board do not see it, and they see only
-what you add. Tinkjam reads the folder Scribe keeps its notes in and changes nothing there. It
-needs the newest Tinkjam Sync on that computer.
+Live notes and Add keep one section a call. When live notes already wrote a section for the call,
+Add carries on in it from where they stopped, and a call whose notes are done is only shown.
+
+The list is read from each of your computers running Tinkjam Sync, and names the computer: what
+Scribe is recording there, that it is not recording, that Scribe is not on it, or that the
+computer is offline. Meetings you record on a computer without Tinkjam Sync do not show: run it
+there too. Other people on the board do not see your list, and they see only what you add.
+Tinkjam reads the folder Scribe keeps its notes in and changes nothing there.
+
+#### Link the call you are recording
+
+When Scribe starts recording while you have a board open, a note under the top bar asks once
+whether to link the meeting to this board. **Link** makes you the board's note-taker for it: the
+meeting button at the top shows it, red while it records, and everyone else on the board sees
+"(your name) is taking notes". If your agent is on the board, linking also starts live notes for
+the call. Someone else recording the same call is not asked, and can choose **Take over** beside
+their recording under **Meetings**. When a linked call ends and Scribe has enhanced it, the board
+offers to add its notes. **Unlink** under **Meetings** ends the link. On a board
+kept on a computer with an older Tinkjam Sync, the link is kept in your browser and only you see
+it.
 
 #### When a call ends
 
 While a board is open and a call you are recording in Scribe ends, the board waits for Scribe to
 enhance it, for up to ten minutes. Then one note under the top bar asks whether to put the call's
-decisions and tasks on this board. **Add** does it; **Not now** closes the note. Each call is
+notes on this board. **Add** does it; **Not now** closes the note. Each call is
 offered once in a browser, and nothing is added unless you press Add.
 
 #### Ask your agent about a meeting
@@ -914,9 +938,10 @@ copy of the board leaves the meeting out.
 
 #### Live notes while a call goes on
 
-Turn on live notes for a board with **Take live notes** when Scribe is recording, or **Turn on**
-under **Meetings**. From then on, each time Scribe records a call on your computer, your own agent
-keeps one section, "Notes: " and the call's name, up to date about once a minute: tasks,
+Linking a call you record starts live notes for it. To have each call Scribe records linked by
+itself, choose **Turn on** beside live notes under **Meetings**. While a linked call records on the
+computer your agent runs on, your own agent keeps one section, "Notes: " and the call's name, up
+to date about once a minute: tasks,
 decisions, open questions and key points, edited and merged as the call goes on. When the call
 ends it makes one last update and stops. Each update runs your agent once, on your own plan, and
 is skipped when little was said or your agent is busy.

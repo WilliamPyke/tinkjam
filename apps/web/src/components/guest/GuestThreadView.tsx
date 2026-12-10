@@ -1412,6 +1412,7 @@ function GuestThreadSession({
                         null,
                       canAsk: agents && machine != null,
                       agentThreadId: machine?.threadId,
+                      boardMeeting: cloud || view.boardMeeting === true,
                     }
               }
               stopBox={agents ? stopBox : undefined}
