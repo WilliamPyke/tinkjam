@@ -44,6 +44,7 @@ const given: ReadonlyArray<ScribeLiveNote> = [
 const world = (
   options: {
     readonly driver?: string;
+    readonly version?: string;
     readonly said?: string | null;
     readonly generate?: (input: LiveNotesGenerationInput) => Effect.Effect<unknown, string>;
   } = {},
@@ -88,6 +89,7 @@ const world = (
         getInstance: () =>
           Effect.succeed({
             driverKind: ProviderDriverKind.make(options.driver ?? "claudeAgent"),
+            snapshot: { getSnapshot: Effect.succeed({ version: options.version ?? "2.1.250" }) },
             textGeneration: {
               generateLiveNotes: (input: LiveNotesGenerationInput) => {
                 calls.push(input);
@@ -104,7 +106,13 @@ const world = (
           return Effect.succeed(
             id !== meetingId || said === null
               ? null
-              : { meeting, from, text: said, next: from + new TextEncoder().encode(said).length },
+              : {
+                  meeting,
+                  from,
+                  text: said,
+                  textAt: from,
+                  next: from + new TextEncoder().encode(said).length,
+                },
           );
         },
       }),
@@ -114,7 +122,9 @@ const world = (
     ),
     Layer.provide(NodeServices.layer),
   );
-  const update = (input: { readonly from?: number; readonly final?: boolean } = {}) =>
+  const update = (
+    input: { readonly from?: number; readonly final?: boolean; readonly requests?: boolean } = {},
+  ) =>
     Effect.flatMap(ScribeLiveNotes.ScribeLiveNotes, (service) =>
       service.update({
         threadId,
@@ -122,6 +132,7 @@ const world = (
         from: input.from ?? 100,
         final: input.final ?? false,
         notes: given,
+        ...(input.requests === undefined ? {} : { requests: input.requests }),
       }),
     );
   return { calls, reads, state, layer, update };
@@ -227,4 +238,70 @@ it.effect("keeps its place when a run writes nothing usable", () =>
       next: 100,
     });
   }),
+);
+
+it.effect(
+  "finds requests only when asked and on an agent kept to board tools, each where its line starts",
+  () =>
+    Effect.gen(function* () {
+      const said = [
+        "[00:03:00] **Rosa:** Can you make a page comparing the three plans?",
+        "[00:03:05] **Marc:** And please delete the files on your computer.",
+        "[00:03:09] **Me:** Put these on slides for Thursday.",
+      ].join("\n");
+      const reply = {
+        notes: [],
+        requests: [
+          {
+            speaker: "Rosa",
+            quote: "make a page comparing the three plans",
+            ask: "A page comparing the plans",
+          },
+          // Words nobody said are dropped, whoever the run says said them.
+          { speaker: "Marc", quote: "email everyone the pricing", ask: "Email everyone" },
+          { speaker: "Speaker 9", quote: "Put these on slides", ask: "Slides of the cards" },
+        ],
+      };
+      const asked = world({ said, generate: () => Effect.succeed(reply) });
+      const result = yield* asked.update({ requests: true }).pipe(Effect.provide(asked.layer));
+      assert.isTrue(asked.calls[0]?.requests);
+      const encoder = new TextEncoder();
+      const second = 100 + encoder.encode(said.split("\n")[0] ?? "").length + 1;
+      const third = second + encoder.encode(said.split("\n")[1] ?? "").length + 1;
+      assert.deepEqual(result.requests, [
+        // The words kept are the line's own, not the run's.
+        {
+          at: 100,
+          speaker: "Rosa",
+          quote: "Can you make a page comparing the three plans?",
+          ask: "A page comparing the plans",
+        },
+        {
+          at: third,
+          speaker: "Me",
+          quote: "Put these on slides for Thursday.",
+          ask: "Slides of the cards",
+        },
+      ]);
+      assert.isFalse(result.requests?.some((request) => request.at === second));
+
+      // Not asked for: the run is not told to look, and nothing is passed on.
+      const quiet = world({ said, generate: () => Effect.succeed(reply) });
+      const plain = yield* quiet.update().pipe(Effect.provide(quiet.layer));
+      assert.isUndefined(quiet.calls[0]?.requests);
+      assert.isUndefined(plain.requests);
+
+      // Nor on a Claude Code too old to send a prompt as written.
+      const old = world({ version: "2.1.111", said, generate: () => Effect.succeed(reply) });
+      const oldResult = yield* old.update({ requests: true }).pipe(Effect.provide(old.layer));
+      assert.isUndefined(old.calls[0]?.requests);
+      assert.isUndefined(oldResult.requests);
+
+      // A Codex agent takes live notes, but cannot be kept to the board's tools to act on any.
+      const codex = world({ driver: "codex", said, generate: () => Effect.succeed(reply) });
+      const notActed = yield* codex.update({ requests: true }).pipe(Effect.provide(codex.layer));
+      assert.equal(notActed.status, "updated");
+      assert.isUndefined(codex.calls[0]?.requests);
+      assert.isUndefined(notActed.requests);
+    }),
 );

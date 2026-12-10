@@ -119,6 +119,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.sharedThreadTakeTask]: "guest-share",
   [WS_METHODS.sharedThreadTakeArtifact]: "guest-share",
   [WS_METHODS.sharedThreadPromptBox]: "guest-share",
+  [WS_METHODS.sharedThreadPromptCallRequest]: "guest-share",
   [WS_METHODS.sharedThreadLinkBox]: "guest-share",
   [WS_METHODS.sharedThreadFindRoom]: "guest-share",
   [WS_METHODS.ownSuggestionsWatch]: "guest-share",

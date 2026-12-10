@@ -102,6 +102,34 @@ export const ScribeLiveNote = Schema.Struct({
 });
 export type ScribeLiveNote = typeof ScribeLiveNote.Type;
 
+/** How many requests from one call a person's agent runs, at most. */
+export const SCRIBE_CALL_REQUESTS_PER_CALL_MAX = 20;
+/** How many requests one update of live notes passes on, at most. */
+export const SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX = 5;
+/** How long the words quoted from the call are, at most. */
+export const SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS = 400;
+/** How long what the agent is asked to do is, at most. */
+export const SCRIBE_CALL_REQUEST_ASK_MAX_CHARS = 300;
+
+/**
+ * Something said in a call that asks for work on the board, as live notes found it. Only the
+ * agent's owner, who turned this on for the board, runs it; its words come from the transcript.
+ */
+export const ScribeCallRequest = Schema.Struct({
+  /**
+   * Where in the transcript the line it was said in starts, in bytes. Names the request: one
+   * found again by a later update is the same one.
+   */
+  at: NonNegativeInt,
+  /** Who said it, as the transcript labels them: a name, `Me`, or `Speaker 2`. */
+  speaker: Bounded(100),
+  /** Their words, as the transcript has them. */
+  quote: Bounded(SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS),
+  /** What to do on the board, in a line, with what from the call it needs. */
+  ask: Bounded(SCRIBE_CALL_REQUEST_ASK_MAX_CHARS),
+});
+export type ScribeCallRequest = typeof ScribeCallRequest.Type;
+
 /**
  * One update of live notes for a call being recorded. Sent by the person's own browser, with
  * only the cards that live notes wrote and that nobody changed since: never other cards.
@@ -115,6 +143,11 @@ export const ScribeLiveNotesInput = Schema.Struct({
   /** The call ended: read what is left, however little. */
   final: Schema.Boolean,
   notes: Schema.Array(ScribeLiveNote).check(Schema.isMaxLength(SCRIBE_LIVE_NOTES_MAX)),
+  /**
+   * Also find requests for the board made in the call. Sent only to a computer whose
+   * capabilities include `scribeCallRequests`, for a person who turned it on for the board.
+   */
+  requests: Schema.optional(Schema.Boolean),
 });
 export type ScribeLiveNotesInput = typeof ScribeLiveNotesInput.Type;
 
@@ -137,6 +170,10 @@ export const ScribeLiveNotesResult = Schema.Struct({
         text: ScribeLiveNote.fields.text,
       }),
     ).check(Schema.isMaxLength(SCRIBE_LIVE_NOTES_MAX)),
+  ),
+  /** With `updated`, when requests were asked for: those made in what was read, oldest first. */
+  requests: Schema.optional(
+    Schema.Array(ScribeCallRequest).check(Schema.isMaxLength(SCRIBE_CALL_REQUESTS_PER_UPDATE_MAX)),
   ),
 });
 export type ScribeLiveNotesResult = typeof ScribeLiveNotesResult.Type;

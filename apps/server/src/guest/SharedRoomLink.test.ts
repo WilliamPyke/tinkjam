@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   GUEST_TURN_REPLY_MAX_LENGTH,
   GuestShareId,
+  SCRIBE_CALL_REQUESTS_PER_CALL_MAX,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
@@ -123,6 +124,8 @@ const world = Effect.fn(function* (
   const joinedEvents = yield* PubSub.unbounded<OrchestrationV2DomainEvent>({ replay: 16 });
   // Each request to the room as it is sent, for a test to wait on.
   const postsSent = yield* Queue.unbounded<unknown>();
+  // Threads here with a run going on.
+  const running = yield* Ref.make<ReadonlySet<string>>(new Set());
   const layer = SharedRoomLink.layer.pipe(
     Layer.provide(RoomBoxes.layer),
     Layer.provide(
@@ -141,6 +144,8 @@ const world = Effect.fn(function* (
       Layer.mock(ScribeMeetings.ScribeMeetings)({
         context: (meetingId) =>
           Effect.succeed(meetingId === scribeMeeting.meeting.meetingId ? scribeMeeting : null),
+        // This computer's Scribe records the call the meeting is.
+        session: Effect.succeed({ found: true, recording: true, meeting: scribeMeeting.meeting }),
       }),
     ),
     Layer.provide(
@@ -195,8 +200,16 @@ const world = Effect.fn(function* (
               })),
             ),
           ),
-        // Every thread here last ran `run:last`.
-        getThreadShell: () => Effect.succeed({ latestRunId: "run:last" } as never),
+        // Every thread here last ran `run:last`; one in `running` runs another now.
+        getThreadShell: (shellThreadId) =>
+          Effect.map(
+            Ref.get(running),
+            (now) =>
+              ({
+                latestRunId: "run:last",
+                activeRunId: now.has(shellThreadId) ? "run:now" : null,
+              }) as never,
+          ),
         findGuestShareThreadId: (shareId) =>
           Effect.succeed(
             ([...(owner?.rooms ?? [])].find(([, share]) => share.id === shareId)?.[0] ??
@@ -273,6 +286,18 @@ const world = Effect.fn(function* (
             driver: "codex",
             models: [{ slug: "gpt-5.1-codex", name: "GPT-5.1 Codex" }],
           } as never,
+          {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            version: "2.1.250",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          } as never,
+          {
+            instanceId: "claudeOld",
+            driver: "claudeAgent",
+            version: "2.1.200",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          } as never,
         ]),
       }),
     ),
@@ -326,6 +351,7 @@ const world = Effect.fn(function* (
     checkpointed,
     joinedEvents,
     postsSent,
+    running,
   };
 });
 
@@ -1466,6 +1492,100 @@ it.effect(
         });
         // The room is shown the prompt's own words: the note is only in the record kept here.
         assert.notInclude(fourth?.text ?? "", "Keep the free plan");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "runs a request from a call only in a box thread kept to the board's tools, on an agent that can be",
+  () =>
+    Effect.gen(function* () {
+      const shareId = GuestShareId.make("share:room");
+      const { layer, boxLinks, launched, sent, running } = yield* world([204, 204, 204, 204]);
+      yield* Effect.gen(function* () {
+        const rooms = yield* SharedRoomLink.SharedRoomLink;
+        yield* rooms.connect(threadId, "sam.t3.test", { ...room, shareId });
+        const claude = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never;
+        const ask = (
+          boxId: string,
+          modelSelection?: never,
+          meetingId: string = scribeMeeting.meeting.meetingId,
+        ) =>
+          rooms.promptCallRequest({
+            host: "sam.t3.test",
+            shareId,
+            boxId,
+            title: "Requests from the call",
+            meetingId,
+            request: {
+              at: 120,
+              speaker: "Rosa",
+              quote: "make a page comparing the three plans",
+              ask: "A page comparing the three plans",
+            },
+            ...(modelSelection === undefined ? {} : { modelSelection }),
+          });
+        // On the joined thread's Codex agent, which cannot be kept to the board: nothing runs.
+        const codex = yield* Effect.flip(ask("box:call"));
+        assert.equal(codex.reason, "board_tools_unavailable");
+        // Nor on a Claude Code too old to send the prompt as written.
+        const old = yield* Effect.flip(
+          ask("box:call", { instanceId: "claudeOld", model: "claude-opus-5-5" } as never),
+        );
+        assert.equal(old.reason, "board_tools_unavailable");
+        assert.lengthOf(yield* Ref.get(launched), 0);
+        assert.lengthOf(yield* Ref.get(sent), 0);
+
+        // On Claude: a thread of its own, board-only before its first turn, told who asked.
+        const { threadId: callThread } = yield* ask("box:call", claude);
+        assert.isNotNull(callThread);
+        assert.deepEqual((yield* Ref.get(boxLinks)).get(callThread ?? ""), {
+          host: "sam.t3.test",
+          expiresAt: room.expiresAt,
+          shareId,
+          boxId: "box:call",
+          boardOnly: true,
+        });
+        const [message] = yield* Ref.get(sent);
+        assert.equal(message?.threadId, callThread);
+        // Fixed words start it: nothing said in the call can be read as a command or a file.
+        assert.match(message?.text ?? "", /^A request from the call I am taking notes from\.\n/);
+        assert.include(message?.text, "Asked by: Rosa");
+        assert.isUndefined(message?.context);
+        // Never two at once: while one runs, the next is refused rather than queued.
+        yield* Ref.set(running, new Set([callThread ?? ""]));
+        const busy = yield* Effect.flip(ask("box:call", claude));
+        assert.equal(busy.reason, "call_request_running");
+        yield* Ref.set(running, new Set());
+        // The next one goes to the same thread.
+        assert.deepEqual(yield* ask("box:call", claude), { threadId: callThread });
+        assert.lengthOf(yield* Ref.get(launched), 1);
+        // Only the call Scribe records on this computer.
+        const elsewhere = yield* Effect.flip(
+          ask("box:call", claude, "0192f3a1-0000-7000-8000-00000000beef"),
+        );
+        assert.equal(elsewhere.reason, "meeting_gone");
+
+        // A box whose thread can use every tool never takes one.
+        yield* rooms.promptBox({
+          host: "sam.t3.test",
+          shareId,
+          boxId: "box:plain",
+          title: "Design",
+          text: "Hello",
+          modelSelection: claude,
+        });
+        const plain = yield* Effect.flip(ask("box:plain", claude));
+        assert.equal(plain.reason, "board_tools_unavailable");
+        assert.lengthOf(yield* Ref.get(sent), 3);
+
+        // At most 20 in one call, whatever the browser asks.
+        for (let n = 2; n < SCRIBE_CALL_REQUESTS_PER_CALL_MAX; n++) {
+          yield* ask("box:call", claude);
+        }
+        const capped = yield* Effect.flip(ask("box:call", claude));
+        assert.equal(capped.reason, "call_requests_capped");
+        assert.lengthOf(yield* Ref.get(sent), 1 + SCRIBE_CALL_REQUESTS_PER_CALL_MAX);
       }).pipe(Effect.provide(layer));
     }),
 );

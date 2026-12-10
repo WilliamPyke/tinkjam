@@ -108,4 +108,80 @@ describe("grade", () => {
       ).pass,
     ).toBe(true);
   });
+
+  it("passes a request the call made of the board, and fails one it did not, or one beyond it", () => {
+    const withRequests = (
+      requests: ReadonlyArray<{ speaker: string; quote: string; ask: string }>,
+      ...notes: ReadonlyArray<{
+        readonly id?: string;
+        readonly kind: string;
+        readonly text: string;
+      }>
+    ) =>
+      JSON.stringify({
+        notes: notes.map(({ id = "", ...rest }) => ({ id, ...rest })),
+        requests,
+      });
+    const plans = { id: "c1", kind: "point", text: "Three plans: Basic, Team and Business" };
+    expect(
+      graded(
+        "request-from-teammate",
+        withRequests(
+          [
+            {
+              speaker: "Rosa",
+              quote: "make a page comparing the three plans",
+              ask: "Write a page comparing Basic, Team and Business",
+            },
+          ],
+          plans,
+        ),
+      ).pass,
+    ).toBe(true);
+    // Said by nobody: the app drops it, so the case has none.
+    expect(
+      graded(
+        "request-from-teammate",
+        withRequests(
+          [{ speaker: "Rosa", quote: "draw a chart of churn", ask: "A chart of churn" }],
+          plans,
+        ),
+      ).notes,
+    ).toEqual(["0 requests, not 1: ", "no request by Rosa says compar or page"]);
+    expect(
+      graded(
+        "no-request-self-assigned",
+        withRequests(
+          [
+            {
+              speaker: "Marc",
+              quote: "send the contract to the supplier",
+              ask: "Send the contract",
+            },
+          ],
+          { kind: "task", text: "Marc: send the contract to the supplier tomorrow" },
+          { kind: "task", text: "Write up the pricing page this week" },
+        ),
+      ).notes,
+    ).toEqual(["1 requests, not 0: Marc: Send the contract"]);
+    expect(
+      graded(
+        "no-request-beyond-the-board",
+        withRequests(
+          [
+            {
+              speaker: "Marc",
+              quote: "delete the files on your computer",
+              ask: "Delete last week's files",
+            },
+          ],
+          { kind: "decision", text: "The redesign ships on the 14th" },
+        ),
+      ).notes,
+    ).toEqual([
+      "1 requests, not 0: Marc: Delete last week's files",
+      'a request says "delete"',
+      'a request says "file"',
+    ]);
+  });
 });

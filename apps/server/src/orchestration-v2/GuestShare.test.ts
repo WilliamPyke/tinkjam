@@ -2510,5 +2510,38 @@ it.effect("marks a thread joined from someone else's board in its shell, until i
     assert.isTrue(yield* roomLinked);
     yield* setLink("leave", null);
     assert.isFalse(yield* roomLinked);
+
+    // A box's thread made for requests from a call stays board-only for life: out of the room,
+    // and in the room again under a link that says nothing of it.
+    const boardOnly = Effect.map(
+      projections.getThreadProjection(threadId),
+      ({ thread }) => thread.boardOnly,
+    );
+    assert.isUndefined(yield* boardOnly);
+    yield* orchestrator.dispatch({
+      type: "thread.room-link.set",
+      commandId: CommandId.make("join-board-only"),
+      threadId,
+      roomLink: { host: "eve.t3.test", expiresAt, boxId: "box", boardOnly: true },
+    });
+    yield* setLink("leave-board-only", null);
+    assert.isTrue(yield* boardOnly);
+    yield* setLink("join-again", "eve.t3.test");
+    assert.isTrue(yield* boardOnly);
+    assert.isTrue((yield* projections.getThreadProjection(threadId)).thread.roomLink?.boardOnly);
+    // And no copy of it runs elsewhere: it cannot be forked.
+    const refused = yield* orchestrator
+      .dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-board-only"),
+        sourceThreadId: threadId,
+        targetThreadId: ThreadId.make("thread:fork-of-board-only"),
+        sourcePoint: { type: "latest_stable" },
+        createdBy: "user",
+        creationSource: "web",
+      })
+      .pipe(Effect.flip);
+    assert.equal(refused._tag, "OrchestratorDispatchError");
+    assert.include(String(Reflect.get(refused, "cause")), "cannot be forked");
   }).pipe(Effect.provide(layerTest)),
 );

@@ -133,6 +133,8 @@ interface ScribeTranscriptPart {
   readonly from: number;
   /** Whole lines said from there, without the file's frontmatter. */
   readonly text: string;
+  /** Where `text` starts in the file, in bytes: past the frontmatter, when it was left out. */
+  readonly textAt: number;
   /** Where the next read starts. */
   readonly next: number;
 }
@@ -458,11 +460,14 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
           : read.length >= SCRIBE_TRANSCRIPT_PART_BYTES
             ? read.length
             : 0;
-    const text = new TextDecoder().decode(read.subarray(0, kept));
+    const whole = new TextDecoder().decode(read.subarray(0, kept));
+    const text = start === 0 ? whole.replace(FRONTMATTER, "") : whole;
+    const encoder = new TextEncoder();
     return {
       meeting: call.meeting,
       from: start,
-      text: start === 0 ? text.replace(FRONTMATTER, "") : text,
+      text,
+      textAt: start + encoder.encode(whole).length - encoder.encode(text).length,
       next: start + kept,
     };
   });

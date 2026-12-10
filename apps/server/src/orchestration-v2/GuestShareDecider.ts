@@ -21,6 +21,7 @@ import {
   type GuestShareId,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
+  isBoardOnlyThread,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
   type ThreadGuestMessage,
@@ -871,7 +872,18 @@ export function decideGuestShareCommand(input: {
     case "thread.room-link.set":
       return (thread.roomLink ?? null) === null && command.roomLink === null
         ? Result.succeed(thread)
-        : Result.succeed({ ...thread, roomLink: command.roomLink, updatedAt: now });
+        : Result.succeed({
+            ...thread,
+            roomLink:
+              command.roomLink !== null && isBoardOnlyThread(thread)
+                ? { ...command.roomLink, boardOnly: true }
+                : command.roomLink,
+            // Once board-only, always: leaving the room keeps its turns to the board's tools.
+            ...(isBoardOnlyThread(thread) || command.roomLink?.boardOnly === true
+              ? { boardOnly: true as const }
+              : {}),
+            updatedAt: now,
+          });
     case "thread.guest-message.dismiss": {
       if (share === null) return Result.fail("This thread has no guest link.");
       return Result.map(resolveMessage(share, command.guestMessageId, "dismissed"), (next) => ({

@@ -123,10 +123,13 @@ const summary = await Effect.runPromise(
       selected.flatMap((entry) => Array.from({ length: samples }, (_, n) => ({ entry, n }))),
       ({ entry, n }) =>
         // The prompt the app sends: the same builder the live notes run uses.
-        Effect.map(ask(buildLiveNotesPrompt(entry)), ({ text, tokens }) => {
-          const graded = grade(entry, text);
-          return { id: entry.id, sample: n + 1, ...graded, tokens, reply: text };
-        }),
+        Effect.map(
+          ask(buildLiveNotesPrompt({ ...entry, requests: entry.expect.requests !== undefined })),
+          ({ text, tokens }) => {
+            const graded = grade(entry, text);
+            return { id: entry.id, sample: n + 1, ...graded, tokens, reply: text };
+          },
+        ),
       { concurrency: 2 },
     );
     NodeFS.writeFileSync(NodePath.join(out, "results.json"), encodeRows(rows));

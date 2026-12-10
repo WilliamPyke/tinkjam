@@ -1641,6 +1641,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:shared-thread:prompt-box",
       tag: WS_METHODS.sharedThreadPromptBox,
     }),
+    // Runs a request someone made in a call on the user's own box for them, with board tools only.
+    promptSharedRoomCallRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:shared-thread:prompt-call-request",
+      tag: WS_METHODS.sharedThreadPromptCallRequest,
+    }),
     // Makes one of this machine's threads the thread behind the user's own new box on a room's board.
     linkSharedRoomBox: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:shared-thread:link-box",

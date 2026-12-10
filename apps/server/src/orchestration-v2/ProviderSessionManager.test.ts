@@ -2086,11 +2086,14 @@ it.effect(
 );
 
 it.effect.each([
-  { relationshipToParent: null, subagent: false },
-  { relationshipToParent: "subagent", subagent: true },
+  { relationshipToParent: null, subagent: false, boardOnly: false, written: true },
+  { relationshipToParent: "subagent", subagent: true, boardOnly: false, written: true },
+  { relationshipToParent: null, subagent: false, boardOnly: true, written: true },
+  // A thread it cannot read might be board-only: it gets no credential at all.
+  { relationshipToParent: null, subagent: false, boardOnly: false, written: false },
 ] as const)(
-  "ProviderSessionManagerV2 marks MCP credentials of delegated children ($relationshipToParent)",
-  ({ relationshipToParent, subagent }) =>
+  "ProviderSessionManagerV2 marks MCP credentials of delegated children and board-only threads ($relationshipToParent, board-only $boardOnly, written $written)",
+  ({ relationshipToParent, subagent, boardOnly, written }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const mcpConfigs = yield* Ref.make<
@@ -2109,28 +2112,37 @@ it.effect.each([
         });
         const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
         const parentThreadId = ThreadId.make("thread-provider-session-manager-mcp-parent");
-        yield* eventSink.write({
-          events: [
-            {
-              ...created,
-              payload: {
-                ...created.payload,
-                lineage:
-                  relationshipToParent === null
-                    ? created.payload.lineage
-                    : { parentThreadId, relationshipToParent, rootThreadId: parentThreadId },
+        if (written) {
+          yield* eventSink.write({
+            events: [
+              {
+                ...created,
+                payload: {
+                  ...created.payload,
+                  lineage:
+                    relationshipToParent === null
+                      ? created.payload.lineage
+                      : { parentThreadId, relationshipToParent, rootThreadId: parentThreadId },
+                  ...(boardOnly ? { boardOnly: true as const } : {}),
+                },
               },
-            },
-          ],
-        });
+            ],
+          });
+        }
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
 
         const token = (yield* Ref.get(mcpConfigs))[0]?.authorizationHeader.replace(
           /^Bearer\s+/,
           "",
         );
+        if (!written) {
+          assert.isUndefined(token);
+          return;
+        }
         assert.isDefined(token);
-        assert.equal((yield* registry.resolve(token!))?.thread.subagent, subagent);
+        const scope = yield* registry.resolve(token!);
+        assert.equal(scope?.thread.subagent, subagent);
+        assert.equal(scope?.boardOnly === true, boardOnly);
         yield* manager.close(providerSessionId);
       });
 
