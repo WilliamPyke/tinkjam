@@ -230,7 +230,10 @@ import {
   boardGuestWaiting,
   boardCardBox,
   boardChangeOf,
+  boardMovesTogether,
   boardNoteChange,
+  boardNoteMoveOf,
+  type BoardNoteMove,
   boardNoteWordsOnly,
   boardChangeOutgrowsOlderHosts,
   boardChangeOutgrowsOlderPageCap,
@@ -2740,7 +2743,7 @@ export function RoomBoard({
       onChange(change, retry, () => {
         changedUnder = true;
       });
-    void queueChange(queue, sent, change).then((taken) => {
+    const settle = (taken: boolean) => {
       if (taken) {
         if (guideStep !== null) markBoardGuideStep(guideStep);
         return;
@@ -2771,7 +2774,39 @@ export function RoomBoard({
           description: "It can hold more once its owner updates Tinkjam Sync.",
         });
       }
-    });
+    };
+    // A cloud board takes the moves of one gesture as one change, as its host counts changes.
+    const move = cloud === undefined ? undefined : boardNoteMoveOf(change);
+    if (move !== undefined) {
+      if (heldMoves.current === null) {
+        heldMoves.current = [];
+        queueMicrotask(sendMoves);
+      }
+      heldMoves.current.push({ queue, change, move, settle });
+      return;
+    }
+    sendMoves();
+    void queueChange(queue, sent, change).then(settle);
+  };
+  // The moves `send` holds until the gesture or undo that made them has sent them all.
+  const heldMoves = useRef<Array<{
+    readonly queue: string | ReadonlyArray<string>;
+    readonly change: RoomBoardChange;
+    readonly move: BoardNoteMove;
+    readonly settle: (taken: boolean) => void;
+  }> | null>(null);
+  const sendMoves = () => {
+    const batch = heldMoves.current;
+    heldMoves.current = null;
+    if (batch === null || onChange === undefined) return;
+    for (const part of boardMovesTogether(batch)) {
+      const queues = part.items.flatMap((item) => item.queue);
+      void queueChange(queues, (retry) => onChange(part.change, retry), part.change).then(
+        (taken) => {
+          for (const item of part.items) item.settle(taken);
+        },
+      );
+    }
   };
   // A drag, nudge or resize (`frame`) renders the board once as it starts; after that each step
   // moves the cards on the page and tells the lines on them, and the board renders as it lands.

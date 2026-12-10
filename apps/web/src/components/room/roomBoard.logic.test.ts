@@ -6,6 +6,7 @@ import {
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
+  ROOM_BOARD_MOVE_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_MIN_CARD_SIZE,
@@ -173,7 +174,9 @@ import {
   clientRectToBoard,
   clientToBoard,
   cursorSender,
+  boardMovesTogether,
   boardNoteChange,
+  boardNoteMoveOf,
   boardPresenceWithin,
   dropBoardEdit,
   fitBoardView,
@@ -1304,9 +1307,30 @@ describe("boardNoteChange", () => {
     },
   ])("$name", ({ value, over, sent }) => {
     const change = boardNoteChange(target, value, stored, over);
-    expect(change).toMatchObject({ type: "note.put", noteId: "n", ...sent });
+    // An edit, which a note removed meanwhile does not take.
+    expect(change).toMatchObject({ type: "note.put", noteId: "n", ...sent, existing: true });
     if (!("keeps" in sent)) expect(change).not.toHaveProperty("keeps");
     if (!("textWas" in sent)) expect(change).not.toHaveProperty("textWas");
+  });
+
+  it("says only what a move or a tick changed, so it keeps what anyone changed meanwhile", () => {
+    const task = {
+      id: "n",
+      text: "Ship",
+      x: 0,
+      y: 0,
+      kind: "task" as const,
+      size: { w: 200, h: 120 },
+      assignee: { guestId: GuestId.make("guest:priya") },
+      due: "2026-12-24",
+    };
+    const sent = { type: "note.put", noteId: "n", text: "Ship", kind: "task", existing: true };
+    const moved = boardNoteChange(target, { ...task, x: 40 }, task, undefined);
+    expect(moved).toEqual({ ...sent, x: 40, y: 0, keeps: "text" });
+    const ticked = boardNoteChange(target, { ...task, done: true }, task, undefined);
+    expect(ticked).toEqual({ ...sent, x: 0, y: 0, done: true, status: "done", keeps: "text" });
+    expect(boardNoteMoveOf(moved)).toEqual({ noteId: "n", x: 40, y: 0 });
+    expect(boardNoteMoveOf(ticked)).toBeUndefined();
   });
 
   it("writes a new note whole, and other cards' changes as before", () => {
@@ -1318,6 +1342,22 @@ describe("boardNoteChange", () => {
       type: "note.remove",
       noteId: "n",
     });
+  });
+});
+
+describe("boardMovesTogether", () => {
+  it("sends moves as one change for each so many, and a lone one as it is", () => {
+    const moves = Array.from({ length: ROOM_BOARD_MOVE_MAX_NOTES + 1 }, (_, index) => {
+      const move = { noteId: `n${index}`, x: index, y: 2 };
+      return { move, change: { type: "note.put", text: "", keeps: "text", ...move } as const };
+    });
+    const parts = boardMovesTogether(moves);
+    expect(parts.map((part) => part.items.length)).toEqual([ROOM_BOARD_MOVE_MAX_NOTES, 1]);
+    expect(parts[0]?.change).toEqual({
+      type: "notes.move",
+      moves: moves.slice(0, ROOM_BOARD_MOVE_MAX_NOTES).map(({ move }) => move),
+    });
+    expect(parts[1]?.change).toBe(moves.at(-1)?.change);
   });
 });
 
@@ -4350,6 +4390,19 @@ describe("undo and redo", () => {
         [{ target: noteTarget, before: note, after: { ...note, text: "Go", color: "pink" } }],
         { ...board, notes: [{ ...note, text: "Go", color: "pink" }] },
         [{ type: "note.put", noteId: "n", text: "Ship", x: 0, y: 0, color: "yellow" }],
+      ],
+      // Typing goes back over a move and a colour someone gave the note since, but not over words.
+      [
+        "typing, after someone moved and painted the note",
+        [{ target: noteTarget, before: note, after: { ...note, text: "Shipped" } }],
+        { ...board, notes: [{ ...note, text: "Shipped", x: 130, color: "pink" }] },
+        [{ type: "note.put", noteId: "n", text: "Ship", x: 130, y: 0, color: "pink" }],
+      ],
+      [
+        "typing someone typed over since",
+        [{ target: noteTarget, before: note, after: { ...note, text: "Shipped" } }],
+        { ...board, notes: [{ ...note, text: "Shipped today", x: 130 }] },
+        null,
       ],
       [
         "adding a note",

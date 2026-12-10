@@ -38,6 +38,7 @@ import {
   EMPTY_ROOM_BOARD,
   ROOM_BOARD_ARTIFACTS_FULL,
   ROOM_BOARD_FULL,
+  ROOM_BOARD_NOTE_GONE,
   ROOM_BOARD_SLIDES_FULL,
   ROOM_COMMENT_THREAD_FULL,
   ROOM_SECTION_LOCKED,
@@ -175,6 +176,76 @@ describe("applyRoomBoardChange", () => {
     }
     const task = applied(EMPTY_ROOM_BOARD, put("t", { kind: "task" }));
     expect(Result.isFailure(apply(task, put("t", { color: "blue" })))).toBe(true);
+  });
+
+  it("takes no edit of a note removed meanwhile, but adds one asked for again", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: [{ id: "n", text: "Hi", x: 0, y: 0, guestId: sam }],
+    };
+    const gone = applied(board, { type: "note.remove", noteId: "n" });
+    for (const keeps of ["text", "rest", undefined] as const) {
+      const late = apply(gone, put("n", { text: "Hi", x: 40, existing: true, keeps }));
+      expect(Result.isFailure(late) && late.failure).toBe(ROOM_BOARD_NOTE_GONE);
+    }
+    expect(applied(gone, put("n", { text: "Hi", x: 40 })).notes).toMatchObject([
+      { id: "n", x: 40 },
+    ]);
+  });
+
+  it("moves many notes in one change, only where each is, past one removed or locked", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: [
+        { id: "a", text: "A", x: 0, y: 0, color: "pink", done: true, kind: "task" },
+        { id: "s", text: "Plan", x: 0, y: 0, section: true, locked: true },
+        { id: "b", text: "B", x: 5, y: 5 },
+      ],
+    };
+    const moved = applied(board, {
+      type: "notes.move",
+      moves: [
+        { noteId: "a", x: 10, y: 20 },
+        { noteId: "s", x: 10, y: 20 },
+        { noteId: "gone", x: 1, y: 1 },
+        { noteId: "b", x: 5, y: 5 },
+      ],
+    });
+    expect(moved.notes).toEqual([
+      { ...board.notes[0], x: 10, y: 20 },
+      board.notes[1],
+      board.notes[2],
+    ]);
+    expect(applied(moved, { type: "notes.move", moves: [{ noteId: "a", x: 10, y: 20 }] })).toBe(
+      moved,
+    );
+  });
+
+  it("puts a removed card's reactions back when whoever could remove it adds it again", () => {
+    const eve = GuestId.make("guest:eve");
+    const reactions = [{ emoji: "👍", guestId: eve }, { emoji: "❤️" }] as const;
+    const voted: RoomBoard = {
+      positions: {},
+      notes: [{ id: "n", text: "Idea", x: 0, y: 0, guestId: sam, reactions }],
+    };
+    const gone = applied(voted, { type: "note.remove", noteId: "n" });
+    expect(gone.notes).toEqual([]);
+    const back = put("n", { text: "Idea" });
+    const restored = applied(gone, back);
+    expect(restored.notes).toMatchObject([{ id: "n", text: "Idea", guestId: sam, reactions }]);
+    expect(restored.removed).toBeUndefined();
+    // Not for someone else adding a card of that id, nor a day later.
+    const byEve = Result.getOrThrow(applyRoomBoardChange(gone, scope, eve, back, at));
+    expect(byEve.notes[0]?.reactions).toBeUndefined();
+    const dayOn = "2026-11-14T10:00:01.000Z";
+    const late = Result.getOrThrow(applyRoomBoardChange(gone, scope, sam, back, dayOn));
+    expect(late.notes[0]?.reactions).toBeUndefined();
+    // A card with no reactions leaves nothing to keep.
+    const plain = applied(
+      { positions: {}, notes: [{ id: "p", text: "", x: 0, y: 0, guestId: sam }] },
+      { type: "note.remove", noteId: "p" },
+    );
+    expect(plain.removed).toBeUndefined();
   });
 
   it("moves, sizes or colours a note without its words, and takes typed words without the rest", () => {

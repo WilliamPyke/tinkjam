@@ -282,6 +282,38 @@ describe("cloud room", () => {
     expect(applied.room.board?.notes.map((note) => note.id)).toEqual(["note-1"]);
   });
 
+  it("takes a selection's moves as one change, and no late edit of a card removed meanwhile", () => {
+    const grace = GuestId.make("guest-two");
+    let room = Result.getOrThrow(join(newRoom(), "guest-two"));
+    for (const id of ["note-1", "note-2"]) {
+      room = Result.getOrThrow(changeBoard(room, maker, notePut(id), NOW));
+    }
+    let left = 1;
+    const moves = [
+      { noteId: "note-1", x: 40, y: 0 },
+      { noteId: "note-2", x: 80, y: 0 },
+    ];
+    const applied = changeBoardInOrder(
+      room,
+      grace,
+      { client: "page-2", changes: [{ seq: 1, change: { type: "notes.move", moves } }] },
+      { now: NOW, nowMs: 1_000 },
+      new Map(),
+      () => left-- > 0,
+    );
+    expect(applied.answer.results).toEqual([{ status: 204 }]);
+    expect(applied.room.board?.notes.map((note) => [note.x, note.text])).toEqual([
+      [40, "Hello"],
+      [80, "Hello"],
+    ]);
+    const removed = Result.getOrThrow(
+      changeBoard(applied.room, maker, { type: "note.remove", noteId: "note-1" }, NOW),
+    );
+    const late = notePut("note-1", { x: 90, keeps: "text", existing: true } as never);
+    const refused = changeBoard(removed, grace, late, NOW);
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({ status: 409 });
+  });
+
   it("names a rejoining person apart, as a new guest", () => {
     const once = Result.getOrThrow(join(newRoom(), "guest-two", "Ada"));
     expect(once.guests.map((guest) => guest.name)).toEqual(["Ada", "Ada 2"]);

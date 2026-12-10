@@ -1111,8 +1111,11 @@ export const RoomBoardAgentCardState = Schema.Struct({
 });
 export type RoomBoardAgentCardState = typeof RoomBoardAgentCardState.Type;
 
-/** The removed comment threads a board keeps for undo. */
+/** The removed comment threads, and reactions of other removed cards, a board keeps for undo. */
 export const ROOM_BOARD_REMOVED_MAX = 10;
+
+/** Notes one `notes.move` moves at most: a cloud board's every card and slide. */
+export const ROOM_BOARD_MOVE_MAX_NOTES = 400;
 
 /** The agent turns a board remembers, newest last, so each can be shown and taken back. */
 export const ROOM_BOARD_AGENT_TURNS_MAX = 8;
@@ -1677,8 +1680,9 @@ export const RoomBoard = Schema.Struct({
   start: Schema.optional(RoomBoardNoteId),
   /**
    * Comment threads removed lately, newest last, so an undo can put one back with its replies,
-   * which no change can send again. Only `note.remove` fills it and `note.put` of the same id
-   * takes one back; a day later, or past the cap, it is gone for good.
+   * which no change can send again; and other cards removed with reactions, so an undo puts the
+   * reactions back. Only `note.remove` fills it and `note.put` of the same id takes one back; a
+   * day later, or past the cap, it is gone for good.
    */
   removed: Schema.optional(
     Schema.Array(Schema.Struct({ note: RoomBoardNote, at: IsoDateTime })).check(
@@ -1754,6 +1758,23 @@ export const RoomBoardChange = Schema.Union([
      * client's edit does, and a machine that predates it reads it so.
      */
     keeps: Schema.optional(Schema.Literals(["text", "rest"])),
+    /**
+     * An edit of a note on the board: once the note is gone it changes nothing, rather than add it
+     * again. Absent adds a note not there, as an older client's edit does and a machine that
+     * predates it always does.
+     */
+    existing: Schema.optional(Schema.Literal(true)),
+  }),
+  /**
+   * Moves notes, as a selection dragged together does, writing only where each is: one change
+   * however many move. A note no longer on the board, or a locked section, stays as it is. A
+   * machine that predates it refuses it.
+   */
+  Schema.Struct({
+    type: Schema.Literal("notes.move"),
+    moves: Schema.Array(
+      Schema.Struct({ noteId: RoomBoardNote.fields.id, ...RoomBoardPoint.fields }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_MOVE_MAX_NOTES)),
   }),
   /** Removes the note and its arrows. */
   Schema.Struct({ type: Schema.Literal("note.remove"), noteId: RoomBoardNote.fields.id }),
