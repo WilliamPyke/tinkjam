@@ -1038,6 +1038,27 @@ const withToolAnalytics =
     return yield* registration.pipe(Effect.provideService(McpServer.McpServer, recordingServer));
   });
 
+/**
+ * A thread that runs requests from a call answers to the board's tools alone. Its agent is also
+ * kept to them where it runs; this refuses the rest here, whatever the agent was given.
+ */
+const boardOnlyRefuses = (toolName: string) =>
+  Effect.map(
+    Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    (scope) =>
+      Option.isSome(scope) && scope.value.boardOnly === true && !toolName.startsWith("t3_board_"),
+  );
+
+const BOARD_ONLY_REFUSAL = new McpSchema.CallToolResult({
+  isError: true,
+  content: [
+    {
+      type: "text",
+      text: "This thread runs requests from a call, so it can use the board's tools and no other.",
+    },
+  ],
+});
+
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
 const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
@@ -1049,18 +1070,22 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
       const name = options.tool.name;
       return server.addTool({
         ...options,
-        // Never the current span: Toolkit.handle annotates that one with the raw arguments.
         handle: (payload) =>
-          Effect.useSpan(
-            `mcp.tool.${name}`,
-            {
-              attributes: {
-                "rpc.system": "mcp",
-                "rpc.method": "tools/call",
-                "mcp.tool.name": name,
-              },
-            },
-            () => options.handle(payload),
+          Effect.flatMap(boardOnlyRefuses(name), (refused) =>
+            refused
+              ? Effect.succeed(BOARD_ONLY_REFUSAL)
+              : // Never the current span: Toolkit.handle annotates that one with the raw arguments.
+                Effect.useSpan(
+                  `mcp.tool.${name}`,
+                  {
+                    attributes: {
+                      "rpc.system": "mcp",
+                      "rpc.method": "tools/call",
+                      "mcp.tool.name": name,
+                    },
+                  },
+                  () => options.handle(payload),
+                ),
           ),
       });
     }),

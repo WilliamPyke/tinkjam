@@ -10,7 +10,12 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RoomBoardContextCard } from "./composerContext.ts";
-import { SCRIBE_MEETING_GONE, SCRIBE_PROMPT_MEETINGS_MAX, ScribeMeetingId } from "./scribe.ts";
+import {
+  SCRIBE_MEETING_GONE,
+  SCRIBE_PROMPT_MEETINGS_MAX,
+  ScribeCallRequest,
+  ScribeMeetingId,
+} from "./scribe.ts";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   ROOM_DECK_TOO_LONG,
@@ -114,6 +119,23 @@ export const SharedThreadPromptBoxInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
 });
 export type SharedThreadPromptBoxInput = typeof SharedThreadPromptBoxInput.Type;
+
+/**
+ * A request someone made in a call, run on the user's own box for requests from the call. Its
+ * thread here can use Tinkjam's board tools and no other tool, for every turn it ever runs.
+ */
+export const SharedThreadPromptCallRequestInput = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  shareId: GuestShareId,
+  boxId: RoomBoardNote.fields.id,
+  title: RoomBoardNote.fields.text,
+  /** The call it was made in, linked to this board. */
+  meetingId: ScribeMeetingId,
+  request: ScribeCallRequest,
+  /** Absent: the box thread's own model, or the joined thread's for a box prompted first. */
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type SharedThreadPromptCallRequestInput = typeof SharedThreadPromptCallRequestInput.Type;
 
 /** The box's thread on this machine, or null when no thread here is in that room. */
 export const SharedThreadPromptBoxResult = Schema.Struct({ threadId: Schema.NullOr(ThreadId) });
@@ -239,6 +261,8 @@ const SHARED_THREAD_JOIN_MESSAGES = {
     "This thread cannot go on the board. It may be archived or deleted, or in a room already.",
   deck_too_long: ROOM_DECK_TOO_LONG,
   meeting_gone: SCRIBE_MEETING_GONE,
+  board_tools_unavailable:
+    "Requests from a call run only on a Claude agent, which can be kept to the board's tools.",
 } as const;
 
 export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinError>()(
@@ -257,6 +281,7 @@ export class SharedThreadJoinError extends Schema.TaggedError<SharedThreadJoinEr
       "thread_unavailable",
       "deck_too_long",
       "meeting_gone",
+      "board_tools_unavailable",
     ]),
   },
 ) {

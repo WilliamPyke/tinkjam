@@ -11,7 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { useBoardLiveNotes } from "./BoardLiveNotes";
+import { type BoardCallRequestsHost, useBoardLiveNotes } from "./BoardLiveNotes";
 
 import "../../index.css";
 
@@ -22,7 +22,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("~/state/environments", () => ({
   useEnvironment: () => ({
-    serverConfig: { environment: { capabilities: { scribeLiveNotes: true } } },
+    serverConfig: {
+      environment: { capabilities: { scribeLiveNotes: true, scribeCallRequests: true } },
+    },
   }),
 }));
 vi.mock("~/state/scribe", () => ({ scribeEnvironment: { updateLiveNotes: {} } }));
@@ -59,17 +61,53 @@ const setup = (answer: (input: ScribeLiveNotesInput) => ScribeLiveNotesResult) =
 
 const linked = { meetingId, title: "Pricing sync" };
 
+/** What the person's box for requests from the call was asked to do, as the board shows it. */
+const callBox = () => ({
+  ran: [] as Array<string>,
+  stopped: [] as Array<string>,
+  undone: [] as Array<number>,
+});
+
 /** A board of one person, kept in memory, with live notes on it. */
 function Board({
   session,
   follow = null,
+  box,
 }: {
   readonly session: ScribeSession | null;
   readonly follow?: { readonly meetingId: string; readonly title: string } | null;
+  readonly box?: ReturnType<typeof callBox>;
 }) {
   const [notes, setNotes] = useState<ReadonlyArray<RoomBoardNote>>([
     { id: "theirs", text: "Ada's private plan", x: 3000, y: 3000 },
   ]);
+  // The box's turn, while one runs.
+  const [running, setRunning] = useState<string | null>(null);
+  const calls: BoardCallRequestsHost | undefined =
+    box === undefined
+      ? undefined
+      : {
+          addBox: () => {
+            setNotes((current) => [
+              ...current,
+              { id: "call-box", kind: "thread", text: "Requests from the call", x: 0, y: 0 },
+            ]);
+            return "call-box";
+          },
+          hasBox: (boxId) => notes.some((note) => note.id === boxId),
+          run: async (boxId, _meetingId, request) => {
+            box.ran.push(`${boxId}: ${request.ask}`);
+            setRunning(request.ask);
+            return true;
+          },
+          running: () => running !== null,
+          stop: (boxId) => () => {
+            box.stopped.push(boxId);
+            setRunning(null);
+          },
+          undo: (_boxId, since) => () => box.undone.push(since),
+          show: () => {},
+        };
   const live = useBoardLiveNotes({
     computerId: EnvironmentId.make("own"),
     agentThreadId: ThreadId.make("thread:room"),
@@ -90,13 +128,20 @@ function Board({
         }),
       placeSection: () => ({ x: 0, y: 0 }),
       reveal: () => {},
+      calls,
     },
     follow,
+    callRequests: box !== undefined,
   });
   return (
     <>
       {live.notice}
       {live.dialog}
+      {running === null ? null : (
+        <button type="button" onClick={() => setRunning(null)}>
+          Finish {running}
+        </button>
+      )}
       <ul aria-label="Board">
         {notes.map((note) => (
           <li key={note.id}>{note.text}</li>
@@ -148,9 +193,9 @@ it("starts once the person links the call they record, and keeps a section while
   expect(mocks.asked).toHaveLength(2);
 });
 
-it("asks before it is turned on for every call", async () => {
+it("asks before it is turned on for every call, and before it acts on requests in one", async () => {
   setup(() => ({ status: "quiet", next: 0 }));
-  function Setting() {
+  function Setting({ claude }: { readonly claude: boolean }) {
     const live = useBoardLiveNotes({
       computerId: EnvironmentId.make("own"),
       agentThreadId: ThreadId.make("thread:room"),
@@ -164,8 +209,18 @@ it("asks before it is turned on for every call", async () => {
         write: () => {},
         placeSection: () => ({ x: 0, y: 0 }),
         reveal: () => {},
+        calls: {
+          addBox: () => null,
+          hasBox: () => false,
+          run: async () => false,
+          running: () => false,
+          stop: () => undefined,
+          undo: () => undefined,
+          show: () => {},
+        },
       },
       follow: null,
+      callRequests: claude,
     });
     return (
       <>
@@ -173,11 +228,18 @@ it("asks before it is turned on for every call", async () => {
           Turn on
         </button>
         <p>{live.on ? "On" : "Off"}</p>
+        {live.acts.available ? (
+          <button type="button" onClick={live.acts.on ? live.acts.turnOff : live.acts.turnOn}>
+            {live.acts.on ? "Stop acting" : "Act on requests"}
+          </button>
+        ) : (
+          <p>{live.acts.unavailable}</p>
+        )}
         {live.dialog}
       </>
     );
   }
-  await using screen = await render(<Setting />);
+  await using screen = await render(<Setting claude />);
   await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
   await expect
     .element(page.getByText(/Each update runs your agent, on your own plan/))
@@ -185,6 +247,77 @@ it("asks before it is turned on for every call", async () => {
   await expect.element(screen.getByText("Off")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Turn on live notes" }));
   await expect.element(screen.getByText("On")).toBeVisible();
+
+  // Off until the person reads who can then use their agent, and turns it on.
+  await userEvent.click(screen.getByRole("button", { name: "Act on requests" }));
+  await expect
+    .element(page.getByText(/Anyone in the call can ask your agent to change this board/))
+    .toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+  await expect.element(screen.getByRole("button", { name: "Act on requests" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Act on requests" }));
+  await userEvent.click(page.getByRole("button", { name: "Turn on", exact: true }).last());
+  await expect.element(screen.getByRole("button", { name: "Stop acting" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Stop acting" }));
+  await expect.element(screen.getByRole("button", { name: "Act on requests" })).toBeVisible();
+
+  // An agent that cannot be kept to the board's tools is not offered it.
+  await screen.rerender(<Setting claude={false} />);
+  await expect
+    .element(screen.getByText("Acting on requests in the call works with a Claude agent."))
+    .toBeVisible();
+});
+
+it("acts on requests heard in the call one at a time, saying who asked, with Stop and Undo", async () => {
+  const asked = {
+    status: "updated" as const,
+    next: 900,
+    notes: [],
+    requests: [
+      {
+        at: 120,
+        speaker: "Rosa",
+        quote: "make a page comparing the three plans",
+        ask: "A page comparing the plans",
+      },
+      { at: 300, speaker: "Me", quote: "put these on slides", ask: "Slides of the plans" },
+    ],
+  };
+  setup((input) => (input.requests === true ? asked : { status: "quiet", next: input.from }));
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({ on: false, act: true, run: null }),
+  );
+  const box = callBox();
+  await using screen = await render(<Board session={recording} follow={linked} box={box} />);
+  await expect
+    .element(screen.getByText("Your agent is doing a request from the call"))
+    .toBeVisible();
+  expect(mocks.asked[0]).toMatchObject({ requests: true });
+  // Who asked, in their words, and what waits behind it.
+  await expect
+    .element(screen.getByText('Rosa: "make a page comparing the three plans" 1 more waits.'))
+    .toBeVisible();
+  expect(box.ran).toEqual(["call-box: A page comparing the plans"]);
+
+  await userEvent.click(screen.getByRole("button", { name: "Stop this request" }));
+  expect(box.stopped).toEqual(["call-box"]);
+  // The next one starts on the same box once the first stopped.
+  await expect.element(screen.getByText('Me: "put these on slides"')).toBeVisible();
+  expect(box.ran).toEqual([
+    "call-box: A page comparing the plans",
+    "call-box: Slides of the plans",
+  ]);
+
+  await userEvent.click(screen.getByRole("button", { name: "Finish Slides of the plans" }));
+  await expect.element(screen.getByText("Your agent did a request from the call")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(box.undone).toHaveLength(1);
+  await expect
+    .element(screen.getByText("Your agent did a request from the call"))
+    .not.toBeInTheDocument();
+  // Each request ran once, however often the call was read.
+  expect(box.ran).toHaveLength(2);
 });
 
 it("stays on for the board, says so while nothing records, and runs on the call linked next", async () => {

@@ -270,6 +270,7 @@ export const make = Effect.gen(function* () {
       ownSuggestions: true,
       scribeMeetings: true,
       scribeLiveNotes: true,
+      scribeCallRequests: true,
       scribeSessionWatch: true,
       scribeFolderSetting: true,
       boardShapes: true,

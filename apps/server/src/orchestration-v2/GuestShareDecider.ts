@@ -871,7 +871,15 @@ export function decideGuestShareCommand(input: {
     case "thread.room-link.set":
       return (thread.roomLink ?? null) === null && command.roomLink === null
         ? Result.succeed(thread)
-        : Result.succeed({ ...thread, roomLink: command.roomLink, updatedAt: now });
+        : Result.succeed({
+            ...thread,
+            // A board-only thread stays one for as long as it is in a room.
+            roomLink:
+              command.roomLink !== null && thread.roomLink?.boardOnly === true
+                ? { ...command.roomLink, boardOnly: true }
+                : command.roomLink,
+            updatedAt: now,
+          });
     case "thread.guest-message.dismiss": {
       if (share === null) return Result.fail("This thread has no guest link.");
       return Result.map(resolveMessage(share, command.guestMessageId, "dismissed"), (next) => ({

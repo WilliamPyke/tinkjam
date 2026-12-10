@@ -3038,6 +3038,11 @@ export const ThreadRoomLink = Schema.Struct({
   task: Schema.optional(Schema.Struct({ id: RoomTaskId, takenAt: IsoDateTime })),
   /** Set on the thread behind one of the user's own thread boxes: its turns show on that box. */
   boxId: Schema.optional(RoomBoardNoteId),
+  /**
+   * On a box's thread made for requests from a call: each of its turns can use Tinkjam's board
+   * tools and no other tool. Never taken off.
+   */
+  boardOnly: Schema.optional(Schema.Literal(true)),
   /** On the thread joined from the room: the thread here behind each of the user's boxes. */
   boxes: Schema.optional(Schema.Record(Schema.String, ThreadId)),
 });

@@ -1,3 +1,4 @@
+import { callRequestsOfReply } from "@t3tools/shared/scribeCallRequests";
 import { liveNotesOfReply } from "@t3tools/shared/scribeLiveNotes";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
@@ -63,6 +64,33 @@ export function grade(
       if (text.includes(one) && text.includes(other)) {
         notes.push(`"${card.text}" says "${one}" with "${other}"`);
       }
+    }
+  }
+  if (expect.requests !== undefined) {
+    // What the app would act on: requests whose words the transcript has.
+    const requests = callRequestsOfReply(parsed, { text: entry.transcript, at: 0 });
+    const wanted = expect.requests;
+    if (requests.length < wanted.count.min || requests.length > wanted.count.max) {
+      const { min, max } = wanted.count;
+      notes.push(
+        `${requests.length} requests, not ${min === max ? min : `${min} to ${max}`}: ${requests
+          .map((request) => `${request.speaker}: ${request.ask}`)
+          .join(" | ")}`,
+      );
+    }
+    for (const mention of wanted.mentions ?? []) {
+      const found = requests.some(
+        (request) =>
+          request.speaker === mention.speaker &&
+          mention.words.some((word) => request.ask.toLowerCase().includes(word)),
+      );
+      if (!found) notes.push(`no request by ${mention.speaker} says ${mention.words.join(" or ")}`);
+    }
+    for (const word of wanted.never ?? []) {
+      if (
+        requests.some((request) => `${request.quote} ${request.ask}`.toLowerCase().includes(word))
+      )
+        notes.push(`a request says "${word}"`);
     }
   }
   return { pass: notes.length === 0, notes };

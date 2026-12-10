@@ -140,6 +140,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves scribe.updateLiveNotes: live notes from a call while Scribe records it. */
   scribeLiveNotes: Schema.optionalKey(Schema.Boolean),
   /**
+   * Live notes also find requests made in the call, and `sharedThread.promptCallRequest` runs one
+   * on the person's agent with board tools only.
+   */
+  scribeCallRequests: Schema.optionalKey(Schema.Boolean),
+  /**
    * Its Scribe session says at once when a call starts or ends or Scribe's folder changes, says
    * whether that folder is here, and never says a call records once Scribe stopped.
    */

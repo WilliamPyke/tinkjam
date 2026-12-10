@@ -69,8 +69,10 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    driverKind: instanceId === claudeInstanceId ? "claudeAgent" : instanceId,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -154,6 +156,35 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "auto"), "auto");
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
+    }),
+  );
+
+  it.effect("runs a board-only thread only on an agent kind kept to board tools", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const thread = {
+        ...makeThread({ now, worktreePath: null }),
+        roomLink: {
+          host: "app.tinkjam.com",
+          expiresAt: "2026-12-11T00:00:00.000Z",
+          boxId: "box",
+          boardOnly: true as const,
+        },
+      };
+      const claude = yield* policy.resolve({
+        thread,
+        modelSelection: { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
+      });
+      assert.isTrue(claude.boardOnly);
+      // Never run with every tool instead: a Codex turn on it is refused.
+      const codex = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
+      assert.equal(codex._tag, "RuntimePolicyResolveError");
+      const plain = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: null }),
+        modelSelection,
+      });
+      assert.isUndefined(plain.boardOnly);
     }),
   );
 });

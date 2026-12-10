@@ -296,6 +296,84 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("keeps a turn from a call to the board's tools, whatever the thread or launch arguments allow", async () => {
+    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: "/workspace",
+      boardOnly: true,
+    });
+    const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(runtimePolicy);
+    assert.deepEqual(queryPolicy, {
+      permissionMode: "dontAsk",
+      tools: [],
+      installPermissionCallback: false,
+    });
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        environmentId: EnvironmentId.make("environment-local"),
+        threadId: ThreadId.make("thread-call-box"),
+        providerSessionId: "mcp-session-call-box",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer call-box",
+        browserToolsAvailable: true,
+      },
+      readOnlySandbox: false,
+      boardOnly: true,
+    });
+    assert.deepEqual(overrides.allowedTools, ClaudeAdapterV2.CLAUDE_BOARD_T3_MCP_ALLOWED_TOOLS);
+    assert.isTrue(overrides.allowedTools?.includes("mcp__t3-code__t3_board_add"));
+    assert.isTrue(
+      overrides.allowedTools?.every((tool) => tool.startsWith("mcp__t3-code__t3_board_")),
+    );
+
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-call-box",
+      resume: false,
+      cwd: "/workspace",
+      settings: {
+        ...AUTO_COMPACT_CLAUDE_SETTINGS,
+        launchArgs: "--dangerously-skip-permissions --mcp-config extra.json --allowedTools Bash",
+      },
+      tools: { type: "preset", preset: "claude_code" },
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      ...(overrides.allowedTools === undefined ? {} : { allowedTools: overrides.allowedTools }),
+      ...(overrides.mcpServers === undefined ? {} : { mcpServers: overrides.mcpServers }),
+      boardOnly: true,
+    });
+    assert.deepEqual(options.tools, []);
+    assert.equal(options.permissionMode, "dontAsk");
+    assert.isUndefined(options.allowDangerouslySkipPermissions);
+    assert.isTrue(options.strictMcpConfig);
+    assert.deepEqual(Object.keys(options.mcpServers ?? {}), ["t3-code"]);
+    assert.isUndefined(options.extraArgs?.["mcp-config"]);
+    assert.isUndefined(options.extraArgs?.["allowedTools"]);
+    // Every call goes through the gate first, which only a board tool passes.
+    const gate = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    assert.isDefined(gate);
+    const decide = async (toolName: string) =>
+      (
+        (await gate?.(
+          { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: {} } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        )) as { hookSpecificOutput?: { permissionDecision?: string } } | undefined
+      )?.hookSpecificOutput?.permissionDecision ?? "pass";
+    assert.equal(await decide("mcp__t3-code__t3_board_add"), "pass");
+    for (const tool of [
+      "Bash",
+      "Read",
+      "WebFetch",
+      "mcp__t3-code__t3_thread_launch",
+      "mcp__gmail__send_email",
+    ]) {
+      assert.equal(await decide(tool), "deny", tool);
+    }
+  });
+
   it("passes every --add-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,

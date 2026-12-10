@@ -38,9 +38,11 @@ import {
   type RoomBoardNote,
   type ModelSelection,
   type ScopedThreadRef,
+  type ScribeCallRequest,
   type ThreadId,
   type ThreadGuest,
 } from "@t3tools/contracts";
+import { callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
 import { Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -108,6 +110,7 @@ import { GoToTinkjam, GuestNotice } from "./GuestNotice";
 import { BoardAgentAccess } from "../room/BoardAgentAccess";
 import { composerDraftPick } from "../room/BoardModelPicker";
 import { boardAgentEndOf } from "../room/boardAgents.logic";
+import { CALL_REQUESTS_BOX_TITLE } from "../room/boardCallRequests.logic";
 import { useOwnSuggestions } from "../room/useOwnSuggestions";
 import {
   type BoardLocalModelPick,
@@ -671,6 +674,9 @@ function GuestThreadSession({
   const promptOwnBox = useAtomCommand(serverEnvironment.promptSharedRoomBox, {
     reportFailure: false,
   });
+  const promptOwnCallRequest = useAtomCommand(serverEnvironment.promptSharedRoomCallRequest, {
+    reportFailure: false,
+  });
   const linkOwnBox = useAtomCommand(serverEnvironment.linkSharedRoomBox, {
     reportFailure: false,
   });
@@ -875,6 +881,17 @@ function GuestThreadSession({
         );
   // A box this guest adds starts on the model they last picked for one of theirs here.
   const newBoxSelection = guestId === undefined ? undefined : boardNewBoxModel(view.board, guestId);
+  // The agent kind a new box runs on, which says whether requests from a call can run here.
+  const callRequestDriver =
+    machine == null
+      ? undefined
+      : ownProviders
+          .get(machine.environmentId)
+          ?.find(
+            (provider) =>
+              provider.instanceId ===
+              (newBoxSelection ?? ownAgentThread?.modelSelection)?.instanceId,
+          )?.driver;
   /**
    * The model one of this guest's boxes runs on, on their machine: none leaves the box's own
    * thread on its model, or a box without one on the joined thread's.
@@ -996,6 +1013,48 @@ function GuestThreadSession({
           : isCloudShare(share) || view.cloud === true
             ? "Your agent is no longer on this board. Press Bring my agent to bring it back."
             : "Your computer is no longer on this board. Choose Continue on my computer again.",
+    });
+    return false;
+  };
+  /**
+   * Runs a request made in a call on this person's own box for such requests, on the machine
+   * their agent is on here, with the board's tools alone. Resolves to whether it ran.
+   */
+  const promptCallRequest = async (
+    boxId: string,
+    meetingId: string,
+    request: ScribeCallRequest,
+  ) => {
+    const own = machine;
+    if (own == null) return false;
+    const selection = ownBoxSelection(own, boxId);
+    const result = await promptOwnCallRequest({
+      environmentId: own.environmentId,
+      input: {
+        host: share.host,
+        shareId: GuestShareId.make(share.shareId),
+        boxId,
+        title: CALL_REQUESTS_BOX_TITLE,
+        meetingId,
+        request,
+        ...(selection === undefined ? {} : { modelSelection: selection }),
+      },
+    });
+    if (result._tag === "Success" && result.value.threadId !== null) {
+      setBoxThread(own.environmentId, boxId, result.value.threadId);
+      return true;
+    }
+    if (result._tag === "Failure" && isAtomCommandInterrupted(result)) return false;
+    toastManager.add({
+      type: "error",
+      title: "Could not do a request from the call",
+      description:
+        result._tag === "Failure"
+          ? ownAgentFailureMessage(
+              squashAtomCommandFailure(result),
+              "Your computer did not answer. Check that Tinkjam Sync is running on it.",
+            )
+          : "Your agent is no longer on this board.",
     });
     return false;
   };
@@ -1385,6 +1444,7 @@ function GuestThreadSession({
               liveEdit={cloud && !viewOnly ? liveEdit : undefined}
               workshop={cloud ? workshop : undefined}
               onPromptBox={agents ? promptBox : undefined}
+              onCallRequest={agents && machine != null ? promptCallRequest : undefined}
               meetings={
                 viewOnly
                   ? undefined
@@ -1397,6 +1457,7 @@ function GuestThreadSession({
                       canAsk: agents && machine != null,
                       agentThreadId: machine?.threadId,
                       boardMeeting: cloud || view.boardMeeting === true,
+                      callRequests: callRequestsOffered(callRequestDriver),
                     }
               }
               stopBox={agents ? stopBox : undefined}

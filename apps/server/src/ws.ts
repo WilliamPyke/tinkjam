@@ -2445,6 +2445,7 @@ export const layerWsRpc = (
         [WS_METHODS.sharedThreadTakeArtifact]: (input) =>
           sharedRooms.takeArtifact(input.host, input.shareId, input.artifactId),
         [WS_METHODS.sharedThreadPromptBox]: (input) => sharedRooms.promptBox(input),
+        [WS_METHODS.sharedThreadPromptCallRequest]: (input) => sharedRooms.promptCallRequest(input),
         [WS_METHODS.ownSuggestionsWatch]: (input) => ownSuggestions.watch(input.threadId),
         [WS_METHODS.ownSuggestionsObserve]: (input) =>
           ownSuggestions.observe({ ...input, source: "board" }),

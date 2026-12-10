@@ -204,6 +204,7 @@ import {
   SharedThreadBoxPatchInput,
   SharedThreadLinkBoxInput,
   SharedThreadPromptBoxInput,
+  SharedThreadPromptCallRequestInput,
   SharedThreadPromptBoxResult,
   SharedThreadTakeArtifactInput,
   SharedThreadTakeArtifactResult,
@@ -629,6 +630,7 @@ export const WS_METHODS = {
   sharedThreadTakeTask: "sharedThread.takeTask",
   sharedThreadTakeArtifact: "sharedThread.takeArtifact",
   sharedThreadPromptBox: "sharedThread.promptBox",
+  sharedThreadPromptCallRequest: "sharedThread.promptCallRequest",
   sharedThreadLinkBox: "sharedThread.linkBox",
   sharedThreadFindRoom: "sharedThread.findRoom",
   sharedThreadBoxPatch: "sharedThread.boxPatch",
@@ -2189,6 +2191,12 @@ const WsSharedThreadPromptBoxRpc = Rpc.make(WS_METHODS.sharedThreadPromptBox, {
   error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
 });
 
+const WsSharedThreadPromptCallRequestRpc = Rpc.make(WS_METHODS.sharedThreadPromptCallRequest, {
+  payload: SharedThreadPromptCallRequestInput,
+  success: SharedThreadPromptBoxResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
 const WsSharedThreadLinkBoxRpc = Rpc.make(WS_METHODS.sharedThreadLinkBox, {
   payload: SharedThreadLinkBoxInput,
   error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
@@ -2321,6 +2329,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSharedThreadTakeTaskRpc,
   WsSharedThreadTakeArtifactRpc,
   WsSharedThreadPromptBoxRpc,
+  WsSharedThreadPromptCallRequestRpc,
   WsSharedThreadLinkBoxRpc,
   WsSharedThreadFindRoomRpc,
   WsSharedThreadBoxPatchRpc,

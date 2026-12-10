@@ -235,6 +235,10 @@
       "types": "./src/roomUpdates.ts",
       "import": "./src/roomUpdates.ts"
     },
+    "./scribeCallRequests": {
+      "types": "./src/scribeCallRequests.ts",
+      "import": "./src/scribeCallRequests.ts"
+    },
     "./scribeLiveNotes": {
       "types": "./src/scribeLiveNotes.ts",
       "import": "./src/scribeLiveNotes.ts"

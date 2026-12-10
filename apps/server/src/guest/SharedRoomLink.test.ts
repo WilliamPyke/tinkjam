@@ -273,6 +273,11 @@ const world = Effect.fn(function* (
             driver: "codex",
             models: [{ slug: "gpt-5.1-codex", name: "GPT-5.1 Codex" }],
           } as never,
+          {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          } as never,
         ]),
       }),
     ),
@@ -1466,6 +1471,74 @@ it.effect(
         });
         // The room is shown the prompt's own words: the note is only in the record kept here.
         assert.notInclude(fourth?.text ?? "", "Keep the free plan");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "runs a request from a call only in a box thread kept to the board's tools, on an agent that can be",
+  () =>
+    Effect.gen(function* () {
+      const shareId = GuestShareId.make("share:room");
+      const { layer, boxLinks, launched, sent } = yield* world([204, 204, 204, 204]);
+      yield* Effect.gen(function* () {
+        const rooms = yield* SharedRoomLink.SharedRoomLink;
+        yield* rooms.connect(threadId, "sam.t3.test", { ...room, shareId });
+        const claude = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never;
+        const ask = (boxId: string, modelSelection?: never) =>
+          rooms.promptCallRequest({
+            host: "sam.t3.test",
+            shareId,
+            boxId,
+            title: "Requests from the call",
+            meetingId: scribeMeeting.meeting.meetingId,
+            request: {
+              at: 120,
+              speaker: "Rosa",
+              quote: "make a page comparing the three plans",
+              ask: "A page comparing the three plans",
+            },
+            ...(modelSelection === undefined ? {} : { modelSelection }),
+          });
+        // On the joined thread's Codex agent, which cannot be kept to the board: nothing runs.
+        const codex = yield* Effect.flip(ask("box:call"));
+        assert.equal(codex.reason, "board_tools_unavailable");
+        assert.lengthOf(yield* Ref.get(launched), 0);
+        assert.lengthOf(yield* Ref.get(sent), 0);
+
+        // On Claude: a thread of its own, board-only before its first turn, told who asked.
+        const { threadId: callThread } = yield* ask("box:call", claude);
+        assert.isNotNull(callThread);
+        assert.deepEqual((yield* Ref.get(boxLinks)).get(callThread ?? ""), {
+          host: "sam.t3.test",
+          expiresAt: room.expiresAt,
+          shareId,
+          boxId: "box:call",
+          boardOnly: true,
+        });
+        const [message] = yield* Ref.get(sent);
+        assert.equal(message?.threadId, callThread);
+        assert.include(
+          message?.text,
+          'Rosa asked for this in the call I am taking notes from: "make a page comparing the three plans"',
+        );
+        assert.isUndefined(message?.context);
+        // The next one goes to the same thread.
+        assert.deepEqual(yield* ask("box:call", claude), { threadId: callThread });
+        assert.lengthOf(yield* Ref.get(launched), 1);
+
+        // A box whose thread can use every tool never takes one.
+        yield* rooms.promptBox({
+          host: "sam.t3.test",
+          shareId,
+          boxId: "box:plain",
+          title: "Design",
+          text: "Hello",
+          modelSelection: claude,
+        });
+        const plain = yield* Effect.flip(ask("box:plain", claude));
+        assert.equal(plain.reason, "board_tools_unavailable");
+        assert.lengthOf(yield* Ref.get(sent), 3);
       }).pipe(Effect.provide(layer));
     }),
 );

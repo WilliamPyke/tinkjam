@@ -561,6 +561,14 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           // The line still being said waits; the offset counts bytes, not characters.
           expect(first?.text.trim()).toBe("[00:00:01] **Rosa:** We keep the café plan.");
           expect(first?.next).toBe(bytes(whole) - bytes("[00:00:09] **Marc:** I will dra"));
+          // Where the text starts in the file, past the frontmatter, so a request said in it
+          // is named by its place in the file.
+          expect(
+            new TextDecoder()
+              .decode(encoder.encode(whole).subarray(first?.textAt ?? 0))
+              .startsWith(first?.text ?? "-"),
+          ).toBe(true);
+          expect(first?.textAt).toBeGreaterThan(0);
 
           yield* fs.writeFileString(file, "ft the page.\n[00:00:15] **Rosa:** Thanks.\n", {
             flag: "a",
@@ -572,10 +580,12 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
             "[00:00:09] **Marc:** I will draft the page.\n[00:00:15] **Rosa:** Thanks.\n",
           );
           const end = second?.next ?? 0;
+          expect(second?.textAt).toBe(first?.next);
           expect(yield* scribe((service) => service.transcript(idOf(1), end, false))).toEqual({
             meeting: second?.meeting,
             from: end,
             text: "",
+            textAt: end,
             next: end,
           });
 

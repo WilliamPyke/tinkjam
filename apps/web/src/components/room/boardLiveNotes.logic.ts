@@ -26,6 +26,7 @@ import {
 } from "@t3tools/shared/roomBoard";
 import * as Schema from "effect/Schema";
 
+import { CallRequestsStored } from "./boardCallRequests.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { boardScribeText } from "./boardScribe.logic";
 
@@ -88,6 +89,8 @@ export interface LiveNotesRun {
   readonly problem: LiveNotesProblem | null;
   /** Null while live notes run. */
   readonly stopped: LiveNotesStop | null;
+  /** Requests heard in this call, where the person turned acting on them on. */
+  readonly calls?: CallRequestsStored | undefined;
 }
 
 interface LiveNoteWritten {
@@ -101,6 +104,8 @@ interface LiveNoteWritten {
  */
 export const LiveNotesStored = Schema.Struct({
   on: Schema.Boolean,
+  /** The person's agent acts on requests made in the call, too. Off unless they turned it on. */
+  act: Schema.optional(Schema.Boolean),
   run: Schema.NullOr(
     Schema.Struct({
       meetingId: Schema.String,
@@ -116,6 +121,7 @@ export const LiveNotesStored = Schema.Struct({
       ),
       finalTries: Schema.Number,
       stopped: Schema.NullOr(Schema.Literals(LIVE_NOTES_STOPS)),
+      calls: Schema.optional(CallRequestsStored),
     }),
   ),
 });

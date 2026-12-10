@@ -44,6 +44,7 @@ import {
   type SharedThreadFindRoomResult,
   type SharedThreadLinkBoxInput,
   type SharedThreadPromptBoxInput,
+  type SharedThreadPromptCallRequestInput,
   type SharedThreadPromptBoxResult,
   type SharedThreadRoom,
   type SharedThreadTakeArtifactResult,
@@ -60,6 +61,7 @@ import {
   roomCommentContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
+import { callRequestPrompt, callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
 import {
   roomArtifactBody,
   roomArtifactDraft,
@@ -349,6 +351,13 @@ export class SharedRoomLink extends Context.Service<
      */
     readonly promptBox: (
       input: SharedThreadPromptBoxInput,
+    ) => Effect.Effect<SharedThreadPromptBoxResult, SharedThreadJoinError>;
+    /**
+     * Runs a request made in a call on the user's own box for such requests, in a thread here
+     * that can use the board's tools and no other, made the first time.
+     */
+    readonly promptCallRequest: (
+      input: SharedThreadPromptCallRequestInput,
     ) => Effect.Effect<SharedThreadPromptBoxResult, SharedThreadJoinError>;
     /**
      * Makes one of the user's threads here the thread behind their own new box on a room's board,
@@ -896,8 +905,30 @@ const make = Effect.gen(function* () {
     const chips = records.map(formatComposerContextReference).join(" ");
     const text = [asked, chips].filter((part) => part !== "").join("\n\n");
     if (text === "") return yield* fail("launch_failed");
-    const commandId = CommandId.make(`server:room-box:${batch}`);
     const message: BoxMessage = { text, records, modelSelection: input.modelSelection };
+    return yield* deliverToBox(joined, input, asked, batch, message, false);
+  });
+
+  /**
+   * Sends a message to the box's thread here, made beside the joined thread the first time. A
+   * board-only one goes only to a thread made for it, which never runs with other tools, on an
+   * agent kind that can be kept to the board's tools, and never waits behind another turn.
+   */
+  const deliverToBox = Effect.fn("SharedRoomLink.deliverToBox")(function* (
+    joined: { readonly threadId: ThreadId },
+    input: Pick<SharedThreadPromptBoxInput, "boxId" | "title" | "modelSelection">,
+    asked: string,
+    batch: string,
+    message: BoxMessage,
+    boardOnly: boolean,
+  ) {
+    const commandId = CommandId.make(`server:room-box:${batch}`);
+    const driverOf = (selection: ModelSelection) =>
+      Effect.map(
+        providerRegistry.getProviders,
+        (providers) =>
+          providers.find((provider) => provider.instanceId === selection.instanceId)?.driver,
+      );
     // Null: the thread left the room since it was found.
     const delivered = yield* boxThreads
       .withPermits(1)(
@@ -907,18 +938,37 @@ const make = Effect.gen(function* () {
           const token = yield* secrets.get(tokenSecretName(joined.threadId));
           if (link === null || Option.isNone(token)) return null;
           const mapped = link.boxes?.[input.boxId];
-          const usable =
-            mapped !== undefined &&
-            (yield* orchestrator.getThreadRecords(mapped, []).pipe(
-              Effect.map(
-                ({ thread }) =>
-                  thread.deletedAt === null &&
-                  thread.archivedAt === null &&
-                  thread.roomLink?.boxId === input.boxId,
-              ),
-              Effect.orElseSucceed(() => false),
-            ));
-          if (mapped !== undefined && usable) {
+          const current =
+            mapped === undefined
+              ? null
+              : yield* orchestrator.getThreadRecords(mapped, []).pipe(
+                  Effect.map(({ thread }) =>
+                    thread.deletedAt === null &&
+                    thread.archivedAt === null &&
+                    thread.roomLink?.boxId === input.boxId
+                      ? thread
+                      : null,
+                  ),
+                  Effect.orElseSucceed(() => null),
+                );
+          if (boardOnly) {
+            const selection =
+              message.modelSelection ?? current?.modelSelection ?? room.modelSelection;
+            if (!callRequestsOffered(yield* driverOf(selection))) {
+              return "board_tools_unavailable" as const;
+            }
+            // A box whose thread can use every tool never takes a request from a call.
+            if (current !== null && current.roomLink?.boardOnly !== true) {
+              return "board_tools_unavailable" as const;
+            }
+            if (current !== null) {
+              const shell = yield* orchestrator.getThreadShell(current.id);
+              if (shell?.activeRunId != null || shell?.pendingRuntimeRequest != null) {
+                return "busy" as const;
+              }
+            }
+          }
+          if (mapped !== undefined && current !== null) {
             yield* boxMessage(mapped, commandId, message);
             return { threadId: mapped };
           }
@@ -930,7 +980,7 @@ const make = Effect.gen(function* () {
               input.title.trim() ||
               clip(asked.replace(/\s+/g, " "), BOX_TITLE_MAX_LENGTH) ||
               "Board thread",
-            modelSelection: input.modelSelection ?? room.modelSelection,
+            modelSelection: message.modelSelection ?? room.modelSelection,
             runtimeMode: room.runtimeMode,
             interactionMode: room.interactionMode,
             workspaceStrategy:
@@ -944,13 +994,15 @@ const make = Effect.gen(function* () {
             createdBy: "user",
             creationSource: "web",
           });
-          // Linked before its first message, so the room hears of that turn from its start.
+          // Linked before its first message, so the room hears of that turn from its start, and
+          // so a board-only thread is one before it ever runs.
           yield* secrets.set(tokenSecretName(launched.threadId), token.value);
           yield* setLink(launched.threadId, {
             host: link.host,
             expiresAt: link.expiresAt,
             ...(link.shareId === undefined ? {} : { shareId: link.shareId }),
             boxId: input.boxId,
+            ...(boardOnly ? { boardOnly: true as const } : {}),
           });
           yield* setLink(joined.threadId, {
             ...link,
@@ -967,7 +1019,26 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => fail("launch_failed")),
       );
     if (delivered === null) return yield* fail("room_ended");
+    if (delivered === "board_tools_unavailable") return yield* fail("board_tools_unavailable");
+    if (delivered === "busy") return yield* fail("too_fast");
     return delivered;
+  });
+
+  const promptCallRequest = Effect.fn("SharedRoomLink.promptCallRequest")(function* (
+    input: SharedThreadPromptCallRequestInput,
+  ) {
+    const joined = yield* findJoined(input.host, input.shareId);
+    if (joined === null) return { threadId: null };
+    const text = sanitizeLinkedPrompt(callRequestPrompt(input.request)).text.trim();
+    const batch = yield* random.uuidV4().pipe(Effect.orDie);
+    return yield* deliverToBox(
+      joined,
+      input,
+      text,
+      batch,
+      { text, records: [], modelSelection: input.modelSelection },
+      true,
+    );
   });
 
   /** Clears the task a posted turn answered, unless the user took another since. */
@@ -1644,6 +1715,7 @@ const make = Effect.gen(function* () {
     findRoom,
     boxPatch,
     promptBox,
+    promptCallRequest,
     linkBox,
     readBoard,
     changeBoard,

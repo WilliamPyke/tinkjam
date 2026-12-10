@@ -14,6 +14,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
+
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -78,12 +80,16 @@ export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePol
   "t3/orchestration-v2/RuntimePolicy/RuntimePolicyV2",
 ) {}
 
+/** A box's thread that runs requests from a call: board tools are all its turns may use. */
+const boardOnly = (thread: OrchestrationV2AppThread) => thread.roomLink?.boardOnly === true;
+
 export const layer: Layer.Layer<RuntimePolicyV2> = Layer.succeed(RuntimePolicyV2, {
   resolve: Effect.fn("RuntimePolicyV2.resolve")(function (input) {
     return Effect.succeed({
       runtimeMode: input.thread.runtimeMode,
       interactionMode: input.thread.interactionMode,
       cwd: input.thread.worktreePath,
+      ...(boardOnly(input.thread) ? { boardOnly: true as const } : {}),
     });
   }),
 });
@@ -155,6 +161,14 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
+        // Refused, never run with every tool: only some agent kinds can be kept to the board's.
+        if (boardOnly(input.thread) && !callRequestsOffered(instance?.driverKind)) {
+          return yield* new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            cause: "This agent kind cannot be kept to the board's tools.",
+          });
+        }
         const supportedRuntimeModes =
           instance === undefined
             ? undefined
@@ -189,6 +203,7 @@ export const layerFromProjectStore: Layer.Layer<
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(boardOnly(input.thread) ? { boardOnly: true as const } : {}),
         });
       }),
     });

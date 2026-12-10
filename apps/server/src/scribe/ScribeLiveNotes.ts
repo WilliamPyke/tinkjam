@@ -4,6 +4,7 @@ import type {
   LiveNotesGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
 import { ownSuggestionsOffered } from "@t3tools/shared/ownSuggestions";
+import { callRequestsOfReply, callRequestsOffered } from "@t3tools/shared/scribeCallRequests";
 import { liveNotesDue, liveNotesOfReply } from "@t3tools/shared/scribeLiveNotes";
 import { defaultTextGenerationModel } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
@@ -75,6 +76,8 @@ const make = Effect.gen(function* () {
     if (generate === undefined) return undefined;
     return {
       generate,
+      // Requests are found only for an agent kind that can then act on them with board tools.
+      findsRequests: callRequestsOffered(instance.driverKind),
       // The agent kind's small model: notes need no more, and it spares the person's plan.
       modelSelection: {
         instanceId: thread.modelSelection.instanceId,
@@ -114,18 +117,26 @@ const make = Effect.gen(function* () {
       if (!liveNotesDue(part.text, input.final)) return skipped("quiet", part.from);
       // An empty folder: the run is given the transcript and the cards, and nothing of this computer's.
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tinkjam-live-notes-" });
+      const requests = input.requests === true && agent.findsRequests;
       const reply = yield* agent.generate({
         cwd,
         title: part.meeting.title,
         notes: input.notes,
         transcript: part.text,
         final: input.final,
+        ...(requests ? { requests: true } : {}),
         modelSelection: agent.modelSelection,
       });
       const notes = liveNotesOfReply(reply, new Set(input.notes.map((note) => note.id)));
-      return notes === null
-        ? skipped("failed")
-        : { status: "updated" as const, next: part.next, notes };
+      if (notes === null) return skipped("failed");
+      return {
+        status: "updated" as const,
+        next: part.next,
+        notes,
+        ...(requests
+          ? { requests: callRequestsOfReply(reply, { text: part.text, at: part.textAt }) }
+          : {}),
+      };
     }).pipe(
       Effect.scoped,
       Effect.catch((cause) =>
