@@ -29,6 +29,7 @@ const board: RoomBoard = {
       y: 0,
       section: true,
       color: "yellow",
+      locked: true,
       // The meeting is in its maker's Scribe; a copy does not point at it.
       meetingId: "call-1",
       guestId: maya,
@@ -149,7 +150,7 @@ const board: RoomBoard = {
     },
   ],
   edges: [
-    { id: "n-t", from: "note:n", to: "note:t", sentAt: NOW, pinned: true },
+    { id: "n-t", from: "note:n", to: "note:t", sentAt: NOW, pinned: true, label: "then" },
     { id: "n-box", from: "note:n", to: "note:box" },
     { id: "c-t", from: "note:c", to: "note:t" },
     { id: "card-t", from: `card:guest:${sam}`, to: "note:t" },
@@ -213,7 +214,16 @@ describe("copying a board", () => {
     expect(copy).toEqual({
       positions: {},
       notes: [
-        { id: "goals", text: "Goals", x: 0, y: 0, section: true, color: "yellow", ...mine },
+        {
+          id: "goals",
+          text: "Goals",
+          x: 0,
+          y: 0,
+          section: true,
+          color: "yellow",
+          locked: true,
+          ...mine,
+        },
         { id: "n", text: "Ship it @Sam", x: 20, y: 60, color: "pink", ...mine },
         {
           id: "t",
@@ -323,7 +333,7 @@ describe("copying a board", () => {
         },
       ],
       edges: [
-        { id: "n-t", from: "note:n", to: "note:t" },
+        { id: "n-t", from: "note:n", to: "note:t", label: "then" },
         { id: "s1-m", from: "note:s1", to: "note:m", shape: "elbow" },
       ],
       start: "goals",

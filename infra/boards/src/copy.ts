@@ -98,6 +98,7 @@ function copiedNote(note: RoomBoardNote, copier: GuestId, at: string): RoomBoard
     text: note.text,
     ...(note.kind === undefined ? {} : { kind: note.kind }),
     ...(note.section === true ? { section: true } : {}),
+    ...(note.locked === true ? { locked: true } : {}),
     ...(note.shape === undefined ? {} : { shape: note.shape }),
     ...(note.textStyle === undefined ? {} : { textStyle: note.textStyle }),
     ...(note.color === undefined ? {} : { color: note.color }),
@@ -146,6 +147,7 @@ export function copiedBoard(room: CloudRoom, copier: GuestId, at: string): RoomB
             from: edge.from,
             to: edge.to,
             ...(edge.shape === undefined ? {} : { shape: edge.shape }),
+            ...(edge.label === undefined ? {} : { label: edge.label }),
           },
         ]
       : [],
