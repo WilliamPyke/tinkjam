@@ -46,6 +46,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 const NOW = 1_000_000;
+const NOW_ISO = "1970-01-01T00:16:40.000Z";
 const ada = GuestId.make("ada");
 const bea = GuestId.make("bea");
 const cai = GuestId.make("cai");
@@ -409,7 +410,7 @@ async function workspaceBoard(roleOf: (account: string) => Promise<string | null
     title: undefined,
     inviteHash: "invite-hash",
     maker: { id: ada, name: "Ada", sessionHash: await hashSecret(adaToken) },
-    now: new Date(NOW).toISOString(),
+    now: NOW_ISO,
   });
   const joined = Result.getOrThrow(
     joinRoom(made, {
@@ -417,7 +418,7 @@ async function workspaceBoard(roleOf: (account: string) => Promise<string | null
       name: "Grace",
       sessionHash: await hashSecret(graceToken),
       inviteHash: "invite-hash",
-      now: new Date(NOW).toISOString(),
+      now: NOW_ISO,
     }),
   );
   const room: CloudRoom = {
