@@ -429,7 +429,12 @@ import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { BoardAlignMenu } from "./BoardAlign";
 import { useBoardSummons } from "./BoardSummon";
-import { BoardVoteBanner, BoardVoteLayer, BoardWorkshopTools } from "./BoardWorkshop";
+import {
+  BoardVoteBanner,
+  BoardVoteLayer,
+  BoardWorkshopTools,
+  useBoardVoteDismissal,
+} from "./BoardWorkshop";
 import { type BoardWorkshopLink, boardVoteCardIds } from "./boardWorkshop.logic";
 import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext, BoardHeaderAgentsContext } from "./boardFollow";
@@ -5662,7 +5667,10 @@ export function RoomBoard({
   const sortSectionByVotes = (section: RoomBoardNote) => tidySection(section, true);
   // A computer's older Tinkjam Sync has no timer or votes; only a cloud board's host keeps them.
   const workshopLink = cloud === undefined ? undefined : workshop;
-  const [voteClosed, setVoteClosed] = useState<string | null>(null);
+  const { closed: voteClosed, close: closeVote } = useBoardVoteDismissal(
+    workshopLink === undefined ? undefined : shareId,
+    workshopLink?.me ?? null,
+  );
   const sortVoteByVotes = (scope: RoomVoteScope) => {
     const section =
       scope.kind === "section"
@@ -7506,6 +7514,7 @@ export function RoomBoard({
         assignee === undefined ? rest : { ...rest, assignee },
       );
     return {
+      boardFocusTarget: () => surfaceRef.current,
       assign:
         task && canEdit
           ? [
@@ -9188,7 +9197,7 @@ export function RoomBoard({
                 link={workshopLink}
                 board={shown}
                 closed={voteClosed}
-                onClose={setVoteClosed}
+                onClose={closeVote}
                 onSortByVotes={canEdit ? sortVoteByVotes : undefined}
               />
             )}
@@ -11766,7 +11775,7 @@ export function RoomBoard({
                   card={menuParts.card}
                   groups={menuParts.groups}
                   collisionPadding={contextMenu.collisionPadding}
-                  onClose={() => {
+                  onClose={(choseAction) => {
                     setContextMenu(null);
                     const added = typeInAfterMenu.current;
                     typeInAfterMenu.current = null;
@@ -11781,7 +11790,15 @@ export function RoomBoard({
                       return;
                     }
                     const surface = surfaceRef.current;
-                    if (surface !== null && !surface.contains(document.activeElement)) {
+                    const active = document.activeElement;
+                    if (
+                      surface !== null &&
+                      (surface.contains(active)
+                        ? choseAction && active?.closest(OWN_KEYS_OUTSIDE) === surface
+                        : active === null ||
+                          isBoardKeyOutside(active) ||
+                          active.closest('[data-slot="menu-popup"][data-closed]') !== null)
+                    ) {
                       surface.focus({ preventScroll: true });
                     }
                   }}
@@ -12505,9 +12522,21 @@ function BoardNote({
   );
   // Notes and tasks are paper in a paint; titled cards, links among them, are windows.
   const paper = note.kind === undefined || note.kind === "task";
+  const task = note.kind === "task";
+  const reactions = note.reactions ?? NO_REACTIONS;
+  const paperVotes = paper ? reactions.filter(({ emoji }) => emoji === BOARD_VOTE) : NO_REACTIONS;
+  const voteChip =
+    paperVotes.length === 0 ? null : (
+      <ReactionChips
+        reactions={paperVotes}
+        people={people}
+        onReact={onReact === undefined ? undefined : react}
+        // Beside a task's title it overhangs the line a little rather than make the row taller.
+        className={task ? "-my-0.5" : "ms-auto"}
+      />
+    );
   // Paper keeps its size and its words shrink to fit it, as a sticky note's do.
   const fitRef = useBoardTextFit(text, paper);
-  const task = note.kind === "task";
   // Paper with nothing above its words: a sticky note or a task, not a note pinned to a reply.
   const sheet = paper && note.pinnedTo === undefined;
   // A card with no bar of its own: its buttons float in a corner while it is hovered or selected.
@@ -13059,6 +13088,7 @@ function BoardNote({
               />
             </span>
             {field}
+            {voteChip}
             {note.assignee === undefined ? null : (
               <TaskAssigneeDot
                 assignee={note.assignee}
@@ -13125,7 +13155,7 @@ function BoardNote({
           <div className="px-3 pb-1.5">{agentStatus}</div>
         )}
         {note.pinnedTo === undefined ? null : (
-          <div className="flex px-2 pb-2">
+          <div className="flex items-center gap-2 px-2 pb-2">
             <Button
               size="micro"
               variant="outline"
@@ -13134,10 +13164,11 @@ function BoardNote({
             >
               Go to reply
             </Button>
+            {task ? null : voteChip}
           </div>
         )}
         {sheet && !task ? (
-          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+          <div className="mt-auto flex min-h-9 shrink-0 items-center justify-between gap-2 px-3 py-2">
             <span className="flex min-w-0 items-center gap-1.5">
               {agentFace ?? (
                 <p className="flex min-w-0 items-center gap-1.5 text-2xs leading-4 font-medium text-paint-ink-muted">
@@ -13151,6 +13182,7 @@ function BoardNote({
                 </p>
               )}
             </span>
+            {voteChip}
             {agentStatus}
           </div>
         ) : null}
@@ -13259,7 +13291,11 @@ function BoardNote({
         )}
       </div>
       <ReactionChips
-        reactions={note.reactions ?? NO_REACTIONS}
+        reactions={
+          paperVotes.length === 0
+            ? reactions
+            : reactions.filter(({ emoji }) => emoji !== BOARD_VOTE)
+        }
         people={people}
         onReact={onReact === undefined ? undefined : (emoji) => onReact(note, emoji)}
         // A window's body (a page, a diff, a prompt box) runs to its edges, so its chips get a

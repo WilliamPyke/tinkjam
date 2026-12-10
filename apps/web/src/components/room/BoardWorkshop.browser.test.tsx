@@ -1,7 +1,7 @@
 import {
   GuestId,
   type GuestWorkshopRequest,
-  type RoomBoard,
+  type RoomBoard as RoomBoardData,
   type RoomVoteScope,
   type RoomVoteSession,
   type RoomWorkshopEvent,
@@ -14,9 +14,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";
 
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
+import { randomUUID } from "../../lib/utils";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { BoardVoteBanner, BoardVoteLayer, BoardWorkshopTools } from "./BoardWorkshop";
 import type { BoardWorkshopLink, BoardWorkshopState } from "./boardWorkshop.logic";
+import { RoomBoard } from "./RoomBoard";
+import { RoomLiveContext, createRoomLiveStore } from "./roomBoardLive";
 
 // As in a hidden tab, where the browser reports no resize until the tab shows again.
 vi.mock("~/lib/observeResize", () => ({ observeResize: () => () => undefined }));
@@ -114,7 +117,7 @@ it("starts a timer for everyone, counts it down and says when time is up", async
   expect(oscillators).toHaveLength(2);
 });
 
-const BOARD: RoomBoard = {
+const BOARD: RoomBoardData = {
   positions: {},
   notes: [
     { id: "one", text: "Idea one", x: 0, y: 0, size: { w: 200, h: 120 } },
@@ -230,7 +233,7 @@ it("casts this person's votes on cards, shows only their own, and reveals everyo
 it("offers to sort each section by votes after a whole-board vote on a board with sections", async () => {
   const { link, hear } = fakeLink();
   const onSortByVotes = vi.fn();
-  const sectioned: RoomBoard = {
+  const sectioned: RoomBoardData = {
     ...BOARD,
     notes: [{ id: "ideas", text: "Ideas", x: 0, y: 0, section: true }, ...BOARD.notes],
   };
@@ -251,4 +254,59 @@ it("offers to sort each section by votes after a whole-board vote on a board wit
   });
   await userEvent.click(screen.getByRole("button", { name: "Sort each section by votes" }));
   expect(onSortByVotes).toHaveBeenCalledWith({ kind: "board" });
+});
+
+it("keeps closed results hidden when a voter reopens the board and shows the next vote", async () => {
+  const { link, sent, hear } = fakeLink();
+  const shareId = randomUUID();
+  const mount = () => {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;flex-direction:column;width:900px;height:600px";
+    return render(
+      <AppAtomRegistryProvider>
+        <RoomLiveContext value={createRoomLiveStore()}>
+          <RoomBoard
+            title="Ideas"
+            shareId={shareId}
+            cloud={{ agents: true }}
+            workshop={link}
+            room={{ messages: [], board: BOARD }}
+            online={[]}
+            messages={[]}
+            viewer={bea}
+            ownerName={undefined}
+            cursorLayer={null}
+            onOpenThread={() => undefined}
+            onOpenReply={() => undefined}
+            onChange={async () => true}
+            onCursor={undefined}
+            onUseNote={undefined}
+          />
+        </RoomLiveContext>
+      </AppAtomRegistryProvider>,
+      { container },
+    );
+  };
+  const vote = {
+    ...openVote([]),
+    status: "revealed",
+    results: [{ noteId: "two", votes: 2 }],
+  } satisfies RoomVoteSession;
+  await hear({ timer: null, vote });
+  {
+    await using screen = await mount();
+    const results = screen.getByText("Results: Which ideas should we build first?", {
+      exact: true,
+    });
+    await screen.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(results).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+  }
+  await using reopened = await mount();
+  const results = reopened.getByText("Results: Which ideas should we build first?", {
+    exact: true,
+  });
+  await expect.element(results).not.toBeInTheDocument();
+  await hear({ timer: null, vote: { ...vote, id: "v2" } });
+  await expect.element(results).toBeVisible();
 });

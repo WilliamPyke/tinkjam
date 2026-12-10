@@ -5006,6 +5006,59 @@ describe("RoomBoard command menu", () => {
 });
 
 describe("RoomBoard card menus", () => {
+  it("undoes making a task from the right-click menu without undoing earlier typing", async () => {
+    const board = renderBoard(
+      [
+        { id: "first", text: "", x: 0, y: 0 },
+        { id: "idea", text: "Second idea", x: 300, y: 0 },
+      ],
+      undefined,
+      { cloud: { agents: true } },
+    );
+    await using screen = await board.screen;
+    const first = screen.getByRole("textbox", { name: "Note", exact: true }).first();
+    await userEvent.dblClick(first);
+    await userEvent.keyboard("Onboarding emails");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ noteId: "first", text: "Onboarding emails" }),
+      ),
+    );
+
+    const card = screen.getByRole("group", { name: /^Note by .+: Second idea$/ });
+    await card.click({ button: "right", position: { x: 12, y: 12 } });
+    const makeTask = page.getByRole("menuitem", { name: "Make it a task" });
+    await expect.element(makeTask).toBeVisible();
+    const menu = page.getByRole("menu").element();
+    // Reproduce the browser giving focus back to the editor while the menu closes.
+    const closing = menu.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1_000 });
+    closing.pause();
+    try {
+      await makeTask.click();
+      expect(screen.getByRole("textbox", { name: "Task", exact: true }).element()).toBeVisible();
+      await expect.element(page.elementLocator(menu)).toHaveAttribute("data-closed");
+      first.element().focus();
+      closing.finish();
+      await expect.element(page.elementLocator(menu)).not.toBeInTheDocument();
+      await commands.mouse([{ type: "key", key: "Control+z" }]);
+    } finally {
+      closing.cancel();
+    }
+    await expect
+      .element(screen.getByRole("textbox", { name: "Task", exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(first).toHaveValue("Onboarding emails");
+
+    await card.click({ button: "right", position: { x: 12, y: 12 } });
+    await page.getByRole("menuitem", { name: "Delete note", exact: true }).click();
+    await expect.element(card).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("application", { name: "Board", exact: true }))
+      .toHaveFocus();
+    await commands.mouse([{ type: "key", key: "Control+z" }]);
+    await expect.element(card).toBeVisible();
+  });
+
   it("takes a click on a note's colour and on a reaction", async () => {
     const board = renderBoard([{ id: "idea", text: "Idea", x: 0, y: 0 }]);
     const { onChange } = board;
@@ -5029,6 +5082,30 @@ describe("RoomBoard card menus", () => {
     await vi.waitFor(() =>
       expect(onChange).toHaveBeenCalledWith({ type: "note.react", noteId: "idea", emoji: "👍" }),
     );
+  });
+
+  it("keeps a voted note and a voted task as tall as unvoted ones", async () => {
+    const board = renderBoard([
+      { id: "note", text: "Idea", x: 0, y: 0 },
+      { id: "voted-note", text: "Idea", x: 300, y: 0, reactions: [{ emoji: "👍" }] },
+      { id: "task", kind: "task", text: "Ship it", x: 0, y: 300 },
+      {
+        id: "voted-task",
+        kind: "task",
+        text: "Ship it",
+        x: 300,
+        y: 300,
+        reactions: [{ emoji: "👍" }],
+      },
+    ]);
+    await using screen = await board.screen;
+    const height = (id: string) =>
+      screen.container.querySelector(`[data-board-item="note:${id}"]`)?.getBoundingClientRect()
+        .height;
+    await expect.element(screen.getByRole("button", { name: /^👍 1/ }).first()).toBeVisible();
+    expect(screen.getByRole("button", { name: /^👍 1/ }).all()).toHaveLength(2);
+    expect(height("voted-note")).toBe(height("note"));
+    expect(height("voted-task")).toBe(height("task"));
   });
 
   it("says why a reaction does not land on a full card", async () => {
