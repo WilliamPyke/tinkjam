@@ -4,7 +4,7 @@ import {
   type RoomBoxProgress,
   type ThreadGuestMessage,
 } from "@t3tools/contracts";
-import { SquareTerminalIcon } from "lucide-react";
+import { BotMessageSquareIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -664,14 +664,14 @@ export function BoardAgents({
                       <Button
                         size="micro-touch"
                         variant="ghost-muted"
-                        aria-label={`Open ${entry.name} in Code`}
+                        aria-label={`Open ${entry.name} in Chats`}
                         onClick={() => {
                           onOpenChange(false);
                           onOpenInCode(entry.id);
                         }}
                       >
-                        <SquareTerminalIcon aria-hidden />
-                        Open in Code
+                        <BotMessageSquareIcon aria-hidden />
+                        Open in Chats
                       </Button>
                     </span>
                   )}

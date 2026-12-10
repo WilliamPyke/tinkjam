@@ -46,9 +46,9 @@ function summarize(
       return {
         ok: true,
         value: {
-          title: "Take this artifact to your agent",
+          title: "Take this page to your agent",
           description:
-            "It opens as a draft in your thread from this room, with the artifact attached. Nothing runs until you press Send.",
+            "It opens as a draft in your thread from this room, with the page attached. Nothing runs until you press Send.",
           prompt: join.value.artifact.prompt,
           details: [`Shared from ${join.value.host}`],
         },

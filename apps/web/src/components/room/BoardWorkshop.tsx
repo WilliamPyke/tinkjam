@@ -48,6 +48,7 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { BoardFloat } from "./BoardChrome";
+import { markBoardGuideStep } from "./boardGuideState";
 import {
   boardEndsVote,
   boardMyVotesOn,
@@ -376,6 +377,7 @@ function TimerStartForm({
   const [typed, setTyped] = useState("");
   const start = async (minutes: number) => {
     if (await sendOrSay(link, { type: "timer.start", minutes })) {
+      markBoardGuideStep("workshop");
       setTyped("");
       onStarted();
     }
@@ -427,7 +429,7 @@ function TimerStartForm({
 
 type WorkshopPick = "timer" | "vote";
 
-/** One button for both on a board too narrow for "Timer" and "Vote" side by side. */
+/** One button for both on a board too narrow for "Timer" and "Dot vote" side by side. */
 function TimerAndVoteStart({
   link,
   selectedNotes,
@@ -444,8 +446,8 @@ function TimerAndVoteStart({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Timer and vote"
-            title="Timer and vote"
+            aria-label="Timer and dot vote"
+            title="Timer and dot vote"
             data-board-workshop-start
           />
         }
@@ -454,7 +456,7 @@ function TimerAndVoteStart({
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
         <div className="flex w-72 flex-col gap-3 py-2">
-          <PopoverTitle className="sr-only">Timer and vote</PopoverTitle>
+          <PopoverTitle className="sr-only">Timer and dot vote</PopoverTitle>
           <ToggleGroup
             aria-label="Start"
             className="w-full"
@@ -470,7 +472,7 @@ function TimerAndVoteStart({
             </Toggle>
             <Toggle value="vote" className="flex-1">
               <VoteIcon />
-              Vote
+              Dot vote
             </Toggle>
           </ToggleGroup>
           {pick === "timer" ? (
@@ -491,7 +493,7 @@ function TimerAndVoteStart({
 type ScopeChoice = "cards" | "section" | "board";
 type EndChoice = "me" | "timer" | "minutes";
 
-/** "Vote", which starts a dot vote. */
+/** "Dot vote", which starts one. */
 function VoteStart({
   link,
   selectedNotes,
@@ -504,11 +506,11 @@ function VoteStart({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button size="xs" variant="ghost" data-board-vote-start />}>
         <VoteIcon />
-        <ToolWord>Vote</ToolWord>
+        <ToolWord>Dot vote</ToolWord>
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
         <div className="flex w-72 flex-col gap-4 py-2">
-          <PopoverTitle>Start a vote</PopoverTitle>
+          <PopoverTitle>Start a dot vote</PopoverTitle>
           <VoteStartForm
             link={link}
             selectedNotes={selectedNotes}
@@ -572,6 +574,7 @@ function VoteStartForm({
       ...(endShown === "timer" ? { untilTimer: true as const } : {}),
     });
     if (started) {
+      markBoardGuideStep("workshop");
       setPrompt("");
       setScopeChoice(null);
       onStarted();
@@ -674,7 +677,8 @@ function VoteStartForm({
         ) : null}
       </fieldset>
       <p className="text-xs text-muted-foreground">
-        Nobody sees the votes until the vote ends. Then they replace the 👍 on these cards.
+        Votes stay hidden until the vote ends. The results then replace the +1s already on these
+        cards.
       </p>
       <Button type="submit" size="sm" disabled={!ready}>
         Start vote
@@ -756,11 +760,10 @@ export function BoardVoteBanner({
     // Whoever ran it closes the results for everyone; the votes stay on the cards.
     if (ends) void link.send({ type: "vote.cancel" });
   };
-  // A whole board is sorted only without sections: with them, its cards' places mean something.
-  const sortable =
-    onSortByVotes !== undefined &&
-    total > 0 &&
-    (vote.scope.kind !== "board" || !board.notes.some((note) => note.section === true));
+  // A whole board with sections is sorted inside each section: its cards' places mean something.
+  const sortable = onSortByVotes !== undefined && total > 0;
+  const eachSection =
+    vote.scope.kind === "board" && board.notes.some((note) => note.section === true);
   return (
     <BoardFloat
       className="max-w-80 flex-col items-stretch gap-1 px-3 py-2 text-xs"
@@ -779,7 +782,7 @@ export function BoardVoteBanner({
       <div className="mt-1 flex gap-1.5">
         {sortable ? (
           <Button size="xs" variant="outline" onClick={() => onSortByVotes(vote.scope)}>
-            Sort by votes
+            {eachSection ? "Sort each section by votes" : "Sort by votes"}
           </Button>
         ) : null}
         <Button size="xs" variant="ghost" onClick={close}>

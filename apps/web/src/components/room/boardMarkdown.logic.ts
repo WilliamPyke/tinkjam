@@ -157,7 +157,7 @@ function artifactMarkdown(board: RoomBoard, note: RoomBoardNote, level: number):
   if (note.viewOf !== undefined && roomArtifactSource(board, note.id) !== undefined) return null;
   const from = boardSnapshotLink(board, note.id);
   const title =
-    from === undefined ? note.text.trim() || "Artifact" : `Snapshot of ${boardLinkTitle(from)}`;
+    from === undefined ? note.text.trim() || "Page" : `Snapshot of ${boardLinkTitle(from)}`;
   const body = note.artifact?.body.trim() ?? "";
   const heading = `${"#".repeat(level)} ${title}`;
   if (isBoardHtmlArtifact(body)) {

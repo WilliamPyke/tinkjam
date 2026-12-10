@@ -25,6 +25,7 @@ import { detectSyncOs, type SyncOs } from "~/syncDownloads";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { SetupStep, SyncSetup } from "../connect/GetSync";
+import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -546,6 +547,7 @@ export function ConnectComputerRoutes({
           </div>
         ) : (
           <>
+            <p className="text-ui-sm text-quiet">{SYNC_NEEDS_AGENT}</p>
             <SyncSetup os={os} onChoose={setOs}>
               {signIn ? (
                 <SetupStep number={3}>

@@ -2501,7 +2501,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             icon: <PanelsTopLeftIcon />,
             title: `Your agent's reply replaces "${roomArtifact.record.title}" on the board`,
             description: <RoomArtifactContextChip record={roomArtifact.record} />,
-            dismissLabel: "Do not fill the artifact",
+            dismissLabel: "Do not fill the page",
             onDismiss: () => dropRoomArtifactDraft(routeThreadRef),
           },
         ]),

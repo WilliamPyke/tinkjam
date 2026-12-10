@@ -101,7 +101,7 @@ const NO_ITEMS: ReadonlyArray<RoomBoardOutlineItem> = [];
 const LOADING: OutlineState = { status: "loading", items: NO_ITEMS };
 
 const KIND_NAME: Readonly<Record<RoomBoardOutlineItem["kind"], string>> = {
-  artifact: "Artifact",
+  artifact: "Page",
   thread: "Agent",
   section: "Section",
 };

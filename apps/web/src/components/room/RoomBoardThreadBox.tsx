@@ -149,7 +149,7 @@ function BoxReply({
             onClick={() => onToArtifact(title)}
           >
             <AppWindowIcon />
-            Put in an artifact
+            Put in a page
           </Button>
         )}
         <Button

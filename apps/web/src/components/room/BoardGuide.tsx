@@ -6,7 +6,7 @@ import {
   CircleIcon,
   LinkIcon,
   ListChecksIcon,
-  SplineIcon,
+  VoteIcon,
   XIcon,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useRef, useState } from "react";
@@ -37,13 +37,13 @@ const STEP_TEXT: Readonly<
     label: "Add a note",
     hint: "Picks the note tool in the toolbar. Then click anywhere on the board.",
   },
-  line: {
-    label: "Connect two cards",
-    hint: "Picks the line tool in the toolbar. Click one card, then another. An agent reads the cards its lines join.",
-  },
   invite: {
     label: "Invite a teammate",
     hint: "Gets this board's invite link, to send to a teammate.",
+  },
+  workshop: {
+    label: "Run a timer or a dot vote",
+    hint: "Opens Dot vote in the board's header. Everyone picks their favourite cards in secret. Timer is beside it.",
   },
   agent: {
     label: "Bring your agent",
@@ -62,8 +62,8 @@ export function BoardGuide({
   overMinimap = false,
   noteColor,
   onNote,
-  onLine,
   onInvite,
+  onWorkshop,
   onAgent,
   ...input
 }: Omit<BoardGuideInput, "done"> & {
@@ -75,8 +75,8 @@ export function BoardGuide({
   readonly noteColor: RoomBoardNoteColor | undefined;
   /** Each does its step, or shows where it is done; absent where the viewer cannot right now. */
   readonly onNote: ((event: MouseEvent<HTMLElement>) => void) | undefined;
-  readonly onLine: (() => void) | undefined;
   readonly onInvite: (() => void) | undefined;
+  readonly onWorkshop: (() => void) | undefined;
   readonly onAgent: (() => void) | undefined;
 }) {
   const [initial] = useState(initialBoardGuideState);
@@ -114,8 +114,8 @@ export function BoardGuide({
       ),
       run: onNote,
     },
-    line: { icon: <SplineIcon />, run: onLine },
     invite: { icon: <LinkIcon />, run: onInvite },
+    workshop: { icon: <VoteIcon />, run: onWorkshop },
     agent: { icon: <BotIcon />, run: onAgent },
   };
   // On a phone the open guide covers the board its step needs next, so it folds to its pill.

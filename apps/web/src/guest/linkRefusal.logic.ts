@@ -25,7 +25,7 @@ const NOTICES: Readonly<Record<string, RefusalNotice>> = {
   },
   view_only: {
     title: "This board's link now only lets people look at it",
-    detail: "Ask whoever shared it for the view link.",
+    detail: "Ask whoever shared it for the view-only link.",
   },
   replaced: {
     title: "This link does not open a board",

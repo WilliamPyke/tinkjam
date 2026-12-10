@@ -101,7 +101,7 @@ export function useBoardBringIn(input: {
       snapshotId === null && input.canEdit && !input.canAddArtifact
         ? {
             label,
-            hint: "This board has no room for another artifact. Remove one to bring this in.",
+            hint: "This board has no room for another page. Remove one to bring this in.",
             run: undefined,
           }
         : null;

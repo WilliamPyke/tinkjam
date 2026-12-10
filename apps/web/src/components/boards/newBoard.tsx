@@ -449,7 +449,8 @@ function useCreateCloudBoard() {
   };
 }
 
-const FIRST_BOARD_TEMPLATE = BOARD_TEMPLATES.find((template) => template.id === "project-kickoff")!;
+// A first board starts loose: a brainstorm, not a plan already full of placeholder tasks.
+const FIRST_BOARD_TEMPLATE = BOARD_TEMPLATES.find((template) => template.id === "brainstorm")!;
 
 export function useStartFirstBoard() {
   const createCloudBoard = useCreateCloudBoard();

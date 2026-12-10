@@ -993,7 +993,7 @@ export function GuestPendingMessages({
             )}
             {artifactTitle === null ? null : (
               <p className="me-1 max-w-[80%] text-xs text-muted-foreground">
-                {`Sending this gives your agent the artifact "${artifactTitle}", and its reply replaces it on the board.`}
+                {`Sending this gives your agent the page "${artifactTitle}", and its reply replaces it on the board.`}
               </p>
             )}
             {canOperate ? (

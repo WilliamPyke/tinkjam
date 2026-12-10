@@ -522,7 +522,7 @@ describe("RoomBoard view", () => {
     expect(list.element().tabIndex).toBe(0);
   });
 
-  it("lists the agents in Code, this person's first, and takes no words for someone else's", async () => {
+  it("lists the agents in Chats, this person's first, and takes no words for someone else's", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     // Wide enough that the list shows each agent's name and state, not folded to faces.
     await using _viewport = await boardSizedViewport(1400, 800);
@@ -590,7 +590,7 @@ describe("RoomBoard view", () => {
       .toHaveAttribute("aria-checked", "true");
   });
 
-  it("shows the artifact an agent is connected to beside it in Code, and another when picked", async () => {
+  it("shows the artifact an agent is connected to beside it in Chats, and another when picked", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
@@ -628,7 +628,7 @@ describe("RoomBoard view", () => {
     await using screen = await board.screen;
     const agents = screen.getByRole("navigation", { name: "Agents on this board" });
     await userEvent.click(agents.getByRole("button", { name: /Review/ }));
-    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    const pane = screen.getByRole("complementary", { name: "Page" });
     // The one its replies rewrite, as its card shows it, and said in words.
     await expect.element(pane.getByText("The Web Landing words")).toBeInTheDocument();
     await expect.element(pane.getByText('Replies rewrite "Web Landing"')).toBeInTheDocument();
@@ -650,7 +650,7 @@ describe("RoomBoard view", () => {
     expect(board.onChange).not.toHaveBeenCalled();
   });
 
-  it("shows a deck an agent is connected to as one artifact in Code, all its slides in a column", async () => {
+  it("shows a deck an agent is connected to as one artifact in Chats, all its slides in a column", async () => {
     using _page = visit(`${window.location.pathname}?view=code`);
     await using _viewport = await boardSizedViewport(1400, 800);
     const sam = GuestId.make("sam");
@@ -697,7 +697,7 @@ describe("RoomBoard view", () => {
     await using screen = await board.screen;
     const agents = screen.getByRole("navigation", { name: "Agents on this board" });
     await userEvent.click(agents.getByRole("button", { name: /Review/ }));
-    const pane = screen.getByRole("complementary", { name: "Artifact" });
+    const pane = screen.getByRole("complementary", { name: "Page" });
     const slides = () =>
       [...pane.element().querySelectorAll("[data-code-slide]")].map((row) =>
         row.getAttribute("data-code-slide"),
@@ -708,7 +708,7 @@ describe("RoomBoard view", () => {
       );
     // Two slides of one deck are the deck, named once, with every slide of it in order.
     await expect.element(pane.getByRole("heading", { name: "Pitch" })).toBeInTheDocument();
-    expect(pane.element().querySelector('[aria-label="Artifact shown"]')).toBeNull();
+    expect(pane.element().querySelector('[aria-label="Page shown"]')).toBeNull();
     await expect.element(pane.getByText("4 slides")).toBeInTheDocument();
     expect(slides()).toEqual(["a", "b", "c", "d"]);
     expect(ringed()).toEqual(["b", "c"]);
@@ -1175,9 +1175,9 @@ describe("RoomBoard selection", () => {
     await expect.element(screen.getByRole("status")).toHaveTextContent("2 selected");
     const bar = screen.container.querySelector<HTMLElement>("[data-selection-bar]");
     const vote = [...(bar?.querySelectorAll("button") ?? [])].find(
-      (button) => button.getAttribute("aria-label") === "Vote",
+      (button) => button.getAttribute("aria-label") === "+1",
     );
-    if (vote === undefined) throw new Error("The selection bar has no Vote action");
+    if (vote === undefined) throw new Error("The selection bar has no +1 action");
     await userEvent.click(vote);
     await vi.waitFor(() => {
       const votes = onChange.mock.calls.flatMap(([change]) =>
@@ -1255,6 +1255,58 @@ describe("RoomBoard selection", () => {
       x: 568,
       y: 428,
     });
+  });
+
+  it("makes the selected notes tasks on a cloud board, and undoes it in one step", async () => {
+    const notes: ReadonlyArray<RoomBoardNote> = [
+      { id: "a", text: "First", x: 0, y: 0, color: "pink" },
+      { id: "b", text: "Second", x: 300, y: 0 },
+      { id: "s", text: "", x: 600, y: 0, shape: "ellipse" },
+    ];
+    const select = async (container: HTMLElement) => {
+      await userEvent.keyboard("{Shift>}");
+      for (const id of ["a", "b", "s"]) {
+        const header = container.querySelector(`[data-board-item="note:${id}"] > div`);
+        if (header === null) throw new Error(`The board did not draw note ${id}`);
+        await userEvent.click(header);
+      }
+      await userEvent.keyboard("{/Shift}");
+    };
+    {
+      // A computer's older Tinkjam Sync would keep them notes, so it is not offered there.
+      const board = renderBoard(notes);
+      await using screen = await board.screen;
+      await select(screen.container);
+      await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
+      await expect
+        .element(screen.getByRole("button", { name: "Make tasks" }))
+        .not.toBeInTheDocument();
+    }
+    const board = renderBoard(notes, undefined, { cloud: { agents: true } });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await select(screen.container);
+    await userEvent.click(screen.getByRole("button", { name: "Make tasks" }));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+      expect.objectContaining({ noteId: "a", text: "First", kind: "task", changesKind: true }),
+      expect.objectContaining({ noteId: "b", text: "Second", kind: "task", changesKind: true }),
+    ]);
+    // Only plain notes become tasks; once they are, there is nothing left to make one.
+    await expect
+      .element(screen.getByRole("button", { name: "Make tasks" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(4));
+    const undone = onChange.mock.calls.slice(2).map(([change]) => change);
+    expect(undone).toEqual([
+      expect.objectContaining({ noteId: "b", changesKind: true }),
+      expect.objectContaining({ noteId: "a", changesKind: true, color: "pink" }),
+    ]);
+    expect(undone.every((change) => change.type === "note.put" && change.kind === undefined)).toBe(
+      true,
+    );
   });
 
   it("leaves the cards and neighbours in place when Tidy cannot fit inside a locked section", async () => {
@@ -2444,10 +2496,24 @@ describe("RoomBoard keys and pointer", () => {
       await expect.element(older.getByRole("button", { name: "Note", exact: true })).toBeVisible();
       expect(older.container.querySelector('[data-board-tool="shape"]')).toBeNull();
       expect(older.container.querySelector('button[aria-label="Text"]')).toBeNull();
+      // A computer can read code and pull requests for the board; a cloud board cannot.
+      await expect
+        .element(older.getByRole("button", { name: "Code window", exact: true }))
+        .toBeVisible();
+      await expect
+        .element(older.getByRole("button", { name: "GitHub pull request" }))
+        .toBeVisible();
     }
     const board = renderBoard([], undefined, { cloud: { agents: false } });
     const { onChange } = board;
     await using screen = await board.screen;
+    await expect.element(screen.getByRole("button", { name: "Shape", exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Code window", exact: true }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "GitHub pull request" }))
+      .not.toBeInTheDocument();
     const layerOf = () => {
       const layer = screen.container.querySelector<HTMLElement>('[data-board-place="shape"]');
       if (layer === null) throw new Error("The Shape tool did not wait for the board");
@@ -2510,6 +2576,13 @@ describe("RoomBoard keys and pointer", () => {
     const more = screen.getByRole("button", { name: "More tools" });
 
     await userEvent.click(more);
+    await expect.element(page.getByRole("menuitem", { name: "Link" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Code window" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "GitHub pull request" }))
+      .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
     await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
     expect(puts(board.onChange)[0]).toMatchObject({ shape: "rectangle" });
@@ -3078,7 +3151,7 @@ describe("RoomBoard controls", () => {
     expect(onOpenPullRequest).toHaveBeenCalledOnce();
   });
 
-  it("says why Artifact is off on a board that holds all the artifacts it can", async () => {
+  it("says why Page is off on a board that holds all the pages it can", async () => {
     const board = renderBoard(
       Array.from({ length: ROOM_BOARD_MAX_ARTIFACTS }, (_, index) => ({
         id: `art${index}`,
@@ -3089,7 +3162,7 @@ describe("RoomBoard controls", () => {
       })),
     );
     await using screen = await board.screen;
-    const artifact = screen.getByRole("button", { name: "Artifact", exact: true });
+    const artifact = screen.getByRole("button", { name: "Page", exact: true });
     await expect.element(artifact).toBeDisabled();
     await userEvent.hover(artifact.element().parentElement!);
     await expect
@@ -3464,6 +3537,39 @@ describe("RoomBoard notes and agents", () => {
     await vi.waitFor(() =>
       expect(onChange.mock.calls).toEqual([[{ type: "edge.resend", edgeId: "fix>thread" }]]),
     );
+  });
+});
+
+describe("RoomBoard ask for a page", () => {
+  it("adds an empty page beside the notes and writes the prompt in, sending nothing", async () => {
+    await using _viewport = await boardSizedViewport();
+    const onPromptBox = vi.fn(async () => true);
+    const board = renderBoard(
+      [
+        { id: "a", text: "Idea one", x: 0, y: 0 },
+        { id: "b", text: "Idea two", x: 260, y: 0 },
+        { id: "box", text: "Review", x: 700, y: 0, kind: "thread" },
+      ],
+      undefined,
+      { onPromptBox },
+    );
+    await using screen = await board.screen;
+    await userEvent.keyboard("{Shift>}");
+    for (const id of ["a", "b"]) {
+      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (header === null) throw new Error(`The board did not draw note ${id}`);
+      await userEvent.click(header);
+    }
+    await userEvent.keyboard("{/Shift}");
+    await userEvent.keyboard("{Alt>}a{/Alt}");
+    await userEvent.click(page.getByRole("button", { name: "Write a page from these" }));
+    await expect
+      .element(page.getByRole("textbox", { name: "What to ask" }))
+      .toHaveValue("Write this page from the cards I sent.");
+    expect(board.onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "note.put", kind: "artifact" }),
+    );
+    expect(onPromptBox).not.toHaveBeenCalled();
   });
 });
 
@@ -5005,34 +5111,6 @@ describe("RoomBoard guide", () => {
     expect(add).toHaveBeenCalledWith(
       expect.objectContaining({ type: "info", title: "You cannot invite anyone to this board" }),
     );
-  });
-});
-
-describe("RoomBoard guide steps", () => {
-  it("leaves Connect two cards unticked when an ask's lines come off as it fails to send", async () => {
-    await using _viewport = await boardSizedViewport();
-    const onPromptBox = vi.fn(async () => false);
-    const board = renderBoard(
-      [
-        { id: "idea", text: "Idea", x: 0, y: 0 },
-        { id: "box", text: "Review", x: 500, y: 0, kind: "thread" },
-      ],
-      undefined,
-      { onPromptBox },
-    );
-    await using screen = await board.screen;
-    const header = screen.container.querySelector('[data-board-item="note:idea"] > div');
-    if (header === null) throw new Error("The board did not draw the note");
-    await userEvent.click(header);
-    await userEvent.keyboard("{Alt>}a{/Alt}");
-    await userEvent.type(page.getByRole("textbox", { name: "What to ask" }), "Sum it up{Enter}");
-    await expect.element(page.getByText(/Could not send it/)).toBeInTheDocument();
-    // The line to the box went on and came off again, as part of the ask.
-    expect(board.onChange).toHaveBeenCalledWith(expect.objectContaining({ type: "edge.put" }));
-    const guide = JSON.parse(localStorage.getItem("t3code:board-guide:v2") ?? "{}") as {
-      readonly done?: ReadonlyArray<string>;
-    };
-    expect(guide.done ?? []).not.toContain("line");
   });
 });
 

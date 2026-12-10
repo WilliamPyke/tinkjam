@@ -58,6 +58,7 @@ import { Button, InlineButton } from "../ui/button";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { PageTopBar } from "../PageTopBar";
+import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Group, GroupSeparator } from "../ui/group";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -558,10 +559,7 @@ function BoardsHomeEmpty({ scopeName }: { readonly scopeName: string | null }) {
             <h2 className="font-heading text-base font-medium tracking-tight text-foreground">
               Bring your agent
             </h2>
-            <p className="text-ui-sm text-body text-pretty">
-              Tinkjam Sync is a small app for your computer. It lets Claude, Codex or another agent
-              you already use work on your boards.
-            </p>
+            <p className="text-ui-sm text-body text-pretty">{SYNC_NEEDS_AGENT}</p>
             <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-3">
               <Button size="ui-sm" variant="outline" onClick={openConnectComputer}>
                 Get Tinkjam Sync

@@ -80,7 +80,7 @@ describe("RoomArtifactBody", () => {
         />
       </div>,
     );
-    await userEvent.click(browser.getByRole("menuitem", { name: "Open beside this artifact" }));
+    await userEvent.click(browser.getByRole("menuitem", { name: "Open beside this page" }));
     expect(onOpenBeside).toHaveBeenCalledWith({
       kind: "page",
       name: "Scrolled",
@@ -150,7 +150,7 @@ describe("RoomArtifactLive", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
-    const field = screen.getByRole("textbox", { name: "Artifact text" });
+    const field = screen.getByRole("textbox", { name: "Page text" });
     await expect.element(field).toBeVisible();
     await expect.element(field).toHaveFocus();
     await userEvent.type(field, "A page written by hand");
@@ -173,7 +173,7 @@ describe("RoomArtifactLive", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
-    const field = screen.getByRole("textbox", { name: "Artifact text" });
+    const field = screen.getByRole("textbox", { name: "Page text" });
     await userEvent.type(field, "A draft to drop");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onWrite).not.toHaveBeenCalled();
@@ -200,7 +200,7 @@ describe("RoomArtifactLive", () => {
     await expect.element(field).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Artifact text" }), "A page to keep");
+    await userEvent.type(screen.getByRole("textbox", { name: "Page text" }), "A page to keep");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(onWrite).toHaveBeenCalledWith("A page to keep"));
   });
@@ -220,7 +220,7 @@ describe("RoomArtifactLive", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
-    const field = screen.getByRole("textbox", { name: "Artifact text" });
+    const field = screen.getByRole("textbox", { name: "Page text" });
     await userEvent.type(field, "A newer page");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await vi.waitFor(() => expect(onWrite).toHaveBeenCalledWith("A newer page"));

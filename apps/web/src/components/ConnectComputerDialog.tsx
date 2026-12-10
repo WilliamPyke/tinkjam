@@ -17,6 +17,7 @@ import { artAgentFor } from "./brand/agentArt";
 import { splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
 import { SyncSetup } from "./connect/GetSync";
+import { SYNC_NEEDS_AGENT } from "./connect/syncSteps";
 import {
   type AgentState,
   type BringAgentComputer,
@@ -110,9 +111,7 @@ function GetSyncDialog({
     <>
       <DialogHeader>
         <DialogTitle>Connect your computer</DialogTitle>
-        <DialogDescription>
-          Tinkjam Sync is a small app. It lets your own agent work on your boards.
-        </DialogDescription>
+        <DialogDescription>{SYNC_NEEDS_AGENT}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         {os === null ? (

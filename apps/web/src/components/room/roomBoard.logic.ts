@@ -48,6 +48,7 @@ import {
   canUndoRoomAgentTurn,
   isRoomCardOwnedBy,
   isRoomEdgePinnedForSomeoneElse,
+  isRoomNoteOrTask,
   ROOM_BOARD_NOTE_SIZE,
   ROOM_BOARD_SECTION_SIZE,
   ROOM_BOARD_SHAPE_SIZE,
@@ -721,6 +722,16 @@ export const boardPanelMaxWidth = (row: number): number =>
     0,
     row - Math.max(row / 2, Math.min(480, row - 320 - BOARD_SPLIT_DIVIDER)) - BOARD_SPLIT_DIVIDER,
   );
+
+/** What counts toward a board's card limit, said wherever the limit is. */
+export const BOARD_CARDS_COUNT = "Notes, sections and comments all count.";
+
+/** How close to its card limit a board is before it says so. */
+const BOARD_CARDS_WARN_LEFT = 20;
+
+/** "118 of 130 used. …" once a board is within 20 cards of its limit; null before that. */
+export const boardCardsUsedNote = (used: number, max: number): string | null =>
+  used < max - BOARD_CARDS_WARN_LEFT ? null : `${used} of ${max} used. ${BOARD_CARDS_COUNT}`;
 
 /** The smallest rect that holds all of these, or null for none. */
 export function boardBounds(rects: ReadonlyArray<BoardRect>): BoardRect | null {
@@ -2221,6 +2232,13 @@ export function boardChangeOf(
   const wasLocked =
     before !== undefined && before !== null && "text" in before && before.locked === true;
   if (value === null || !("text" in value)) return { type: "note.remove", noteId: target.id };
+  const changesKind =
+    before !== undefined &&
+    before !== null &&
+    "text" in before &&
+    before.kind !== value.kind &&
+    isRoomNoteOrTask(before) &&
+    isRoomNoteOrTask(value);
   return {
     type: "note.put",
     noteId: target.id,
@@ -2247,6 +2265,7 @@ export function boardChangeOf(
     ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
+    ...(changesKind ? { changesKind: true } : {}),
     ...(value.kind === "task"
       ? {
           done: value.done === true,
@@ -2340,6 +2359,16 @@ export function boardNoteChange(
   return boardNoteWordsOnly(before, value) ? { ...edit, keeps: "rest" } : edit;
 }
 
+/** Whether "Make it a task" can turn this card into a task: only a plain note. */
+export const boardNoteCanBeTask = (note: RoomBoardNote): boolean =>
+  note.kind === undefined && isRoomNoteOrTask(note);
+
+/** The note as a task, with its words and place; a task has no colour. */
+export const boardNoteAsTask = ({ color: _color, ...note }: RoomBoardNote): RoomBoardNote => ({
+  ...note,
+  kind: "task",
+});
+
 /** Where a `note.put` puts its note. */
 export interface BoardNoteMove {
   readonly noteId: string;
@@ -2349,7 +2378,9 @@ export interface BoardNoteMove {
 
 /** Where a change puts a note, when that is all it changes. */
 export function boardNoteMoveOf(change: RoomBoardChange): BoardNoteMove | undefined {
-  if (change.type !== "note.put" || change.keeps !== "text") return undefined;
+  if (change.type !== "note.put" || change.keeps !== "text" || change.changesKind === true) {
+    return undefined;
+  }
   if (NOTE_KEPT_WHEN_LEFT_OUT.some((field) => change[field] !== undefined)) return undefined;
   // A restyle keeps the words too, but a batch of moves carries only places.
   if (change.textStyle !== undefined || change.shape !== undefined) return undefined;
@@ -3211,7 +3242,7 @@ export function boardPromptCard(
   const labelBy = (by: string) => {
     switch (note.kind) {
       case "artifact":
-        return text === "" ? "Artifact" : `Artifact "${text}"`;
+        return text === "" ? "Page" : `Page "${text}"`;
       case "code":
         return text === "" ? "Code window" : `Code window "${text}"`;
       case "pull-request":
@@ -3299,9 +3330,9 @@ export function boardCommentPromptCard(
 /** What an agent asked from a comment thread is sent when the person asking typed nothing. */
 export const BOARD_COMMENT_ASK_TEXT = "Respond to the comments.";
 
-/** What a box is asked when someone puts the HTML page its agent last wrote in a new artifact. */
+/** What a box is asked when someone puts the HTML page its agent last wrote in a new board page. */
 export const BOARD_PAGE_TO_ARTIFACT_TEXT =
-  "Write the HTML page from your last reply into the artifact, unchanged.";
+  "Write the HTML page from your last reply into the new page, unchanged.";
 
 /**
  * The thread boxes someone can ask from a comment thread: their own, the room thread's card first
@@ -4614,6 +4645,83 @@ export function boardPushedBelow(
   const { by, moved } = boardPushedPast(grown, covered, items, false);
   // Each once, however often it was drawn, so nothing moves twice.
   return { dy: by, refs: [...new Set(moved.map(({ ref }) => ref))] };
+}
+
+/**
+ * Sort by votes in every section, each as its own Sort by votes lays it out, top section first.
+ * A section that grows pushes what is below it down before the next is laid out, so each works
+ * from where everything is by then rather than where the page last drew it. A locked section
+ * that would have to grow stays as it is; `locked` counts those. Cards in no section stay put.
+ */
+export function boardSortSectionsByVotes(
+  sections: ReadonlyArray<{
+    readonly ref: string;
+    readonly rect: BoardRect;
+    readonly locked: boolean;
+  }>,
+  items: ReadonlyArray<{ readonly ref: string; readonly rect: BoardRect; readonly votes: number }>,
+): {
+  readonly places: ReadonlyMap<string, BoardPoint>;
+  readonly sizes: ReadonlyMap<string, RoomBoardSize>;
+  readonly locked: number;
+} {
+  const rects = new Map<string, BoardRect>(
+    [...sections, ...items].map(({ ref, rect }) => [ref, rect]),
+  );
+  const votes = new Map(items.map(({ ref, votes }) => [ref, votes]));
+  const sizes = new Map<string, RoomBoardSize>();
+  const sorted = new Set<string>();
+  const now = (ref: string) => rects.get(ref) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const byVotes = <T extends { readonly ref: string }>(inOrder: ReadonlyArray<T>) =>
+    inOrder
+      .map((item, index) => ({ item, index }))
+      .toSorted(
+        (left, right) =>
+          (votes.get(right.item.ref) ?? 0) - (votes.get(left.item.ref) ?? 0) ||
+          left.index - right.index,
+      )
+      .map(({ item }) => item);
+  let locked = 0;
+  for (const section of boardReadingOrder(sections)) {
+    const from = now(section.ref);
+    const inside = new Set(
+      boardItemsCentredIn(
+        items.map(({ ref }) => ({ ref, rect: now(ref) })),
+        from,
+        section.ref,
+      ).filter((ref) => !sorted.has(ref)),
+    );
+    if (inside.size === 0) continue;
+    const members = [...inside].map((ref) => ({ ref, rect: now(ref) }));
+    const laid = boardTidySection(members, from, byVotes);
+    if (section.locked && !laid.fits) {
+      locked++;
+      continue;
+    }
+    for (const { ref, x, y } of laid.places) {
+      rects.set(ref, { ...now(ref), x, y });
+      sorted.add(ref);
+    }
+    if (laid.size.w <= from.width && laid.size.h <= from.height) continue;
+    const grown = { ...from, width: laid.size.w, height: laid.size.h };
+    rects.set(section.ref, grown);
+    sizes.set(section.ref, laid.size);
+    const others = [
+      ...sections.map(({ ref }) => ({ ref, rect: now(ref), section: true })),
+      ...items.map(({ ref }) => ({ ref, rect: now(ref) })),
+    ].filter(({ ref }) => ref !== section.ref && !inside.has(ref));
+    const pushed = boardPushedBelow(from, grown, others);
+    for (const ref of pushed.refs) {
+      const rect = now(ref);
+      rects.set(ref, { ...rect, y: rect.y + pushed.dy });
+    }
+  }
+  const places = new Map<string, BoardPoint>();
+  for (const { ref, rect } of [...sections, ...items]) {
+    const at = now(ref);
+    if (at.x !== rect.x || at.y !== rect.y) places.set(ref, { x: at.x, y: at.y });
+  }
+  return { places, sizes, locked };
 }
 
 /**

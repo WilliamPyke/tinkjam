@@ -428,7 +428,7 @@ export function boardPlanAttachedLine(attached: BoardPlanAttached | undefined): 
   return [
     ...count(attached.notes, "note", "notes"),
     ...count(attached.links, "link", "links"),
-    ...count(attached.artifacts, "artifact", "artifacts"),
+    ...count(attached.artifacts, "page", "pages"),
   ].join(" · ");
 }
 

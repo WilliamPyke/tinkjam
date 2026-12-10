@@ -17,7 +17,7 @@ describe("linkRefusalNotice", () => {
     });
     expect(linkRefusalNotice("view_only")).toEqual({
       title: "This board's link now only lets people look at it",
-      detail: "Ask whoever shared it for the view link.",
+      detail: "Ask whoever shared it for the view-only link.",
     });
     expect(linkRefusalNotice("replaced")).toEqual({
       title: "This link does not open a board",
@@ -58,7 +58,7 @@ describe("linkRefusalMessage", () => {
       "Link sharing is off for this board. Ask whoever shared it to switch it on or add you.",
     );
     expect(linkRefusalMessage({ detail: "view_only" })).toBe(
-      "This board's link now only lets people look at it. Ask whoever shared it for the view link.",
+      "This board's link now only lets people look at it. Ask whoever shared it for the view-only link.",
     );
     expect(linkRefusalMessage({ detail: "replaced" })).toBe(
       "This link does not open a board. Ask whoever shared it for a new one.",

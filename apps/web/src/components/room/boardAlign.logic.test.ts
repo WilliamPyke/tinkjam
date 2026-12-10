@@ -98,7 +98,7 @@ describe("boardArrangeKey", () => {
     shiftKey: mods.shift === true,
   });
 
-  it("takes FigJam's Alt keys, leaving Alt+A and Alt+V to Ask and Vote", () => {
+  it("takes FigJam's Alt keys, leaving Alt+A and Alt+V to Ask and +1", () => {
     expect(boardArrangeKey(key("KeyD"))).toBe("right");
     expect(boardArrangeKey(key("KeyH"))).toBe("centre");
     expect(boardArrangeKey(key("KeyH", { shift: true }))).toBe("across");
