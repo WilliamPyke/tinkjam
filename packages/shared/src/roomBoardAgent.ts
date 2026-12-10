@@ -49,7 +49,7 @@ import {
   boardSectionColumns,
 } from "./boardLayout.ts";
 import { ROOM_AGENT_UNDO_NOT_YOURS } from "./guestRoom.ts";
-import { sanitizeLinkedPrompt } from "./promptLinks.ts";
+import { plainLine, sanitizeLinkedPrompt } from "./promptLinks.ts";
 import {
   ROOM_BOARD_SECTION_SIZE,
   roomArtifactChangeWithinLimits,
@@ -685,11 +685,15 @@ export function roomBoardAgentView(
     ],
     ...(decks.length === 0 ? {} : { decks }),
     ...(slides === undefined || slides.length === 0 ? {} : roomBoardAgentPages(board, slides)),
-    lines: lines.slice(0, ROOM_BOARD_AGENT_VIEW_MAX_LINES).map((edge) => ({
-      from: idOfRef(edge.from),
-      to: idOfRef(edge.to),
-      ...(edge.label === undefined ? {} : { label: edge.label }),
-    })),
+    lines: lines.slice(0, ROOM_BOARD_AGENT_VIEW_MAX_LINES).map((edge) => {
+      // Labels stored before the board cleaned them may still hide characters.
+      const label = plainLine(edge.label ?? "");
+      return {
+        from: idOfRef(edge.from),
+        to: idOfRef(edge.to),
+        ...(label === "" ? {} : { label }),
+      };
+    }),
     attachedToYou: [...attached].filter((ref) => shown.has(ref)).map(idOfRef),
     people: target.people.map((candidate) => ({
       name: candidate.name,

@@ -1506,7 +1506,13 @@ describe("cloud room", () => {
     );
     expect(cursorsEventFor(viewless, maker, 1_000).summons).toEqual([]);
     expect(cursorsEventFor(asked, maker, 1_000 + ROOM_SUMMON_TTL_MS).summons).toEqual([]);
-    expect(cursorsEventFor(withoutPerson(asked, other), maker, 1_000).summons).toEqual([]);
+    const left = withoutPerson(asked, other);
+    expect(cursorsEventFor(left, maker, 1_000).summons).toEqual([]);
+    // Leaving and coming back does not start the wait for the next ask again.
+    expect(cursorsEventFor(ask(left, 5_000), maker, 5_000).summons).toEqual([]);
+    expect(cursorsEventFor(ask(left, 11_000), maker, 11_000).summons).toEqual([
+      { guestId: other, at: 11_000 },
+    ]);
   });
 });
 
