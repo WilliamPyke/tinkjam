@@ -12,7 +12,9 @@ import {
   ROOM_BOARD_MAX_ARTIFACT_TOTAL,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_EDGES,
-  ROOM_BOARD_MAX_NOTES,
+  RoomBoardAgentView,
+  ROOM_BOARD_AGENT_TURN_MAX_CARDS,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REPLIES,
   ROOM_BOARD_MAX_SLIDES,
   ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
@@ -66,6 +68,7 @@ import {
 const NOW = "2026-11-16T10:00:00.000Z";
 const NOW_MS = Date.parse(NOW);
 const decodeExport = Schema.decodeUnknownSync(SharedThreadExport);
+const decodeBoardView = Schema.decodeSync(RoomBoardAgentView);
 const ada = GuestId.make("guest-ada");
 const grace = GuestId.make("guest-grace");
 
@@ -119,6 +122,53 @@ const turn = (id: string, extra: Partial<GuestTurnRequest> = {}): GuestTurnReque
 });
 
 describe("a person's own machine on a cloud board", () => {
+  it("lets people and their agents fill the cloud board, with a bounded read for Sync", () => {
+    let room = withBox(twoPeople(), ada, "box-ada");
+    for (let i = 1; i < ROOM_CLOUD_BOARD_MAX_NOTES - 1; i++) {
+      room = change(room, ada, { type: "note.put", noteId: `n-${i}`, text: "", x: 0, y: 0 });
+    }
+    const add = (on: CloudRoom, id: string) =>
+      Result.getOrThrow(
+        changeBoardAsAgent(
+          on,
+          ada,
+          {
+            boxId: "box-ada",
+            turnId: "run-1",
+            change: { add: { cards: [{ text: "Another card" }] } },
+          },
+          NOW,
+          () => id,
+        ),
+      );
+    const filled = add(room, "last");
+    expect(filled.result).toMatchObject({ done: ["last"], refused: [] });
+    expect(filled.room.board?.notes).toHaveLength(ROOM_CLOUD_BOARD_MAX_NOTES);
+    expect(add(filled.room, "over").result.refused).toHaveLength(1);
+    expect(
+      changeBoard(
+        filled.room,
+        ada,
+        { type: "note.put", noteId: "over", text: "", x: 0, y: 0 },
+        NOW,
+      ),
+    ).toMatchObject(Result.fail({ reason: "board_full" }));
+
+    const undone = change(filled.room, ada, {
+      type: "agent-turn.undo",
+      turnId: "run-1",
+      undone: true,
+    });
+    expect(undone.board?.notes).toHaveLength(ROOM_CLOUD_BOARD_MAX_NOTES - 1);
+    const redone = change(undone, ada, { type: "agent-turn.undo", turnId: "run-1", undone: false });
+    expect(redone.board?.notes).toHaveLength(ROOM_CLOUD_BOARD_MAX_NOTES);
+
+    const view = decodeBoardView(Result.getOrThrow(boardFor(filled.room, ada, "box-ada")));
+    expect(view.cards).toHaveLength(100);
+    expect(view.cards.some(({ id }) => id === "box-ada")).toBe(true);
+    expect(view.omitted?.cards).toBe(ROOM_CLOUD_BOARD_MAX_NOTES - 100);
+  });
+
   it("joins by handoff and export, and its box shows its turn", () => {
     const { room, export: exported } = joinMachine(twoPeople(), ada, "ada");
     // What the joining machine decodes, with no conversation to import.
@@ -700,7 +750,7 @@ describe("a cloud board's storage", () => {
         })),
       });
       const notes: Array<RoomBoardNote> = Array.from(
-        { length: ROOM_BOARD_MAX_NOTES },
+        { length: ROOM_CLOUD_BOARD_MAX_NOTES },
         (_, index) => {
           if (index >= ROOM_BOARD_MAX_ARTIFACTS) return comment(`note-${index}`);
           const version = { body: page(ROOM_ARTIFACT_MAX_LENGTH), updatedAt: NOW, turnId: "t" };
@@ -732,7 +782,7 @@ describe("a cloud board's storage", () => {
         });
       }
       expect(roomBoardUsage({ notes })).toEqual({
-        cards: ROOM_BOARD_MAX_NOTES,
+        cards: ROOM_CLOUD_BOARD_MAX_NOTES,
         pages: ROOM_BOARD_MAX_ARTIFACTS,
         slides: ROOM_BOARD_MAX_SLIDES,
         shown: ROOM_BOARD_MAX_ARTIFACT_TOTAL,
@@ -795,7 +845,7 @@ describe("a cloud board's storage", () => {
           askedBy: person,
           guestId: person,
           at: NOW,
-          cards: Array.from({ length: ROOM_BOARD_MAX_NOTES * 2 }, (_, card) => ({
+          cards: Array.from({ length: ROOM_BOARD_AGENT_TURN_MAX_CARDS }, (_, card) => ({
             id: longId(`note-${card}`),
             before: state,
             after: state,
@@ -838,8 +888,7 @@ describe("a cloud board's storage", () => {
         expect(new TextEncoder().encode(chunk).byteLength).toBeLessThan(128 * 1024);
       }
       expect(roomOfChunks(chunks)).toEqual(room);
-      // Agent turns at their most, deleted slides kept included, still fit what one room stores,
-      // with room to spare (529 of 639 pieces with the most characters, 284 with the most bytes).
+      // Leave headroom after keeping all the agent turn records and their deleted slides.
       const withTurns: CloudRoom = { ...room, board: { ...room.board!, agentTurns } };
       const turnChunks = roomChunks(withTurns);
       expect(turnChunks.length).toBeLessThanOrEqual(ROOM_MAX_CHUNKS * 0.92);

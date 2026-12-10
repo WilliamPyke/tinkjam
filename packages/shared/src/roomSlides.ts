@@ -979,6 +979,7 @@ export function roomBoardWithSlides(
     readonly slidesPartial?: true | undefined;
   },
   fill: SlideFill,
+  maxCards = ROOM_BOARD_MAX_NOTES,
 ): RoomBoard {
   const slides = reply.slides;
   // A reply of changes to a deck names the slides it removes, so it may write none.
@@ -1095,7 +1096,7 @@ export function roomBoardWithSlides(
   const usage = roomBoardUsage(next);
   const planned = Math.min(fresh, ROOM_BOARD_MAX_SLIDES - usage.slides);
   const sectionId = `deck-${stamp}`;
-  const wrapped = wrap && planned > 0 && usage.cards < ROOM_BOARD_MAX_NOTES;
+  const wrapped = wrap && planned > 0 && usage.cards < maxCards;
   if (wrapped) {
     const columns = Math.min(SECTION_COLUMNS, planned + 1);
     const rows = Math.ceil((planned + 1) / columns);

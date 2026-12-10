@@ -2,6 +2,7 @@ import {
   GuestId,
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_NOTES,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_REACTIONS,
   type RoomBoardChange,
   type RoomBoardEdge,
@@ -62,6 +63,7 @@ function renderBoard(
     withCommandMenu = false,
     containerSize,
     cards,
+    cloud,
     guests,
     uploadPicture,
   }: {
@@ -71,6 +73,7 @@ function renderBoard(
     readonly withCommandMenu?: boolean;
     readonly containerSize?: { readonly width: number; readonly height: number };
     readonly cards?: ComponentProps<typeof RoomBoard>["cards"];
+    readonly cloud?: ComponentProps<typeof RoomBoard>["cloud"];
     readonly guests?: ReadonlyArray<ThreadGuest>;
     readonly messages?: ComponentProps<typeof RoomBoard>["messages"];
     readonly onCursor?: ComponentProps<typeof RoomBoard>["onCursor"];
@@ -103,6 +106,7 @@ function renderBoard(
           board: { positions: {}, notes: [...notes], edges: [...lines] },
         }}
         viewKey={viewKey}
+        cloud={cloud}
         online={[]}
         messages={messages}
         viewer={null}
@@ -4361,21 +4365,27 @@ describe("RoomBoard copy and paste", () => {
       expect(rects[2]!.x).toBeGreaterThan(rects[1]!.x + rects[1]!.w);
       await expect.element(screen.getByRole("status")).toHaveTextContent("3 selected");
     }
-    using add = vi.spyOn(toastManager, "add");
-    const nearlyFull = Array.from({ length: ROOM_BOARD_MAX_NOTES - 2 }, (_, at) => ({
-      id: `n${at}`,
-      text: "",
-      x: (at % 10) * 220,
-      y: 2_000 + Math.floor(at / 10) * 180,
-    }));
-    const board = renderBoard(nearlyFull, undefined, { uploadPicture: upload });
-    const { onChange } = board;
-    await using screen = await board.screen;
-    drop(screen.getByRole("application", { name: "Board", exact: true }).element(), await shots());
-    await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(2));
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "1 image did not fit: the board is full" }),
-    );
+    for (const cloud of [undefined, { agents: true }]) {
+      const maxCards = cloud === undefined ? ROOM_BOARD_MAX_NOTES : ROOM_CLOUD_BOARD_MAX_NOTES;
+      const nearlyFull = Array.from({ length: maxCards - 2 }, (_, at) => ({
+        id: `n${at}`,
+        text: "",
+        x: (at % 10) * 220,
+        y: 2_000 + Math.floor(at / 10) * 180,
+      }));
+      const board = renderBoard(nearlyFull, undefined, { uploadPicture: upload, cloud });
+      const { onChange } = board;
+      await using screen = await board.screen;
+      using add = vi.spyOn(toastManager, "add");
+      drop(
+        screen.getByRole("application", { name: "Board", exact: true }).element(),
+        await shots(),
+      );
+      await vi.waitFor(() => expect(sent(onChange, "note.put")).toHaveLength(2));
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "1 image did not fit: the board is full" }),
+      );
+    }
   });
 
   it("makes a dropped or pasted Scribe meeting note one section of its decisions and tasks, one undo taking it all back", async () => {

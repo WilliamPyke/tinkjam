@@ -4,7 +4,7 @@ import {
   ROOM_BOARD_AGENT_MAX_ARRANGED,
   ROOM_BOARD_AGENT_MAX_DELETES,
   ROOM_BOARD_AGENT_TURNS_MAX,
-  ROOM_BOARD_MAX_NOTES,
+  ROOM_BOARD_AGENT_TURN_MAX_CARDS,
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_SECTION_SIZE,
@@ -114,6 +114,7 @@ export interface RoomBoardAgentTarget {
   readonly roomTitle: string;
   readonly boxId: string;
   readonly hasRoomCard: boolean;
+  readonly maxCards?: number;
   /** Who a task can be for, by the name the board shows: null for the room's owner. */
   readonly people: ReadonlyArray<{ readonly guestId: GuestId | null; readonly name: string }>;
   /**
@@ -526,8 +527,8 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
 });
 
 /**
- * The board as a box's agent reads it: every card with who added it ("you" for this box's own
- * agent), the section it sits in, and the lines between them.
+ * The board as a box's agent reads it: a bounded set of cards, their authors and sections,
+ * and the lines between them.
  */
 export function roomBoardAgentView(
   target: RoomBoardAgentTarget,
@@ -598,7 +599,7 @@ export function roomBoardAgentView(
             did: turnSummary(turn),
             cards: roomBoardAgentTurnCards(turn)
               .filter((id) => !isBox(id))
-              .slice(0, ROOM_BOARD_MAX_NOTES),
+              .slice(0, ROOM_BOARD_AGENT_VIEW_MAX_CARDS),
             // The board keeps the last turns of every agent on it together.
             keptFor: ROOM_BOARD_AGENT_TURNS_MAX - turns.length + index,
             ...(turn.undone === true ? { undone: true as const } : {}),
@@ -934,6 +935,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
           ],
         },
         id,
+        target.maxCards,
       );
       const no = Result.isFailure(fits)
         ? fits.failure
@@ -2219,7 +2221,7 @@ export const roomBoardAgentDeleteSlides = Effect.fnUntraced(function* <E, R>(
     if (
       (turn?.removed?.length ?? 0) >= ROOM_BOARD_AGENT_MAX_DELETES ||
       recorded.size + [...steps].filter((one) => !recorded.has(one)).length >
-        ROOM_BOARD_MAX_NOTES * 2
+        ROOM_BOARD_AGENT_TURN_MAX_CARDS
     ) {
       refuse(UNDO_RECORD_FULL);
       continue;
@@ -2384,7 +2386,15 @@ export const roomBoardAgentUndo = Effect.fnUntraced(function* <E, R>(
     };
   }
   const part = picked === undefined ? turn : roomBoardAgentTurnSplit(turn, new Set(picked)).part;
-  const after = roomBoardAfterAgentTurn(target.board, ANY_CARD, part, !redo, target.me, turn.at);
+  const after = roomBoardAfterAgentTurn(
+    target.board,
+    ANY_CARD,
+    part,
+    !redo,
+    target.me,
+    turn.at,
+    target.maxCards,
+  );
   if (after.torn.length > 0) {
     return {
       done: [],

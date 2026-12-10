@@ -2,7 +2,6 @@ import {
   type GuestId,
   ROOM_BOARD_LEGACY_MAX_CARD_SIZE,
   ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH,
-  ROOM_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardAssignee,
@@ -115,12 +114,11 @@ export function boardScribePlan(input: {
   const { note, older } = input;
   const maxText = older ? ROOM_BOARD_LEGACY_NOTE_MAX_LENGTH : ROOM_BOARD_NOTE_MAX_LENGTH;
   const maxSide = older ? ROOM_BOARD_LEGACY_MAX_CARD_SIZE : ROOM_BOARD_MAX_SECTION_SIZE;
-  // The parser already bounds these; a board never holds more than its cap either way.
-  const decisions = note.decisions.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((decision): Draft[] => {
+  const decisions = note.decisions.flatMap((decision): Draft[] => {
     const text = boardScribeText(decision, maxText);
     return text === "" ? [] : [{ text }];
   });
-  const tasks = note.actionItems.slice(0, ROOM_BOARD_MAX_NOTES).flatMap((item): Draft[] => {
+  const tasks = note.actionItems.flatMap((item): Draft[] => {
     const assignee = boardScribeAssignee(item.owner, input.people);
     const text = boardScribeText(
       assignee !== null || item.owner === "" ? item.text : `${item.owner}: ${item.text}`,
@@ -239,7 +237,10 @@ export function boardScribePlan(input: {
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** What to tell someone after a Scribe note was dropped or pasted. */
-export function boardScribeSaid(plan: Omit<BoardScribePlan, "cards">): {
+export function boardScribeSaid(
+  plan: Omit<BoardScribePlan, "cards">,
+  maxCards: number,
+): {
   readonly type: "success" | "info";
   readonly title: string;
   readonly description?: string;
@@ -259,7 +260,7 @@ export function boardScribeSaid(plan: Omit<BoardScribePlan, "cards">): {
       : {
           type: "info",
           title: `Nothing was added from ${plan.title}`,
-          description: `The board holds ${ROOM_BOARD_MAX_NOTES} cards at most. Delete some, then try again.`,
+          description: `The board holds ${maxCards} cards at most. Delete some, then try again.`,
         };
   }
   const list =
@@ -272,7 +273,7 @@ export function boardScribeSaid(plan: Omit<BoardScribePlan, "cards">): {
     description: `${plan.leftOut} did not fit. ${
       plan.forSize
         ? "This board is kept on a computer that may take a smaller section."
-        : `The board holds ${ROOM_BOARD_MAX_NOTES} cards at most.`
+        : `The board holds ${maxCards} cards at most.`
     }`,
   };
 }

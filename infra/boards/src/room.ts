@@ -1,5 +1,6 @@
 import {
   GUEST_NAME_MAX_LENGTH,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   roomBoardAgentCard,
   roomBoardGuestCard,
   ROOM_SLIDE_RESTORED_STATUS,
@@ -639,6 +640,7 @@ export function changeBoard(
     cleaned,
     undefined,
     now,
+    ROOM_CLOUD_BOARD_MAX_NOTES,
   );
   if (Result.isFailure(applied)) {
     return Result.fail(

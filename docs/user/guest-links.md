@@ -142,9 +142,10 @@ whole paste, duplicate or cut.
 - Agent boxes, code and pull request windows (live views of someone's computer), and comment
   threads and comments on replies (conversations) are not copied, and the board says what it left
   out. A cut leaves cards that are someone else's, and pages Undo could not bring back.
-- A board takes 100 cards, 24 pages and 200 slides. When a paste does not all fit, the board says
-  how many came in and why the rest did not. A very large copy, such as most of a board's pages,
-  pastes only in the browser it was copied in.
+- A cloud board holds 130 cards. A board kept on someone's computer holds 100. Both hold up to
+  24 pages and 200 slides. When a paste does not all fit, the board says how many came in and why
+  the rest did not. A very large copy, such as most of a board's pages, pastes only in the
+  browser it was copied in.
 - Pasting text copied anywhere else makes a note of it, and pasting a link makes a link card.
 
 Delete (or Backspace) removes the selected cards you may delete after you confirm; cards that are
@@ -844,8 +845,8 @@ Only decisions, action items and shout-outs come onto the board. The rest of the
 transcript stay in Scribe on your computer, and dropping a transcript does nothing. No agent is
 started and nothing is sent to an agent.
 
-A board holds 100 cards. When a meeting does not fit, decisions and action items go down first
-and the board says how many were left out. A line longer than a note holds is cut and ends in
+A cloud board holds 130 cards. A board kept on someone's computer holds 100. When a meeting
+does not fit, decisions and action items go down first and the board says how many were left out. A line longer than a note holds is cut and ends in
 "…". On a board kept on someone's computer, lines are cut at 280 characters and the section is
 kept small enough for an older Tinkjam there, so a very long meeting may not fit whole.
 

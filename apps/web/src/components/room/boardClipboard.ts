@@ -4,7 +4,7 @@ import {
   ROOM_BOARD_MAX_ARTIFACTS,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
-  ROOM_BOARD_MAX_NOTES,
+  ROOM_CLOUD_BOARD_MAX_NOTES,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_MAX_SLIDES,
   type RoomBoard,
@@ -143,6 +143,7 @@ export function boardCopyOfSelection(input: {
 
 /** What a board still has room for. */
 export interface BoardRoomLeft {
+  readonly maxCards: number;
   readonly cards: number;
   readonly pages: number;
   readonly slides: number;
@@ -165,7 +166,6 @@ export interface BoardPastePlan {
   readonly linesLeftOut: number;
 }
 
-const CARDS_FULL = `The board holds ${ROOM_BOARD_MAX_NOTES} cards at most.`;
 const PAGES_FULL = `The board holds ${ROOM_BOARD_MAX_ARTIFACTS} pages at most.`;
 const SLIDES_FULL = `The board holds ${ROOM_BOARD_MAX_SLIDES} slides at most.`;
 const LINES_FULL = `The board holds ${ROOM_BOARD_MAX_EDGES} lines at most.`;
@@ -199,7 +199,7 @@ export function boardPastePlan(
           ? ROOM_BOARD_ARTIFACTS_FULL
           : null
       : room.cards < 1
-        ? CARDS_FULL
+        ? `The board holds ${left.maxCards} cards at most.`
         : card.kind === "artifact" && room.pages < 1
           ? PAGES_FULL
           : room.characters < length
@@ -281,7 +281,7 @@ export function boardPasteSaid(
 // Under this, the cards also go on the system clipboard; a larger copy (most of a board's pages)
 // pastes from this browser's own copy only.
 export const BOARD_CLIP_MAX_LENGTH = 1_000_000;
-const BOARD_CLIP_MAX_CARDS = ROOM_BOARD_MAX_NOTES + ROOM_BOARD_MAX_SLIDES;
+const BOARD_CLIP_MAX_CARDS = ROOM_CLOUD_BOARD_MAX_NOTES + ROOM_BOARD_MAX_SLIDES;
 // This browser's own copy holds as much as the board it came from can.
 const KEPT_MAX_LENGTH = 4 * (ROOM_BOARD_MAX_ARTIFACT_TOTAL + 64 * 1024);
 const BOARD_CLIP_MIME = "application/x-tinkjam-board";
