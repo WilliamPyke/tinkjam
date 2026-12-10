@@ -9,6 +9,7 @@ import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accountListOf,
   accountsOn,
   linkAccount,
   outlineFor,
@@ -265,14 +266,34 @@ describe("an account's list of boards", () => {
     ]);
   });
 
-  it("drops the oldest added past the cap", () => {
-    let boards: ReadonlyArray<CloudBoardAccountBoard> = [];
+  it("drops the oldest added past the cap, which boards in the trash do not count towards", () => {
+    const trashed = listed("share-trashed0", "2026-11-17T09:00:00.000Z", { deletedAt: NOW });
+    let boards: ReadonlyArray<CloudBoardAccountBoard> = [trashed];
     for (let index = 0; index <= CLOUD_BOARD_ACCOUNT_MAX_BOARDS; index++) {
       const at = `2026-11-17T10:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`;
       boards = withAccountBoard(boards, listed(`share-${String(index).padStart(8, "0")}`, at));
     }
-    expect(boards).toHaveLength(CLOUD_BOARD_ACCOUNT_MAX_BOARDS);
-    expect(boards[0]!.shareId).toBe("share-00000001");
+    const shown = accountListOf(boards);
+    expect(shown.boards).toHaveLength(CLOUD_BOARD_ACCOUNT_MAX_BOARDS);
+    expect(shown.boards[0]!.shareId).toBe("share-00000001");
+    expect(shown.trashed).toEqual([trashed]);
+  });
+
+  it("shows a board in the trash only to its maker, and lists it as before once restored", () => {
+    const deleted = { deletedAt: NOW };
+    const boards = [
+      listed("share-a-0000", NOW, deleted),
+      listed("share-b-0000", NOW, { ...deleted, maker: false }),
+      listed("share-c-0000", NOW),
+    ];
+    expect(accountListOf(boards)).toEqual({
+      boards: [boards[2]],
+      trashed: [boards[0]],
+    });
+    const restored = withAccountBoard(boards, listed("share-a-0000", "2026-11-18T00:00:00.000Z"));
+    expect(restored.find((board) => board.shareId === "share-a-0000")).toEqual(
+      listed("share-a-0000", NOW),
+    );
   });
 
   it("forgets and renames a board, and leaves the list alone when nothing changes", () => {

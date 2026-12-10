@@ -1,5 +1,5 @@
 import { guestEnvironmentId } from "@t3tools/client-runtime/environment";
-import { CLOUD_BOARD_TITLE_MAX_LENGTH } from "@t3tools/contracts";
+import { CLOUD_BOARD_TITLE_MAX_LENGTH, CLOUD_BOARD_TRASH_DAYS } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   CopyIcon,
@@ -15,6 +15,8 @@ import { type FormEvent, useState } from "react";
 import {
   isAccountBoard,
   leaveAccountBoard,
+  madeAccountBoard,
+  noteAccountBoardDeleted,
   openAccountBoard,
   refreshAccountBoards,
 } from "~/guest/boardAccount";
@@ -116,23 +118,33 @@ function useRemoveJoinedBoard() {
   };
 }
 
-/** Deletes a cloud board for everyone, opening it here first when only the account lists it. */
+/**
+ * Deletes a cloud board for everyone, opening it here first when only the account lists it. A
+ * signed-in maker's board goes to Recently deleted; one made signed out is deleted for good, as
+ * nowhere shows it to restore.
+ */
 export function useDeleteCloudBoard() {
   const forget = useForgetJoinedBoard();
   return async (board: Pick<JoinedBoardRef, "shareId" | "title">) => {
+    const listed = madeAccountBoard(board.shareId);
     const confirmed = await ensureLocalApi().dialogs.confirm(
       [
         `Delete "${board.title}"?`,
-        "It is deleted for everyone on it, with everything on it. This cannot be undone.",
+        listed === undefined
+          ? "It is deleted for everyone on it, with everything on it. This cannot be undone."
+          : `Nobody can open it, and it goes to Recently deleted on your boards home. You can restore it there for ${CLOUD_BOARD_TRASH_DAYS} days, then it is deleted for good.`,
       ].join("\n"),
       { variant: "destructive", confirmLabel: "Delete board" },
     );
     if (!confirmed) return;
     const share = findGuestShare(board.shareId) ?? (await openAccountBoard(board.shareId));
     const failed = typeof share === "string" ? share : await deleteCloudBoard(share);
-    if (failed === null) forget(board.shareId, "Board deleted");
-    else
+    if (failed !== null) {
       toastManager.add({ type: "error", title: "Could not delete the board", description: failed });
+      return;
+    }
+    forget(board.shareId, listed === undefined ? "Board deleted" : "Moved to Recently deleted");
+    if (listed !== undefined) noteAccountBoardDeleted(listed);
   };
 }
 
