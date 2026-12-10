@@ -34,11 +34,14 @@ import {
   type RoomBoardEdge,
   type RoomBoardImage,
   type RoomBoardReactionEmoji,
+  type RoomBoardShape,
   type RoomBoardSize,
+  type RoomBoardTextStyle,
   type RoomBoardViewport,
   type RoomTaskStatus,
   type RoomCodeState,
   type RoomCursor,
+  type RoomSummon,
   type RoomViewport,
   type ThreadGuest,
   type ThreadGuestMessage,
@@ -79,6 +82,7 @@ import {
   PlusIcon,
   PresentationIcon,
   Redo2Icon,
+  ShapesIcon,
   SplineIcon,
   Undo2Icon,
   SquareDashedIcon,
@@ -173,6 +177,7 @@ import {
   BOARD_PIN_SIZE,
   type BoardArea,
   type BoardBox,
+  type BoardEdits,
   type BoardHistoryEntry,
   type BoardHistoryItem,
   type BoardPageStep,
@@ -231,7 +236,10 @@ import {
   boardGuestWaiting,
   boardCardBox,
   boardChangeOf,
+  boardMovesTogether,
   boardNoteChange,
+  boardNoteMoveOf,
+  type BoardNoteMove,
   boardNoteWordsOnly,
   boardChangeOutgrowsOlderHosts,
   boardChangeOutgrowsOlderPageCap,
@@ -410,6 +418,9 @@ import {
 } from "./AgentCursors";
 import { boardAgentIcon, boardAgentKeyBox } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
+import { BoardAlignMenu } from "./BoardAlign";
+import { useBoardSummons } from "./BoardSummon";
+import { boardArrange, boardArrangeKey, type BoardArrangement } from "./boardAlign.logic";
 import { type BoardFollow, BoardFollowContext, BoardHeaderAgentsContext } from "./boardFollow";
 import { VoteButton, boardVoteShortcut } from "./BoardVote";
 import {
@@ -542,6 +553,20 @@ import {
 } from "./roomBoardPointer";
 import { useBoardPinch } from "./roomBoardPinch";
 import { BoardSection } from "./RoomBoardSection";
+import {
+  BoardShapeCard,
+  BoardShapeDraw,
+  BoardShapeTool,
+  BoardTextStyleControls,
+  boardShapeFill,
+} from "./RoomBoardShape";
+import {
+  BOARD_NEW_TEXT_SIZE,
+  boardEvenResize,
+  boardNewShapeOrText,
+  boardTextWidthSize,
+  isBoardShapeOrText,
+} from "./boardShape.logic";
 import {
   BOARD_SNAP_SCREEN_PX,
   type BoardSnapTargets,
@@ -981,7 +1006,7 @@ function BoardTool({
   );
 }
 
-type ArmedCardTool = "note" | "task" | "section";
+type ArmedCardTool = "note" | "task" | "section" | "shape" | "text";
 
 const isBoardSlideNote = (note: RoomBoardNote) =>
   note.artifact !== undefined && isBoardSlide(note.artifact.body);
@@ -1157,7 +1182,8 @@ function ResizeHandle({
   readonly mark: string | undefined;
   /** A corner's square handle, drawn on the selection ring while the card is selected. */
   readonly handle: string | undefined;
-  readonly onResize: (from: BoardRect, dx: number, dy: number) => void;
+  /** `even`: Shift is held, for even proportions. */
+  readonly onResize: (from: BoardRect, dx: number, dy: number, even: boolean) => void;
   readonly onEnd: () => void;
 }) {
   const start = useRef<{ readonly x: number; readonly y: number; from: BoardRect } | null>(null);
@@ -1194,7 +1220,7 @@ function ResizeHandle({
       onPointerMove={(event) => {
         const held = start.current;
         if (held === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        onResize(held.from, event.clientX - held.x, event.clientY - held.y);
+        onResize(held.from, event.clientX - held.x, event.clientY - held.y, event.shiftKey);
       }}
       onPointerUp={release}
       onPointerCancel={release}
@@ -1219,6 +1245,8 @@ function ResizeHandle({
     </div>
   );
 }
+
+const ACROSS_GRIPS = RESIZE_GRIPS.filter((grip) => grip.edges.y === undefined);
 
 const THREAD_DROP = "thread";
 const CLOUD_NO_AGENTS = "This board cannot run agents. Make a board on your computer to use them.";
@@ -1484,7 +1512,13 @@ export function RoomBoard({
   uploadSlidePicture,
   copySlidePictures,
   slideHistory,
+  shapes = false,
 }: {
+  /**
+   * The board keeps shapes and plain text, so its tools offer them. A cloud board always does;
+   * one a Sync from before them keeps would keep them as notes.
+   */
+  readonly shapes?: boolean | undefined;
   readonly title: string;
   /** Null when the thread is not shared, so there is no room to arrange a board for. */
   readonly room: BoardRoom | null;
@@ -1712,6 +1746,7 @@ export function RoomBoard({
 }) {
   const board = room?.board ?? EMPTY_ROOM_BOARD;
   const maxCards = cloud === undefined ? ROOM_BOARD_MAX_NOTES : ROOM_CLOUD_BOARD_MAX_NOTES;
+  const keepsShapes = cards === undefined && (cloud !== undefined || shapes);
   const [pickedView, pickView] = useBoardViewMode(viewMode, onViewChange);
   // The agent picked in the Code view, by its box; none until this person picks one.
   const [codeAgent, setCodeAgent] = useState<string | null>(null);
@@ -1726,7 +1761,11 @@ export function RoomBoard({
   const held = useRef(new Map<string, NonNullable<BoardValue>>());
   // How each card held now looked before the drag or the typing began, for undo.
   const gestureFrom = useRef(new Map<string, BoardValue>());
-  const batch = useRef<Array<BoardStep> | null>(null);
+  const batch = useRef<{
+    readonly steps: Array<BoardStep>;
+    readonly seen: string;
+    readonly mark?: string;
+  } | null>(null);
   // The slide editor's name for the change being made, which the next entry carries.
   const marking = useRef<string | null>(null);
   const deletedSlideBodies = useRef(new Map<string, string>());
@@ -1741,12 +1780,16 @@ export function RoomBoard({
   >(() => new Map());
   const unrecorded = useRef(false);
   const [history, setHistory] = useState(NO_HISTORY);
-  // Cards whose deleting Undo could not take back, waiting for a yes.
-  const [confirmingDelete, setConfirmingDelete] = useState<ReadonlyArray<string> | null>(null);
+  // A deletion Undo could not fully take back, waiting for a yes.
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    readonly noteIds: ReadonlyArray<string>;
+    readonly lineIds: ReadonlySet<string>;
+  } | null>(null);
   // A section being deleted with cards over it: what goes anyway, and the cards that could.
   const [deletingSection, setDeletingSection] = useState<{
     readonly noteIds: ReadonlyArray<string>;
     readonly cardIds: ReadonlyArray<string>;
+    readonly lineIds: ReadonlySet<string>;
   } | null>(null);
   // The viewer's own boxes a draft could go to, while they pick one.
   const [pickingBox, setPickingBox] = useState<{
@@ -1970,6 +2013,8 @@ export function RoomBoard({
   const [placingComment, setPlacingComment] = useState(false);
   // Choosing Note, Task or Section, then clicking the board, adds that card there.
   const [armedTool, setArmedTool] = useState<ArmedCardTool | null>(null);
+  // The shape the Shape tool places, once someone picked one.
+  const [armedShape, setArmedShape] = useState<RoomBoardShape>("rectangle");
   const [openComment, setOpenComment] = useState<string | null>(null);
   // A thread started here and not written yet: only this person sees it, and closing drops it.
   // `on` is the card it was dropped on, which a line from it joins once it is written.
@@ -2796,7 +2841,7 @@ export function RoomBoard({
       onChange(change, retry, () => {
         changedUnder = true;
       });
-    void queueChange(queue, sent, change).then((taken) => {
+    const settle = (taken: boolean) => {
       if (taken) {
         if (guideStep !== null) markBoardGuideStep(guideStep);
         return;
@@ -2827,7 +2872,39 @@ export function RoomBoard({
           description: "It can hold more once its owner updates Tinkjam Sync.",
         });
       }
-    });
+    };
+    // A cloud board takes the moves of one gesture as one change, as its host counts changes.
+    const move = cloud === undefined ? undefined : boardNoteMoveOf(change);
+    if (move !== undefined) {
+      if (heldMoves.current === null) {
+        heldMoves.current = [];
+        queueMicrotask(sendMoves);
+      }
+      heldMoves.current.push({ queue, change, move, settle });
+      return;
+    }
+    sendMoves();
+    void queueChange(queue, sent, change).then(settle);
+  };
+  // The moves `send` holds until the gesture or undo that made them has sent them all.
+  const heldMoves = useRef<Array<{
+    readonly queue: string | ReadonlyArray<string>;
+    readonly change: RoomBoardChange;
+    readonly move: BoardNoteMove;
+    readonly settle: (taken: boolean) => void;
+  }> | null>(null);
+  const sendMoves = () => {
+    const batch = heldMoves.current;
+    heldMoves.current = null;
+    if (batch === null || onChange === undefined) return;
+    for (const part of boardMovesTogether(batch)) {
+      const queues = part.items.flatMap((item) => item.queue);
+      void queueChange(queues, (retry) => onChange(part.change, retry), part.change).then(
+        (taken) => {
+          for (const item of part.items) item.settle(taken);
+        },
+      );
+    }
   };
   // A drag, nudge or resize (`frame`) renders the board once as it starts; after that each step
   // moves the cards on the page and tells the lines on them, and the board renders as it lands.
@@ -2845,26 +2922,25 @@ export function RoomBoard({
     const wordsOnly = boardNoteWordsOnly(gestureFrom.current.get(key), value);
     setEdits((current) => putBoardEdit(board, current, target, value, true, wordsOnly));
   };
+  const recordBatch = (item: NonNullable<typeof batch.current>) => {
+    if (batch.current !== item) return;
+    batch.current = null;
+    setHistory((current) => ({ undo: boardHistoryRemember(current.undo, item), redo: [] }));
+  };
   // Everything sent in one go, as a drag of several cards, is one entry to take back.
   const remember = (step: BoardStep) => {
     if (batch.current === null) {
-      const steps: Array<BoardStep> = [];
-      const seen = boardAgentTurnsSeen(shown);
       const mark = marking.current;
-      batch.current = steps;
-      queueMicrotask(() => {
-        batch.current = null;
-        setHistory((current) => ({
-          undo: boardHistoryRemember(current.undo, {
-            steps,
-            seen,
-            ...(mark === null ? {} : { mark }),
-          }),
-          redo: [],
-        }));
-      });
+      const steps: Array<BoardStep> = [];
+      const item = {
+        steps,
+        seen: boardAgentTurnsSeen(shown),
+        ...(mark === null ? {} : { mark }),
+      };
+      batch.current = item;
+      queueMicrotask(() => recordBatch(item));
     }
-    batch.current.push(step);
+    batch.current.steps.push(step);
   };
   // Everything one agent turn did, taken back or done again in one change.
   const undoAgentTurn = (turn: RoomBoardAgentTurn, undone: boolean): boolean => {
@@ -3279,19 +3355,28 @@ export function RoomBoard({
   const travel = (direction: "undo" | "redo", mark?: string): boolean => {
     if (!canEdit) return false;
     const stack = direction === "undo" ? history.undo : history.redo;
+    let item = stack.at(-1);
+    let at = shown;
     if (mark === undefined) {
-      // An undo pressed while arrow-key nudges are still settling takes the nudge back, not an
-      // older step: the nudge never reached the room, so it is simply as if it never happened.
       if (direction === "undo" && nudgeTimer.current !== null) {
         clearTimeout(nudgeTimer.current);
-        nudgeTimer.current = null;
-        nudged.current.clear();
-        cancelGesture();
-        return true;
+        endNudge();
+        const landing = batch.current;
+        if (landing === null) return true;
+        recordBatch(landing);
+        item = landing;
+        // Frame moves may be ahead of the board React last rendered.
+        at = resolveBoard(
+          shown,
+          landing.steps.reduce<BoardEdits>(
+            (edits, { target, after }) => putBoardEdit(shown, edits, target, after, false),
+            {},
+          ),
+        );
       }
       const newer =
         direction === "undo"
-          ? boardAgentTurnToUndo(shown, viewer, stack.at(-1), skippedTurns.current)
+          ? boardAgentTurnToUndo(at, viewer, item, skippedTurns.current)
           : undefined;
       if (newer !== undefined) {
         // Not tried again, so the next Undo reaches the step before it.
@@ -3308,7 +3393,6 @@ export function RoomBoard({
         return true;
       }
     }
-    const item = stack.at(-1);
     if (item === undefined) return false;
     if (mark !== undefined && !("steps" in item && item.mark === mark)) return false;
     const now = { ...item, seen: boardAgentTurnsSeen(shown) };
@@ -3342,7 +3426,7 @@ export function RoomBoard({
       return true;
     }
     const steps = boardEntryWithAttached(
-      shown,
+      at,
       item.steps,
       direction,
       viewer,
@@ -3351,7 +3435,7 @@ export function RoomBoard({
           `[data-board-item="${CSS.escape(noteRef(id))}"]`,
         )?.offsetHeight,
     );
-    const changes = boardHistoryChanges(shown, steps, direction, slideContentRestorable);
+    const changes = boardHistoryChanges(at, steps, direction, slideContentRestorable);
     const pushed = direction === "undo" ? { ...item, steps } : { ...now, steps };
     setHistory((current) =>
       direction === "undo"
@@ -3587,6 +3671,7 @@ export function RoomBoard({
     from: BoardRect,
     dx: number,
     dy: number,
+    even = false,
   ) => {
     if (!canEdit) return;
     const now = noteNow(note);
@@ -3596,14 +3681,19 @@ export function RoomBoard({
     // An image keeps its own shape the same way.
     const image = note.kind === "link" ? note.image : undefined;
     const slide = slideBodyOf(note) !== undefined;
-    const shaped = slide || image !== undefined;
+    const evenShape = even && note.shape !== undefined;
+    const shaped = slide || image !== undefined || evenShape;
     const size = slide
       ? boardSlideCardSize(
           edges.x === undefined ? boardSlideCardWidthFor(next.size.h) : next.size.w,
         )
       : image !== undefined
         ? boardImageCardSize(image, { size: next.size, byWidth: edges.x !== undefined })
-        : next.size;
+        : evenShape
+          ? boardEvenResize(from, edges, next.size)
+          : note.textStyle !== undefined
+            ? boardTextWidthSize(next.size.w)
+            : next.size;
     hold(
       { kind: "note", id: note.id },
       {
@@ -3776,6 +3866,17 @@ export function RoomBoard({
     );
     scheduleTypingSave(target, current);
     sendDrag();
+  };
+  const leaveNoteText = (target: BoardTarget) => {
+    if (justAdded.current === target.id) justAdded.current = null;
+    release(() => letGo(target));
+  };
+  // Escape in a new note nobody wrote in takes it away again.
+  const escapeNoteText = (target: BoardTarget) => {
+    const note = shown.notes.find((each) => each.id === target.id);
+    if (justAdded.current !== target.id || note?.text !== "") return;
+    justAdded.current = null;
+    send(target, null);
   };
   // Escape in a title: back to what was stored, sending nothing unless a pause already saved some.
   const revertText = (target: BoardTarget) => {
@@ -4097,7 +4198,9 @@ export function RoomBoard({
     return boardAddSpot(size, takenRects(), within, section);
   };
   const newNote = (
-    fields: Partial<Pick<RoomBoardNote, "kind" | "url" | "text" | "mark">>,
+    fields: Partial<
+      Pick<RoomBoardNote, "kind" | "url" | "text" | "mark" | "shape" | "textStyle" | "size">
+    >,
     at: BoardPoint,
     pointed = false,
   ) => {
@@ -4110,7 +4213,13 @@ export function RoomBoard({
       ...(fields.kind === undefined ? {} : { kind: fields.kind }),
       ...(fields.url === undefined ? {} : { url: fields.url }),
       ...(fields.mark === undefined ? {} : { mark: fields.mark }),
-      ...(fields.kind !== undefined || noteColor === null ? {} : { color: noteColor }),
+      ...(fields.shape === undefined ? {} : { shape: fields.shape }),
+      ...(fields.textStyle === undefined ? {} : { textStyle: fields.textStyle }),
+      ...(fields.size === undefined ? {} : { size: fields.size }),
+      // A sticky takes the colour this person last gave one; a shape or text starts plain.
+      ...(fields.kind !== undefined || noteColor === null || isBoardShapeOrText(fields)
+        ? {}
+        : { color: noteColor }),
     });
     send({ kind: "note", id }, value);
     lastCard.current = noteRef(id);
@@ -4118,7 +4227,7 @@ export function RoomBoard({
       justAdded.current = id;
       agentActivity.store.setDown(id);
     }
-    const size = boardNewNoteSize(fields.kind, fields.url);
+    const size = fields.size ?? boardNewNoteSize(fields.kind, fields.url);
     const rect = { x: value.x, y: value.y, width: size.w, height: size.h };
     // A card put where a finger pointed stays under it: the keyboard, once it opens, moves the board.
     if (touchFirst() && (fields.kind === undefined || fields.kind === "task")) {
@@ -4635,7 +4744,15 @@ export function RoomBoard({
     };
   };
   /** Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in it. */
-  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null) => {
+  const addToolCard = (tool: ArmedCardTool, at: BoardPoint | null, shape = armedShape) => {
+    if (tool === "shape" || tool === "text") {
+      const fields = boardNewShapeOrText(tool, shape);
+      const size = fields.size ?? BOARD_NEW_TEXT_SIZE;
+      const wanted =
+        at === null ? freeSpot(undefined, size) : boardPointedSpot(size, at, seenRect(), []);
+      addAndType(() => (!canEdit || full ? null : newNote(fields, wanted)));
+      return;
+    }
     const size =
       tool === "section"
         ? BOARD_SECTION_SIZE
@@ -5193,12 +5310,31 @@ export function RoomBoard({
   };
   // Plain notes in the selection, which its colour control recolours together.
   const colorable = selectedNotes.filter(
-    (note) => note.kind === undefined && note.pinnedTo === undefined && note.section !== true,
+    (note) =>
+      note.kind === undefined &&
+      note.pinnedTo === undefined &&
+      note.section !== true &&
+      note.textStyle === undefined,
   );
-  const firstColor = colorable[0]?.color ?? "yellow";
-  const sharedColor = colorable.every((note) => (note.color ?? "yellow") === firstColor)
+  const paintOf = (note: RoomBoardNote) =>
+    note.shape === undefined ? (note.color ?? "yellow") : boardShapeFill(note);
+  const firstColor = colorable[0] === undefined ? "yellow" : paintOf(colorable[0]);
+  const sharedColor = colorable.every((note) => paintOf(note) === firstColor)
     ? firstColor
     : undefined;
+  const selectedText = selectedNotes.flatMap((note) =>
+    note.textStyle === undefined ? [] : [note.textStyle],
+  );
+  const restyleText = (change: (style: RoomBoardTextStyle) => RoomBoardTextStyle) => {
+    for (const note of selectedNotes) {
+      if (note.textStyle === undefined) continue;
+      changeNote(note, (current) =>
+        current.textStyle === undefined
+          ? current
+          : { ...current, textStyle: change(current.textStyle) },
+      );
+    }
+  };
   const colorSelection = (color: RoomBoardNoteColor) => {
     setNoteColor(color);
     for (const note of colorable) changeNote(note, (current) => ({ ...current, color }));
@@ -5234,8 +5370,16 @@ export function RoomBoard({
       );
     const laid =
       section === undefined
-        ? { places: boardTidy(items, taken(), order), size: null }
+        ? { places: boardTidy(items, taken(), order), size: null, fits: true }
         : boardTidySection(items, section.rect, order);
+    if (section?.note.locked === true && !laid.fits) {
+      toastManager.add({
+        type: "info",
+        title: "This section is locked",
+        description: "Unlock it to make room.",
+      });
+      return;
+    }
     for (const { ref, x, y } of laid.places) {
       const item = items.find((candidate) => candidate.ref === ref);
       if (item === undefined) continue;
@@ -5296,6 +5440,39 @@ export function RoomBoard({
       }),
     );
   const tidySelection = () => tidyItems(selectedItems, false, sectionOfSelection());
+  // Lines the selection up or spaces it out, sent as Tidy sends, in one undo step. A section
+  // takes what sits over it; a card over a selected section moves with it.
+  const arrangeSelection = (how: BoardArrangement) => {
+    if (!canEdit || selectedItems.length < 2) return;
+    const groups = new Map(
+      selectedItems.map((item) => [boardEditKey(item.target), sectionGroup(item.target) ?? [item]]),
+    );
+    const carriedAlong = new Set(
+      [...groups].flatMap(([ref, group]) =>
+        group.map((one) => boardEditKey(one.target)).filter((key) => key !== ref),
+      ),
+    );
+    const units = selectedItems.flatMap((item) => {
+      const ref = boardEditKey(item.target);
+      const element = drawnItem(ref);
+      if (carriedAlong.has(ref) || element === null) return [];
+      // A comment's pin on a slide goes where the slide goes.
+      if ("text" in item.value && !pinFree(item.value)) return [];
+      return [{ ref, rect: drawnRect(element) }];
+    });
+    const moved = new Map<string, BoardSelected>();
+    for (const { ref, dx, dy } of boardArrange(units, how)) {
+      const now = (groups.get(ref) ?? []).map((item) =>
+        "text" in item.value ? { ...item, value: noteNow(item.value) } : item,
+      );
+      for (const item of boardGroupMove(now, dx, dy)) {
+        const key = boardEditKey(item.target);
+        if (!moved.has(key)) moved.set(key, item);
+      }
+    }
+    carried.current.clear();
+    for (const { target, value } of moved.values()) send(target, settleBoardValue(value));
+  };
   const showChange = (note: RoomBoardNote) => {
     const ref = noteRef(note.id);
     const element = drawnItem(ref);
@@ -6568,6 +6745,34 @@ export function RoomBoard({
     const at = pointerOnBoard(event);
     if (armedTool !== null && at !== null) addToolCard(armedTool, at);
   };
+  const pickShapeTool = (shape: RoomBoardShape, event: MouseEvent<HTMLElement>) => {
+    setArmedShape(shape);
+    if (event.detail === 0) return addToolCard("shape", null, shape);
+    closeComment();
+    setLineTool(false);
+    stopLinking();
+    setPlacingComment(false);
+    setArmedTool("shape");
+    surfaceRef.current?.focus({ preventScroll: true });
+  };
+  // A click places a shape of the size it starts at; a drag draws it as big as the drag.
+  const placeShape = (place: { readonly at: BoardPoint } | { readonly rect: BoardRect }) => {
+    setArmedTool(null);
+    if ("at" in place) return addToolCard("shape", place.at);
+    const { rect } = place;
+    addAndType(() =>
+      !canEdit || full
+        ? null
+        : newNote(
+            {
+              ...boardNewShapeOrText("shape", armedShape),
+              size: clampBoardSize({ w: rect.width, h: rect.height }),
+            },
+            { x: rect.x, y: rect.y },
+            true,
+          ),
+    );
+  };
   // On click, not on press: the press's own focus change would take the caret out of the field.
   const placeComment = (event: MouseEvent<HTMLElement>) =>
     placeCommentAt(pointerOnBoard(event), dataAt(event.clientX, event.clientY, "boardItem"));
@@ -6855,7 +7060,11 @@ export function RoomBoard({
     }));
   };
   // `quietly`: undone from the board's history, as the slide editor does, with no toast.
-  const removeNotes = (chosen: ReadonlyArray<string>, offerUndo: boolean | "quietly" = true) => {
+  const removeNotes = (
+    chosen: ReadonlyArray<string>,
+    offerUndo: boolean | "quietly" = true,
+    lineIds: ReadonlySet<string> = NO_SELECTION,
+  ) => {
     const closing = slideDeletions(chosen);
     const noteIds = withCommentsOn(chosen);
     for (const id of noteIds) {
@@ -6866,7 +7075,13 @@ export function RoomBoard({
       }
     }
     const { edgeIds } = boardDeletion(shown, noteIds, noteRestorable);
+    const going = new Set(noteIds.map(noteRef));
     const sendDeletion = () => {
+      for (const edge of edges) {
+        if (lineIds.has(edge.id) && !going.has(edge.from) && !going.has(edge.to)) {
+          send({ kind: "edge", id: edge.id }, null);
+        }
+      }
       for (const id of edgeIds) send({ kind: "edge", id }, null);
       for (const id of noteIds) send({ kind: "note", id }, null);
       for (const { moves, shrink } of closing) {
@@ -6882,8 +7097,8 @@ export function RoomBoard({
     };
     if (offerUndo !== false) sendDeletion();
     else withFlag(unrecorded, sendDeletion);
-    const steps = batch.current;
-    if (steps === null || offerUndo !== true) return steps ?? undefined;
+    const steps = batch.current?.steps;
+    if (steps === undefined || offerUndo !== true) return steps;
     const toast = toastManager.add({
       type: "info",
       title: chosen.length === 1 ? "Deleted" : `Deleted ${chosen.length}`,
@@ -6898,14 +7113,17 @@ export function RoomBoard({
     offerHistoryStep(toast, (current) => isNewestDeletion(current, steps));
     return steps;
   };
-  const deleteNow = (noteIds: ReadonlyArray<string>) => {
+  const deleteNow = (noteIds: ReadonlyArray<string>, lineIds: ReadonlySet<string>) => {
     if (boardDeletion(shown, withCommentsOn(noteIds), noteRestorable).undoable) {
-      removeNotes(noteIds);
-    } else setConfirmingDelete(noteIds);
+      removeNotes(noteIds, true, lineIds);
+    } else setConfirmingDelete({ noteIds, lineIds });
   };
   // A section with cards over it asks whether they go with it; they stay unless chosen.
-  const deleteNotes = (noteIds: ReadonlyArray<string>) => {
-    if (noteIds.length === 0) return;
+  const deleteNotes = (noteIds: ReadonlyArray<string>, lineIds = NO_SELECTION) => {
+    if (noteIds.length === 0) {
+      if (lineIds.size > 0) removeNotes(noteIds, "quietly", lineIds);
+      return;
+    }
     const items = [
       ...(surfaceRef.current?.querySelectorAll<HTMLElement>(
         "[data-board-item]:not([data-board-pin]):not([data-board-section])",
@@ -6915,30 +7133,23 @@ export function RoomBoard({
       noteIds.includes(note.id) ? boardItemsCentredIn(items, rect, noteRef(note.id)) : [],
     );
     const cardIds = boardSectionCardsToDelete(shown, noteIds, over, viewer);
-    if (cardIds.length === 0) deleteNow(noteIds);
-    else setDeletingSection({ noteIds, cardIds });
+    if (cardIds.length === 0) deleteNow(noteIds, lineIds);
+    else setDeletingSection({ noteIds, cardIds, lineIds });
   };
   // A box's chat stays where it is unless its owner, asked, deletes it too.
   const deletingBoxes = shown.notes.filter(
-    (note) => note.kind === "thread" && confirmingDelete?.includes(note.id) === true,
+    (note) => note.kind === "thread" && confirmingDelete?.noteIds.includes(note.id) === true,
   );
   const boxChats = deletingBoxes.flatMap((box) => boxChatDeleter?.(box.id) ?? []);
   // Plain notes go without asking, except the done ones someone clears away together.
   const deletingDoneNotes =
-    confirmingDelete?.every(
+    confirmingDelete?.noteIds.every(
       (id) => shown.notes.find((note) => note.id === id)?.kind === undefined,
     ) === true;
   // What is someone else's stays on the board, and selected; what goes leaves the selection with
   // it, and comes back selected with an undo.
   const deleteSelection = () => {
-    // Lines on a card that goes, go with it, in the same step.
-    const going = new Set(removal.noteIds.map(noteRef));
-    for (const edge of edges) {
-      if (selectedLines.has(edge.id) && !going.has(edge.from) && !going.has(edge.to)) {
-        send({ kind: "edge", id: edge.id }, null);
-      }
-    }
-    if (removal.noteIds.length > 0) deleteNotes(removal.noteIds);
+    deleteNotes(removal.noteIds, selectedLines);
     if (removal.left > 0) {
       toastManager.add({
         type: "info",
@@ -7032,11 +7243,14 @@ export function RoomBoard({
               })),
             ]
           : undefined,
-      onReact: section || reactTo === undefined ? undefined : (emoji) => reactTo(note, emoji),
+      onReact:
+        section || reactTo === undefined || isBoardShapeOrText(note)
+          ? undefined
+          : (emoji) => reactTo(note, emoji),
       color:
-        plain && pickColor !== undefined
+        plain && note.textStyle === undefined && pickColor !== undefined
           ? {
-              value: note.color,
+              value: note.shape === undefined ? note.color : boardShapeFill(note),
               section,
               onPick: section
                 ? (color) => changeNote(note, (current) => ({ ...current, color }))
@@ -7422,6 +7636,12 @@ export function RoomBoard({
   const personName = (person: string) =>
     agentActivity.nameOf(person) ??
     boardPersonName(people, person === boardPersonKey(undefined) ? undefined : person);
+  const summons = useBoardSummons({
+    summon: cloud !== undefined && pointing && !viewOnly ? cursor.summon : undefined,
+    following: following?.person ?? null,
+    onFollow: (person) => follow.onFollow(person),
+    nameOf: personName,
+  });
   const followView = useStableCallback((viewport: RoomBoardViewport) => {
     const area = boardAreaOf(surfaceRef.current);
     if (area === null) return;
@@ -7457,6 +7677,8 @@ export function RoomBoard({
     },
     onView: followView,
     onGone: followGone,
+    onBringEveryone: summons.bringEveryone,
+    onSummons: summons.onSummons,
   };
   const isFollowing = following !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape stops following wherever focus is, as in FigJam: the header that starts it sits outside the board
@@ -7552,7 +7774,7 @@ export function RoomBoard({
       : [
           {
             label: done.length === 1 ? "Remove 1 done note" : `Remove ${done.length} done notes`,
-            run: () => setConfirmingDelete(done),
+            run: () => setConfirmingDelete({ noteIds: done, lineIds: NO_SELECTION }),
             destructive: true,
           },
         ];
@@ -8389,6 +8611,13 @@ export function RoomBoard({
             cards === undefined
               ? (atPointer?: boolean) => addToolCard("section", toolPoint(atPointer))
               : undefined,
+          ...(keepsShapes
+            ? {
+                onAddShape: (shape: RoomBoardShape, atPointer?: boolean) =>
+                  addToolCard("shape", toolPoint(atPointer), shape),
+                onAddText: (atPointer?: boolean) => addToolCard("text", toolPoint(atPointer)),
+              }
+            : {}),
           onAddLink: (url: string | null) =>
             url === null ? startLinkDraft() : selectAdded(addLink(url)),
         }
@@ -8416,6 +8645,7 @@ export function RoomBoard({
       glideView((current) => panBoardBy(current, dx, dy));
     },
     onGroup: cannotAdd === null && cards === undefined ? groupInSection : undefined,
+    onArrange: canEdit ? arrangeSelection : undefined,
     onSelectAll: canEdit ? selectAll : undefined,
     onUndo: canEdit ? () => travelTold("undo") : undefined,
     onRedo: canEdit ? () => travelTold("redo") : undefined,
@@ -8618,6 +8848,7 @@ export function RoomBoard({
                 </span>
               </BoardFloat>
             )}
+            {summons.prompt}
             <PresentingNotices
               link={livePresent}
               decks={slideDecks}
@@ -8758,6 +8989,32 @@ export function RoomBoard({
                       <SplineIcon />
                     </BoardTool>
                   </WhyNot>
+                  {keepsShapes ? (
+                    <span className="contents @max-xl/board:hidden">
+                      <WhyNot reason={cannotAdd}>
+                        <BoardShapeTool
+                          armed={armedTool === "shape" ? armedShape : null}
+                          disabled={cannotAdd !== null}
+                          side="top"
+                          className={BOARD_TOOL_CLASS}
+                          onPick={pickShapeTool}
+                        />
+                      </WhyNot>
+                      <WhyNot reason={cannotAdd}>
+                        <BoardTool
+                          label="Text"
+                          shortcut="Shift+T"
+                          hint="Text: words with no card behind them"
+                          variant={armedTool === "text" ? "default" : "ghost"}
+                          aria-pressed={armedTool === "text"}
+                          disabled={cannotAdd !== null}
+                          onClick={(event) => pickCardTool("text", event)}
+                        >
+                          <TypeIcon />
+                        </BoardTool>
+                      </WhyNot>
+                    </span>
+                  ) : null}
                   <span className="contents @max-xl/board:hidden">
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
@@ -8909,6 +9166,24 @@ export function RoomBoard({
                             <MessageCirclePlusIcon />
                             Comment
                           </MenuItem>
+                        ) : null}
+                        {keepsShapes ? (
+                          <>
+                            <MenuItem
+                              disabled={cannotAdd !== null}
+                              onClick={() => addToolCard("shape", null, armedShape)}
+                            >
+                              <ShapesIcon />
+                              Shape
+                            </MenuItem>
+                            <MenuItem
+                              disabled={cannotAdd !== null}
+                              onClick={() => addToolCard("text", null)}
+                            >
+                              <TypeIcon />
+                              Text
+                            </MenuItem>
+                          </>
                         ) : null}
                         {cards === undefined ? (
                           <MenuItem
@@ -9616,6 +9891,12 @@ export function RoomBoard({
               voteOn(selectedNotes);
               return;
             }
+            const arrangement = boardArrangeKey(event);
+            if (arrangement !== null && isBoardKey(event.target) && canEdit && selected.size > 1) {
+              event.preventDefault();
+              arrangeSelection(arrangement);
+              return;
+            }
             if (
               isBoardAskKey(event) &&
               altShortcutHere(event.target) &&
@@ -10091,6 +10372,34 @@ export function RoomBoard({
                 })}
                 {shown.notes.map((note) => {
                   if (note.kind === "comment" || note.section === true) return null;
+                  if (note.kind === undefined && isBoardShapeOrText(note)) {
+                    return (
+                      <BoardShapeCard
+                        key={note.id}
+                        note={note}
+                        canEdit={canEdit}
+                        handles={
+                          <ItemHandles
+                            from={noteRef(note.id)}
+                            link={link}
+                            across={note.textStyle !== undefined}
+                            onResize={
+                              canEdit
+                                ? (edges, from, dx, dy, even) =>
+                                    resizeNote(note, edges, from, dx, dy, even)
+                                : undefined
+                            }
+                            onEnd={() => leaveNoteText({ kind: "note", id: note.id })}
+                          />
+                        }
+                        onMove={dragNote}
+                        onDrop={dropNote}
+                        onBlur={leaveNoteText}
+                        onEscape={escapeNoteText}
+                        onText={writeNote}
+                      />
+                    );
+                  }
                   // A live view shows, restores and edits the artifact it follows.
                   const artifactSource =
                     note.viewOf === undefined ? undefined : roomArtifactSource(shown, note.id);
@@ -10187,17 +10496,9 @@ export function RoomBoard({
                       }
                       onMove={dragNote}
                       onDrop={dropNote}
-                      onBlur={(target) => {
-                        if (justAdded.current === target.id) justAdded.current = null;
-                        release(() => letGo(target));
-                      }}
+                      onBlur={leaveNoteText}
                       onRevert={revertText}
-                      onEscape={(target) => {
-                        const note = shown.notes.find((each) => each.id === target.id);
-                        if (justAdded.current !== target.id || note?.text !== "") return;
-                        justAdded.current = null;
-                        send(target, null);
-                      }}
+                      onEscape={escapeNoteText}
                       onText={writeNote}
                       onTick={tickTask}
                       onPasteLink={full ? undefined : pasteLinkInto}
@@ -10501,8 +10802,9 @@ export function RoomBoard({
               refs={selected}
               hidden={moving}
               docked={selectionDocked}
-              count={selected.size}
-              removable={canEdit ? removal.noteIds.length : 0}
+              // Lines in the selection go with it, so they count too.
+              count={selected.size + selectedLines.size}
+              removable={canEdit ? removal.noteIds.length + selectedLines.size : 0}
               kept={canEdit ? removal.left : 0}
               onDelete={() => thenBoard(deleteSelection)}
               onClear={() => thenBoard(() => setSelection(NO_SELECTION))}
@@ -10585,6 +10887,16 @@ export function RoomBoard({
               {canEdit && cards === undefined && colorable.length > 0 ? (
                 <NoteColorPicker color={sharedColor} onPick={colorSelection} />
               ) : null}
+              {canEdit && selectedText[0] !== undefined ? (
+                <BoardTextStyleControls style={selectedText[0]} onChange={restyleText} />
+              ) : null}
+              {canEdit ? (
+                <BoardAlignMenu
+                  count={selected.size}
+                  docked={selectionDocked}
+                  onArrange={arrangeSelection}
+                />
+              ) : null}
             </SelectionBar>
           )}
           {slideEditor !== null && slideEditorDeck !== undefined && canEdit
@@ -10631,15 +10943,15 @@ export function RoomBoard({
               setDeletingChats(false);
             }}
           >
-            <AlertDialogPopup>
+            <AlertDialogPopup finalFocus={surfaceRef}>
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {deletingDoneNotes
-                    ? confirmingDelete?.length === 1
+                    ? confirmingDelete?.noteIds.length === 1
                       ? "Remove this done note?"
-                      : `Remove ${confirmingDelete?.length ?? 0} done notes?`
-                    : confirmingDelete?.length !== 1
-                      ? `Delete ${confirmingDelete?.length ?? 0} cards?`
+                      : `Remove ${confirmingDelete?.noteIds.length ?? 0} done notes?`
+                    : confirmingDelete?.noteIds.length !== 1
+                      ? `Delete ${confirmingDelete?.noteIds.length ?? 0} cards?`
                       : deletingBoxes.length === 1
                         ? "Delete this agent box?"
                         : "Delete this card?"}
@@ -10673,7 +10985,9 @@ export function RoomBoard({
                   variant="destructive"
                   size="sm"
                   onClick={() => {
-                    if (confirmingDelete !== null) removeNotes(confirmingDelete);
+                    if (confirmingDelete !== null) {
+                      removeNotes(confirmingDelete.noteIds, true, confirmingDelete.lineIds);
+                    }
                     if (deletingChats) for (const deleteChat of boxChats) deleteChat();
                     setConfirmingDelete(null);
                     setDeletingChats(false);
@@ -10713,7 +11027,10 @@ export function RoomBoard({
                   onClick={() => {
                     if (deletingSection === null) return;
                     setDeletingSection(null);
-                    deleteNow([...deletingSection.noteIds, ...deletingSection.cardIds]);
+                    deleteNow(
+                      [...deletingSection.noteIds, ...deletingSection.cardIds],
+                      deletingSection.lineIds,
+                    );
                   }}
                 >
                   {deletingSection?.noteIds.length === 1
@@ -10727,7 +11044,7 @@ export function RoomBoard({
                   onClick={() => {
                     if (deletingSection === null) return;
                     setDeletingSection(null);
-                    deleteNow(deletingSection.noteIds);
+                    deleteNow(deletingSection.noteIds, deletingSection.lineIds);
                   }}
                 >
                   {deletingSection?.noteIds.length === 1
@@ -10748,7 +11065,13 @@ export function RoomBoard({
               onClick={placeComment}
             />
           ) : null}
-          {armedTool === null ? null : (
+          {armedTool === null ? null : armedTool === "shape" ? (
+            <BoardShapeDraw
+              toBoard={(clientX, clientY) => pointerOnBoard({ clientX, clientY })}
+              zoom={view.zoom}
+              onPlace={placeShape}
+            />
+          ) : (
             <div
               aria-hidden
               data-board-overlay
@@ -10775,7 +11098,9 @@ export function RoomBoard({
           ) : null}
           {armedTool === null ? null : (
             <BoardToolHint data-board-place-hint onCancel={() => setArmedTool(null)}>
-              {touchFirst() ? "Tap" : "Click"} the board where the {armedTool} goes.
+              {armedTool === "shape"
+                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the shape.`
+                : `${touchFirst() ? "Tap" : "Click"} the board where the ${armedTool} goes.`}
             </BoardToolHint>
           )}
           {lineTool ? (
@@ -11360,6 +11685,7 @@ function ItemHandles({
   from,
   link,
   frame = false,
+  across = false,
   onResize,
   onEnd,
 }: {
@@ -11367,8 +11693,10 @@ function ItemHandles({
   readonly link: LinkHandlers | undefined;
   /** A section's: its frame moves it, so its sides resize it by their outer few pixels only. */
   readonly frame?: boolean;
+  /** Resized only across, by its sides, as plain text whose words decide its height. */
+  readonly across?: boolean;
   readonly onResize:
-    | ((edges: BoardResizeEdges, from: BoardRect, dx: number, dy: number) => void)
+    | ((edges: BoardResizeEdges, from: BoardRect, dx: number, dy: number, even: boolean) => void)
     | undefined;
   readonly onEnd: (edges: BoardResizeEdges) => void;
 }) {
@@ -11380,7 +11708,7 @@ function ItemHandles({
       {link === undefined || !frame ? null : <LinkHandle from={from} link={link} side="top" near />}
       {onResize === undefined ? null : (
         <BoardScaled>
-          {RESIZE_GRIPS.map((grip) => (
+          {(across ? ACROSS_GRIPS : RESIZE_GRIPS).map((grip) => (
             <ResizeHandle
               key={grip.name}
               className={cn(
@@ -11391,7 +11719,7 @@ function ItemHandles({
               )}
               mark={grip.mark}
               handle={grip.handle}
-              onResize={(rect, dx, dy) => onResize(grip.edges, rect, dx, dy)}
+              onResize={(rect, dx, dy, even) => onResize(grip.edges, rect, dx, dy, even)}
               onEnd={() => onEnd(grip.edges)}
             />
           ))}
@@ -13054,17 +13382,25 @@ function GuestDetails({
 export function RoomCursors({
   cursors,
   views,
+  summons,
   guests,
   ownerName,
 }: {
   readonly cursors: ReadonlyArray<RoomCursor>;
   /** Absent from an older server, which sends no views. */
   readonly views: ReadonlyArray<RoomViewport> | undefined;
+  /** Others' asks to come to their view: a cloud board's only. */
+  readonly summons?: ReadonlyArray<RoomSummon> | undefined;
   readonly guests: ReadonlyArray<ThreadGuest>;
   /** What the owner's pointer is labelled; "Owner" when they set no name. */
   readonly ownerName: string | undefined;
 }) {
-  const { following, onView, onGone, onFollow } = use(BoardFollowContext) ?? NOT_FOLLOWING;
+  const { following, onView, onGone, onFollow, onSummons } =
+    use(BoardFollowContext) ?? NOT_FOLLOWING;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands others' asks to come to their view, which arrive on the room's live stream, to the board's prompt
+  useEffect(() => {
+    if (summons !== undefined) onSummons?.(summons);
+  }, [summons, onSummons]);
   const followed =
     following === null
       ? undefined

@@ -1158,6 +1158,94 @@ describe("RoomBoard selection", () => {
     expect(moved()[3]).toMatchObject({ section: true, x: 568, y: 428 });
   });
 
+  it("leaves the cards and neighbours in place when Tidy cannot fit inside a locked section", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      {
+        id: "frame",
+        text: "Plan",
+        x: 0,
+        y: 0,
+        section: true,
+        size: { w: 330, h: 300 },
+        locked: true,
+      },
+      { id: "a", text: "First", x: 20, y: 65 },
+      { id: "b", text: "Second", x: 65, y: 110 },
+      { id: "below", text: "Outside", x: 30, y: 305 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    using add = vi.spyOn(toastManager, "add");
+    const header = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      return element;
+    };
+    await userEvent.click(header("a"));
+    await userEvent.click(header("b"), { modifiers: ["Shift"] });
+    await userEvent.click(screen.getByRole("button", { name: "Tidy" }));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "This section is locked",
+        description: "Unlock it to make room.",
+      }),
+    );
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("lines the selection up from its menu or a key, each as one step to undo", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "a", text: "First", x: 600, y: 500 },
+      { id: "b", text: "Second", x: 900, y: 520 },
+      { id: "c", text: "Third", x: 620, y: 700 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await userEvent.keyboard("{Shift>}");
+    for (const id of ["a", "b", "c"]) {
+      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (header === null) throw new Error(`The board did not draw note ${id}`);
+      await userEvent.click(header);
+    }
+    await userEvent.keyboard("{/Shift}");
+    const moved = () =>
+      onChange.mock.calls.flatMap(([change]) =>
+        change.type === "note.put" ? [{ id: change.noteId, x: change.x, y: change.y }] : [],
+      );
+    await userEvent.click(screen.getByRole("button", { name: "Align", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Align left" }));
+    await vi.waitFor(() => expect(moved()).toHaveLength(2));
+    expect(moved().toSorted((one, two) => one.id.localeCompare(two.id))).toEqual([
+      { id: "b", x: 600, y: 520 },
+      { id: "c", x: 600, y: 700 },
+    ]);
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(moved()).toHaveLength(4));
+    expect(
+      moved()
+        .slice(2)
+        .toSorted((one, two) => one.id.localeCompare(two.id)),
+    ).toEqual([
+      { id: "b", x: 900, y: 520 },
+      { id: "c", x: 620, y: 700 },
+    ]);
+
+    // Alt+W lines them up along the top, as in FigJam.
+    await userEvent.keyboard("{Alt>}w{/Alt}");
+    await vi.waitFor(() => expect(moved()).toHaveLength(6));
+    expect(
+      moved()
+        .slice(4)
+        .toSorted((one, two) => one.id.localeCompare(two.id)),
+    ).toEqual([
+      { id: "b", x: 900, y: 500 },
+      { id: "c", x: 620, y: 500 },
+    ]);
+  });
+
   it("selects with a drag box on the empty board, replacing the selection unless Shift is held", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
@@ -1317,6 +1405,40 @@ describe("RoomBoard clicks", () => {
     await expect.element(text()).not.toHaveFocus();
     await userEvent.dblClick(text());
     await expect.element(text()).toHaveFocus();
+  });
+
+  it("moves a selection in one change on a cloud board, and in one a card on a computer", async () => {
+    const movesOf = (change: RoomBoardChange | undefined) =>
+      change?.type === "notes.move"
+        ? change.moves.toSorted((l, r) => l.noteId.localeCompare(r.noteId))
+        : [];
+    {
+      // The board host counts changes: a whole board moved at once stays one.
+      const board = renderBoard(notes, undefined, { cloud: { agents: true } });
+      const { onChange } = board;
+      await using screen = await board.screen;
+      await selectWithShift(screen.container, ["a", "b"]);
+      await userEvent.keyboard("{ArrowRight}");
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+      expect(movesOf(onChange.mock.calls[0]?.[0])).toEqual([
+        { noteId: "a", x: 4, y: 0 },
+        { noteId: "b", x: 304, y: 0 },
+      ]);
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+      expect(movesOf(onChange.mock.calls[1]?.[0])).toEqual([
+        { noteId: "a", x: 0, y: 0 },
+        { noteId: "b", x: 300, y: 0 },
+      ]);
+    }
+    // A computer's Tinkjam Sync may predate the one change, so it takes each.
+    const board = renderBoard(notes);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    await selectWithShift(screen.container, ["a", "b"]);
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.calls.map(([change]) => change.type)).toEqual(["note.put", "note.put"]);
   });
 
   it("drags a card from outside the selection alone, and makes it the selection", async () => {
@@ -1724,7 +1846,7 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange)[1]).toMatchObject({ noteId: "a", x: 0, y: 0 });
   });
 
-  it("undoes a nudge pressed right before Ctrl+Z, instead of skipping it or undoing an older step", async () => {
+  it("undoes and redoes a nudge before it settles", async () => {
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
     const { onChange } = board;
     await using screen = await board.screen;
@@ -1736,12 +1858,11 @@ describe("RoomBoard keys and pointer", () => {
     };
     const restingX = item().getBoundingClientRect().left;
     // The nudge is still settling when Ctrl+Z lands: undo must take the nudge back at once.
-    await userEvent.keyboard("{ArrowRight}{Control>}z{/Control}");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{Control>}z{/Control}");
     await vi.waitFor(() => expect(item().getBoundingClientRect().left).toBeCloseTo(restingX, 0));
-    // The next nudge settling is the clock for the first: it is the only move the room hears of.
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
-    expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 8, y: 0 });
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(puts(onChange).map((change) => change.x)).toEqual([8, 0, 8]));
+    expect(item().getBoundingClientRect().left).toBeGreaterThan(restingX);
   });
 
   it("checks words typed into a note still settling from a nudge, as all typing is", async () => {
@@ -2059,6 +2180,66 @@ describe("RoomBoard keys and pointer", () => {
       expect(edged.top).toBeGreaterThanOrEqual(edgeBox.top);
       expect(edged.bottom).toBeLessThanOrEqual(edgeBox.bottom);
     }
+  });
+
+  it("offers shapes and plain text where the board keeps them: a shape clicked or drawn and typed in, and text", async () => {
+    await using _viewport = await boardSizedViewport();
+    {
+      // A board on a computer whose Sync predates them offers neither.
+      await using older = await renderBoard([]).screen;
+      await expect.element(older.getByRole("button", { name: "Note", exact: true })).toBeVisible();
+      expect(older.container.querySelector('[data-board-tool="shape"]')).toBeNull();
+      expect(older.container.querySelector('button[aria-label="Text"]')).toBeNull();
+    }
+    const board = renderBoard([], undefined, { cloud: { agents: false } });
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const layerOf = () => {
+      const layer = screen.container.querySelector<HTMLElement>('[data-board-place="shape"]');
+      if (layer === null) throw new Error("The Shape tool did not wait for the board");
+      return layer;
+    };
+
+    // A click places the shape picked at its size, ready to write in.
+    await userEvent.click(screen.getByRole("button", { name: "Shape", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Diamond", exact: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.click(layerOf(), { position: { x: 500, y: 300 } });
+    await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
+    expect(puts(onChange)[0]).toMatchObject({ shape: "diamond", size: { w: 200, h: 200 } });
+    await expect.element(screen.getByRole("textbox", { name: "Shape text" })).toHaveFocus();
+    await userEvent.keyboard("Ship?");
+    await expect.element(screen.getByRole("group", { name: "Diamond: Ship?" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    // A drag draws one as big as the drag.
+    await userEvent.click(screen.getByRole("button", { name: "Shape", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Ellipse", exact: true }));
+    const box = layerOf().getBoundingClientRect();
+    const from = { x: box.left + 120, y: box.top + 420 };
+    const to = { x: from.x + 300, y: from.y + 160 };
+    await commands.mouse([
+      { type: "down", ...from },
+      { type: "move", ...to },
+      { type: "up", ...to },
+    ]);
+    await vi.waitFor(() =>
+      expect(puts(onChange).find((change) => change.shape === "ellipse")).toBeDefined(),
+    );
+    const drawn = puts(onChange).find((change) => change.shape === "ellipse")?.size;
+    expect((drawn?.w ?? 0) / (drawn?.h ?? 1)).toBeCloseTo(300 / 160, 1);
+    await userEvent.keyboard("{Escape}");
+
+    // Shift+T adds plain text under the pointer, ready to write in.
+    const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    await userEvent.click(surface, { position: { x: 700, y: 120 } });
+    await userEvent.keyboard("{Shift>}T{/Shift}");
+    await expect.element(screen.getByRole("textbox", { name: "Text", exact: true })).toHaveFocus();
+    await userEvent.keyboard("Launch plan");
+    await expect.element(screen.getByRole("group", { name: "Text: Launch plan" })).toBeVisible();
+    expect(puts(onChange).find((change) => change.textStyle !== undefined)).toMatchObject({
+      textStyle: { size: "medium" },
+    });
   });
 
   it("lets go of a selection when the view changes, sets a priority from the Plan's bar beside its filters, and opens the shortcuts there with ?", async () => {
@@ -3326,6 +3507,7 @@ describe("RoomBoard lines", () => {
     });
     await vi.waitFor(() => expect(stroke("bc")).toBe("var(--color-primary)"));
     expect(stroke("ab")).toBe("var(--color-primary)");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("5 selected");
     await userEvent.keyboard("{Delete}");
     await vi.waitFor(() => {
       const sent = onChange.mock.calls.map(([change]) =>
@@ -3337,6 +3519,56 @@ describe("RoomBoard lines", () => {
       );
       expect(sent.toSorted()).toEqual(["line ab", "line bc", "note a", "note b"]);
     });
+  });
+
+  it("deletes the selected cards and lines only once confirmed", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard(
+      [
+        {
+          id: "a",
+          text: "First",
+          x: 100,
+          y: 100,
+          kind: "artifact",
+          artifact: { body: "# First", turnId: "t", updatedAt: "" },
+        },
+        { id: "b", text: "Second", x: 100, y: 540 },
+        { id: "c", text: "Third", x: 650, y: 540 },
+      ],
+      undefined,
+      { edges: [{ id: "bc", from: "note:b", to: "note:c" }] },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const header = screen.container.querySelector('[data-board-item="note:a"] > div');
+    const line = screen.container.querySelector<SVGPathElement>('path[data-board-edge="bc"]');
+    const matrix = line?.getScreenCTM();
+    if (header === null || line === null || matrix == null)
+      throw new Error("The board did not draw the card and line");
+    await userEvent.click(header);
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const under = surface.element().getBoundingClientRect();
+    const middle = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(matrix);
+    await userEvent.click(surface, {
+      position: { x: middle.x - under.left, y: middle.y - under.top },
+      modifiers: ["Shift"],
+    });
+    await userEvent.keyboard("{Delete}");
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete", exact: true }));
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.flat()).toEqual([
+        { type: "edge.remove", edgeId: "bc" },
+        { type: "note.remove", noteId: "a" },
+      ]),
+    );
   });
 
   it("focuses the link field when it opens, and Escape closes it back to the board", async () => {
@@ -3973,6 +4205,12 @@ describe("RoomBoard writing together", () => {
     // Each save keeps the rest as the room has it, so none puts the note back or unpaints it.
     for (const change of sent)
       expect(change).toMatchObject({ keeps: "rest", textWas: expect.any(String) });
+    // Undo takes back only the words, leaving the note where they put it, in their colour.
+    const typed = sent.length;
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(sent).toHaveLength(typed + 1));
+    expect(sent.at(-1)).toMatchObject({ text: "Gamma", x: 130, color: "pink", keeps: "rest" });
+    expect(card()?.style.left).toBe("130px");
   });
 
   it("names everyone typing in a note, one whose text is too long to send among them", async () => {
@@ -4077,6 +4315,63 @@ describe("RoomBoard writing together", () => {
     await vi.waitFor(() => expect(sent).toHaveLength(tried + 1));
     expect(sent.at(-1)).toMatchObject({ type: "note.put", text: "C1C2C3", textWas: "A1A2" });
     await expect.element(alert).not.toBeInTheDocument();
+  });
+});
+
+describe("RoomBoard bring everyone here", () => {
+  it("asks before going to the view of someone who brought everyone, and Escape stops following", async () => {
+    const live = createRoomLiveStore();
+    const ada = GuestId.make("ada");
+    const guests = [{ id: ada, name: "Ada", joinedAt: "2026-12-01T10:00:00.000Z" }];
+    const board = (summons: ReadonlyArray<{ guestId: GuestId; at: number }>) => (
+      <RoomLiveContext value={live}>
+        <RoomBoard
+          title="Launch"
+          room={{
+            messages: [],
+            guests,
+            board: { positions: {}, notes: [{ id: "a", text: "Hi", x: 0, y: 0 }] },
+          }}
+          cloud={{ agents: false }}
+          online={[ada]}
+          messages={[]}
+          viewer={null}
+          ownerName={undefined}
+          cursorLayer={
+            <RoomCursors
+              cursors={[{ guestId: ada, x: 2000, y: 1500 }]}
+              views={[{ guestId: ada, x: 2000, y: 1500, zoom: 1 }]}
+              summons={summons}
+              guests={guests}
+              ownerName="Ann"
+            />
+          }
+          onOpenThread={() => {}}
+          onOpenReply={() => {}}
+          onChange={async () => true}
+          onCursor={() => {}}
+          onUseNote={undefined}
+        />
+      </RoomLiveContext>
+    );
+    await using screen = await render(board([{ guestId: ada, at: 1 }]), {
+      container: sizedContainer(),
+    });
+    const ask = screen.getByText("Ada wants to show you something");
+    await expect.element(ask).toBeVisible();
+    // Nothing moves until they choose: dismissed, the same ask does not come back.
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await expect.element(ask).not.toBeInTheDocument();
+    await screen.rerender(board([{ guestId: ada, at: 1 }]));
+    await expect.element(ask).not.toBeInTheDocument();
+
+    await screen.rerender(board([{ guestId: ada, at: 2 }]));
+    await userEvent.click(screen.getByRole("button", { name: "Go to Ada's view" }));
+    await expect.element(ask).not.toBeInTheDocument();
+    const stop = screen.getByRole("button", { name: "Stop following", exact: true });
+    await expect.element(stop).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(stop).not.toBeInTheDocument();
   });
 });
 
@@ -4230,6 +4525,37 @@ describe("RoomBoard command menu", () => {
     await expect.element(input).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(menu).not.toBeInTheDocument();
+  });
+
+  it("finds a card off screen with Ctrl+F, and picking it selects it in view", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const board = renderBoard(
+      [
+        { id: "near", text: "Near", x: 0, y: 0 },
+        { id: "far", text: "Faraway plan", x: 6000, y: 4000 },
+      ],
+      undefined,
+      { withCommandMenu: true },
+    );
+    await using screen = await board.screen;
+    const input = page.getByPlaceholder("Search commands, projects, and threads...");
+    const far = () => {
+      const element = screen.container.querySelector<HTMLElement>('[data-board-item="note:far"]');
+      if (element === null) throw new Error("The board did not draw the far note");
+      return element.getBoundingClientRect();
+    };
+    const area = screen.getByRole("application", { name: "Board", exact: true });
+    await userEvent.click(area, { position: { x: 700, y: 300 } });
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("Faraway");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("1 selected")).toBeVisible();
+    const shown = area.element().getBoundingClientRect();
+    await vi.waitFor(() => {
+      expect(far().left).toBeGreaterThanOrEqual(shown.left);
+      expect(far().right).toBeLessThanOrEqual(shown.right);
+    });
   });
 });
 

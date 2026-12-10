@@ -7,6 +7,7 @@ import {
   ROOM_BOARD_MAX_CARD_SIZE,
   ROOM_BOARD_MAX_COORDINATE,
   ROOM_BOARD_MAX_EDGES,
+  ROOM_BOARD_MOVE_MAX_NOTES,
   ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_MIN_CARD_SIZE,
   ROOM_BOARD_QUOTE_MAX_LENGTH,
@@ -31,6 +32,7 @@ import {
   type RoomBoardReaction,
   type RoomBoardReactionEmoji,
   type RoomBoardReply,
+  type RoomBoardShape,
   type RoomBoardSize,
   type RoomBoardViewport,
   type RoomBoxProgress,
@@ -48,13 +50,16 @@ import {
   isRoomEdgePinnedForSomeoneElse,
   ROOM_BOARD_NOTE_SIZE,
   ROOM_BOARD_SECTION_SIZE,
+  ROOM_BOARD_SHAPE_SIZE,
   ROOM_BOARD_TASK_SIZE,
+  ROOM_BOARD_TEXT_WIDTH,
   roomArtifactSource,
   roomBoardAgentTurnTorn,
   roomBoardAgentTurnTornLine,
   type RoomBoardAgentTurnOutcome,
   roomBoardCardChangedAt,
   roomBoardNoteOfRef,
+  roomBoardTextHeight,
   roomBoxIdOfRef,
   roomBoxReply,
   roomCardEditor,
@@ -87,6 +92,7 @@ import {
 } from "./boardSnapshot.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { boardVotable } from "./boardVotes.logic";
+import { boardShapeOutlinePoint } from "./boardShape.logic";
 
 /** Where the board is scrolled to and how far it is zoomed. `x`/`y` are screen pixels. */
 export interface BoardView {
@@ -842,14 +848,16 @@ export function boardNoteRect(note: RoomBoardNote): BoardRect {
   return {
     x: note.x,
     y: note.y,
-    width: size?.w ?? NOTE_WIDTH,
+    width: size?.w ?? boardGrownWidth(note),
     height:
       size?.h ??
-      (note.pinnedTo !== undefined
-        ? COMMENT_HEIGHT
-        : note.kind === "task"
-          ? TASK_SIZE.h
-          : NOTE_HEIGHT),
+      (note.textStyle !== undefined
+        ? roomBoardTextHeight({ ...note, textStyle: note.textStyle })
+        : note.pinnedTo !== undefined
+          ? COMMENT_HEIGHT
+          : note.kind === "task"
+            ? TASK_SIZE.h
+            : NOTE_HEIGHT),
   };
 }
 
@@ -918,6 +926,8 @@ export function boardCommentLineTo(board: RoomBoard, under: string | null): stri
 export interface BoardBox extends BoardPoint {
   readonly width: number;
   readonly height: number;
+  /** A shape's outline, which lines meet instead of the box. */
+  readonly outline?: RoomBoardShape | undefined;
 }
 
 /** How big an artifact card is until someone resizes it. */
@@ -1054,28 +1064,40 @@ export function resizeBoardRect(
 /** Resize grips keep their size on screen as the board zooms: from half to 4 times board pixels. */
 export const boardGripScale = (zoom: number): number => Math.min(4, Math.max(0.5, 1 / zoom));
 
-/** The size a note shows at, or undefined for one that grows with its text. */
+/** How wide a card that grows with its text is: plain text as wide as it was made. */
+const boardGrownWidth = (note: Pick<RoomBoardNote, "size" | "textStyle">): number =>
+  note.textStyle === undefined ? NOTE_WIDTH : (note.size?.w ?? ROOM_BOARD_TEXT_WIDTH);
+
+/**
+ * The size a note shows at, or undefined for one that grows with its text. Plain text always
+ * grows, at its own width.
+ */
 export const boardNoteSize = (
-  note: Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "framed">,
+  note: Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "framed"> &
+    Partial<Pick<RoomBoardNote, "shape" | "textStyle">>,
 ): RoomBoardSize | undefined =>
-  note.size ??
-  (note.section === true
-    ? ROOM_BOARD_SECTION_SIZE
-    : note.kind === "artifact"
-      ? BOARD_ARTIFACT_SIZE
-      : note.kind === "thread"
-        ? BOARD_THREAD_BOX_SIZE
-        : note.kind === "code"
-          ? BOARD_CODE_WINDOW_SIZE
-          : note.kind === "pull-request"
-            ? BOARD_PULL_REQUEST_SIZE
-            : note.kind === "link"
-              ? note.url !== undefined && boardEmbedOf(note.url)?.embedUrl !== undefined
-                ? BOARD_EMBED_SIZE
-                : note.framed === true
-                  ? BOARD_PAGE_SIZE
-                  : BOARD_LINK_SIZE
-              : undefined);
+  note.textStyle !== undefined
+    ? undefined
+    : (note.size ??
+      (note.shape !== undefined
+        ? ROOM_BOARD_SHAPE_SIZE
+        : note.section === true
+          ? ROOM_BOARD_SECTION_SIZE
+          : note.kind === "artifact"
+            ? BOARD_ARTIFACT_SIZE
+            : note.kind === "thread"
+              ? BOARD_THREAD_BOX_SIZE
+              : note.kind === "code"
+                ? BOARD_CODE_WINDOW_SIZE
+                : note.kind === "pull-request"
+                  ? BOARD_PULL_REQUEST_SIZE
+                  : note.kind === "link"
+                    ? note.url !== undefined && boardEmbedOf(note.url)?.embedUrl !== undefined
+                      ? BOARD_EMBED_SIZE
+                      : note.framed === true
+                        ? BOARD_PAGE_SIZE
+                        : BOARD_LINK_SIZE
+                    : undefined));
 
 /** A card's box: at its given size, else its width and `drawnHeight`, or a row's height. */
 export const boardCardBox = (
@@ -1103,7 +1125,10 @@ export const boardPinScale = (zoom: number): number =>
  * its height, else a guess. A comment pin's depends on the zoom it is drawn at.
  */
 export function boardNoteBox(
-  note: BoardPoint & Partial<Pick<RoomBoardNote, "kind" | "size" | "url" | "section">>,
+  note: BoardPoint &
+    Partial<Pick<RoomBoardNote, "kind" | "size" | "url" | "section" | "shape" | "textStyle">> & {
+      readonly text?: string;
+    },
   zoom = 1,
   drawnHeight?: number,
 ): BoardBox {
@@ -1115,8 +1140,16 @@ export function boardNoteBox(
   return {
     x: note.x,
     y: note.y,
-    width: size?.w ?? NOTE_WIDTH,
-    height: size?.h ?? drawnHeight ?? (note.kind === "task" ? TASK_SIZE.h : NOTE_HEIGHT),
+    width: size?.w ?? boardGrownWidth(note),
+    height:
+      size?.h ??
+      drawnHeight ??
+      (note.textStyle !== undefined
+        ? roomBoardTextHeight({ ...note, textStyle: note.textStyle })
+        : note.kind === "task"
+          ? TASK_SIZE.h
+          : NOTE_HEIGHT),
+    ...(note.shape === undefined ? {} : { outline: note.shape }),
   };
 }
 
@@ -1457,6 +1490,10 @@ function facingSlots(
 
 const inward = (way: BoardPoint): BoardPoint => ({ x: -way.x, y: -way.y });
 
+/** A line's end on a shape's own outline, not its box. */
+const onOutline = (box: BoardBox, side: BoardSide, point: BoardPoint): BoardPoint =>
+  box.outline === undefined ? point : boardShapeOutlinePoint(box.outline, box, side, point);
+
 /**
  * Where a line starts and where its tip stops, just short of the far box, with the ways it leaves
  * (`out`) and the far side faces (`into`): by the sides `boardConnectorSides` picks or `ends.sides`.
@@ -1473,8 +1510,8 @@ export function boardLineEnds(from: BoardBox, to: BoardBox, ends?: BoardLineEnds
           ? "to"
           : undefined;
   const [fromSlot, toSlot] = facingSlots(from, to, fromSide, toSide, ends?.slots, outer);
-  const start = boardSidePoint(from, fromSide, fromSlot);
-  const tip = boardSidePoint(to, toSide, toSlot);
+  const start = onOutline(from, fromSide, boardSidePoint(from, fromSide, fromSlot));
+  const tip = onOutline(to, toSide, boardSidePoint(to, toSide, toSlot));
   const out = outer === "from" ? inward(SIDE_OUT[fromSide]) : SIDE_OUT[fromSide];
   const into = outer === "to" ? inward(SIDE_OUT[toSide]) : SIDE_OUT[toSide];
   const arrowGap = Math.min(ARROW_GAP, Math.hypot(tip.x - start.x, tip.y - start.y) / 2);
@@ -1729,6 +1766,9 @@ const valueKey = (value: BoardValue | undefined): string => {
     value.priority ?? null,
     value.framed === true,
     value.locked === true,
+    value.textStyle === undefined
+      ? null
+      : [value.textStyle.size, value.textStyle.bold === true, value.textStyle.color ?? null],
   ]);
 };
 
@@ -1955,11 +1995,15 @@ function boardChangeReplaces(newer: RoomBoardChange, older: RoomBoardChange): bo
   const card = cardOf(newer);
   if (card !== undefined && card === cardOf(older)) {
     if (newer.type === "note.remove") return true;
-    // One that keeps a note's words, or the rest of it, leaves an earlier change of that part.
+    // One that keeps a note's words, or the rest of it, leaves an earlier change of that part,
+    // unless it leaves out what the earlier one changed.
     if (newer.type === "note.put") {
       if (older.type === "card.move") return newer.keeps !== "rest";
       return (
-        older.type === "note.put" && (newer.keeps === undefined || newer.keeps === older.keeps)
+        older.type === "note.put" &&
+        (newer.keeps === undefined ||
+          (newer.keeps === older.keeps &&
+            NOTE_KEPT_WHEN_LEFT_OUT.every((field) => older[field] === undefined || field in newer)))
       );
     }
     return newer.type === older.type;
@@ -1989,6 +2033,7 @@ const BOARD_FLUSHABLE: ReadonlySet<RoomBoardChange["type"]> = new Set<RoomBoardC
   "card.resize",
   "note.put",
   "note.remove",
+  "notes.move",
   "edge.put",
   "edge.remove",
   "edge.shape",
@@ -2202,6 +2247,8 @@ export function boardChangeOf(
     ...(value.section === true && (value.locked === true) !== wasLocked
       ? { locked: value.locked === true }
       : {}),
+    ...(value.shape === undefined ? {} : { shape: value.shape }),
+    ...(value.textStyle === undefined ? {} : { textStyle: value.textStyle }),
     ...(value.meetingId === undefined ? {} : { meetingId: value.meetingId }),
     ...(value.kind === "artifact" && value.slide === true ? { slide: true } : {}),
     ...(value.mentions === undefined ? {} : { mentions: value.mentions }),
@@ -2243,11 +2290,39 @@ export const boardNoteWordsOnly = (from: BoardValue | undefined, value: BoardVal
   "text" in value &&
   noteRestKey(from) === noteRestKey(value);
 
+type NotePut = Extract<RoomBoardChange, { type: "note.put" }>;
+
+// What the room keeps as it has it when a note's change leaves it out.
+const NOTE_KEPT_WHEN_LEFT_OUT = [
+  "size",
+  "color",
+  "framed",
+  "locked",
+  "anchor",
+  "done",
+  "status",
+  "due",
+  "order",
+  "priority",
+  "assignee",
+] as const satisfies ReadonlyArray<keyof NotePut>;
+
+/** `change` without what it says the same as `was`, which the room then keeps as it has it. */
+function onlyWhatChanged(change: NotePut, was: RoomBoardChange): NotePut {
+  if (was.type !== "note.put") return change;
+  let left = change;
+  for (const field of NOTE_KEPT_WHEN_LEFT_OUT) {
+    if (JSON.stringify(change[field]) !== JSON.stringify(was[field])) continue;
+    const { [field]: _same, ...rest } = left;
+    left = rest;
+  }
+  return left;
+}
+
 /**
- * The change that makes the room's copy of a note this value, changing only what changed since
- * `before`: a move, resize or recolour keeps the words, and words keep the rest, so neither puts
- * back what someone else changed meanwhile. `over` is the text typing went over, which a cloud
- * board checks is still there.
+ * The change that makes the room's copy of a note this value, saying only what changed since
+ * `before`, so none puts back what someone changed meanwhile, nor adds back a note they removed.
+ * `over` is the text typing went over, which a cloud board checks is still there.
  */
 export function boardNoteChange(
   target: BoardTarget,
@@ -2262,8 +2337,52 @@ export function boardNoteChange(
   const sameWords =
     before.text === change.text &&
     JSON.stringify(before.mentions ?? []) === JSON.stringify(change.mentions ?? []);
-  if (sameWords && over === undefined) return { ...change, keeps: "text" };
-  return boardNoteWordsOnly(before, value) ? { ...checked, keeps: "rest" } : checked;
+  if (sameWords && over === undefined) {
+    const changed = onlyWhatChanged(change, boardChangeOf(target, before));
+    return { ...changed, keeps: "text", existing: true };
+  }
+  const edit = { ...checked, existing: true } as const;
+  return boardNoteWordsOnly(before, value) ? { ...edit, keeps: "rest" } : edit;
+}
+
+/** Where a `note.put` puts its note. */
+export interface BoardNoteMove {
+  readonly noteId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Where a change puts a note, when that is all it changes. */
+export function boardNoteMoveOf(change: RoomBoardChange): BoardNoteMove | undefined {
+  if (change.type !== "note.put" || change.keeps !== "text") return undefined;
+  if (NOTE_KEPT_WHEN_LEFT_OUT.some((field) => change[field] !== undefined)) return undefined;
+  return { noteId: change.noteId, x: change.x, y: change.y };
+}
+
+/**
+ * Moves sent together as a cloud board takes them: one change for each `ROOM_BOARD_MOVE_MAX_NOTES`
+ * of them, a lone one as its own `change`.
+ */
+export function boardMovesTogether<
+  Item extends { readonly change: RoomBoardChange; readonly move: BoardNoteMove },
+>(
+  items: ReadonlyArray<Item>,
+): ReadonlyArray<{ readonly items: ReadonlyArray<Item>; readonly change: RoomBoardChange }> {
+  const parts: Array<{ readonly items: ReadonlyArray<Item>; readonly change: RoomBoardChange }> =
+    [];
+  for (let start = 0; start < items.length; start += ROOM_BOARD_MOVE_MAX_NOTES) {
+    const part = items.slice(start, start + ROOM_BOARD_MOVE_MAX_NOTES);
+    const [first] = part;
+    if (first === undefined) continue;
+    parts.push({
+      items: part,
+      change:
+        part.length === 1
+          ? first.change
+          : { type: "notes.move", moves: part.map((item) => item.move) },
+    });
+  }
+  return parts;
 }
 
 /**
@@ -2308,6 +2427,8 @@ export interface BoardPresence {
   readonly at: BoardPoint | null;
   readonly view?: RoomBoardViewport | null;
   readonly drag?: RoomBoardDrag;
+  /** Asks everyone else to come to this view; sent with it. */
+  readonly summon?: true;
 }
 
 const samePoint = (a: BoardPoint | null, b: BoardPoint | null) =>
@@ -2331,12 +2452,15 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
   let sentView: RoomBoardViewport | null = null;
   let sentDrag: RoomBoardDrag | null = null;
   let lastSend = Number.NEGATIVE_INFINITY;
+  let summoning = false;
   const flush = (again = false) => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     const point =
       at ?? (drag === null ? null : (parked ?? (view === null ? null : { x: view.x, y: view.y })));
-    const viewChanged = !sameViewport(view, sentView);
+    const summon = summoning && view !== null;
+    summoning = false;
+    const viewChanged = summon || !sameViewport(view, sentView);
     const dragChanged = JSON.stringify(drag) !== JSON.stringify(sentDrag);
     if (!again && samePoint(point, sentAt) && !viewChanged && !dragChanged) return;
     const sentWith = point === null ? null : drag;
@@ -2353,6 +2477,7 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
       at: point,
       ...(viewChanged ? { view } : {}),
       ...(sentWith === null ? {} : { drag: sentWith }),
+      ...(summon ? { summon: true } : {}),
     });
     if (sentWith?.done === true) {
       drag = null;
@@ -2386,6 +2511,13 @@ export function cursorSender(send: (presence: BoardPresence) => void) {
     leave: () => {
       at = null;
       flush();
+    },
+    /** Asks everyone else to come to this view, now. False before the board has a view. */
+    summon: () => {
+      if (view === null) return false;
+      summoning = true;
+      flush();
+      return true;
     },
     close: () => {
       if (timer !== null) clearTimeout(timer);
@@ -4322,6 +4454,8 @@ export function boardDuplicates(
           ...(note.size === undefined ? {} : { size: note.size }),
           ...(note.color === undefined ? {} : { color: note.color }),
           ...(note.framed === true ? { framed: true as const } : {}),
+          ...(note.shape === undefined ? {} : { shape: note.shape }),
+          ...(note.textStyle === undefined ? {} : { textStyle: note.textStyle }),
         },
       },
     ];
@@ -4387,9 +4521,12 @@ export function boardTidySection<T extends { readonly ref: string; readonly rect
 ): {
   readonly places: Array<{ readonly ref: string; readonly x: number; readonly y: number }>;
   readonly size: RoomBoardSize;
+  readonly fits: boolean;
 } {
   const ordered = order(boardReadingOrder(items));
   const grid = boardGrid(ordered, boardSectionColumns(ordered, section.width));
+  const width = grid.width + SECTION_PADDING * 2;
+  const height = grid.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT;
   return {
     places: grid.at({
       x: section.x + SECTION_PADDING,
@@ -4397,13 +4534,12 @@ export function boardTidySection<T extends { readonly ref: string; readonly rect
     }),
     size: clampBoardSize(
       {
-        w: Math.ceil(Math.max(section.width, grid.width + SECTION_PADDING * 2)),
-        h: Math.ceil(
-          Math.max(section.height, grid.height + SECTION_PADDING * 2 + SECTION_TITLE_HEIGHT),
-        ),
+        w: Math.ceil(Math.max(section.width, width)),
+        h: Math.ceil(Math.max(section.height, height)),
       },
       ROOM_BOARD_MAX_SECTION_SIZE,
     ),
+    fits: width <= section.width && height <= section.height,
   };
 }
 
@@ -4817,6 +4953,23 @@ function movedBack(now: BoardValue, from: BoardValue, to: BoardValue): BoardValu
   return { ...now, x: to.x, y: to.y };
 }
 
+const sameWords = (left: RoomBoardNote, right: RoomBoardNote) =>
+  left.text === right.text &&
+  JSON.stringify(left.mentions ?? []) === JSON.stringify(right.mentions ?? []);
+
+/**
+ * A note as it is now with the words `to` had, when the step only changed its words and the note
+ * still says what `from` did, however it was moved or recoloured since.
+ */
+function wordsBack(now: BoardValue, from: BoardValue, to: BoardValue): BoardValue | undefined {
+  if (now === null || from === null || to === null) return undefined;
+  if (!("text" in now) || !("text" in from) || !("text" in to)) return undefined;
+  if (sameWords(from, to) || !sameWords(now, from) || !boardNoteWordsOnly(from, to)) {
+    return undefined;
+  }
+  return withWordsOf(now, to);
+}
+
 /**
  * The changes that take an entry back (`undo`) or make it again (`redo`), or null when the board
  * has moved on: someone changed one of its cards since, or a card added has gained what an agent
@@ -4837,6 +4990,12 @@ export function boardHistoryChanges(
     const placed = movedBack(now, from, to);
     if (placed !== undefined) {
       changes.push({ target, value: placed });
+      continue;
+    }
+    // Typing goes back while the note still says what was typed, over anyone's move since.
+    const worded = wordsBack(now, from, to);
+    if (worded !== undefined) {
+      changes.push({ target, value: worded });
       continue;
     }
     // An undo that took a first colour off left yellow, which redo has to know as its start.

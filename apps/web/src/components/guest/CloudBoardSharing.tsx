@@ -927,7 +927,8 @@ function BoardPeople({
 /**
  * The faces of who is here, as a button that opens who is on the board: you, the others here, and
  * anyone away whose agent is on it, each with the agents they brought. Pressing someone else here,
- * or an agent, follows their view, as in FigJam; pressing them again stops.
+ * or an agent, follows their view, as in FigJam; pressing them again stops. "Bring everyone here"
+ * asks the others to follow this person's view, which each of them chooses to do.
  */
 function BoardRosterPopover({
   roster,
@@ -1019,6 +1020,20 @@ function BoardRosterPopover({
               );
             })}
           </ul>
+          {follow?.onBringEveryone !== undefined && roster.some(({ you, here }) => here && !you) ? (
+            <PopoverClose
+              render={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={follow.onBringEveryone}
+                  data-cloud-board-bring-everyone
+                />
+              }
+            >
+              Bring everyone here
+            </PopoverClose>
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>

@@ -106,6 +106,11 @@ export const GuestShareView = Schema.Struct({
    * the last few minutes. The page that asked finds its own and opens the board as its account.
    */
   granted: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /**
+   * The board keeps shapes and plain text. Absent from an older server, which would keep them as
+   * notes, so its board offers neither. A cloud board always keeps them.
+   */
+  boardShapes: Schema.optional(Schema.Literal(true)),
   /** With `cloud`: anyone who can see the board may make their own copy of it. */
   copies: Schema.optional(Schema.Literal(true)),
 });

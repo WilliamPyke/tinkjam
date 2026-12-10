@@ -14,6 +14,7 @@ import {
   GuestShareId,
   GuestStreamEvent,
   ROOM_SLIDE_RESTORED_STATUS,
+  ROOM_SUMMON_TTL_MS,
   ThreadId,
   isCloudBoardViewCredential,
   roomBoardAgentCard,
@@ -78,6 +79,7 @@ import {
   type BoardChangeMarks,
   type CloudGuest,
   type CloudRoom,
+  type RoomLive,
   type SeatUse,
 } from "./room.ts";
 import { hashSecret, makeSecret, makeViewSecret, shareOfSecret } from "./secrets.ts";
@@ -280,6 +282,38 @@ describe("cloud room", () => {
     );
     expect(applied.answer.results).toEqual([{ status: 204 }, { status: 429 }]);
     expect(applied.room.board?.notes.map((note) => note.id)).toEqual(["note-1"]);
+  });
+
+  it("takes a selection's moves as one change, and no late edit of a card removed meanwhile", () => {
+    const grace = GuestId.make("guest-two");
+    let room = Result.getOrThrow(join(newRoom(), "guest-two"));
+    for (const id of ["note-1", "note-2"]) {
+      room = Result.getOrThrow(changeBoard(room, maker, notePut(id), NOW));
+    }
+    let left = 1;
+    const moves = [
+      { noteId: "note-1", x: 40, y: 0 },
+      { noteId: "note-2", x: 80, y: 0 },
+    ];
+    const applied = changeBoardInOrder(
+      room,
+      grace,
+      { client: "page-2", changes: [{ seq: 1, change: { type: "notes.move", moves } }] },
+      { now: NOW, nowMs: 1_000 },
+      new Map(),
+      () => left-- > 0,
+    );
+    expect(applied.answer.results).toEqual([{ status: 204 }]);
+    expect(applied.room.board?.notes.map((note) => [note.x, note.text])).toEqual([
+      [40, "Hello"],
+      [80, "Hello"],
+    ]);
+    const removed = Result.getOrThrow(
+      changeBoard(applied.room, maker, { type: "note.remove", noteId: "note-1" }, NOW),
+    );
+    const late = notePut("note-1", { x: 90, keeps: "text", existing: true } as never);
+    const refused = changeBoard(removed, grace, late, NOW);
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({ status: 409 });
   });
 
   it("names a rejoining person apart, as a new guest", () => {
@@ -1445,6 +1479,32 @@ describe("cloud room", () => {
     expect(decodeEvent(JSON.stringify(seen))).toMatchObject({ type: "cursors" });
     expect(cursorsEventFor(moved, other, now).cursors).toEqual([]);
     expect(cursorsEventFor(withoutPerson(moved, other), maker, now).cursors).toEqual([]);
+  });
+
+  it("passes on an ask to come to someone's view to the others, once in ten seconds, for a while", () => {
+    const other = GuestId.make("guest-two");
+    const view = { x: 0, y: 0, zoom: 1 };
+    const ask = (live: RoomLive, at: number) =>
+      Result.getOrThrow(moveCursor(live, other, { at: null, view, summon: true }, at));
+    const asked = ask(EMPTY_LIVE, 1_000);
+    const seen = cursorsEventFor(asked, maker, 1_000);
+    expect(seen.summons).toEqual([{ guestId: other, at: 1_000 }]);
+    expect(decodeEvent(JSON.stringify(seen))).toMatchObject({ summons: [{ guestId: other }] });
+    expect(cursorsEventFor(asked, other, 1_000).summons).toEqual([]);
+    // Asked again too soon, the first ask stands; ten seconds on, a new one replaces it.
+    expect(cursorsEventFor(ask(asked, 5_000), maker, 5_000).summons).toEqual([
+      { guestId: other, at: 1_000 },
+    ]);
+    expect(cursorsEventFor(ask(asked, 11_000), maker, 11_000).summons).toEqual([
+      { guestId: other, at: 11_000 },
+    ]);
+    // Without a view there is nowhere to come to.
+    const viewless = Result.getOrThrow(
+      moveCursor(EMPTY_LIVE, other, { at: { x: 1, y: 1 }, summon: true }, 1_000),
+    );
+    expect(cursorsEventFor(viewless, maker, 1_000).summons).toEqual([]);
+    expect(cursorsEventFor(asked, maker, 1_000 + ROOM_SUMMON_TTL_MS).summons).toEqual([]);
+    expect(cursorsEventFor(withoutPerson(asked, other), maker, 1_000).summons).toEqual([]);
   });
 });
 

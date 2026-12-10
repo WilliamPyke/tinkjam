@@ -46,6 +46,8 @@ const notes: ReadonlyArray<RoomBoardNote> = [
   { id: "c", text: "Why?", x: 300, y: 300, kind: "comment" },
   { id: "p", text: "", x: 1000, y: 0, kind: "artifact", slide: true },
   { id: "l", text: "Docs", x: 1000, y: 400, kind: "link", url: "https://x.dev" },
+  { id: "d", text: "Ship?", x: 0, y: 2000, shape: "diamond", size: { w: 200, h: 200 } },
+  { id: "h", text: "Launch", x: 0, y: 2400, textStyle: { size: "large", bold: true } },
 ];
 const edges = [
   {
@@ -228,12 +230,28 @@ describe("pasting a copy", () => {
 });
 
 describe("the clipboard", () => {
-  it("carries a copy through its own form and back", () => {
-    const { copy } = copyOf(["s", "p", "l"]);
+  it("carries a copy through its own form and back, shapes and plain text too", () => {
+    const { copy } = copyOf(["s", "p", "l", "d", "h"]);
+    expect(copy.cards.slice(-2)).toEqual([
+      { text: "Ship?", shape: "diamond", size: { w: 200, h: 200 }, rect: expect.anything() },
+      { text: "Launch", textStyle: { size: "large", bold: true }, rect: expect.anything() },
+    ]);
     const forms = boardClipWrite(copy);
-    expect(forms.text).toBe("Plan\n\nIntro\n\nFirst\n\nShip\n\nDocs\nhttps://x.dev");
+    expect(forms.text).toBe(
+      "Plan\n\nIntro\n\nFirst\n\nShip\n\nDocs\nhttps://x.dev\n\nShip?\n\nLaunch",
+    );
     expect(forms.html).toContain("data-tinkjam-board=");
-    expect(boardClipRead(forms.custom)).toEqual(copy);
+    const read = boardClipRead(forms.custom);
+    expect(read).toEqual(copy);
+    if (read === null) throw new Error("Nothing read");
+    expect(
+      boardPastePlan(read, ROOM, sam, newId)
+        .cards.slice(-2)
+        .map(({ note }) => note),
+    ).toEqual([
+      expect.objectContaining({ text: "Ship?", shape: "diamond", size: { w: 200, h: 200 } }),
+      expect.objectContaining({ text: "Launch", textStyle: { size: "large", bold: true } }),
+    ]);
   });
 
   it("reads a marker as untrusted: other kinds, long text, ids, authors and extra fields go", () => {
@@ -256,6 +274,10 @@ describe("the clipboard", () => {
         { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
         { text: "", kind: "link", url: PICTURE, image: { w: 640, h: 480 }, rect },
         { text: "Bad image", kind: "link", url: PICTURE, image: { w: 0, h: 480 }, rect },
+        { text: "Ship?", shape: "diamond", rect },
+        { text: "Star", shape: "star", rect },
+        { text: "Task", kind: "task", shape: "ellipse", textStyle: { size: "small" }, rect },
+        { text: "Title", textStyle: { size: "huge", color: "pink" }, rect },
       ],
       lines: [
         { from: 0, to: 7, shape: "elbow", label: " Next ", id: "planted-line", guestId: "maya" },
@@ -273,6 +295,10 @@ describe("the clipboard", () => {
         { text: "Page", kind: "artifact", page, rect },
         { text: "Linked", kind: "link", url: "https://x.dev", framed: true, rect },
         { text: "", kind: "link", url: PICTURE, image: { w: 640, h: 480 }, rect },
+        { text: "Ship?", shape: "diamond", rect },
+        // A card of another kind is that kind, whatever else it says.
+        { text: "Task", kind: "task", rect },
+        { text: "Title", textStyle: { size: "huge", color: "pink" }, rect },
       ],
       lines: [{ from: 0, to: 1, shape: "elbow", label: "Next" }],
     });

@@ -881,6 +881,33 @@ export const ROOM_BOARD_NOTE_COLORS = [
 export const RoomBoardNoteColor = Schema.Literals(ROOM_BOARD_NOTE_COLORS);
 export type RoomBoardNoteColor = typeof RoomBoardNoteColor.Type;
 
+/** The outlines a shape can have. */
+export const ROOM_BOARD_SHAPES = [
+  "rectangle",
+  "rounded",
+  "ellipse",
+  "diamond",
+  "triangle",
+  "speech",
+  "arrow",
+] as const;
+export const RoomBoardShape = Schema.Literals(ROOM_BOARD_SHAPES);
+export type RoomBoardShape = typeof RoomBoardShape.Type;
+
+/** How big plain text is, smallest first. */
+export const ROOM_BOARD_TEXT_SIZES = ["small", "medium", "large", "huge"] as const;
+export const RoomBoardTextSize = Schema.Literals(ROOM_BOARD_TEXT_SIZES);
+export type RoomBoardTextSize = typeof RoomBoardTextSize.Type;
+
+/** How plain text looks, always written whole. */
+export const RoomBoardTextStyle = Schema.Struct({
+  size: RoomBoardTextSize,
+  bold: Schema.optional(Schema.Literal(true)),
+  /** Its ink, as the deep shade of a note's colour. Absent: the board's own ink. */
+  color: Schema.optional(RoomBoardNoteColor),
+});
+export type RoomBoardTextStyle = typeof RoomBoardTextStyle.Type;
+
 /**
  * A card someone added to the board: a note unless `kind` names another card. A note with
  * `pinnedTo` comments on that message. An artifact's, thread box's, code window's or pull request
@@ -958,6 +985,18 @@ export const RoomBoardNote = Schema.Struct({
    * free. A client that predates it moves it like any other.
    */
   locked: Schema.optional(Schema.Literal(true)),
+  /**
+   * A shape: this outline, filled with its `color`, with its `text` in the middle. Set when it is
+   * added, never after. Not a `kind`, so a client or Sync that predates it reads the board and
+   * shows a note.
+   */
+  shape: Schema.optional(RoomBoardShape),
+  /**
+   * Plain text: its words with no card behind them, as wide as its `size.w` (whose `h` is not
+   * used) and as tall as they run. Set when it is added; a later change restyles it. Not a
+   * `kind`, as `shape` is not.
+   */
+  textStyle: Schema.optional(RoomBoardTextStyle),
   /**
    * The Scribe meeting a section was made from, so anyone on the board can find it again. Only a
    * section has one, set when it is added, never after. A copy of the board leaves it out.
@@ -1111,8 +1150,11 @@ export const RoomBoardAgentCardState = Schema.Struct({
 });
 export type RoomBoardAgentCardState = typeof RoomBoardAgentCardState.Type;
 
-/** The removed comment threads a board keeps for undo. */
+/** The removed comment threads, and reactions of other removed cards, a board keeps for undo. */
 export const ROOM_BOARD_REMOVED_MAX = 10;
+
+/** Notes one `notes.move` moves at most: a cloud board's every card and slide. */
+export const ROOM_BOARD_MOVE_MAX_NOTES = 400;
 
 /** The agent turns a board remembers, newest last, so each can be shown and taken back. */
 export const ROOM_BOARD_AGENT_TURNS_MAX = 8;
@@ -1677,8 +1719,9 @@ export const RoomBoard = Schema.Struct({
   start: Schema.optional(RoomBoardNoteId),
   /**
    * Comment threads removed lately, newest last, so an undo can put one back with its replies,
-   * which no change can send again. Only `note.remove` fills it and `note.put` of the same id
-   * takes one back; a day later, or past the cap, it is gone for good.
+   * which no change can send again; and other cards removed with reactions, so an undo puts the
+   * reactions back. Only `note.remove` fills it and `note.put` of the same id takes one back; a
+   * day later, or past the cap, it is gone for good.
    */
   removed: Schema.optional(
     Schema.Array(Schema.Struct({ note: RoomBoardNote, at: IsoDateTime })).check(
@@ -1709,7 +1752,7 @@ export const RoomBoardChange = Schema.Union([
   }),
   /**
    * Adds the note, or replaces the one with this id; `kind`, `url`, `pinnedTo`, `quote`, `mark`,
-   * `image`, `section` and `meetingId` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
+   * `image`, `section`, `shape` and `meetingId` stay as added. Absent `size`, `done`, `status`, `due`, `order`, `priority`, `assignee`
    * and `color` stay as they were, so an older client's edit keeps them; a null `assignee`, `due` or
    * `priority` clears it. `status` sets `done` too, and the two must agree when both are sent.
    */
@@ -1741,6 +1784,10 @@ export const RoomBoardChange = Schema.Union([
     meetingId: RoomBoardNote.fields.meetingId,
     slide: RoomBoardNote.fields.slide,
     image: RoomBoardNote.fields.image,
+    /** Stays as added, as `section` does. */
+    shape: RoomBoardNote.fields.shape,
+    /** Plain text's look. Absent keeps the one it had. */
+    textStyle: RoomBoardNote.fields.textStyle,
     /** Absent keeps those it had whose `@Name` the text still has. */
     mentions: RoomBoardNote.fields.mentions,
     /**
@@ -1754,6 +1801,23 @@ export const RoomBoardChange = Schema.Union([
      * client's edit does, and a machine that predates it reads it so.
      */
     keeps: Schema.optional(Schema.Literals(["text", "rest"])),
+    /**
+     * An edit of a note on the board: once the note is gone it changes nothing, rather than add it
+     * again. Absent adds a note not there, as an older client's edit does and a machine that
+     * predates it always does.
+     */
+    existing: Schema.optional(Schema.Literal(true)),
+  }),
+  /**
+   * Moves notes, as a selection dragged together does, writing only where each is: one change
+   * however many move. A note no longer on the board, or a locked section, stays as it is. A
+   * machine that predates it refuses it.
+   */
+  Schema.Struct({
+    type: Schema.Literal("notes.move"),
+    moves: Schema.Array(
+      Schema.Struct({ noteId: RoomBoardNote.fields.id, ...RoomBoardPoint.fields }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(ROOM_BOARD_MOVE_MAX_NOTES)),
   }),
   /** Removes the note and its arrows. */
   Schema.Struct({ type: Schema.Literal("note.remove"), noteId: RoomBoardNote.fields.id }),
@@ -2063,12 +2127,26 @@ export const RoomAgentsEvent = Schema.Struct({
 });
 export type RoomAgentsEvent = typeof RoomAgentsEvent.Type;
 
+/**
+ * Someone asked everyone on the board to come to their view, at `at` (ms since the epoch), which
+ * also tells one ask from the next. Live only, and only on a cloud board.
+ */
+export const RoomSummon = Schema.Struct({ guestId: GuestId, at: Schema.Number });
+export type RoomSummon = typeof RoomSummon.Type;
+
+/** How long a cloud board keeps offering someone's ask to come to their view. */
+export const ROOM_SUMMON_TTL_MS = 30_000;
+/** How often one person may ask everyone to come to their view. */
+export const ROOM_SUMMON_EVERY_MS = 10_000;
+
 /** Everyone else's pointers on the board, sent whenever one moves. Never the reader's own. */
 export const RoomCursorsEvent = Schema.Struct({
   type: Schema.Literal("cursors"),
   cursors: Schema.Array(RoomCursor),
   /** Everyone else's view of the board, so one can follow another. Absent from an older server. */
   views: Schema.optional(Schema.Array(RoomViewport)),
+  /** Asks from others to come to their view, still open. Absent off a cloud board. */
+  summons: Schema.optional(Schema.Array(RoomSummon)),
 });
 export type RoomCursorsEvent = typeof RoomCursorsEvent.Type;
 
@@ -2095,8 +2173,14 @@ export const RoomCursorInput = Schema.Struct({
 });
 export type RoomCursorInput = typeof RoomCursorInput.Type;
 
-/** A guest's pointer and view on the board. */
-export const GuestCursorRequest = Schema.Struct(RoomCursorFields);
+/**
+ * A guest's pointer and view on the board. `summon` asks everyone else to come to that view; only
+ * a cloud board hears it.
+ */
+export const GuestCursorRequest = Schema.Struct({
+  ...RoomCursorFields,
+  summon: Schema.optional(Schema.Literal(true)),
+});
 export type GuestCursorRequest = typeof GuestCursorRequest.Type;
 
 /** The reactions someone following a presentation can send. */

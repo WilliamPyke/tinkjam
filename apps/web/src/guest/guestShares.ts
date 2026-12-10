@@ -22,6 +22,7 @@ import {
   type RoomPresenting,
   type RoomPresentingEvent,
   type RoomReactionEvent,
+  type RoomSummon,
   type RoomViewport,
   ThreadId,
 } from "@t3tools/contracts";
@@ -547,6 +548,16 @@ export const guestRoomViewsAtom = Atom.family((shareId: string) =>
   ),
 );
 
+const NO_SUMMONS: ReadonlyArray<RoomSummon> = [];
+
+/** Others' asks on a cloud board to come to their view, still open. Live only. */
+export const guestRoomSummonsAtom = Atom.family((shareId: string) =>
+  Atom.make<ReadonlyArray<RoomSummon>>(NO_SUMMONS).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`guest-room-summons:${shareId}`),
+  ),
+);
+
 /** The origin a share's guest routes are on. Tunnels are https; this page's own host is itself. */
 export const guestShareOrigin = (host: string) =>
   guestShareOriginOf({ host, page: window.location, cloudOrigin: cloudBoardsOrigin() });
@@ -657,6 +668,11 @@ export const layerGuestShareAccess = Layer.succeed(
         } else if (event.type === "cursors") {
           appAtomRegistry.set(guestRoomCursorsAtom(shareId), event.cursors);
           appAtomRegistry.set(guestRoomViewsAtom(shareId), event.views);
+          // Asks to come to someone's view ride on every pointer move, but rarely change.
+          const summons = event.summons ?? NO_SUMMONS;
+          appAtomRegistry.update(guestRoomSummonsAtom(shareId), (current) =>
+            JSON.stringify(current) === JSON.stringify(summons) ? current : summons,
+          );
         } else {
           appAtomRegistry.set(guestRoomBoxesAtom(shareId), event.boxes);
           // Box progress arrives many times a second; the room changes only when these do.

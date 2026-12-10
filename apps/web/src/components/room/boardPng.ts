@@ -1,17 +1,30 @@
-import type { RoomBoard, RoomBoardNote } from "@t3tools/contracts";
-import { roomArtifactSource, roomTaskStatus } from "@t3tools/shared/roomBoard";
+import {
+  roomBoardNoteRef,
+  type RoomBoard,
+  type RoomBoardNote,
+  type RoomBoardShape,
+} from "@t3tools/contracts";
+import {
+  ROOM_BOARD_SHAPE_COLOR,
+  ROOM_BOARD_TEXT_PX,
+  roomArtifactSource,
+  roomTaskStatus,
+} from "@t3tools/shared/roomBoard";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
 
 import { boardCardKindName, boardCardLabel } from "./boardCommands.logic";
+import { boardLine, boardLineSides, type BoardLineShape } from "./boardLineRoute.logic";
 import { boardHtmlText } from "./boardMarkdown.logic";
+import { boardShapePolygon, boardShapeTextInset } from "./boardShape.logic";
 import { boardLinkTitle } from "./boardSnapshot.logic";
 import {
   BOARD_SECTION_SIZE,
-  type BoardPoint,
   type BoardRect,
   boardBounds,
+  boardLineEnds,
+  boardLineSlots,
   boardNewNoteSize,
-  boardEditKey,
+  boardNoteRect,
 } from "./roomBoard.logic";
 
 // The paints of the light theme, fixed so an image looks the same whoever made it.
@@ -22,6 +35,15 @@ const PAINTS: Readonly<Record<string, string>> = {
   pink: "#FAD4E0",
   purple: "#E5D9F8",
   grey: "#E7E5E4",
+};
+// The deep shade of each, which outlines a shape and inks plain text.
+const DEEP: Readonly<Record<string, string>> = {
+  yellow: "#925808",
+  green: "#14733A",
+  blue: "#1D4ED8",
+  pink: "#BE185D",
+  purple: "#6D28D9",
+  grey: "#57534E",
 };
 const INK = "#1D1A22";
 const MUTED = "#6B6570";
@@ -36,8 +58,9 @@ const MAX_SIDE = 6_000;
 const FONT = "Inter, ui-sans-serif, system-ui, sans-serif";
 
 const rectOf = (note: RoomBoardNote, drawn: ReadonlyMap<string, BoardRect>): BoardRect => {
-  const at = drawn.get(boardEditKey({ kind: "note", id: note.id }));
+  const at = drawn.get(roomBoardNoteRef(note.id));
   if (at !== undefined) return at;
+  if (note.shape !== undefined || note.textStyle !== undefined) return boardNoteRect(note);
   const size =
     note.size ??
     (note.section === true ? BOARD_SECTION_SIZE : boardNewNoteSize(note.kind, note.url));
@@ -100,18 +123,102 @@ function roundRect(context: CanvasRenderingContext2D, rect: BoardRect, radius: n
   context.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
 }
 
+export function boardPngContents(board: RoomBoard, selection?: ReadonlySet<string>) {
+  const notes = board.notes.filter(
+    (note) =>
+      note.kind !== "comment" &&
+      (selection === undefined || selection.has(roomBoardNoteRef(note.id))),
+  );
+  const refs = new Set(notes.map((note) => roomBoardNoteRef(note.id)));
+  const edges = (board.edges ?? []).filter((edge) => refs.has(edge.from) && refs.has(edge.to));
+  return { notes, edges };
+}
+
+async function drawPicture(context: CanvasRenderingContext2D, rect: BoardRect, url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return false;
+    const picture = await createImageBitmap(await response.blob());
+    try {
+      const scale = Math.min(rect.width / picture.width, rect.height / picture.height);
+      const width = picture.width * scale;
+      const height = picture.height * scale;
+      context.save();
+      try {
+        roundRect(context, rect, 12);
+        context.clip();
+        context.drawImage(
+          picture,
+          rect.x + (rect.width - width) / 2,
+          rect.y + (rect.height - height) / 2,
+          width,
+          height,
+        );
+      } finally {
+        context.restore();
+      }
+      return true;
+    } finally {
+      picture.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** A shape's outline as the current path. */
+function shapePath(context: CanvasRenderingContext2D, shape: RoomBoardShape, rect: BoardRect) {
+  context.beginPath();
+  if (shape === "rectangle" || shape === "rounded") {
+    const radius = shape === "rounded" ? Math.min(rect.width, rect.height) * 0.2 : 4;
+    context.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+    return;
+  }
+  if (shape === "ellipse") {
+    const rx = rect.width / 2;
+    const ry = rect.height / 2;
+    context.ellipse(rect.x + rx, rect.y + ry, rx, ry, 0, 0, Math.PI * 2);
+    return;
+  }
+  for (const [index, [x, y]] of (boardShapePolygon(shape) ?? []).entries()) {
+    const px = rect.x + (x / 100) * rect.width;
+    const py = rect.y + (y / 100) * rect.height;
+    if (index === 0) context.moveTo(px, py);
+    else context.lineTo(px, py);
+  }
+  context.closePath();
+}
+
+/** Lines of text set in the middle of `box`, as many as fit it. */
+function centredLines(
+  context: CanvasRenderingContext2D,
+  text: string,
+  box: BoardRect,
+  lineHeight: number,
+) {
+  const room = Math.max(1, Math.floor(box.height / lineHeight));
+  const lines = wrap(context, text, box.width, room);
+  let y = box.y + (box.height - lines.length * lineHeight) / 2;
+  context.textAlign = "center";
+  for (const line of lines) {
+    context.fillText(line, box.x + box.width / 2, y);
+    y += lineHeight;
+  }
+  context.textAlign = "start";
+}
+
 /**
- * The board drawn as an image: sections as titled frames, notes and tasks as paper with their
- * text, every other card (links, embeds, artifacts, agent boxes) as a titled box, and the lines
- * between them. `drawn` holds where the page drew each card, by its ref, so sizes match.
+ * Draws the board or the selected cards and their lines. `drawn` holds where the page drew each
+ * card, by its ref, so sizes match.
  */
 export async function boardPng(
   board: RoomBoard,
   drawn: ReadonlyMap<string, BoardRect>,
+  selection?: ReadonlySet<string>,
 ): Promise<Blob | null> {
-  const notes = board.notes.filter((note) => note.kind !== "comment");
+  const { notes, edges } = boardPngContents(board, selection);
   const artifactName = roomArtifactNamer(board);
-  const rects = new Map(notes.map((note) => [note.id, rectOf(note, drawn)]));
+  const rects = new Map(notes.map((note) => [roomBoardNoteRef(note.id), rectOf(note, drawn)]));
   const bounds = boardBounds([...rects.values()]);
   if (bounds === null) return null;
   const scale = Math.min(2, MAX_SIDE / (Math.max(bounds.width, bounds.height) + MARGIN * 2));
@@ -132,7 +239,7 @@ export async function boardPng(
   context.textBaseline = "top";
 
   for (const note of notes.filter((one) => one.section === true)) {
-    const rect = rects.get(note.id);
+    const rect = rects.get(roomBoardNoteRef(note.id));
     if (rect === undefined) continue;
     roundRect(context, rect, 12);
     // Its background is a soft tint of its paint, as on the board; grey is a section with none.
@@ -150,52 +257,69 @@ export async function boardPng(
     context.fillText(note.text.trim() || "Untitled section", rect.x + 4, rect.y - 27);
   }
 
-  const centre = (ref: string) => {
-    const id = ref.startsWith("note:") ? ref.slice("note:".length) : null;
-    const rect = id === null ? undefined : rects.get(id);
-    return rect === undefined ? null : { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  };
-  const sections = new Set(
-    notes.filter((one) => one.section === true).map((one) => `note:${one.id}`),
-  );
-  // A section's line meets its frame, not its middle under the cards.
-  const end = (ref: string, at: BoardPoint, toward: BoardPoint): BoardPoint => {
-    const rect = sections.has(ref) ? rects.get(ref.slice("note:".length)) : undefined;
-    if (rect === undefined) return at;
-    const dx = toward.x - at.x;
-    const dy = toward.y - at.y;
-    const t = Math.min(
-      dx === 0 ? Infinity : rect.width / 2 / Math.abs(dx),
-      dy === 0 ? Infinity : rect.height / 2 / Math.abs(dy),
-    );
-    return t >= 1 ? at : { x: at.x + dx * t, y: at.y + dy * t };
-  };
+  const obstacles = notes
+    .filter((note) => note.section !== true)
+    .map((note) => {
+      const ref = roomBoardNoteRef(note.id);
+      return { ref, rect: rectOf(note, drawn) };
+    });
+  const lines = edges.flatMap((edge) => {
+    const from = rects.get(edge.from);
+    const to = rects.get(edge.to);
+    if (from === undefined || to === undefined) return [];
+    const around = obstacles
+      .filter(({ ref }) => ref !== edge.from && ref !== edge.to)
+      .map(({ rect }) => rect);
+    const shape: BoardLineShape = edge.shape ?? "curve";
+    const sides = boardLineSides(shape, from, to, around);
+    return [
+      {
+        id: edge.id,
+        fromRef: edge.from,
+        toRef: edge.to,
+        from,
+        to,
+        shape,
+        sides,
+        around,
+        label: edge.label,
+      },
+    ];
+  });
+  const slots = boardLineSlots(lines);
+  const routes = lines.map(({ id, from, to, shape, sides, around, label }) => {
+    const ends = { sides, slots: slots.get(id) };
+    return {
+      ...boardLine(shape, from, to, ends, around),
+      ...boardLineEnds(from, to, ends),
+      label,
+    };
+  });
   context.strokeStyle = MUTED;
+  context.fillStyle = MUTED;
   context.lineWidth = 2;
-  for (const edge of board.edges ?? []) {
-    const from = centre(edge.from);
-    const to = centre(edge.to);
-    if (from === null || to === null) continue;
-    const start = end(edge.from, from, to);
-    const finish = end(edge.to, to, from);
+  context.lineCap = "round";
+  for (const { path, end, into } of routes) {
+    context.stroke(new Path2D(path));
+    const size = context.lineWidth * 4.5;
+    const baseX = end.x + into.x * size * 0.9;
+    const baseY = end.y + into.y * size * 0.9;
     context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(finish.x, finish.y);
-    context.stroke();
+    context.moveTo(end.x - into.x * size * 0.1, end.y - into.y * size * 0.1);
+    context.lineTo(baseX - (into.y * size) / 2, baseY + (into.x * size) / 2);
+    context.lineTo(baseX + (into.y * size) / 2, baseY - (into.x * size) / 2);
+    context.closePath();
+    context.fill();
   }
   // Labels after every line, so no other line crosses one; the cards still go over them.
   context.font = `500 13px ${FONT}`;
-  for (const edge of board.edges ?? []) {
-    const from = centre(edge.from);
-    const to = centre(edge.to);
-    if (edge.label === undefined || from === null || to === null) continue;
-    const start = end(edge.from, from, to);
-    const finish = end(edge.to, to, from);
-    const [text = ""] = wrap(context, edge.label, LABEL_MAX_WIDTH, 1);
+  for (const { label, middle } of routes) {
+    if (label === undefined) continue;
+    const [text = ""] = wrap(context, label, LABEL_MAX_WIDTH, 1);
     const width = context.measureText(text).width + 20;
     const pill = {
-      x: (start.x + finish.x) / 2 - width / 2,
-      y: (start.y + finish.y) / 2 - 12,
+      x: middle.x - width / 2,
+      y: middle.y - 12,
       width,
       height: 24,
     };
@@ -210,8 +334,44 @@ export async function boardPng(
   }
 
   for (const note of notes.filter((one) => one.section !== true)) {
-    const rect = rects.get(note.id);
+    const rect = rects.get(roomBoardNoteRef(note.id));
     if (rect === undefined) continue;
+    if (note.shape !== undefined) {
+      const color = note.color ?? ROOM_BOARD_SHAPE_COLOR;
+      shapePath(context, note.shape, rect);
+      context.fillStyle = PAINTS[color] ?? CARD;
+      context.fill();
+      context.strokeStyle = DEEP[color] ?? MUTED;
+      context.lineWidth = 1.5;
+      context.stroke();
+      const [top, right, bottom, left] = boardShapeTextInset(note.shape);
+      context.fillStyle = INK;
+      context.font = `500 16px ${FONT}`;
+      centredLines(
+        context,
+        note.text,
+        {
+          x: rect.x + (rect.width * left) / 100,
+          y: rect.y + (rect.height * top) / 100,
+          width: (rect.width * (100 - left - right)) / 100,
+          height: (rect.height * (100 - top - bottom)) / 100,
+        },
+        21,
+      );
+      continue;
+    }
+    if (note.textStyle !== undefined) {
+      const px = ROOM_BOARD_TEXT_PX[note.textStyle.size];
+      const color = note.textStyle.color;
+      context.fillStyle = color === undefined ? INK : (DEEP[color] ?? INK);
+      context.font = `${note.textStyle.bold === true ? 700 : 400} ${px}px ${FONT}`;
+      let y = rect.y;
+      for (const line of wrap(context, note.text, rect.width, 1_000)) {
+        context.fillText(line, rect.x, y);
+        y += px * 1.375;
+      }
+      continue;
+    }
     const paper = note.kind === undefined || note.kind === "task";
     roundRect(context, rect, paper ? 4 : 12);
     context.fillStyle = paper
@@ -222,6 +382,14 @@ export async function boardPng(
       context.strokeStyle = HAIRLINE;
       context.lineWidth = 1;
       context.stroke();
+    }
+    if (
+      note.kind === "link" &&
+      note.image !== undefined &&
+      note.url !== undefined &&
+      (await drawPicture(context, rect, note.url))
+    ) {
+      continue;
     }
     const inner = rect.width - 24;
     context.fillStyle = INK;

@@ -641,9 +641,13 @@ export function roomBoardAgentView(
           kind:
             note.section === true
               ? ("section" as const)
-              : image === undefined
-                ? (note.kind ?? "note")
-                : "image",
+              : image !== undefined
+                ? "image"
+                : note.shape !== undefined
+                  ? `${note.shape} shape`
+                  : note.textStyle !== undefined
+                    ? "text"
+                    : (note.kind ?? "note"),
           text:
             image !== undefined && note.text.trim() === ""
               ? `An image, ${image.w} by ${image.h} pixels`
@@ -665,7 +669,11 @@ export function roomBoardAgentView(
           y: Math.round(note.y),
           w: Math.round(size.w),
           h: Math.round(size.h),
-          ...(note.color === undefined ? {} : { color: note.color }),
+          ...(note.textStyle?.color !== undefined
+            ? { color: note.textStyle.color }
+            : note.color === undefined || note.textStyle !== undefined
+              ? {}
+              : { color: note.color }),
           ...(note.kind === "link" && image === undefined && note.url !== undefined
             ? { url: note.url }
             : {}),

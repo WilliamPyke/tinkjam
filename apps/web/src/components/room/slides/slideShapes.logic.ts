@@ -303,6 +303,9 @@ export function slideShapeKit() {
       ? ""
       : "polygon(" + def.points.map(([x, y]) => x + "% " + y + "%").join(",") + ")";
   };
+  /** The shape's polygon in a 100 by 100 box, and the part its text goes in, for the board. */
+  const polygonOf = (kind: string) => defOf(kind)?.points ?? null;
+  const textInsetOf = (kind: string) => defOf(kind)?.text ?? null;
   /** The shape's polygon as SVG points, in a 100 by 100 box. */
   const pointsOf = (kind: string) =>
     defOf(kind)
@@ -453,6 +456,8 @@ export function slideShapeKit() {
     NAMES,
     clipOf,
     pointsOf,
+    polygonOf,
+    textInsetOf,
     html,
     nameOf,
     isDrawn,

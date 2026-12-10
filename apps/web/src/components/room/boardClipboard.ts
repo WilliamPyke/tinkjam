@@ -36,6 +36,8 @@ interface BoardCopyCard {
   readonly text: string;
   readonly kind?: "task" | "link" | "artifact";
   readonly section?: true;
+  readonly shape?: RoomBoardNote["shape"];
+  readonly textStyle?: RoomBoardNote["textStyle"];
   readonly slide?: true;
   readonly url?: string;
   readonly framed?: true;
@@ -65,6 +67,8 @@ const cardOf = (note: RoomBoardNote, rect: BoardRect, page: string | undefined):
     ...(note.color === undefined ? {} : { color: note.color }),
   };
   if (note.section === true) return { ...common, section: true };
+  if (note.shape !== undefined) return { ...common, shape: note.shape };
+  if (note.textStyle !== undefined) return { ...common, textStyle: note.textStyle };
   if (note.kind === "link") {
     return {
       ...common,
@@ -235,6 +239,8 @@ export function boardPastePlan(
         ...(viewer === null ? {} : { guestId: viewer }),
         ...(card.kind === undefined ? {} : { kind: card.kind }),
         ...(card.section === true ? { section: true as const } : {}),
+        ...(card.shape === undefined ? {} : { shape: card.shape }),
+        ...(card.textStyle === undefined ? {} : { textStyle: card.textStyle }),
         ...(slide ? { slide: true as const } : {}),
         ...(card.url === undefined ? {} : { url: card.url }),
         ...(card.framed === true ? { framed: true as const } : {}),
@@ -306,6 +312,8 @@ const ClipCard = Schema.Struct({
   text: RoomBoardNote.fields.text,
   kind: Schema.optional(Schema.Literals(["task", "link", "artifact"])),
   section: RoomBoardNote.fields.section,
+  shape: RoomBoardNote.fields.shape,
+  textStyle: RoomBoardNote.fields.textStyle,
   slide: RoomBoardNote.fields.slide,
   url: RoomBoardNote.fields.url,
   framed: RoomBoardNote.fields.framed,
@@ -334,6 +342,10 @@ const cardRead = (card: typeof ClipCard.Type): BoardCopyCard => {
     ...(color === undefined ? {} : { color }),
   };
   if (card.section === true) return { ...common, section: true };
+  if (card.kind === undefined && card.shape !== undefined) return { ...common, shape: card.shape };
+  if (card.kind === undefined && card.textStyle !== undefined) {
+    return { ...common, textStyle: card.textStyle };
+  }
   if (card.kind === "link") {
     return {
       ...common,

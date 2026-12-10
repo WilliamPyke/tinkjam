@@ -53,6 +53,7 @@ import {
   guestRoomAudienceAtom,
   guestRoomBoxesAtom,
   guestRoomCursorsAtom,
+  guestRoomSummonsAtom,
   guestRoomDrawingsAtom,
   guestRoomEditingAtom,
   guestRoomEditorsAtom,
@@ -229,6 +230,7 @@ const BOARD_CHANGES_SENT_AGAIN: ReadonlySet<RoomBoardChange["type"]> = new Set<
 >([
   "note.put",
   "note.remove",
+  "notes.move",
   "card.move",
   "card.resize",
   "edge.put",
@@ -1288,6 +1290,7 @@ function GuestThreadSession({
               onTakeTask={agents ? takeTask : undefined}
               onGiveNote={agents ? giveNote : undefined}
               cloud={roomCloud}
+              shapes={view.boardShapes === true}
               ownAgentAway={away}
               takeAgentAway={
                 roomCloud?.agents === true && machine != null
@@ -1666,7 +1669,16 @@ function GuestBoardCursors({
 }) {
   const cursors = useAtomValue(guestRoomCursorsAtom(shareId));
   const views = useAtomValue(guestRoomViewsAtom(shareId));
-  return <RoomCursors cursors={cursors} views={views} guests={guests} ownerName={ownerName} />;
+  const summons = useAtomValue(guestRoomSummonsAtom(shareId));
+  return (
+    <RoomCursors
+      cursors={cursors}
+      views={views}
+      summons={summons}
+      guests={guests}
+      ownerName={ownerName}
+    />
+  );
 }
 
 // No guest has this id: the board's own rules then treat whoever looks as nobody on it.

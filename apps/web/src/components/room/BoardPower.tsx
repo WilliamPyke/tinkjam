@@ -1,5 +1,5 @@
+import { roomBoardNoteRef, type RoomBoard } from "@t3tools/contracts";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
-import type { RoomBoard } from "@t3tools/contracts";
 import {
   BotIcon,
   EllipsisIcon,
@@ -63,6 +63,8 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
+import { boardArrangeKeyLabel, boardArrangementsFor } from "./BoardAlign";
+import type { BoardArrangement } from "./boardAlign.logic";
 import { BoardFloat } from "./BoardChrome";
 import {
   boardAskQuery,
@@ -110,6 +112,9 @@ export interface BoardPowerProps {
   readonly onAddNote?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddTask?: ((atPointer?: boolean) => void) | undefined;
   readonly onAddSection?: ((atPointer?: boolean) => void) | undefined;
+  /** Absent where the board keeps no shapes or plain text. */
+  readonly onAddShape?: ((shape: "rectangle" | "ellipse", atPointer?: boolean) => void) | undefined;
+  readonly onAddText?: ((atPointer?: boolean) => void) | undefined;
   /** Adds a link card for an address, or opens the link field when there is none. */
   readonly onAddLink?: ((url: string | null) => void) | undefined;
   /** Adds the viewer's own agent box, or says how to bring their agent. */
@@ -124,6 +129,8 @@ export interface BoardPowerProps {
   readonly onZoomBy: (factor: number) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onGroup?: (() => void) | undefined;
+  /** Lines the selection up or spaces it out. */
+  readonly onArrange?: ((how: BoardArrangement) => void) | undefined;
   readonly onSelectAll?: (() => void) | undefined;
   readonly onUndo?: (() => void) | undefined;
   readonly onRedo?: (() => void) | undefined;
@@ -281,6 +288,26 @@ export function useBoardPower(props: BoardPowerProps): {
           description: "Your browser did not allow it.",
         }),
     );
+  const hasPngSelection =
+    props.onBoard &&
+    props.board.notes.some(
+      (note) => note.kind !== "comment" && props.selection.has(roomBoardNoteRef(note.id)),
+    );
+  const downloadPng = (selection?: ReadonlySet<string>) =>
+    void boardPng(props.board, drawnRects(), selection).then((blob) => {
+      if (blob === null) {
+        toastManager.add({
+          type: "info",
+          title:
+            selection === undefined ? "Nothing on the board to save yet" : "Select cards to save",
+        });
+        return;
+      }
+      saveBoardFile(
+        blob,
+        boardExportFileName(props.title, selection === undefined ? "" : "selection", "png"),
+      );
+    });
   const exports = {
     copyBoard: () =>
       copyText(boardMarkdown(props.board, props.title, props.people), "the board as Markdown"),
@@ -300,14 +327,8 @@ export function useBoardPower(props: BoardPowerProps): {
         }),
         boardExportFileName(props.title, "plan", "md"),
       ),
-    downloadPng: () =>
-      void boardPng(props.board, drawnRects()).then((blob) => {
-        if (blob === null) {
-          toastManager.add({ type: "info", title: "Nothing on the board to save yet" });
-          return;
-        }
-        saveBoardFile(blob, boardExportFileName(props.title, "", "png"));
-      }),
+    downloadPng: () => downloadPng(),
+    downloadSelectionPng: () => downloadPng(props.selection),
   };
 
   // Rename, Share and the invite link live in the header the host gives the board.
@@ -454,6 +475,16 @@ export function useBoardPower(props: BoardPowerProps): {
               icon: icon(MousePointer2Icon),
               run,
             })),
+            ...boardArrangementsFor(props.onArrange === undefined ? 0 : props.selection.size).map(
+              ({ how, label, icon: Icon, key }): BoardCommand => ({
+                id: `arrange-${how}`,
+                title: label,
+                keywords: ["align", "distribute", "space", "line up", "even"],
+                ...(key === undefined ? {} : { shortcut: boardArrangeKeyLabel(key) }),
+                icon: <Icon className="size-4 text-icon-muted" />,
+                run: () => props.onArrange?.(how),
+              }),
+            ),
             ...(props.selection.size > 0
               ? has(props.onGroup, (run) => ({
                   id: "group",
@@ -599,6 +630,17 @@ export function useBoardPower(props: BoardPowerProps): {
         icon: icon(ImageDownIcon),
         run: exports.downloadPng,
       },
+      ...(hasPngSelection
+        ? [
+            {
+              id: "export-selection-png",
+              title: "Download selection as PNG",
+              keywords: ["export", "image", "picture"],
+              icon: icon(ImageDownIcon),
+              run: exports.downloadSelectionPng,
+            },
+          ]
+        : []),
       ...has(props.onShowGuide, (run) => ({
         id: "getting-started",
         title: "Getting started",
@@ -790,6 +832,13 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(props.onAddTask);
       case "section":
         return run(props.onAddSection);
+      case "rectangle":
+      case "ellipse": {
+        const add = props.onAddShape;
+        return run(add === undefined ? undefined : (atPointer) => add(action, atPointer));
+      }
+      case "text":
+        return run(props.onAddText);
       case "line":
         return run(props.onLineTool);
       case "link":
@@ -819,6 +868,8 @@ export function useBoardPower(props: BoardPowerProps): {
         return run(props.selection.size > 0 ? props.onGroup : undefined);
       case "shortcuts":
         return run(openSheet);
+      case "find":
+        return run(() => openCommandPalette());
       case "next-card":
       case "previous-card": {
         // Tab steps through cards only from the board with a card selected; else it moves focus.
@@ -875,6 +926,10 @@ export function useBoardPower(props: BoardPowerProps): {
           <MenuItem onClick={exports.downloadPng}>
             <ImageDownIcon />
             Download board as PNG
+          </MenuItem>
+          <MenuItem disabled={!hasPngSelection} onClick={exports.downloadSelectionPng}>
+            <ImageDownIcon />
+            Download selection as PNG
           </MenuItem>
         </MenuGroup>
         <MenuSeparator />

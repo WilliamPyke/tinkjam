@@ -98,6 +98,8 @@ function copiedNote(note: RoomBoardNote, copier: GuestId, at: string): RoomBoard
     text: note.text,
     ...(note.kind === undefined ? {} : { kind: note.kind }),
     ...(note.section === true ? { section: true } : {}),
+    ...(note.shape === undefined ? {} : { shape: note.shape }),
+    ...(note.textStyle === undefined ? {} : { textStyle: note.textStyle }),
     ...(note.color === undefined ? {} : { color: note.color }),
     ...(note.url === undefined ? {} : { url: note.url }),
     ...(note.image === undefined ? {} : { image: note.image }),

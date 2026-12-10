@@ -27,7 +27,7 @@ import {
   RoomBoardChange,
   RoomBoardAgentTurn,
   roomPullRequestOf,
-  type RoomBoardNote,
+  RoomBoardNote,
 } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -38,6 +38,7 @@ import {
   EMPTY_ROOM_BOARD,
   ROOM_BOARD_ARTIFACTS_FULL,
   ROOM_BOARD_FULL,
+  ROOM_BOARD_NOTE_GONE,
   ROOM_BOARD_SLIDES_FULL,
   ROOM_COMMENT_THREAD_FULL,
   ROOM_SECTION_LOCKED,
@@ -104,6 +105,21 @@ const decodeOlderSyncTurn = Schema.decodeUnknownSync(
     cards: RoomBoardAgentTurn.fields.cards.check(Schema.isMaxLength(200)),
   }),
 );
+// What a Sync from before shapes and plain text decodes a board and a note's change with: the same
+// schemas without the two fields. Effect drops fields a schema does not name.
+const { shape: _shape, textStyle: _textStyle, ...olderNoteFields } = RoomBoardNote.fields;
+const decodeOlderSyncBoard = Schema.decodeUnknownSync(
+  Schema.Struct({ ...RoomBoard.fields, notes: Schema.Array(Schema.Struct(olderNoteFields)) }),
+);
+const olderNotePut = RoomBoardChange.members.find(
+  (member) => member.fields.type.literal === "note.put",
+);
+if (olderNotePut === undefined || !("textWas" in olderNotePut.fields)) {
+  throw new Error("No note.put change");
+}
+const { shape: _putShape, textStyle: _putStyle, ...olderPutFields } = olderNotePut.fields;
+const decodeOlderSyncPut = Schema.decodeUnknownSync(Schema.Struct(olderPutFields));
+const encodeBoard = Schema.encodeSync(RoomBoard);
 const isRoomBoard = Schema.is(RoomBoard);
 const isRoomBoardChange = Schema.is(RoomBoardChange);
 
@@ -175,6 +191,76 @@ describe("applyRoomBoardChange", () => {
     }
     const task = applied(EMPTY_ROOM_BOARD, put("t", { kind: "task" }));
     expect(Result.isFailure(apply(task, put("t", { color: "blue" })))).toBe(true);
+  });
+
+  it("takes no edit of a note removed meanwhile, but adds one asked for again", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: [{ id: "n", text: "Hi", x: 0, y: 0, guestId: sam }],
+    };
+    const gone = applied(board, { type: "note.remove", noteId: "n" });
+    for (const keeps of ["text", "rest", undefined] as const) {
+      const late = apply(gone, put("n", { text: "Hi", x: 40, existing: true, keeps }));
+      expect(Result.isFailure(late) && late.failure).toBe(ROOM_BOARD_NOTE_GONE);
+    }
+    expect(applied(gone, put("n", { text: "Hi", x: 40 })).notes).toMatchObject([
+      { id: "n", x: 40 },
+    ]);
+  });
+
+  it("moves many notes in one change, only where each is, past one removed or locked", () => {
+    const board: RoomBoard = {
+      positions: {},
+      notes: [
+        { id: "a", text: "A", x: 0, y: 0, color: "pink", done: true, kind: "task" },
+        { id: "s", text: "Plan", x: 0, y: 0, section: true, locked: true },
+        { id: "b", text: "B", x: 5, y: 5 },
+      ],
+    };
+    const moved = applied(board, {
+      type: "notes.move",
+      moves: [
+        { noteId: "a", x: 10, y: 20 },
+        { noteId: "s", x: 10, y: 20 },
+        { noteId: "gone", x: 1, y: 1 },
+        { noteId: "b", x: 5, y: 5 },
+      ],
+    });
+    expect(moved.notes).toEqual([
+      { ...board.notes[0], x: 10, y: 20 },
+      board.notes[1],
+      board.notes[2],
+    ]);
+    expect(applied(moved, { type: "notes.move", moves: [{ noteId: "a", x: 10, y: 20 }] })).toBe(
+      moved,
+    );
+  });
+
+  it("puts a removed card's reactions back when whoever could remove it adds it again", () => {
+    const eve = GuestId.make("guest:eve");
+    const reactions = [{ emoji: "👍", guestId: eve }, { emoji: "❤️" }] as const;
+    const voted: RoomBoard = {
+      positions: {},
+      notes: [{ id: "n", text: "Idea", x: 0, y: 0, guestId: sam, reactions }],
+    };
+    const gone = applied(voted, { type: "note.remove", noteId: "n" });
+    expect(gone.notes).toEqual([]);
+    const back = put("n", { text: "Idea" });
+    const restored = applied(gone, back);
+    expect(restored.notes).toMatchObject([{ id: "n", text: "Idea", guestId: sam, reactions }]);
+    expect(restored.removed).toBeUndefined();
+    // Not for someone else adding a card of that id, nor a day later.
+    const byEve = Result.getOrThrow(applyRoomBoardChange(gone, scope, eve, back, at));
+    expect(byEve.notes[0]?.reactions).toBeUndefined();
+    const dayOn = "2026-11-14T10:00:01.000Z";
+    const late = Result.getOrThrow(applyRoomBoardChange(gone, scope, sam, back, dayOn));
+    expect(late.notes[0]?.reactions).toBeUndefined();
+    // A card with no reactions leaves nothing to keep.
+    const plain = applied(
+      { positions: {}, notes: [{ id: "p", text: "", x: 0, y: 0, guestId: sam }] },
+      { type: "note.remove", noteId: "p" },
+    );
+    expect(plain.removed).toBeUndefined();
   });
 
   it("moves, sizes or colours a note without its words, and takes typed words without the rest", () => {
@@ -528,7 +614,7 @@ describe("applyRoomBoardChange", () => {
       board = applied(board, put(`c${index}`, kind === undefined ? {} : { kind }));
     }
     expect(apply(board, put("over", { kind: "artifact" }))).toStrictEqual(
-      Result.fail(ROOM_BOARD_FULL),
+      Result.fail("This board has as many cards as it holds. Remove one first."),
     );
     for (let index = 0; index < ROOM_BOARD_MAX_SLIDES; index++) {
       board = applied(board, put(`s${index}`, { kind: "artifact", slide: true }));
@@ -821,6 +907,68 @@ describe("applyRoomBoardChange", () => {
     expect(moved.notes[0]).not.toHaveProperty("locked");
   });
 
+  it("adds a shape or plain text only as a card of its own, keeps a shape's outline and restyles text", () => {
+    const size = { w: 200, h: 200 };
+    const diamond = applied(EMPTY_ROOM_BOARD, put("d", { text: "Ship?", shape: "diamond", size }));
+    expect(diamond.notes[0]).toMatchObject({ shape: "diamond", size, text: "Ship?" });
+    // An edit, or an older client's that says nothing of it, keeps the outline it was added with.
+    const typed = applied(diamond, put("d", { text: "Ship it?", shape: "ellipse", color: "pink" }));
+    expect(typed.notes[0]).toMatchObject({ shape: "diamond", text: "Ship it?", color: "pink" });
+
+    const style = { size: "large", bold: true } as const;
+    const text = applied(EMPTY_ROOM_BOARD, put("h", { text: "Launch", textStyle: style }));
+    expect(text.notes[0]?.textStyle).toEqual(style);
+    expect(applied(text, put("h", { text: "Launch plan" })).notes[0]?.textStyle).toEqual(style);
+    // Restyling is a change; the style goes whole, so one without bold drops it.
+    const restyled = applied(text, put("h", { text: "Launch", textStyle: { size: "huge" } }));
+    expect(restyled.notes[0]).toMatchObject({ textStyle: { size: "huge" }, changed: { at } });
+    expect(applied(restyled, put("h", { text: "Launch", textStyle: { size: "huge" } }))).toBe(
+      restyled,
+    );
+    // Typing keeps the look someone else just gave it.
+    expect(
+      applied(restyled, put("h", { text: "Go", textStyle: style, keeps: "rest" })).notes[0]
+        ?.textStyle,
+    ).toEqual({ size: "huge" });
+
+    const refused: ReadonlyArray<Partial<Extract<RoomBoardChange, { type: "note.put" }>>> = [
+      { kind: "task", shape: "rectangle" },
+      { pinnedTo: "message:1", shape: "rectangle" },
+      { section: true, textStyle: style },
+      { kind: "link", url: "https://x.dev", textStyle: style },
+      { shape: "ellipse", textStyle: style },
+    ];
+    for (const fields of refused) {
+      expect(Result.isFailure(apply(EMPTY_ROOM_BOARD, put("c", fields)))).toBe(true);
+    }
+    const note = applied(EMPTY_ROOM_BOARD, put("n", { text: "Hi" }));
+    expect(apply(note, put("n", { text: "Hi", textStyle: style }))).toEqual(
+      Result.fail("Only plain text has a text style."),
+    );
+    expect(applied(note, put("n", { text: "Hi", shape: "ellipse" })).notes[0]).not.toHaveProperty(
+      "shape",
+    );
+  });
+
+  it("keeps a board with shapes and plain text readable to a Sync from before them, as notes", () => {
+    const board = applied(
+      applied(EMPTY_ROOM_BOARD, put("d", { text: "Ship?", shape: "triangle", color: "green" })),
+      put("h", { text: "Launch", textStyle: { size: "small", color: "purple" } }),
+    );
+    const json = JSON.parse(JSON.stringify(encodeBoard(board)));
+    expect(
+      decodeOlderSyncBoard(json).notes.map(({ id, text, color }) => ({ id, text, color })),
+    ).toEqual([
+      { id: "d", text: "Ship?", color: "green" },
+      { id: "h", text: "Launch", color: undefined },
+    ]);
+    expect(
+      decodeOlderSyncPut(
+        put("d", { text: "Ship?", shape: "triangle", textStyle: { size: "huge" } }),
+      ),
+    ).toEqual(put("d", { text: "Ship?" }));
+  });
+
   it("lets only a card's person, or the owner, remove it, rename a thread box or pick its model", () => {
     const eve = GuestId.make("guest:eve");
     const board: RoomBoard = {
@@ -872,6 +1020,9 @@ describe("applyRoomBoardChange", () => {
         allowed,
       );
     }
+    expect(applyRoomBoardChange(board, scope, eve, pickModel("box"), at)).toEqual(
+      Result.fail("Only the owner and whoever added this agent box can pick its model."),
+    );
     // The pick is the box's, timed by the board, and stays when the box is renamed or moved.
     const picked = Result.getOrThrow(applyRoomBoardChange(board, scope, sam, pickModel("box"), at));
     const boxModel = {
