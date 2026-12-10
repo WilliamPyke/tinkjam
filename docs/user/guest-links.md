@@ -112,9 +112,11 @@ with the smiley on it; reactions show under the card with how many, and clicking
 back your own. When the owner removes a guest, that guest's reactions go too.
 
 Click a card to select it, and click the empty board to let go of it. Drag a note or task by its
-text to move it; double-click it or press Enter to write in it. Hold Shift
-(or Ctrl, Cmd on a Mac) and click cards to select several, hold Shift and drag across empty board to select everything the rectangle touches,
-or press Ctrl+A (Cmd+A on a Mac) to select every card. Dragging a selected card moves the whole
+text to move it; double-click it or press Enter to write in it. Drag across empty board in Select
+(V) to select everything the rectangle touches. On a touch screen, use one finger. Switch to Hand
+(H) to pan with one finger, or use two fingers to pan and zoom in either tool. Hold Shift while
+dragging to add to the selection. Shift-click or Ctrl-click (Cmd-click on a Mac) adds or removes
+individual cards. Ctrl+A (Cmd+A on a Mac) selects every card. Dragging a selected card moves the whole
 selection; dragging any other card moves just that one and selects it. The arrow keys nudge the
 selection a little, or further with Shift. The bar just above a selection also recolours all its
 notes at once, and has:
@@ -160,10 +162,11 @@ Delete (or Backspace) removes the selected cards you may delete after you confir
 someone else's stay, and the board says how many it left. Escape or **Clear** ends the selection.
 Only you see what you selected.
 
-A **Section** is a titled frame drawn behind the cards, to group them. Drag it by its title or
+A **Section** is a titled frame that groups cards. Choose **Section** and drag to draw its size,
+or click the board to place a default-sized section in a clear spot nearby. Drag it by its title or
 anywhere along its edge and the cards sitting mostly inside it move with it, as they do when the
-arrow keys move it; drag a card out and it is no longer in it. Dragging inside a section pans the
-board, unless the section is selected: then it moves the section. Click its title to rename it.
+arrow keys move it; drag a card out and it is no longer in it. When a section is selected, dragging
+inside it moves the section too. Click its title to rename it.
 Resize it from its bottom corners, up to 20,000 pixels a side (other cards go up to 8,000), and
 colour it like a note. A section itself never goes to an agent; a line from it carries what is
 inside (see below). Only whoever added it, or the owner, can rename or delete it. Deleting a section with cards

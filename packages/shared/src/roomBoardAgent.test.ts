@@ -871,6 +871,25 @@ const DELETABLE: ReadonlyArray<RoomBoardNote> = [
 ];
 const LINED: ReadonlyArray<RoomBoardEdge> = [...EDGES, { id: "e3", from: "note:s1", to: "note:a" }];
 
+it.effect("leaves a card deleted when an agent edit reaches the board after the deletion", () =>
+  Effect.gen(function* () {
+    const { target, ops, person } = agentOn([{ id: "a", text: "First", x: 0, y: 0 }], []);
+    const edited = yield* roomBoardAgentUpdate(
+      target,
+      {
+        ...ops,
+        apply: (change) => {
+          person({ type: "note.remove", noteId: "a" });
+          return ops.apply(change);
+        },
+      },
+      { changes: [{ id: "a", text: "Edited" }] },
+    );
+    expect(edited.done).toEqual([]);
+    expect(target.board.notes).toEqual([]);
+  }),
+);
+
 describe("an agent deleting slides and undoing its own work", () => {
   it.effect("deletes a slide, closing its deck, and undo puts it back whole", () =>
     Effect.gen(function* () {

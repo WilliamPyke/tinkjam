@@ -1,4 +1,5 @@
 import {
+  ROOM_BOARD_MAX_SECTION_SIZE,
   ROOM_BOARD_NOTE_COLORS,
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardNote,
@@ -36,9 +37,15 @@ import {
   boardShapePoints,
   boardShapeTextInset,
 } from "./boardShape.logic";
-import { type BoardRect, type BoardTarget, boardEditKey, boardNoteSize } from "./roomBoard.logic";
+import {
+  type BoardRect,
+  type BoardTarget,
+  boardEditKey,
+  boardNoteSize,
+  clampBoardSize,
+} from "./roomBoard.logic";
 import { boardLiveRect, boardLiveStyle, boardLiveText, useBoardLiveDrag } from "./roomBoardLive";
-import { dragHandlers, focusTextAt, leaveText, pressSlop } from "./roomBoardPointer";
+import { dragHandlers, focusTextAt, holdPointer, leaveText, pressSlop } from "./roomBoardPointer";
 import { useBoardSelected, useBoardSelectedAlone } from "./RoomBoardSelection";
 
 const FILL_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
@@ -398,14 +405,15 @@ export function BoardShapeTool({
 }
 
 /**
- * Over the board while the Shape tool waits: a click places a shape of the size it starts at,
- * a drag draws one as big as the drag, and Shift keeps it as tall as it is wide.
+ * A click places a shape or section at its default size. A drag sizes it from corner to corner.
  */
-export function BoardShapeDraw({
+export function BoardDrawRect({
+  tool,
   toBoard,
   zoom,
   onPlace,
 }: {
+  readonly tool: "shape" | "section";
   readonly toBoard: (clientX: number, clientY: number) => { x: number; y: number } | null;
   readonly zoom: number;
   /** A click's point, or the rect a drag drew, in board pixels. */
@@ -424,13 +432,24 @@ export function BoardShapeDraw({
   } | null>(null);
   const spanOf = (event: PointerEvent<HTMLElement>) => {
     const from = start.current;
-    if (from === null) return null;
+    if (from === null || from.id !== event.pointerId) return null;
     let dx = event.clientX - from.x;
     let dy = event.clientY - from.y;
     if (event.shiftKey) {
       const side = Math.max(Math.abs(dx), Math.abs(dy));
       dx = Math.sign(dx || 1) * side;
       dy = Math.sign(dy || 1) * side;
+    }
+    if (drawn === null && Math.max(Math.abs(dx), Math.abs(dy)) < pressSlop(event.pointerType)) {
+      return null;
+    }
+    if (tool === "section") {
+      const size = clampBoardSize(
+        { w: Math.abs(dx) / zoom, h: Math.abs(dy) / zoom },
+        ROOM_BOARD_MAX_SECTION_SIZE,
+      );
+      dx = Math.sign(dx || 1) * size.w * zoom;
+      dy = Math.sign(dy || 1) * size.h * zoom;
     }
     return {
       left: Math.min(from.x, from.x + dx),
@@ -439,37 +458,37 @@ export function BoardShapeDraw({
       height: Math.abs(dy),
     };
   };
+  const cancel = () => {
+    start.current = null;
+    setDrawn(null);
+  };
   return (
     <div
       aria-hidden
       data-board-overlay
-      data-board-place="shape"
+      data-board-place={tool}
       className="absolute inset-0 z-20 cursor-crosshair touch-none"
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        if (event.button !== 0 || start.current !== null) return;
+        holdPointer(event);
         start.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
       }}
       onPointerMove={(event) => {
         const span = spanOf(event);
         if (span === null) return;
-        const slop = pressSlop(event.pointerType);
-        if (drawn === null && span.width < slop && span.height < slop) return;
         const box = event.currentTarget.getBoundingClientRect();
         setDrawn({ ...span, left: span.left - box.left, top: span.top - box.top });
       }}
       onPointerUp={(event) => {
+        if (start.current?.id !== event.pointerId) return;
         const span = spanOf(event);
-        start.current = null;
+        cancel();
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-        const wasDrawn = drawn !== null;
-        setDrawn(null);
-        if (span === null) return;
-        const corner = toBoard(span.left, span.top);
-        if (wasDrawn && corner !== null) {
+        const corner = span === null ? null : toBoard(span.left, span.top);
+        if (span !== null && corner !== null) {
           onPlace({
             rect: {
               x: corner.x,
@@ -483,10 +502,8 @@ export function BoardShapeDraw({
         const at = toBoard(event.clientX, event.clientY);
         if (at !== null) onPlace({ at });
       }}
-      onPointerCancel={() => {
-        start.current = null;
-        setDrawn(null);
-      }}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
     >
       {drawn === null ? null : (
         <div

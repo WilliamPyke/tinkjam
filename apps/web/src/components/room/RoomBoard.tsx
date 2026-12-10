@@ -549,8 +549,8 @@ import {
 import { useBoardPinch } from "./roomBoardPinch";
 import { BoardSection } from "./RoomBoardSection";
 import {
+  BoardDrawRect,
   BoardShapeCard,
-  BoardShapeDraw,
   BoardShapeTool,
   BoardTextStyleControls,
   boardShapeFill,
@@ -1958,7 +1958,6 @@ export function RoomBoard({
   const [notice, setNotice] = useState<string | null>(null);
   // Choosing Comment, then pressing the board, starts a thread there.
   const [placingComment, setPlacingComment] = useState(false);
-  // Choosing Note, Task or Section, then clicking the board, adds that card there.
   const [armedTool, setArmedTool] = useState<ArmedCardTool | null>(null);
   // The shape the Shape tool places, once someone picked one.
   const [armedShape, setArmedShape] = useState<RoomBoardShape>("rectangle");
@@ -3079,6 +3078,7 @@ export function RoomBoard({
     view: useStableCallback(() => liveView.current),
     onStart: useStableCallback(() => {
       if (dropHeldPointer()) cancelGesture();
+      else marquee.cancel();
       press.current = null;
       setFollowing(null);
     }),
@@ -4231,10 +4231,13 @@ export function RoomBoard({
     typeInAfterMenu.current = id;
   });
   /** Adds a section in view, or round the rects given, as one change of this viewer's. */
-  const addSection = (around?: ReadonlyArray<BoardRect>, wanted?: BoardPoint) => {
+  const addSection = (
+    around?: ReadonlyArray<BoardRect>,
+    wanted?: BoardPoint & { readonly size?: RoomBoardSize },
+  ) => {
     if (!canEdit || full) return null;
     const framed = around === undefined ? null : boardSectionAround(around);
-    const size = framed?.size ?? BOARD_SECTION_SIZE;
+    const size = framed?.size ?? wanted?.size ?? BOARD_SECTION_SIZE;
     const at = framed ?? wanted ?? freeSpot(undefined, size, false);
     const id = randomUUID();
     const value = settleBoardValue({
@@ -4706,17 +4709,10 @@ export function RoomBoard({
       tool === "section"
         ? BOARD_SECTION_SIZE
         : boardNewNoteSize(tool === "task" ? "task" : undefined);
-    // A tap means "here", over a card or not, so no card dislodges it; the seen rect does. A
-    // section keeps clear of other sections, where its frame and title would sit on theirs.
-    const sections =
-      tool === "section"
-        ? shown.notes.flatMap((note) => {
-            if (note.section !== true) return [];
-            const { w, h } = note.size ?? BOARD_SECTION_SIZE;
-            return [{ x: note.x, y: note.y, width: w, height: h }];
-          })
-        : [];
-    const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), sections);
+    // Notes and tasks land where tapped. A default-sized section looks for clear space nearby.
+    const obstacles =
+      tool === "section" ? [...takenRects(), ...drawnSections().map(({ rect }) => rect)] : [];
+    const wanted = at === null ? undefined : boardPointedSpot(size, at, seenRect(), obstacles);
     addAndType(() =>
       tool === "section"
         ? addSection(undefined, wanted)
@@ -6704,11 +6700,18 @@ export function RoomBoard({
     setArmedTool("shape");
     surfaceRef.current?.focus({ preventScroll: true });
   };
-  // A click places a shape of the size it starts at; a drag draws it as big as the drag.
-  const placeShape = (place: { readonly at: BoardPoint } | { readonly rect: BoardRect }) => {
+  const placeDrawnCard = (
+    tool: "shape" | "section",
+    place: { readonly at: BoardPoint } | { readonly rect: BoardRect },
+  ) => {
     setArmedTool(null);
-    if ("at" in place) return addToolCard("shape", place.at);
+    if ("at" in place) return addToolCard(tool, place.at);
     const { rect } = place;
+    if (tool === "section") {
+      return addAndType(() =>
+        addSection(undefined, { x: rect.x, y: rect.y, size: { w: rect.width, h: rect.height } }),
+      );
+    }
     addAndType(() =>
       !canEdit || full
         ? null
@@ -8840,7 +8843,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAdd}>
                         <BoardTool
                           label="Section"
-                          hint="Section: a titled area that groups cards"
+                          hint="Section: click to place or drag to draw"
                           variant={armedTool === "section" ? "default" : "ghost"}
                           aria-pressed={armedTool === "section"}
                           disabled={cannotAdd !== null}
@@ -9377,6 +9380,8 @@ export function RoomBoard({
           {...pan}
           // While a pointer is held on the board, artifact pages let it through; see RoomArtifactBody.
           onPointerDownCapture={(event) => {
+            press.current = null;
+            if (power.panning && event.pointerType === "touch") return;
             event.currentTarget.dataset.boardBusy = "";
             // Cards stop their presses from reaching the board, and a press on one closes the thread too.
             const target = event.target;
@@ -9388,7 +9393,6 @@ export function RoomBoard({
             ) {
               closeComment();
             }
-            press.current = null;
             if (event.button !== 0 || !isInside(event) || boardPressKind(target) !== "gesture") {
               return;
             }
@@ -9499,12 +9503,14 @@ export function RoomBoard({
             // With Shift, Ctrl or Cmd a marquee adds to the selection, its lines too.
             if (!event.shiftKey && !event.metaKey && !event.ctrlKey) setSelectedEdge(null);
             if (boardPressKind(event.target) !== "gesture") return;
-            // A mouse or pen drag on the empty board draws the selection box, as in FigJam;
-            // moving around is the hand tool, Space, or the wheel. A finger's drag still pans.
+            // Hand and Space take their drags before they reach the board.
             if (
               canEdit &&
               event.button === 0 &&
-              (event.pointerType === "mouse" || event.pointerType === "pen" || event.shiftKey)
+              (event.pointerType === "mouse" ||
+                event.pointerType === "pen" ||
+                event.shiftKey ||
+                (event.pointerType === "touch" && press.current?.on === null))
             ) {
               return marquee.start(event);
             }
@@ -10762,11 +10768,12 @@ export function RoomBoard({
               onClick={placeComment}
             />
           ) : null}
-          {armedTool === null ? null : armedTool === "shape" ? (
-            <BoardShapeDraw
+          {armedTool === null ? null : armedTool === "shape" || armedTool === "section" ? (
+            <BoardDrawRect
+              tool={armedTool}
               toBoard={(clientX, clientY) => pointerOnBoard({ clientX, clientY })}
               zoom={view.zoom}
-              onPlace={placeShape}
+              onPlace={(place) => placeDrawnCard(armedTool, place)}
             />
           ) : (
             <div
@@ -10795,8 +10802,8 @@ export function RoomBoard({
           ) : null}
           {armedTool === null ? null : (
             <BoardToolHint data-board-place-hint onCancel={() => setArmedTool(null)}>
-              {armedTool === "shape"
-                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the shape.`
+              {armedTool === "shape" || armedTool === "section"
+                ? `${touchFirst() ? "Tap" : "Click"} the board, or drag to draw the ${armedTool}.`
                 : `${touchFirst() ? "Tap" : "Click"} the board where the ${armedTool} goes.`}
             </BoardToolHint>
           )}
