@@ -5516,6 +5516,7 @@ export type BoardMenuEntry =
   | "add-task"
   | "add-section"
   | "add-thread"
+  | "add-comment"
   | "add-artifact"
   | "add-slides"
   | "add-meeting"
@@ -5581,11 +5582,14 @@ export function boardMenuEntries(
     if (when) entries.push(entry);
   };
   if (on.kind === "canvas") {
+    // An agent box leads: it is what the board is for.
+    add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-note", rights.canAdd);
     add("add-task", rights.canAdd);
+    // Comments, as the Comment tool, only on a room's board.
+    add("add-comment", rights.canAdd && rights.roomBoard);
     add("add-section", rights.canAdd && rights.roomBoard);
     add("add-link", rights.canAdd);
-    add("add-thread", rights.canAddThread && rights.roomBoard);
     add("add-artifact", rights.canAddArtifact && rights.roomBoard);
     add("add-slides", rights.canAddSlides && rights.roomBoard);
     add("add-meeting", rights.meetings === true && rights.canAdd && rights.roomBoard);

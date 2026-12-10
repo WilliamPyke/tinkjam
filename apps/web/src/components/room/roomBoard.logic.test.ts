@@ -5104,11 +5104,12 @@ describe("boardMenuEntries", () => {
       name: "everything to add for the owner, with paste when the clipboard is readable",
       rights: { ...owner, canPaste: true },
       entries: [
+        "add-thread",
         "add-note",
         "add-task",
+        "add-comment",
         "add-section",
         "add-link",
-        "add-thread",
         "add-artifact",
         "add-slides",
         "paste",
@@ -5122,6 +5123,7 @@ describe("boardMenuEntries", () => {
       entries: [
         "add-note",
         "add-task",
+        "add-comment",
         "add-section",
         "add-link",
         "add-slides",
