@@ -1848,7 +1848,7 @@ describe("boardLineRedrawRefusal", () => {
       edges: [line, { id: "other", from: "note:b", to: "note:w2" }],
     };
     expect(boardLineRedrawRefusal(board, null, line, "note:a", "note:w2")).toMatch(
-      /code window shows one thread box/,
+      /code window shows one agent box/,
     );
     expect(boardLineRedrawRefusal(board, null, line, "note:a", "note:plain")).toBeNull();
   });

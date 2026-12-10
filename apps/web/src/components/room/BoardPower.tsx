@@ -1,5 +1,5 @@
+import { roomBoardNoteRef, type RoomBoard } from "@t3tools/contracts";
 import { roomArtifactNamer } from "@t3tools/shared/roomSlides";
-import type { RoomBoard } from "@t3tools/contracts";
 import {
   BotIcon,
   ChevronDownIcon,
@@ -279,6 +279,26 @@ export function useBoardPower(props: BoardPowerProps): {
           description: "Your browser did not allow it.",
         }),
     );
+  const hasPngSelection =
+    props.onBoard &&
+    props.board.notes.some(
+      (note) => note.kind !== "comment" && props.selection.has(roomBoardNoteRef(note.id)),
+    );
+  const downloadPng = (selection?: ReadonlySet<string>) =>
+    void boardPng(props.board, drawnRects(), selection).then((blob) => {
+      if (blob === null) {
+        toastManager.add({
+          type: "info",
+          title:
+            selection === undefined ? "Nothing on the board to save yet" : "Select cards to save",
+        });
+        return;
+      }
+      saveBoardFile(
+        blob,
+        boardExportFileName(props.title, selection === undefined ? "" : "selection", "png"),
+      );
+    });
   const exports = {
     copyBoard: () =>
       copyText(boardMarkdown(props.board, props.title, props.people), "the board as Markdown"),
@@ -298,14 +318,8 @@ export function useBoardPower(props: BoardPowerProps): {
         }),
         boardExportFileName(props.title, "plan", "md"),
       ),
-    downloadPng: () =>
-      void boardPng(props.board, drawnRects()).then((blob) => {
-        if (blob === null) {
-          toastManager.add({ type: "info", title: "Nothing on the board to save yet" });
-          return;
-        }
-        saveBoardFile(blob, boardExportFileName(props.title, "", "png"));
-      }),
+    downloadPng: () => downloadPng(),
+    downloadSelectionPng: () => downloadPng(props.selection),
   };
 
   // Rename, Share and the invite link live in the header the host gives the board.
@@ -597,6 +611,17 @@ export function useBoardPower(props: BoardPowerProps): {
         icon: icon(ImageDownIcon),
         run: exports.downloadPng,
       },
+      ...(hasPngSelection
+        ? [
+            {
+              id: "export-selection-png",
+              title: "Download selection as PNG",
+              keywords: ["export", "image", "picture"],
+              icon: icon(ImageDownIcon),
+              run: exports.downloadSelectionPng,
+            },
+          ]
+        : []),
       ...has(props.onShowGuide, (run) => ({
         id: "getting-started",
         title: "Getting started",
@@ -867,6 +892,10 @@ export function useBoardPower(props: BoardPowerProps): {
           <MenuItem onClick={exports.downloadPng}>
             <ImageDownIcon />
             Download board as PNG
+          </MenuItem>
+          <MenuItem disabled={!hasPngSelection} onClick={exports.downloadSelectionPng}>
+            <ImageDownIcon />
+            Download selection as PNG
           </MenuItem>
         </MenuGroup>
         <MenuSeparator />

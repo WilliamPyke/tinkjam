@@ -369,7 +369,8 @@ commands first: add cards (paste a link to add it), switch to the Plan, find a c
 export, and **Ask my agent**, which puts what you typed in your agent box for you to send.
 
 The arrow beside the board's name has **Export**: copy or download the board, or its Plan, as
-Markdown, or download the board as a PNG image.
+Markdown, or download the board as a PNG image. Select cards and choose **Download selection as
+PNG** to save those cards and the lines between them.
 
 ### Comment threads
 

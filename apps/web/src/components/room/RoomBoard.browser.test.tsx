@@ -1135,6 +1135,42 @@ describe("RoomBoard selection", () => {
     expect(moved()[3]).toMatchObject({ section: true, x: 568, y: 428 });
   });
 
+  it("leaves the cards and neighbours in place when Tidy cannot fit inside a locked section", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      {
+        id: "frame",
+        text: "Plan",
+        x: 0,
+        y: 0,
+        section: true,
+        size: { w: 330, h: 300 },
+        locked: true,
+      },
+      { id: "a", text: "First", x: 20, y: 65 },
+      { id: "b", text: "Second", x: 65, y: 110 },
+      { id: "below", text: "Outside", x: 30, y: 305 },
+    ]);
+    const { onChange } = board;
+    await using screen = await board.screen;
+    using add = vi.spyOn(toastManager, "add");
+    const header = (id: string) => {
+      const element = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (element === null) throw new Error(`The board did not draw note ${id}`);
+      return element;
+    };
+    await userEvent.click(header("a"));
+    await userEvent.click(header("b"), { modifiers: ["Shift"] });
+    await userEvent.click(screen.getByRole("button", { name: "Tidy" }));
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "This section is locked",
+        description: "Unlock it to make room.",
+      }),
+    );
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("selects with a drag box on the empty board, replacing the selection unless Shift is held", async () => {
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
@@ -1700,7 +1736,7 @@ describe("RoomBoard keys and pointer", () => {
     expect(puts(onChange)[1]).toMatchObject({ noteId: "a", x: 0, y: 0 });
   });
 
-  it("undoes a nudge pressed right before Ctrl+Z, instead of skipping it or undoing an older step", async () => {
+  it("undoes and redoes a nudge before it settles", async () => {
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
     const { onChange } = board;
     await using screen = await board.screen;
@@ -1712,12 +1748,11 @@ describe("RoomBoard keys and pointer", () => {
     };
     const restingX = item().getBoundingClientRect().left;
     // The nudge is still settling when Ctrl+Z lands: undo must take the nudge back at once.
-    await userEvent.keyboard("{ArrowRight}{Control>}z{/Control}");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{Control>}z{/Control}");
     await vi.waitFor(() => expect(item().getBoundingClientRect().left).toBeCloseTo(restingX, 0));
-    // The next nudge settling is the clock for the first: it is the only move the room hears of.
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
-    expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 8, y: 0 });
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(puts(onChange).map((change) => change.x)).toEqual([8, 0, 8]));
+    expect(item().getBoundingClientRect().left).toBeGreaterThan(restingX);
   });
 
   it("checks words typed into a note still settling from a nudge, as all typing is", async () => {
@@ -3295,6 +3330,56 @@ describe("RoomBoard lines", () => {
       );
       expect(sent.toSorted()).toEqual(["line ab", "line bc", "note a", "note b"]);
     });
+  });
+
+  it("deletes the selected cards and lines only once confirmed", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard(
+      [
+        {
+          id: "a",
+          text: "First",
+          x: 100,
+          y: 100,
+          kind: "artifact",
+          artifact: { body: "# First", turnId: "t", updatedAt: "" },
+        },
+        { id: "b", text: "Second", x: 100, y: 540 },
+        { id: "c", text: "Third", x: 650, y: 540 },
+      ],
+      undefined,
+      { edges: [{ id: "bc", from: "note:b", to: "note:c" }] },
+    );
+    const { onChange } = board;
+    await using screen = await board.screen;
+    const header = screen.container.querySelector('[data-board-item="note:a"] > div');
+    const line = screen.container.querySelector<SVGPathElement>('path[data-board-edge="bc"]');
+    const matrix = line?.getScreenCTM();
+    if (header === null || line === null || matrix == null)
+      throw new Error("The board did not draw the card and line");
+    await userEvent.click(header);
+    const surface = screen.getByRole("application", { name: "Board", exact: true });
+    const under = surface.element().getBoundingClientRect();
+    const middle = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(matrix);
+    await userEvent.click(surface, {
+      position: { x: middle.x - under.left, y: middle.y - under.top },
+      modifiers: ["Shift"],
+    });
+    await userEvent.keyboard("{Delete}");
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(dialog.getByRole("button", { name: "Delete", exact: true }));
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.flat()).toEqual([
+        { type: "edge.remove", edgeId: "bc" },
+        { type: "note.remove", noteId: "a" },
+      ]),
+    );
   });
 
   it("focuses the link field when it opens, and Escape closes it back to the board", async () => {
