@@ -701,8 +701,7 @@ export function ThreadRoomBoard({
           panel={
             panelChat === null || view === "code" ? null : panelRef === null ? (
               <BoardChatPanelNote title={panelTitle} onClose={closePanel}>
-                This agent box has no conversation yet. Prompt it from its box on the board to start
-                one.
+                No messages yet. Write in its box on the board.
               </BoardChatPanelNote>
             ) : (
               <BoardChatPanel

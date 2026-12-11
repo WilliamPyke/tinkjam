@@ -3134,7 +3134,7 @@ describe("RoomBoard keys and pointer", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.click(headerIn(screen.container, "a"));
-    await userEvent.click(screen.getByRole("button", { name: "Fit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 4 });

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { BotIcon, DownloadIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
@@ -7,6 +7,7 @@ import { useHasComputer } from "~/state/environments";
 
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 
 // Per browser: the person said no thanks; the sidebar still offers it.
@@ -26,33 +27,18 @@ export function ConnectComputerNudge() {
   const [dismissed, setDismissed] = useState(readDismissed);
   if (hasComputer || dismissed) return null;
   return (
-    <section
-      className="flex flex-col gap-3 rounded-tile border border-rule bg-raised p-4 text-ui-sm sm:flex-row sm:items-center"
-      data-connect-computer-nudge
-    >
-      <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-tint text-accent-text"
-        >
-          <BotIcon className="size-4.5" />
-        </span>
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-ui-sm font-medium text-foreground">
-            Use your AI agents on your boards
-          </h2>
-          <p className="text-body">{SYNC_NEEDS_AGENT}</p>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button size="md" onClick={openConnectComputer}>
-          <DownloadIcon />
+    <Alert data-connect-computer-nudge>
+      <AlertTitle>Connect your computer</AlertTitle>
+      <AlertDescription>{SYNC_NEEDS_AGENT}</AlertDescription>
+      <AlertAction>
+        <Button size="sm" onClick={openConnectComputer}>
           Get Tinkjam Sync
         </Button>
         <Button
           size="icon-sm"
           variant="ghost"
           aria-label="Hide this"
+          title="Hide this"
           onClick={() => {
             setDismissed(true);
             try {
@@ -62,7 +48,7 @@ export function ConnectComputerNudge() {
         >
           <XIcon />
         </Button>
-      </div>
-    </section>
+      </AlertAction>
+    </Alert>
   );
 }

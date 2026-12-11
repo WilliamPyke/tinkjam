@@ -133,7 +133,7 @@ function SuggestionsCount({
         render={
           <Button
             size="micro"
-            variant="outline"
+            variant="ghost"
             aria-label={`${waiting} suggestion${waiting === 1 ? "" : "s"} waiting`}
             className={cn("absolute", folded ? "top-0 end-0" : "end-2 bottom-2")}
             onClick={onOpen}
@@ -493,7 +493,6 @@ export function BoardCode({
                       ? "flex-col items-center gap-1 px-1 py-1.5"
                       : "items-start gap-2.5 px-2 py-2",
                     current && "bg-accent",
-                    row.status.kind === "needs-you" && "ring-1 ring-wait/60 ring-inset",
                   );
                   const face = (
                     <AgentFace

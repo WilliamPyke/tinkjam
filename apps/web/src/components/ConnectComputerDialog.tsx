@@ -117,8 +117,7 @@ function GetSyncDialog({
         {os === null ? (
           <div className="flex flex-col gap-3 text-ui-sm" data-sync-other-device>
             <p>
-              Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC,
-              sign in, and connect it from there.
+              Agents run on a Mac or PC, not a phone or tablet. Open Tinkjam there to connect it.
             </p>
             <CopyAppLink />
           </div>
@@ -128,7 +127,7 @@ function GetSyncDialog({
             {!withAccount ? (
               <div>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   render={<Link to="/settings/connections" onClick={onSkip} />}
                 >
                   Add my computer
@@ -137,7 +136,7 @@ function GetSyncDialog({
             ) : !signedIn ? (
               <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ui-sm text-quiet">
                 Sign in here with the same account, so your boards find your computer.
-                <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+                <Button size="sm" variant="ghost" onClick={openAuthPrompt}>
                   Sign in
                 </Button>
               </p>

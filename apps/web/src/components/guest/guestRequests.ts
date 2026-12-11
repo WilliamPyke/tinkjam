@@ -53,7 +53,8 @@ export function postBoardWorkshop(
       body: JSON.stringify(request),
     },
   }).then(
-    (response) => (response.ok ? null : failureOf(response, "That did not work. Try again.")),
+    (response) =>
+      response.ok ? null : failureOf(response, "Could not change the timer or vote. Try again."),
     () => UNREACHABLE,
   );
 }

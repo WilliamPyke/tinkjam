@@ -1312,7 +1312,7 @@ function GuestThreadSession({
     (sideRef === undefined && machine === undefined) ? null : sideRef === undefined ? (
       <BoardChatPanelNote title={sideTitle} onClose={closeSide}>
         {stranded === null
-          ? "This agent has no conversation yet. Ask it something from its box to start one."
+          ? "No messages yet. Write in its box on the board."
           : `This conversation is on ${stranded}, which is not connected. Open Tinkjam Sync there to see it.`}
       </BoardChatPanelNote>
     ) : (

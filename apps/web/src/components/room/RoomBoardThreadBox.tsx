@@ -947,7 +947,7 @@ export function BoxApproval({
     if (question === undefined) {
       if (requests == null) return null;
       // The agent waits on something only its conversation can answer, such as a link it asks for.
-      return <p className="text-2xs text-board-wait-text">Open the chat to answer it.</p>;
+      return <p className="text-2xs text-board-wait-text">Open the chat to answer.</p>;
     }
     return (
       <div
@@ -965,12 +965,12 @@ export function BoxApproval({
           {question.question}
         </p>
         {answer === undefined ? (
-          <p className="text-2xs text-muted-foreground">Answer it in the chat, from the board.</p>
+          <p className="text-2xs text-muted-foreground">Open the chat to answer.</p>
         ) : (
           <div className="pt-0.5">
             <Button size="xs" variant="wait" onClick={answer}>
               <MessagesSquareIcon />
-              Answer in the chat
+              Answer in chat
             </Button>
           </div>
         )}
@@ -1075,7 +1075,7 @@ function BoxApprovalRequest({
         </p>
       ) : null}
       {stopped ? (
-        <p className="text-2xs text-board-wait-text">The agent stopped. Open the chat to go on.</p>
+        <p className="text-2xs text-board-wait-text">Stopped. Open the chat to answer.</p>
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
         <BoxApprovalActions options={options} disabled={!live} onRespond={onRespond} />
@@ -1085,7 +1085,7 @@ function BoxApprovalRequest({
             className="ms-auto rounded-sm text-2xs text-muted-foreground underline decoration-board-ring-strong underline-offset-3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onClick={onOpen}
           >
-            {kind === "file-change" ? "View changes" : "Open the chat"}
+            {kind === "file-change" ? "View changes" : "Open chat"}
           </button>
         )}
       </div>

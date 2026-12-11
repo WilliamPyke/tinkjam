@@ -222,7 +222,7 @@ function SignedInBell({ nudge }: { readonly nudge: string | undefined }) {
           inboxLoadFailed ? (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
               <p className="text-xs text-destructive">Could not read your inbox.</p>
-              <Button size="xs" variant="outline" onClick={() => void loadInbox()}>
+              <Button size="xs" variant="ghost" onClick={() => void loadInbox()}>
                 Try again
               </Button>
             </div>
@@ -277,7 +277,7 @@ function SignedInBell({ nudge }: { readonly nudge: string | undefined }) {
                     </Button>
                     <Button
                       size="xs"
-                      variant="outline"
+                      variant="ghost"
                       disabled={answering === item.id}
                       onClick={() => void answer(item, false)}
                     >

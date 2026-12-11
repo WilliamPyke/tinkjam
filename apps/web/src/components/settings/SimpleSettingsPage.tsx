@@ -3,7 +3,6 @@ import { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME } from "@t3tools/shar
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ChevronRightIcon,
-  LaptopIcon,
   MonitorIcon,
   MoonIcon,
   PlusIcon,
@@ -422,7 +421,6 @@ function ComputersSection() {
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5"
                 data-computer={computer.status}
               >
-                <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
                 <span className="min-w-40 flex-1">
                   <span className="block text-ui-sm font-medium wrap-anywhere">
                     {computer.name}
@@ -451,7 +449,7 @@ function ComputersSection() {
                   {thisComputer ? null : (
                     <Button
                       size="sm"
-                      variant="destructive-outline"
+                      variant="ghost-destructive"
                       disabled={removing !== null}
                       onClick={() => void remove(computer)}
                       aria-label={`Remove ${computer.name}`}
@@ -520,7 +518,7 @@ function AccountSection() {
           </span>
         </span>
         {signedIn ? (
-          <Button size="ui-sm" variant="outline" render={<Link to="/account" />}>
+          <Button size="ui-sm" variant="ghost" render={<Link to="/account" />}>
             Name, picture and sign-in
           </Button>
         ) : (

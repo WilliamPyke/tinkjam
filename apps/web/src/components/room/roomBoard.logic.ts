@@ -4504,7 +4504,7 @@ export function boardCopySkipped(
     else if (note.kind === "pull-request") kinds.add("Pull request windows");
     else if (note.kind === "comment") kinds.add("Comment threads");
   }
-  if (cards > 0) kinds.add("The room's cards");
+  if (cards > 0) kinds.add("Cards for people and agents");
   const named = [...kinds].map((kind, index) => (index === 0 ? kind : kind.toLowerCase()));
   if (named.length === 0) return null;
   const list =

@@ -72,14 +72,14 @@ export function RoomReplyCommentButton({ messageId }: { readonly messageId: stri
             type="button"
             size="icon-xs"
             variant="ghost-muted"
-            aria-label="Comment for the room"
+            aria-label="Comment"
             onClick={() => commentOn(messageId)}
           />
         }
       >
         <MessageSquarePlusIcon className="size-3" />
       </TooltipTrigger>
-      <TooltipPopup>Comment for the room</TooltipPopup>
+      <TooltipPopup>Comment</TooltipPopup>
     </Tooltip>
   );
 }
@@ -185,7 +185,7 @@ function CommentForm({
         rows={2}
         value={text}
         maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-        placeholder="Comment for the room. Agents never see it."
+        placeholder="Comment. Agents never see it."
         className="resize-none bg-transparent text-xs outline-none placeholder:text-placeholder"
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {

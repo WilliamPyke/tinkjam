@@ -59,14 +59,14 @@ function PriorityBars({
   );
 }
 
-/** A task's priority as a small marker: its bars, with its name unless `iconOnly`. */
+/** A task's priority: its bars and name. */
 export function TaskPriorityMark({
   priority,
-  iconOnly = false,
+  done = false,
   paper = false,
 }: {
   readonly priority: RoomTaskPriority;
-  readonly iconOnly?: boolean;
+  readonly done?: boolean;
   readonly paper?: boolean;
 }) {
   const title = priorityTitle(priority);
@@ -76,12 +76,12 @@ export function TaskPriorityMark({
         render={
           <span
             aria-label={`Priority: ${title}`}
-            className={cn(MARK_CLASS, markTone(priority === "urgent", paper))}
+            className={cn(MARK_CLASS, markTone(priority === "urgent" && !done, paper))}
           />
         }
       >
         <PriorityBars priority={priority} />
-        {iconOnly ? null : title}
+        {title}
       </TooltipTrigger>
       <TooltipPopup side="top">Priority: {title}</TooltipPopup>
     </Tooltip>

@@ -58,7 +58,7 @@ function Notice({
       </EmptyHeader>
       <EmptyContent>
         {children}
-        <Button variant="outline" render={<Link to="/" />}>
+        <Button variant={children === undefined ? "outline" : "ghost"} render={<Link to="/" />}>
           Go to your boards
         </Button>
       </EmptyContent>
@@ -116,27 +116,24 @@ function SignedInAccount({
   const joined = boards === null ? null : boards.length - (made ?? 0);
   const email = user.primaryEmailAddress?.emailAddress ?? null;
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <div>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-10 px-4 py-8 sm:px-6">
+      <div className="flex flex-col items-start gap-6">
         <Button variant="ghost-muted" size="sm" render={<Link to="/" />}>
           <ArrowLeftIcon />
           Boards
         </Button>
+        <header className="flex items-center gap-4">
+          <AccountPicture src={user.imageUrl} className="size-16 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="text-base leading-tight font-medium tracking-tight wrap-anywhere">
+              {name ?? "Your account"}
+            </h1>
+            {email === null ? null : (
+              <p className="text-ui-sm text-muted-foreground wrap-anywhere">Signed in as {email}</p>
+            )}
+          </div>
+        </header>
       </div>
-      <header className="flex items-center gap-4">
-        <AccountPicture
-          src={user.imageUrl}
-          className="size-16 shrink-0 rounded-full border border-rule"
-        />
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-base leading-tight font-medium tracking-tight wrap-anywhere">
-            {name ?? "Your account"}
-          </h1>
-          {email === null ? null : (
-            <p className="text-ui-sm text-muted-foreground wrap-anywhere">Signed in as {email}</p>
-          )}
-        </div>
-      </header>
 
       <Section title="Your name" detail="Everyone on your boards sees it.">
         <NameForm initial={name ?? ""} />
@@ -150,12 +147,12 @@ function SignedInAccount({
         detail="Your picture shows beside your name on your boards and in your workspaces."
       >
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => clerk?.openUserProfile()}>
+          <Button variant="ghost" onClick={() => clerk?.openUserProfile()}>
             <ShieldCheckIcon />
             Manage sign-in and picture
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             onClick={() => {
               void clerk?.signOut().then(() => navigate({ to: "/", replace: true }));
             }}
@@ -174,7 +171,7 @@ function SignedInAccount({
               <p className="text-ui-sm">Your boards could not be read.</p>
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={readingBoards}
                 aria-busy={readingBoards || undefined}
                 onClick={() => void readBoardsAgain()}
@@ -216,7 +213,7 @@ function Section({
   readonly children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-rule bg-card p-4 text-card-foreground sm:p-5">
+    <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <h2 className="text-ui-sm font-medium">{title}</h2>
         {detail === undefined ? null : <p className="text-ui-sm text-muted-foreground">{detail}</p>}

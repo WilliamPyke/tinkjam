@@ -49,7 +49,7 @@ export function BoardsWelcome() {
   const alone = useFirstRunFocusOffered();
   return (
     <BoardBackdrop
-      className="relative flex min-h-full flex-1 flex-col px-4 pt-20 pb-8 motion-safe:animate-page-fade sm:pt-16 sm:pb-10"
+      className="relative flex min-h-full flex-1 flex-col px-4 pt-20 pb-8 sm:pt-16 sm:pb-10"
       data-boards-welcome
     >
       {/* Alone on the page, the welcome carries the name the sidebar otherwise shows. */}

@@ -71,8 +71,6 @@ import { SignInNudge } from "./SignInNudge";
 import { BoardThumbnail } from "./BoardThumbnail";
 import {
   HOME_BOARD_SORTS,
-  HOME_RECENT_AFTER,
-  HOME_RECENT_COUNT,
   type HomeBoard,
   type HomeBoardSort,
   boardPaint,
@@ -159,10 +157,6 @@ export function BoardsHome() {
   const searching = query.trim() !== "";
   const inScope = boardsInScope(all, scope);
   const shown = sortHomeBoards(searching ? listHomeBoards({ ...sources, query }) : inScope, sort);
-  const recent =
-    !searching && inScope.length > HOME_RECENT_AFTER
-      ? sortHomeBoards(inScope, "recent").slice(0, HOME_RECENT_COUNT)
-      : [];
   const showWorkspace = searching || scope === "all";
   const [welcomed, setWelcomed] = useState(false);
   // The home is only drawn at "/": any other address is a page still loading.
@@ -406,12 +400,6 @@ export function BoardsHome() {
                 </ul>
               )}
             </section>
-            {recent.length > 0 ? (
-              <section className="flex flex-col gap-3" aria-label="Recent" data-boards-recent>
-                <h2 className="text-ui-sm font-medium text-foreground">Recently opened</h2>
-                <ul className={BOARD_GRID_CLASS}>{recent.map(tileOf)}</ul>
-              </section>
-            ) : null}
             {searching || workspaces === null ? null : (
               <WorkspaceCards workspaces={workspaces} scope={scope} boards={all} />
             )}

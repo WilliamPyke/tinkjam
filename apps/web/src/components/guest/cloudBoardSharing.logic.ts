@@ -59,7 +59,7 @@ export function boardPeopleSummary(input: {
 }): string {
   const people =
     input.joined <= 1
-      ? "Just you so far"
+      ? "Only you"
       : input.here <= 1
         ? `${input.joined} people on this board`
         : `${input.joined} people · ${input.here} here now`;

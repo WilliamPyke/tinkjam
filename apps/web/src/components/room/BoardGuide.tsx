@@ -43,11 +43,11 @@ const STEP_TEXT: Readonly<
   },
   workshop: {
     label: "Run a timer or a dot vote",
-    hint: "Opens Dot vote in the board's header. Everyone picks their favourite cards in secret. Timer is beside it.",
+    hint: "Opens Dot vote in the board's header. Timer is beside it.",
   },
   agent: {
     label: "Bring your agent",
-    hint: "Shows how to connect your computer. Agents run on each person's own computer, so nobody else can start yours.",
+    hint: "Shows how to connect your computer. Only you can start your agent.",
   },
 };
 

@@ -193,15 +193,13 @@ export function MyTasks({
           >
             {myTasksByBoard(tasks).map((board) => (
               <section key={board.shareId} className="flex flex-col">
-                <h3 className="truncate px-1 pb-1.5 text-xs font-medium text-quiet">
-                  {board.title}
-                </h3>
-                <ul className="flex flex-col gap-2">
+                <h3 className="truncate px-2 pb-1 text-xs font-medium text-quiet">{board.title}</h3>
+                <ul className="flex flex-col">
                   {board.tasks.map((task) => (
                     <li key={task.noteId}>
                       <button
                         type="button"
-                        className="flex w-full flex-col gap-2 rounded-lg border border-rule bg-raised px-3 py-2.5 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="flex w-full flex-col gap-2 rounded-lg px-2 py-2.5 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         onClick={() => void openTask(task)}
                         data-my-task
                       >

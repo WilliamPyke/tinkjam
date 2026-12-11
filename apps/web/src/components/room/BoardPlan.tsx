@@ -857,8 +857,7 @@ export function BoardPlan({
           {listShown.length === 0 ? (
             <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
               <p className="text-ui-sm text-muted-foreground">No task matches these filters.</p>
-              <Button size="sm" variant="outline" onClick={() => setFilter(NO_PLAN_FILTER)}>
-                <XIcon />
+              <Button size="sm" variant="ghost" onClick={() => setFilter(NO_PLAN_FILTER)}>
                 Clear filters
               </Button>
             </div>
@@ -1657,7 +1656,7 @@ function PlanListRow({
         )}
       >
         {task.priority === undefined ? null : (
-          <TaskPriorityMark priority={task.priority} iconOnly />
+          <TaskPriorityMark priority={task.priority} done={done} />
         )}
       </span>
       <span className="hidden w-24 justify-end sm:flex">
@@ -1755,8 +1754,8 @@ function PlanCardBody({
   return (
     <div
       className={cn(
-        "relative flex flex-col gap-1.5 rounded-lg border border-board-hairline bg-card p-3 text-card-foreground shadow-xs",
-        lifted && "shadow-board ring-2 ring-primary/40",
+        "relative flex flex-col gap-1.5 rounded-lg bg-card p-3 text-card-foreground shadow-xs dark:border dark:border-board-hairline",
+        lifted && "shadow-board",
         picked && "ring-2 ring-primary",
       )}
     >
@@ -1764,7 +1763,7 @@ function PlanCardBody({
       {task.run === undefined || done ? null : <BoxStateEdge boxId={task.run.boxId} />}
       {task.priority === undefined ? null : (
         <div className="flex min-w-0 pe-6">
-          <TaskPriorityMark priority={task.priority} />
+          <TaskPriorityMark priority={task.priority} done={done} />
         </div>
       )}
       <p
@@ -2100,18 +2099,18 @@ function PlanTaskPanel({
       <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-board-hairline pt-4">
         {actions.onDelete === undefined ? null : (
           <span className="me-auto">
-            <Button size="sm" variant="destructive-outline" onClick={then(actions.onDelete)}>
+            <Button size="sm" variant="ghost-destructive" onClick={then(actions.onDelete)}>
               <Trash2Icon />
               Delete
             </Button>
           </span>
         )}
-        <Button size="sm" variant="outline" onClick={then(actions.onShow)}>
+        <Button size="sm" variant="ghost" onClick={then(actions.onShow)}>
           <LocateFixedIcon />
           Show on board
         </Button>
         {actions.onTake === undefined ? null : (
-          <Button size="sm" variant="outline" onClick={then(actions.onTake)}>
+          <Button size="sm" variant="ghost" onClick={then(actions.onTake)}>
             <BotIcon />
             Take it to my agent
           </Button>

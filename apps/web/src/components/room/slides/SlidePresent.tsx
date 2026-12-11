@@ -1429,14 +1429,8 @@ function KeysSheet({
         className="w-[min(420px,calc(100vw-32px))] rounded-xl bg-popover p-5 text-popover-foreground shadow-board ring-1 ring-board-ring-strong"
       >
         <div className="mb-3 flex items-center">
-          <h2 className="text-ui-sm font-medium">Keyboard shortcuts</h2>
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label="Close"
-            className="ml-auto"
-            onClick={onClose}
-          >
+          <h2 className="flex-1 text-ui-sm font-medium">Keyboard shortcuts</h2>
+          <Button size="icon-xs" variant="ghost-muted" aria-label="Close" onClick={onClose}>
             <XIcon />
           </Button>
         </div>
