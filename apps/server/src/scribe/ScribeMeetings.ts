@@ -144,6 +144,8 @@ interface ScribeTranscriptPart {
   readonly text: string;
   /** Where the next read starts. */
   readonly next: number;
+  /** Whether this read reached the end of what Scribe has written so far. */
+  readonly atEnd: boolean;
 }
 
 /** A call's transcript is there but could not be read now, as when a cloud drive hangs on it. */
@@ -503,6 +505,7 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
       from: start,
       text: new TextDecoder().decode(read.subarray(0, kept)),
       next: start + kept,
+      atEnd: start + kept >= end,
     };
   });
 

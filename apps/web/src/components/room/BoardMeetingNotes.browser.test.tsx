@@ -227,7 +227,7 @@ it("carries on from where live notes stopped, with the cards they wrote", async 
       start={[
         theirs,
         { id: "live", text: "Notes: Pricing sync", x: 0, y: 0, section: true, meetingId },
-        { id: "kept", text: "Keep the free plan", x: 32, y: 72 },
+        { id: "kept", text: "Keep the free plan", x: 32, y: 72, color: "green" },
       ]}
     />,
   );
@@ -239,6 +239,23 @@ it("carries on from where live notes stopped, with the cards they wrote", async 
     notes: [{ id: "c1", kind: "decision", text: "Keep the free plan" }],
   });
   expect(document.querySelectorAll("[data-section]")).toHaveLength(1);
+});
+
+it("says the agent is busy only while it waits for it, and Stop takes back the empty section", async () => {
+  setup(() => ({ status: "busy", next: 0 }));
+  await using screen = await render(<Board start={[theirs]} />);
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  const notice = screen.getByRole("status");
+  await expect
+    .element(notice)
+    .toHaveTextContent(
+      'Writing notes from "Pricing sync"…Your agent is busy. Trying again shortly.',
+    );
+  expect(document.querySelectorAll("[data-section]")).toHaveLength(1);
+
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await expect.element(notice).not.toBeInTheDocument();
+  expect(document.querySelectorAll("[data-section]")).toHaveLength(0);
 });
 
 it("puts the meeting's note down instead when the agent cannot write notes", async () => {

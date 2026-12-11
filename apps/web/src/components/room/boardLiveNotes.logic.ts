@@ -48,6 +48,13 @@ export const LIVE_NOTES_MAX_MS = 3 * 60 * 60_000;
 const LIVE_NOTES_COLUMN_HEIGHT = 760;
 /** How many times the last update is tried once the call ended, while the agent is busy. */
 export const LIVE_NOTES_FINAL_TRIES = 3;
+/** How long Scribe says a call is not recording before it counts as ended: a pause is not. */
+export const LIVE_NOTES_PAUSE_MS = 30_000;
+/**
+ * A read this long left more to read. One read is at most 60 KB of transcript, cut at a line
+ * (`SCRIBE_TRANSCRIPT_PART_BYTES` on the person's computer).
+ */
+export const LIVE_NOTES_READ_FULL = 55_000;
 const COLUMNS = 4;
 const KINDS: ReadonlyArray<ScribeLiveNoteKind> = ["decision", "task", "question", "point"];
 const COLORS: Readonly<Record<ScribeLiveNoteKind, RoomBoardNoteColor | undefined>> = {
@@ -60,6 +67,7 @@ const COLORS: Readonly<Record<ScribeLiveNoteKind, RoomBoardNoteColor | undefined
 const LIVE_NOTES_STOPS = [
   "stopped",
   "ended",
+  "unfinished",
   "cap",
   "section_gone",
   "unavailable",
@@ -96,6 +104,8 @@ export interface LiveNotesRun {
   readonly asking: boolean;
   /** How many times the last update was asked for, once the call ended. */
   readonly finalTries: number;
+  /** When Scribe was first seen not recording the call, while it has not recorded since. */
+  readonly pausedAt: number | null;
   readonly problem: LiveNotesProblem | null;
   /** Null while live notes run. */
   readonly stopped: LiveNotesStop | null;
@@ -130,6 +140,7 @@ export const LiveNotesStored = Schema.Struct({
         Schema.Struct({ kind: ScribeLiveNoteKind, text: Schema.String }),
       ),
       finalTries: Schema.Number,
+      pausedAt: Schema.optional(Schema.NullOr(Schema.Number)),
       stopped: Schema.NullOr(Schema.Literals(LIVE_NOTES_STOPS)),
       calls: Schema.optional(CallRequestsStored),
     }),
@@ -152,6 +163,7 @@ export function liveNotesKept(run: LiveNotesRun | null): LiveNotesStored["run"] 
 /** A kept run as it carries on in this tab. One that was asking when the tab closed asks again. */
 export const liveNotesResumed = (kept: NonNullable<LiveNotesStored["run"]>): LiveNotesRun => ({
   ...kept,
+  pausedAt: kept.pausedAt ?? null,
   asking: false,
   problem: null,
 });
@@ -170,7 +182,7 @@ export function liveNotesToStart(
 }
 
 /** The section live notes keep: "Notes: Pricing sync". */
-export const liveNotesSectionTitle = (title: string): string =>
+const liveNotesSectionTitle = (title: string): string =>
   `Notes: ${title.trim() === "" ? "Meeting" : title.trim()}`;
 
 /** A new section's size: four columns, a screen tall. */
@@ -202,26 +214,55 @@ export function liveNotesSection(input: {
   };
 }
 
+/**
+ * A new run. One for the call the last run was for reads on from where that one stopped, and
+ * keeps its requests, so the call's cap holds.
+ */
 export function liveNotesStart(input: {
   readonly meetingId: string;
   readonly title: string;
   readonly sectionId: string;
   readonly now: number;
+  readonly previous?: Pick<LiveNotesRun, "meetingId" | "from" | "calls"> | null;
 }): LiveNotesRun {
+  const same = input.previous?.meetingId === input.meetingId ? input.previous : null;
   return {
     meetingId: input.meetingId,
     title: input.title,
     sectionId: input.sectionId,
     startedAt: input.now,
-    from: 0,
+    from: same?.from ?? 0,
     askedAt: null,
     updatedAt: null,
     written: {},
     asking: false,
     finalTries: 0,
+    pausedAt: null,
     problem: null,
     stopped: null,
+    ...(same?.calls === undefined ? {} : { calls: same.calls }),
   };
+}
+
+/**
+ * The run as Scribe now says of its call. Not recording marks when that began; recording again
+ * clears it and any last update begun, and reopens a run that ended. The same run when nothing
+ * changed.
+ */
+export function liveNotesSeen(
+  run: LiveNotesRun,
+  recording: boolean | undefined,
+  now: number,
+): LiveNotesRun {
+  if (recording === false) {
+    return run.stopped === null && run.pausedAt === null ? { ...run, pausedAt: now } : run;
+  }
+  if (recording !== true) return run;
+  if (run.stopped === "ended" || run.stopped === "unfinished") {
+    return { ...run, stopped: null, finalTries: 0, pausedAt: null, askedAt: null };
+  }
+  if (run.stopped !== null || (run.pausedAt === null && run.finalTries === 0)) return run;
+  return { ...run, pausedAt: null, finalTries: 0 };
 }
 
 /**
@@ -246,8 +287,9 @@ type LiveNotesStep =
 
 /**
  * What live notes do now. At most one update every `LIVE_NOTES_EVERY_MS`; never a second while one
- * is on its way. When the call ends, one last update at once, tried again a minute apart a few
- * times if it is skipped, then a stop; a stop too when the section is gone or after the hard cap.
+ * is on its way. Once the call has not recorded for `LIVE_NOTES_PAUSE_MS`, one last update at once,
+ * tried again a minute apart a few times if it is skipped, then a stop as unfinished; a stop too
+ * when the section is gone or after the hard cap.
  */
 export function liveNotesNext(
   run: LiveNotesRun,
@@ -260,10 +302,14 @@ export function liveNotesNext(
   if (run.stopped !== null || run.asking) return { kind: "wait" };
   if (!input.sectionThere) return { kind: "stop", why: "section_gone" };
   if (input.now - run.startedAt >= LIVE_NOTES_MAX_MS) return { kind: "stop", why: "cap" };
-  const every = input.recording === false ? LIVE_NOTES_FINAL_EVERY_MS : LIVE_NOTES_EVERY_MS;
+  const ended =
+    input.recording === false &&
+    run.pausedAt !== null &&
+    input.now - run.pausedAt >= LIVE_NOTES_PAUSE_MS;
+  const every = ended ? LIVE_NOTES_FINAL_EVERY_MS : LIVE_NOTES_EVERY_MS;
   const due = run.askedAt === null || input.now - run.askedAt >= every;
-  if (input.recording === false) {
-    if (run.finalTries >= LIVE_NOTES_FINAL_TRIES) return { kind: "stop", why: "ended" };
+  if (ended) {
+    if (run.finalTries >= LIVE_NOTES_FINAL_TRIES) return { kind: "stop", why: "unfinished" };
     return run.finalTries === 0 || due ? { kind: "ask", final: true } : { kind: "wait" };
   }
   return due ? { kind: "ask", final: false } : { kind: "wait" };
@@ -280,8 +326,23 @@ export const liveNotesAsking = (run: LiveNotesRun, now: number, final: boolean):
 const isTask = (note: Pick<RoomBoardNote, "kind">) => note.kind === "task";
 
 /**
- * The cards live notes wrote that are still theirs: in the section, with the words they wrote.
- * Anything else, including a card of theirs someone changed or moved out, is left out.
+ * Whether a card is as live notes wrote it: the same words and kind, their colour, and nothing a
+ * person sets on a task or note. Any of those changed makes it that person's.
+ */
+const untouched = (note: RoomBoardNote, written: LiveNoteWritten) =>
+  note.text === written.text &&
+  isTask(note) === (written.kind === "task") &&
+  note.color === COLORS[written.kind] &&
+  note.assignee === undefined &&
+  note.status === undefined &&
+  note.done === undefined &&
+  note.due === undefined &&
+  note.priority === undefined &&
+  note.mentions === undefined;
+
+/**
+ * The cards live notes wrote that are still theirs: in the section, untouched. Anything else,
+ * including a card of theirs someone changed or moved out, is left out.
  */
 function liveNotesOwnCards(
   run: Pick<LiveNotesRun, "sectionId" | "written">,
@@ -291,11 +352,7 @@ function liveNotesOwnCards(
   if (section === undefined) return [];
   return roomSectionCards(board, section).flatMap((note) => {
     const written = run.written[note.id];
-    return written !== undefined &&
-      note.text === written.text &&
-      isTask(note) === (written.kind === "task")
-      ? [{ note, written }]
-      : [];
+    return written !== undefined && untouched(note, written) ? [{ note, written }] : [];
   });
 }
 
@@ -341,7 +398,7 @@ interface LiveNoteDraft {
 export interface LiveNotesChanges {
   /** Cards to add or rewrite, whole. */
   readonly puts: ReadonlyArray<RoomBoardNote>;
-  /** Cards of live notes' own that the update merged away. */
+  /** Always none: a card an update leaves out stays, as a merge cannot be told from a slip. */
   readonly removes: ReadonlyArray<string>;
   /** The section, grown to hold them, when it had to grow. */
   readonly section: RoomBoardNote | null;
@@ -351,10 +408,9 @@ export interface LiveNotesChanges {
 }
 
 /**
- * The section's cards as an update left them, laid out in it: a column for each kind, decisions
- * first, each about a screen tall and the next to its right, around any card someone else put
- * there. A card whose name the update kept stays that card, if it is still live notes' own; one
- * it left out goes. Only live notes' own cards are changed or removed.
+ * The section's cards as an update left them: a column a kind, decisions first, each a screen
+ * tall, around anyone else's cards. Only live notes' own cards change; one the update left out
+ * stays as it was, and new ones stop at the section's cap.
  */
 export function liveNotesChanges(input: {
   readonly run: Pick<LiveNotesRun, "sectionId" | "written">;
@@ -380,10 +436,8 @@ export function liveNotesChanges(input: {
     return overlaps(rect, area) ? [rect] : [];
   });
 
-  let added = 0;
-  let leftOut = 0;
   const kept = new Set<string>();
-  const drafts = KINDS.flatMap((kind) =>
+  const resolved = KINDS.flatMap((kind) =>
     input.notes.flatMap((note): ReadonlyArray<LiveNoteDraft> => {
       if (note.kind !== kind) return [];
       const text = boardScribeText(note.text, maxText);
@@ -392,22 +446,32 @@ export function liveNotesChanges(input: {
       const mine = cardId === undefined ? undefined : own.get(cardId);
       // A card someone changed while the update ran is theirs now: the update's version of it goes.
       if (cardId !== undefined && mine === undefined) return [];
-      if (
-        mine !== undefined &&
-        !kept.has(mine.note.id) &&
-        isTask(mine.note) === (kind === "task")
-      ) {
+      if (mine !== undefined && !kept.has(mine.note.id)) {
         kept.add(mine.note.id);
         return [{ kind, text, current: mine.note }];
       }
-      if (added >= input.cardsLeft) {
-        leftOut += 1;
-        return [];
-      }
-      added += 1;
       return [{ kind, text, current: undefined }];
     }),
   );
+  const stays = [...own.values()].flatMap(({ note, written }): ReadonlyArray<LiveNoteDraft> =>
+    kept.has(note.id) ? [] : [{ kind: written.kind, text: written.text, current: note }],
+  );
+  let room = Math.max(
+    0,
+    Math.min(input.cardsLeft, SCRIBE_LIVE_NOTES_MAX - kept.size - stays.length),
+  );
+  let leftOut = 0;
+  const drafts = [...resolved, ...stays]
+    .filter((draft) => {
+      if (draft.current !== undefined) return true;
+      if (room === 0) {
+        leftOut += 1;
+        return false;
+      }
+      room -= 1;
+      return true;
+    })
+    .toSorted((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 
   const left = section.x + BOARD_SECTION_PADDING;
   const top = section.y + BOARD_SECTION_PADDING + BOARD_SECTION_TITLE_HEIGHT;
@@ -429,7 +493,26 @@ export function liveNotesChanges(input: {
     if (lastKind !== undefined && draft.kind !== lastKind && columnWidth > 0) nextColumn();
     lastKind = draft.kind;
     const shape = draft.kind === "task" ? { kind: "task" as const } : {};
-    const size = roomBoardNoteSize(draft.current ?? shape);
+    const color = COLORS[draft.kind];
+    // A card the update moved to another kind becomes a task, or stops being one, in place.
+    const {
+      kind: _kind,
+      color: _color,
+      ...rest
+    } = draft.current ?? {
+      id: "",
+      text: "",
+      x: 0,
+      y: 0,
+      ...(input.viewer === null ? {} : { guestId: input.viewer }),
+    };
+    const shaped: RoomBoardNote = {
+      ...rest,
+      ...shape,
+      text: draft.text,
+      ...(color === undefined ? {} : { color }),
+    };
+    const size = roomBoardNoteSize(shaped);
     let spot: Rect = { x, y, ...size };
     for (let guard = 0; guard < 200; guard += 1) {
       if (spot.y + spot.h > bottom && y > top) {
@@ -450,37 +533,22 @@ export function liveNotesChanges(input: {
     columnWidth = Math.max(columnWidth, spot.w);
     right = Math.max(right, spot.x + spot.w);
     lowest = Math.max(lowest, spot.y + spot.h);
-    const color = COLORS[draft.kind];
-    const { color: _color, ...rest }: RoomBoardNote = draft.current ?? {
-      id: input.newId(),
-      text: "",
-      x: 0,
-      y: 0,
-      ...(input.viewer === null ? {} : { guestId: input.viewer }),
-      ...shape,
-    };
-    const id = rest.id;
-    const next: RoomBoardNote = {
-      ...rest,
-      text: draft.text,
-      x: spot.x,
-      y: spot.y,
-      ...(color === undefined ? {} : { color }),
-    };
+    const id = draft.current?.id ?? input.newId();
+    const next: RoomBoardNote = { ...shaped, id, x: spot.x, y: spot.y };
     written[id] = { kind: draft.kind, text: draft.text };
-    const current = draft.current;
+    const was = draft.current;
     if (
-      current === undefined ||
-      current.text !== next.text ||
-      current.x !== next.x ||
-      current.y !== next.y ||
-      current.color !== next.color
+      was === undefined ||
+      was.text !== next.text ||
+      was.kind !== next.kind ||
+      was.x !== next.x ||
+      was.y !== next.y ||
+      was.color !== next.color
     ) {
       puts.push(next);
     }
   }
 
-  const removes = [...own.keys()].filter((id) => !kept.has(id));
   const size = roomBoardNoteSize(section);
   const wanted = {
     w: Math.min(maxSide, Math.max(size.w, right + BOARD_SECTION_PADDING - section.x)),
@@ -488,7 +556,7 @@ export function liveNotesChanges(input: {
   };
   return {
     puts,
-    removes,
+    removes: [],
     // A locked section keeps its size: the cards that do not fit run past its edge.
     section:
       section.locked === true || (wanted.w === size.w && wanted.h === size.h)
@@ -542,8 +610,15 @@ export function liveNotesAnswered(
   // Skipped without running the agent: tried again soon, so notes follow the talk closely.
   const soon =
     run.finalTries === 0 ? { askedAt: answer.now - LIVE_NOTES_EVERY_MS + LIVE_NOTES_RETRY_MS } : {};
-  // The last update read what was left: live notes are done.
-  const ended = run.finalTries > 0 ? { stopped: "ended" as const } : {};
+  // The last update read what was left: live notes are done. One that read a whole part has more
+  // to read, and asks again at once.
+  const read = result.next >= run.from ? result.next - run.from : result.next;
+  const ended =
+    run.finalTries === 0
+      ? {}
+      : read >= LIVE_NOTES_READ_FULL
+        ? { finalTries: 0 }
+        : { stopped: "ended" as const };
   switch (result.status) {
     case "updated":
       if (changes === null) return { ...next, stopped: "section_gone" };

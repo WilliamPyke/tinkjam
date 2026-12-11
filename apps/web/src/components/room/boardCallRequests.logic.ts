@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 export const CALL_REQUESTS_PER_CALL_MAX = SCRIBE_CALL_REQUESTS_PER_CALL_MAX;
 /** How many requests wait behind the one running, at most; more are left out. */
 export const CALL_REQUESTS_WAITING_MAX = 3;
+/** How many requests one call keeps, skipped ones too, so a long call's record stays small. */
+const CALL_REQUESTS_HEARD_MAX = 3 * CALL_REQUESTS_PER_CALL_MAX;
 /**
  * How long a request's turn may take to show on its box. A box idle after this, which never
  * showed it running, finished it already or never started it.
@@ -60,6 +62,14 @@ const sameRequest = (left: Said, right: Said) =>
         left.quote === right.quote &&
         Math.abs(left.at - right.at) <= MOVED_AT_MOST);
 
+/** A request the agent ran, or will: one skipped, or that failed before it started, is not. */
+const taken = (entry: CallRequestEntry) =>
+  entry.state === "waiting" || entry.startedAt !== undefined;
+
+/** How many requests of the call the person's agent acted on. */
+export const callRequestsActed = (calls: CallRequestsStored): number =>
+  calls.list.filter((entry) => entry.startedAt !== undefined).length;
+
 /**
  * Requests an update heard, added to the call's list: one already there is not added again, one
  * past the call's cap is not added at all, and one with too many waiting is kept as skipped, so
@@ -73,7 +83,8 @@ export function callRequestsHeard(
   for (const request of heard) {
     if (
       list.some((entry) => sameRequest(entry, request)) ||
-      list.length >= CALL_REQUESTS_PER_CALL_MAX
+      list.filter(taken).length >= CALL_REQUESTS_PER_CALL_MAX ||
+      list.length >= CALL_REQUESTS_HEARD_MAX
     )
       continue;
     const waiting = list.filter((entry) => entry.state === "waiting").length;
@@ -91,7 +102,7 @@ export function callRequestsHeard(
 
 /** The call's cap is reached: nothing more it hears is run. */
 export const callRequestsCapped = (calls: CallRequestsStored): boolean =>
-  calls.list.length >= CALL_REQUESTS_PER_CALL_MAX;
+  calls.list.filter(taken).length >= CALL_REQUESTS_PER_CALL_MAX;
 
 export const callRequestRunning = (calls: CallRequestsStored): CallRequestEntry | undefined =>
   calls.list.find((entry) => entry.state === "running");

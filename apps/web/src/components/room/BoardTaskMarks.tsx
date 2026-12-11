@@ -88,6 +88,11 @@ export function TaskPriorityMark({
   );
 }
 
+/** A task in progress, in words; the ring beside its title draws the half-filled circle. */
+export function TaskProgressMark({ paper = false }: { readonly paper?: boolean }) {
+  return <span className={cn(MARK_CLASS, markTone(false, paper))}>In progress</span>;
+}
+
 /** The bars a priority shows with, for menus and pickers. */
 export function TaskPriorityIcon({ priority }: { readonly priority: RoomTaskPriority }) {
   return <PriorityBars priority={priority} />;

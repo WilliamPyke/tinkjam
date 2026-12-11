@@ -214,7 +214,10 @@ function CommandShortcut({ className, children, ...props }: React.ComponentProps
     typeof children === "string" ? children.split("+").filter((key) => key !== "") : null;
   return (
     <kbd
-      className={cn("ms-auto flex items-center gap-1 font-sans text-2xs text-faint", className)}
+      className={cn(
+        "ms-auto flex items-center gap-1 font-sans text-2xs text-faint [@media(hover:none)_and_(pointer:coarse)]:hidden",
+        className,
+      )}
       data-slot="command-shortcut"
       {...props}
     >

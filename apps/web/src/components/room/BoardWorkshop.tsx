@@ -47,6 +47,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardFloat } from "./BoardChrome";
 import { markBoardGuideStep } from "./boardGuideState";
 import {
@@ -235,25 +236,30 @@ function TimerPill({
     </>
   );
   const sound = (
-    <Button
-      size="icon-sm-pill"
-      variant="ghost"
-      aria-label="Timer sound"
-      aria-pressed={!muted}
-      title={muted ? "Turn the timer's sound on" : "Mute the timer's sound"}
-      onClick={onMuted}
-    >
-      {muted ? <VolumeXIcon /> : <Volume2Icon />}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-sm-pill"
+            variant="ghost"
+            aria-label="Timer sound"
+            aria-pressed={!muted}
+            onClick={onMuted}
+          />
+        }
+      >
+        {muted ? <VolumeXIcon /> : <Volume2Icon />}
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{muted ? "Turn sound on" : "Mute sound"}</TooltipPopup>
+    </Tooltip>
   );
   return (
     <div
       className={cn(
-        "flex h-7 shrink-0 items-center gap-0.5 rounded-full border ps-0.5 pe-0.5 font-mono text-2xs tabular-nums",
-        // Cobalt when it runs out: in Graphite, yellow only ever means an agent waits for you.
-        phase === "up"
-          ? "border-transparent bg-primary/10 text-primary"
-          : "border-board-hairline bg-card text-foreground",
+        "flex h-7 shrink-0 items-center gap-0.5 rounded-full ps-0.5 pe-0.5 font-mono text-2xs tabular-nums",
+        // Only time's up is tinted, in cobalt: in Graphite, yellow only ever means an agent waits
+        // for you. A running timer is plain text in the header.
+        phase === "up" ? "bg-primary/10 text-primary" : "text-foreground",
         // A phone keeps the sound in the timer's menu, where the pill can open one.
         link.canEdit && "@max-xl/board:pe-1",
       )}
@@ -441,19 +447,25 @@ function TimerAndVoteStart({
   const [pick, setPick] = useState<WorkshopPick>("timer");
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Timer and dot vote"
-            title="Timer and dot vote"
-            data-board-workshop-start
-          />
-        }
-      >
-        <AlarmClockCheckIcon />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Timer and dot vote"
+                  data-board-workshop-start
+                />
+              }
+            />
+          }
+        >
+          <AlarmClockCheckIcon />
+        </TooltipTrigger>
+        <TooltipPopup side="bottom">Timer and dot vote</TooltipPopup>
+      </Tooltip>
       <PopoverPopup side="bottom" align="end" sideOffset={8} padding="compact">
         <div className="flex w-72 flex-col gap-3 py-2">
           <PopoverTitle className="sr-only">Timer and dot vote</PopoverTitle>

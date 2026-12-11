@@ -326,7 +326,10 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
 function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
-      className={cn("ms-auto font-sans text-2xs text-faint", className)}
+      className={cn(
+        "ms-auto font-sans text-2xs text-faint [@media(hover:none)_and_(pointer:coarse)]:hidden",
+        className,
+      )}
       data-slot="menu-shortcut"
       {...props}
     />

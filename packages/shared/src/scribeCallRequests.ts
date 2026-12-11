@@ -24,7 +24,7 @@ const CALL_REQUEST_MIN_CLAUDE_VERSION = "2.1.248";
 
 /** What the person is told when their agent cannot do requests from a call. */
 export const CALL_REQUESTS_UNAVAILABLE =
-  "Acting on requests in the call needs a Claude agent, on Claude Code 2.1.248 or newer.";
+  "Acting on requests in the call needs a Claude agent, updated on your computer.";
 
 /**
  * Whether an agent can do requests from a call: a kind kept to the board's tools, on a version

@@ -21,10 +21,9 @@ export interface BoardCallWatch {
 export const NO_CALL_WATCH: BoardCallWatch = { recording: null, ended: null };
 
 /**
- * Takes one more look at what Scribe is doing. `offer` is a call to put on the board: one this
- * page saw being recorded, or the one linked to the board, that then ended, once its enhanced
- * note is there, and only if this browser never offered it before. A call that was already over
- * when the page opened, a dictation, and a call still being recorded offer nothing.
+ * One more look at Scribe. `offer` is a call this page saw recording, or the board's linked call,
+ * that ended and has its enhanced note, if this browser never offered it. A call over before the
+ * page opened, a dictation, one still recording, or one live notes covered (`liveNoted`) is not.
  */
 export function boardCallWatch(
   watch: BoardCallWatch,
@@ -32,14 +31,16 @@ export function boardCallWatch(
   now: number,
   offered: ReadonlySet<string>,
   linked: BoardPromptMeeting | null = null,
+  liveNoted: ReadonlySet<string> = new Set(),
 ): { readonly watch: BoardCallWatch; readonly offer: BoardPromptMeeting | null } {
   const meeting = session.meeting;
+  const done = (meetingId: string) => offered.has(meetingId) || liveNoted.has(meetingId);
   if (
     !session.recording &&
     linked !== null &&
     meeting?.meetingId === linked.meetingId &&
     meeting.enhanced &&
-    !offered.has(linked.meetingId)
+    !done(linked.meetingId)
   ) {
     return {
       watch: NO_CALL_WATCH,
@@ -61,7 +62,7 @@ export function boardCallWatch(
       ? { meetingId: meeting.meetingId, title: meeting.title, at: now }
       : null;
   const ended = justEnded ?? watch.ended;
-  if (ended === null || now - ended.at > BOARD_CALL_WAIT_MS || offered.has(ended.meetingId)) {
+  if (ended === null || now - ended.at > BOARD_CALL_WAIT_MS || done(ended.meetingId)) {
     return { watch: NO_CALL_WATCH, offer: null };
   }
   // Only what Scribe says of that same call counts: another one's note is not this one's.
@@ -108,7 +109,7 @@ export const boardMeetingBlocked = (
     ? null
     : meeting.meetingId === recordingId
       ? "Recording now"
-      : "Enhance it in Scribe first";
+      : "Waiting for Scribe's notes";
 
 /** How long an earlier Tinkjam Sync is believed when it says a call that began this long ago still records. */
 const STALE_RECORDING_MS = 12 * 60 * 60_000;
@@ -185,7 +186,7 @@ export function boardScribeComputerLine(name: string, computer: BoardScribeCompu
       return `Update Tinkjam Sync on ${name} to see its meetings.`;
     case "ready": {
       const { session } = computer;
-      if (session === null) return `Asking ${name}…`;
+      if (session === null) return `Checking ${name}…`;
       if (session.recording) {
         const since = computer.since === null ? "" : ` (since ${computer.since})`;
         return `Scribe is recording ${quoted(session.meeting?.title ?? "")} on ${name}${since}.`;
@@ -212,6 +213,13 @@ export interface BoardMeetingLinkView extends BoardPromptMeeting {
   readonly name: string;
   /** When it was linked; null for a link this browser keeps. */
   readonly at: number | null;
+  /** The note-taker's face, where the board knows it. */
+  readonly face?: BoardMeetingFace | undefined;
+}
+
+export interface BoardMeetingFace {
+  readonly color: string;
+  readonly imageUrl?: string | undefined;
 }
 
 /** Someone else linked a call lately: they take the notes, and nobody is asked to link theirs. */
@@ -223,29 +231,50 @@ const takenByOther = (
 
 /** What the board's header says of its meeting. */
 export type BoardMeetingBadge =
-  | { readonly kind: "mine"; readonly title: string; readonly recording: boolean }
-  | { readonly kind: "other"; readonly name: string; readonly title: string }
+  | {
+      readonly kind: "mine";
+      readonly title: string;
+      readonly recording: boolean;
+      /** The viewer's agent takes live notes from it now. */
+      readonly notes: boolean;
+      /** ...and acts on requests made in the call. */
+      readonly acting: boolean;
+    }
+  | {
+      readonly kind: "other";
+      readonly name: string;
+      readonly title: string;
+      readonly face?: BoardMeetingFace | undefined;
+    }
   | { readonly kind: "recording"; readonly title: string }
   | { readonly kind: "none" };
 
 /**
- * The header's meeting at a glance: the viewer's linked call, red while it records; who else
- * takes notes; a call the viewer's Scribe records now; or nothing yet.
+ * The header's meeting at a glance: the viewer's linked call, and whether their agent takes notes
+ * from it now (`live`); who else takes notes; a call the viewer's Scribe records now; or nothing.
  */
 export function boardMeetingBadge(
   link: BoardMeetingLinkView | null,
   recordings: ReadonlyArray<BoardPromptMeeting>,
   now: number,
+  live: { readonly notes: boolean; readonly acting: boolean } = { notes: false, acting: false },
 ): BoardMeetingBadge {
   if (link?.mine === true) {
-    const live = recordings.find((meeting) => meeting.meetingId === link.meetingId);
+    const call = recordings.find((meeting) => meeting.meetingId === link.meetingId);
+    const notes = call !== undefined && live.notes;
     return {
       kind: "mine",
-      title: (live?.title ?? "") || link.title || "Meeting",
-      recording: live !== undefined,
+      title: (call?.title ?? "") || link.title || "Meeting",
+      recording: call !== undefined,
+      notes,
+      acting: notes && live.acting,
     };
   }
-  if (takenByOther(link, now)) return { kind: "other", name: link.name, title: link.title };
+  if (takenByOther(link, now)) {
+    return link.face === undefined
+      ? { kind: "other", name: link.name, title: link.title }
+      : { kind: "other", name: link.name, title: link.title, face: link.face };
+  }
   const first = recordings[0];
   return first === undefined ? { kind: "none" } : { kind: "recording", title: first.title };
 }

@@ -60,6 +60,8 @@ const setup = (answer: (input: ScribeLiveNotesInput) => ScribeLiveNotesResult) =
 };
 
 const linked = { meetingId, title: "Pricing sync" };
+const KEY = "t3code:live-notes:v1:board";
+const kept = () => JSON.parse(localStorage.getItem(KEY) ?? "null");
 
 /**
  * What the person's box for requests from the call was asked to do, as the board shows it. Its
@@ -80,13 +82,16 @@ function Board({
   session,
   follow = null,
   box,
+  start = [],
 }: {
   readonly session: ScribeSession | null;
   readonly follow?: { readonly meetingId: string; readonly title: string } | null;
   readonly box?: ReturnType<typeof callBox>;
+  readonly start?: ReadonlyArray<RoomBoardNote>;
 }) {
-  const [notes, setNotes] = useState<ReadonlyArray<RoomBoardNote>>([
+  const [notes, setNotes] = useState<ReadonlyArray<RoomBoardNote>>(() => [
     { id: "theirs", text: "Ada's private plan", x: 3000, y: 3000 },
+    ...start,
   ]);
   // The box's turn, while one runs.
   const [running, setRunning] = useState<string | null>(null);
@@ -148,6 +153,14 @@ function Board({
   return (
     <>
       {live.notice}
+      {live.requestNotice}
+      <p>{live.running ? "Live notes running" : "Live notes idle"}</p>
+      <button
+        type="button"
+        onClick={() => setNotes((current) => current.filter((note) => note.section !== true))}
+      >
+        Delete the section
+      </button>
       {live.dialog}
       {running === null ? null : (
         <button type="button" onClick={() => setRunning(null)}>
@@ -163,7 +176,7 @@ function Board({
   );
 }
 
-it("starts once the person links the call they record, and keeps a section while Scribe records", async () => {
+it("starts once the person links the call they record, and picks up again in a new section", async () => {
   setup(() => ({
     status: "updated",
     next: 640,
@@ -180,28 +193,31 @@ it("starts once the person links the call they record, and keeps a section while
   const board = screen.getByRole("list", { name: "Board" });
   await expect.element(board.getByText("Notes: Pricing sync")).toBeVisible();
   await expect.element(board.getByText("Keep the free plan")).toBeVisible();
-  await expect.element(screen.getByText("Your agent is taking live notes")).toBeVisible();
-  await expect.element(screen.getByText(/Notes: Pricing sync\. Updated/)).toBeVisible();
+  // Running well, they say nothing over the board.
+  await expect.element(screen.getByText("Live notes running")).toBeVisible();
+  expect(document.querySelector("[data-live-notes]")).toBeNull();
   // The first update reads the call from its start, with no card: nothing else on the board goes.
   expect(mocks.asked).toEqual([
     { threadId: "thread:room", meetingId, from: 0, final: false, notes: [] },
   ]);
   expect(JSON.stringify(mocks.asked)).not.toContain("Ada");
 
-  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-  await expect.element(screen.getByText(/Stopped for this call\./)).toBeVisible();
+  // Their section deleted, they stop and say so, and Resume goes on in a new one.
+  await userEvent.click(screen.getByRole("button", { name: "Delete the section" }));
+  await screen.rerender(<Board session={null} follow={linked} />);
+  await expect.element(screen.getByText("Live notes stopped")).toBeVisible();
+  await expect.element(screen.getByText("Their section was deleted.")).toBeVisible();
+  await screen.rerender(<Board session={recording} follow={linked} />);
   await userEvent.click(screen.getByRole("button", { name: "Resume" }));
-  await expect.element(screen.getByText("Your agent is taking live notes")).toBeVisible();
-  // Resuming reads on from where the last update stopped, with the card live notes wrote.
+  await expect.element(board.getByText("Notes: Pricing sync")).toBeVisible();
+  await expect.element(screen.getByText("Live notes stopped")).not.toBeInTheDocument();
+  // It reads on from where the last update stopped; the old cards are no longer its own.
   await vi.waitFor(() => expect(mocks.asked).toHaveLength(2));
-  expect(mocks.asked[1]).toMatchObject({
-    from: 640,
-    notes: [{ id: "c1", kind: "decision", text: "Keep the free plan" }],
-  });
+  expect(mocks.asked[1]).toMatchObject({ from: 640, notes: [] });
 
-  // Unlinked, it says nothing more and asks nothing more.
+  // Unlinked, it asks nothing more.
   await screen.rerender(<Board session={recording} />);
-  await expect.element(screen.getByText("Your agent is taking live notes")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Live notes idle")).toBeVisible();
   expect(mocks.asked).toHaveLength(2);
 });
 
@@ -254,7 +270,7 @@ it("asks before it is turned on for every call, and before it acts on requests i
   await using screen = await render(<Setting claude />);
   await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
   await expect
-    .element(page.getByText(/Each update runs your agent, on your own plan/))
+    .element(page.getByText(/Each update runs your agent, on your own subscription/))
     .toBeVisible();
   await expect.element(screen.getByText("Off")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Turn on live notes" }));
@@ -283,7 +299,7 @@ it("asks before it is turned on for every call, and before it acts on requests i
   await expect
     .element(
       screen.getByText(
-        "Acting on requests in the call needs a Claude agent, on Claude Code 2.1.248 or newer.",
+        "Acting on requests in the call needs a Claude agent, updated on your computer.",
       ),
     )
     .toBeVisible();
@@ -311,17 +327,13 @@ it("acts on requests heard in the call one at a time, saying who asked, with Sto
   );
   const box = callBox();
   await using screen = await render(<Board session={recording} follow={linked} box={box} />);
+  // Who asked, in their words; what it runs, the agent's reading of them; and what waits.
   await expect
-    .element(screen.getByText("Your agent is doing a request from the call"))
+    .element(screen.getByText('Rosa: "make a page comparing the three plans"'))
     .toBeVisible();
   expect(mocks.asked[0]).toMatchObject({ requests: true });
-  // Who asked, in their words, and what waits behind it.
   await expect
-    .element(screen.getByText('Rosa: "make a page comparing the three plans" 1 more waits.'))
-    .toBeVisible();
-  // What it runs, the agent's reading of those words, shows beside them.
-  await expect
-    .element(screen.getByText("Your agent took it as: A page comparing the plans"))
+    .element(screen.getByText("Doing: A page comparing the plans · 1 more waiting"))
     .toBeVisible();
   expect(box.ran).toEqual(["call-box: A page comparing the plans"]);
 
@@ -335,12 +347,10 @@ it("acts on requests heard in the call one at a time, saying who asked, with Sto
   ]);
 
   await userEvent.click(screen.getByRole("button", { name: "Finish Slides of the plans" }));
-  await expect.element(screen.getByText("Your agent did a request from the call")).toBeVisible();
+  await expect.element(screen.getByText("Done: Slides of the plans")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
   expect(box.undone).toHaveLength(1);
-  await expect
-    .element(screen.getByText("Your agent did a request from the call"))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("Done: Slides of the plans")).not.toBeInTheDocument();
   // Each request ran once, however often the call was read.
   expect(box.ran).toHaveLength(2);
 });
@@ -361,12 +371,9 @@ it("ends the turn a request starts when Stop was pressed while it was still star
   await using screen = await render(<Board session={recording} follow={linked} box={box} />);
   await vi.waitFor(() => expect(box.starting).toHaveLength(1));
   await userEvent.click(screen.getByRole("button", { name: "Stop this request" }));
-  await expect.element(screen.getByText("Stopped a request from the call")).toBeVisible();
+  await expect.element(screen.getByText("Stopped", { exact: true })).toBeVisible();
   // Live notes' record goes meanwhile, as a Resume with the section gone does: the Stop holds.
-  localStorage.setItem(
-    "t3code:live-notes:v1:board",
-    JSON.stringify({ on: false, act: true, run: null }),
-  );
+  localStorage.setItem(KEY, JSON.stringify({ on: false, act: true, run: null }));
 
   box.starting[0]?.();
   await vi.waitFor(() => expect(box.stopped).toEqual(["call-box"]));
@@ -405,31 +412,66 @@ it("keeps no tab to a running request it cannot stop here", async () => {
       <Board session={recording} follow={linked} />
     </>,
   );
-  await expect.element(screen.getByText(/Notes: Pricing sync\./)).toBeVisible();
-  expect(document.body.textContent).not.toContain("They run in another tab of this board.");
+  await expect.element(screen.getByText("Notes: Pricing sync")).toBeVisible();
+  await vi.waitFor(() => expect(mocks.asked).toHaveLength(1));
 });
 
-it("stays on for the board, says so while nothing records, and runs on the call linked next", async () => {
+it("waits out a pause in Scribe, goes on when the call records again, then makes a last update", async () => {
   setup((input) => ({ status: "quiet", next: input.from }));
-  localStorage.setItem("t3code:live-notes:v1:board", JSON.stringify({ on: true, run: null }));
-  const idle: ScribeSession = { found: true, recording: false, meeting: null };
-  await using screen = await render(<Board session={idle} />);
-  await expect
-    .element(screen.getByText("Your agent takes notes here when Scribe records a call."))
-    .toBeVisible();
-  expect(mocks.asked).toHaveLength(0);
+  const section: RoomBoardNote = {
+    id: "s",
+    text: "Notes: Pricing sync",
+    x: 0,
+    y: 0,
+    section: true,
+    meetingId,
+  };
+  // A fixed clock: what the pause waits for is told by the run, not by how long the test takes.
+  const now = 1_000_000_000_000;
+  using _now = vi.spyOn(Date, "now").mockReturnValue(now);
+  // Their last update ran as Scribe paused, and called the call over.
+  localStorage.setItem(
+    KEY,
+    JSON.stringify({
+      on: true,
+      run: {
+        meetingId,
+        title: "Pricing sync",
+        sectionId: "s",
+        startedAt: now,
+        from: 300,
+        askedAt: now,
+        updatedAt: null,
+        written: {},
+        finalTries: 1,
+        pausedAt: 1,
+        stopped: "ended",
+      },
+    }),
+  );
+  await using screen = await render(
+    <Board session={recording} follow={linked} start={[section]} />,
+  );
+  // The same call records again: live notes reopen and read on from where they were.
+  await vi.waitFor(() => expect(mocks.asked).toHaveLength(1));
+  expect(mocks.asked[0]).toMatchObject({ from: 300, final: false });
+  await expect.element(screen.getByText("Live notes running")).toBeVisible();
 
-  // Live notes on for the board link each call by itself, which is what starts them.
-  await screen.rerender(<Board session={recording} follow={linked} />);
-  await expect
-    .element(screen.getByRole("list", { name: "Board" }).getByText("Notes: Pricing sync"))
-    .toBeVisible();
-  await expect.element(screen.getByText(/No notes yet\./)).toBeVisible();
+  // A pause is not the end: no last update yet.
+  await screen.rerender(
+    <Board session={{ ...recording, recording: false }} follow={linked} start={[section]} />,
+  );
+  await vi.waitFor(() => expect(kept().run.pausedAt).toBeTypeOf("number"));
   expect(mocks.asked).toHaveLength(1);
+  expect(kept().run.stopped).toBeNull();
 
-  // The call ends: one last update reads what is left, then live notes wait for the next call.
-  await screen.rerender(<Board session={{ ...recording, recording: false }} follow={linked} />);
-  await vi.waitFor(() => expect(mocks.asked).toHaveLength(2));
-  expect(mocks.asked[1]).toMatchObject({ final: true });
-  await expect.element(screen.getByText(/The call ended, and its notes are done\./)).toBeVisible();
+  // Long enough not recording, the last update reads what is left.
+  localStorage.setItem(KEY, JSON.stringify({ ...kept(), run: { ...kept().run, pausedAt: 1 } }));
+  await screen.rerender(<Board session={null} follow={linked} start={[section]} />);
+  await screen.rerender(
+    <Board session={{ ...recording, recording: false }} follow={linked} start={[section]} />,
+  );
+  await vi.waitFor(() => expect(mocks.asked.at(-1)).toMatchObject({ final: true }));
+  await vi.waitFor(() => expect(kept().run.stopped).toBe("ended"));
+  expect(document.querySelector("[data-live-notes]")).toBeNull();
 });

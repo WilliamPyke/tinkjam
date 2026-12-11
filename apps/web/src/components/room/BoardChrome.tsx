@@ -189,7 +189,6 @@ export function BoardScrollTail({ className, children }: ComponentProps<"div">) 
 export type BoardChipTone =
   | "wait"
   | "primary"
-  | "progress"
   | "success"
   | "warning"
   | "error"
@@ -202,8 +201,6 @@ const CHIP_TONES: Readonly<Record<BoardChipTone, string>> = {
   wait: "bg-board-wait-soft text-board-wait-text",
   // Accent as text: the theme's primary, lifted toward the text colour in dark for contrast.
   primary:
-    "bg-primary/9 text-primary dark:bg-primary/15 dark:text-[color-mix(in_srgb,var(--color-primary)_62%,var(--color-foreground))]",
-  progress:
     "bg-primary/9 text-primary dark:bg-primary/15 dark:text-[color-mix(in_srgb,var(--color-primary)_62%,var(--color-foreground))]",
   success: "bg-board-ok/10 text-board-ok dark:bg-board-ok/12",
   // Not yellow: a caution that is nobody's agent waiting stays graphite, a little stronger.

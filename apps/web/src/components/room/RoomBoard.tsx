@@ -173,7 +173,16 @@ import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -549,7 +558,13 @@ import {
   rememberBoardLineShape,
   useBoardLineFocus,
 } from "./RoomBoardEdge";
-import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark, TaskStatusRing } from "./BoardTaskMarks";
+import {
+  TaskAssigneeDot,
+  TaskDueChip,
+  TaskPriorityMark,
+  TaskProgressMark,
+  TaskStatusRing,
+} from "./BoardTaskMarks";
 import { MentionChips, useMentionPicker } from "./BoardMentions";
 import { type BoardFocus, useBoardFocusRequest } from "./boardFocus";
 import { boardStartRect } from "./boardFirstView";
@@ -6528,6 +6543,13 @@ export function RoomBoard({
             meeting: shown.meeting,
             viewer,
             nameOf: (guestId) => boardPersonOwnName(people, guestId),
+            faceOf: (guestId) => {
+              const picture = boardPersonPicture(people, guestId);
+              return {
+                color: boardCursorColor(guests, guestId),
+                ...(picture === undefined ? {} : { imageUrl: picture }),
+              };
+            },
             send: onChange,
           },
     onAdd: (note) => landScribe(note, null),
@@ -9356,7 +9378,13 @@ export function RoomBoard({
               </h1>
             </div>
             {plannable ? (
-              <div className="flex shrink-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full">
+              // On their own row they start at the header's edge, not after the sidebar's toggle.
+              <div
+                className={cn(
+                  "flex shrink-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full",
+                  "@max-[41rem]/board:[[data-sidebar-state=collapsed]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)] @max-[41rem]/board:max-md:[[data-sidebar-state=expanded]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)]",
+                )}
+              >
                 <BoardViewSwitch
                   view={planShown ? pickedView : "board"}
                   onView={switchView}
@@ -9788,6 +9816,10 @@ export function RoomBoard({
                             </MenuItem>
                           </>
                         ) : null}
+                        <MenuItem disabled={cannotAdd !== null} onClick={startLinkDraft}>
+                          <LinkIcon />
+                          Link
+                        </MenuItem>
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAddArtifact !== null}
@@ -9798,18 +9830,25 @@ export function RoomBoard({
                           </MenuItem>
                         ) : null}
                         {cards === undefined ? (
-                          <MenuItem
-                            disabled={cannotAddDeck !== null}
-                            onClick={() => void addSlides()}
-                          >
-                            <PresentationIcon />
-                            Slides
-                          </MenuItem>
+                          <MenuSub>
+                            <MenuSubTrigger disabled={cannotAddDeck !== null}>
+                              <PresentationIcon />
+                              Slides
+                            </MenuSubTrigger>
+                            <MenuSubPopup>
+                              {SLIDE_STARTERS.map((starter) => (
+                                <SlideStarterItem
+                                  key={starter.id}
+                                  starter={starter}
+                                  onPick={() => void addSlides(undefined, starter)}
+                                />
+                              ))}
+                              <MenuItem onClick={() => importInput.current?.click()}>
+                                Import a PowerPoint or PDF
+                              </MenuItem>
+                            </MenuSubPopup>
+                          </MenuSub>
                         ) : null}
-                        <MenuItem disabled={cannotAdd !== null} onClick={startLinkDraft}>
-                          <LinkIcon />
-                          Link
-                        </MenuItem>
                         {machineTools ? (
                           <MenuItem
                             disabled={cannotAddCode !== null}
@@ -12756,6 +12795,7 @@ function BoardNote({
   // Notes and tasks are paper in a paint; titled cards, links among them, are windows.
   const paper = note.kind === undefined || note.kind === "task";
   const task = note.kind === "task";
+  const doing = task && note.done !== true && roomTaskStatus(note) === "doing";
   const reactions = note.reactions ?? NO_REACTIONS;
   const paperVotes = paper ? reactions.filter(({ emoji }) => emoji === BOARD_VOTE) : NO_REACTIONS;
   const voteChip =
@@ -13308,9 +13348,7 @@ function BoardNote({
           >
             <span className="mt-0.5 flex shrink-0" onPointerDown={stopPointer}>
               <TaskStatusRing
-                state={
-                  note.done === true ? "done" : roomTaskStatus(note) === "doing" ? "doing" : "todo"
-                }
+                state={note.done === true ? "done" : doing ? "doing" : "todo"}
                 label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
                 disabled={!canEdit}
                 onTick={(done) => onTick(note, done)}
@@ -13351,11 +13389,13 @@ function BoardNote({
             <MentionChips mentions={note.mentions} />
             <TaskProgress note={note} people={people} worker={worker} boxName={boxName} />
             {taskRun}
-            {note.priority !== undefined ||
+            {doing ||
+            note.priority !== undefined ||
             note.due !== undefined ||
             agentFace !== null ||
             (agentStatus !== undefined && agentStatus !== null) ? (
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 pb-2.5">
+                {doing ? <TaskProgressMark paper /> : null}
                 {note.priority === undefined ? null : (
                   <TaskPriorityMark priority={note.priority} done={note.done === true} paper />
                 )}

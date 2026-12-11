@@ -1,3 +1,4 @@
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import {
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardAssignee,
@@ -148,9 +149,10 @@ export function BoardViewSwitch({
   readonly compact: boolean;
 }) {
   return (
-    <ToggleGroup
+    <ToggleGroupPrimitive
       role="radiogroup"
       aria-label="View"
+      className="flex items-center gap-0.5"
       value={[view]}
       onValueChange={(next) => {
         const picked = next[0];
@@ -163,7 +165,10 @@ export function BoardViewSwitch({
           <TooltipTrigger
             delay={200}
             render={
+              // Plain tabs, no pill behind them: only the picked one takes a fill.
               <GroupToggle
+                variant="ghost-muted"
+                size="sm"
                 value={one.view}
                 role="radio"
                 aria-checked={view === one.view}
@@ -179,7 +184,7 @@ export function BoardViewSwitch({
           <TooltipPopup side="bottom">{one.title}</TooltipPopup>
         </Tooltip>
       ))}
-    </ToggleGroup>
+    </ToggleGroupPrimitive>
   );
 }
 

@@ -141,7 +141,8 @@ const make = Effect.gen(function* () {
         title: part.meeting.title,
         notes: input.notes,
         transcript: part.text,
-        final: input.final,
+        // A long call's backlog comes in parts: only the one that reaches the end is the last.
+        final: input.final && part.atEnd,
         ...(requests ? { requests: true } : {}),
         modelSelection: agent.modelSelection,
       });

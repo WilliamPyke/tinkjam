@@ -10,6 +10,7 @@ import {
   callRequestOver,
   callRequestShown,
   callRequestStarted,
+  callRequestsActed,
   callRequestsCapped,
   callRequestsDropped,
   callRequestsHeard,
@@ -60,7 +61,7 @@ describe("callRequestsHeard", () => {
     expect(moved.list.map((entry) => entry.time)).toEqual(["00:03:00", "00:04:00"]);
   });
 
-  it("keeps a few waiting and skips the rest for good, and stops at the call's cap", () => {
+  it("keeps a few waiting and skips the rest for good", () => {
     const many = Array.from({ length: CALL_REQUESTS_WAITING_MAX + 2 }, (_, index) => heard(index));
     const calls = callRequestsHeard(NO_CALL_REQUESTS, many);
     expect(calls.list.filter((entry) => entry.state === "waiting")).toHaveLength(
@@ -69,14 +70,25 @@ describe("callRequestsHeard", () => {
     expect(calls.list.filter((entry) => entry.state === "skipped")).toHaveLength(2);
     // A skipped one heard again stays skipped.
     expect(callRequestsHeard(calls, [heard(CALL_REQUESTS_WAITING_MAX)])).toBe(calls);
+  });
 
-    const full = callRequestsHeard(
+  it("counts toward the cap, and as acted on, only the requests it ran", () => {
+    let calls = callRequestsHeard(
       NO_CALL_REQUESTS,
-      Array.from({ length: CALL_REQUESTS_PER_CALL_MAX + 5 }, (_, index) => heard(index)),
+      Array.from({ length: CALL_REQUESTS_WAITING_MAX + 4 }, (_, index) => heard(index)),
     );
-    expect(full.list).toHaveLength(CALL_REQUESTS_PER_CALL_MAX);
-    expect(callRequestsCapped(full)).toBe(true);
-    expect(callRequestsHeard(full, [heard(999)])).toBe(full);
+    calls = callRequestStarted(calls, 0, "box", 1);
+    calls = callRequestEnded(calls, 0, "done", 2);
+    expect(callRequestsActed(calls)).toBe(1);
+    // Those skipped while others waited take no place of the call's twenty.
+    expect(callRequestsCapped(calls)).toBe(false);
+    for (let at = 100; !callRequestsCapped(calls); at += 1) {
+      const next = callRequestNext(calls) ?? heard(at);
+      calls = callRequestsHeard(calls, [next]);
+      calls = callRequestEnded(callRequestStarted(calls, next.at, "box", 3), next.at, "done", 4);
+    }
+    expect(callRequestsActed(calls)).toBe(CALL_REQUESTS_PER_CALL_MAX);
+    expect(callRequestsHeard(calls, [heard(9_999)])).toBe(calls);
   });
 });
 

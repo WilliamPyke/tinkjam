@@ -14,7 +14,7 @@ import type {
 import { type ScribeMeetingNote, parseScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { LinkIcon, MicIcon } from "lucide-react";
+import { LinkIcon, MessageSquareIcon, MicIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
@@ -24,20 +24,21 @@ import { scribeEnvironment } from "~/state/scribe";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { Button } from "../ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Switch } from "../ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import { toastManager } from "../ui/toast";
 import { useWaitingBarAgents } from "./AgentWaiting";
-import { BoardNotice } from "./BoardChrome";
 import { type BoardLiveNotesHost, useBoardLiveNotes } from "./BoardLiveNotes";
-import { useBoardMeetingNotes } from "./BoardMeetingNotes";
+import { BoardMeetingNotice, useBoardMeetingNotes } from "./BoardMeetingNotes";
 import { BoardMeetingControl } from "./BoardMeetingControl";
 import { BoardScribeFolder } from "./BoardScribeFolder";
 import {
   BOARD_NOTE_TAKER_MS,
   type BoardCallWatch,
+  type BoardMeetingFace,
   type BoardMeetingLinkView,
   BoardOwnMeetingLink,
   type BoardPromptMeeting,
@@ -83,14 +84,15 @@ export interface BoardMeetingLinkHost {
   readonly viewer: GuestId | null;
   /** Someone's own name; undefined is the owner. */
   readonly nameOf: (guestId: GuestId | undefined) => string;
+  /** Someone's face on the board, for the header's note-taker. */
+  readonly faceOf?: ((guestId: GuestId | undefined) => BoardMeetingFace | undefined) | undefined;
   /** Absent where the viewer cannot change the board. */
   readonly send:
     | ((change: Extract<RoomBoardChange, { type: "board.meeting" }>) => void)
     | undefined;
 }
 
-const MEETINGS_HELP =
-  "Scribe records your calls and writes up the decisions and tasks. To add them to a board, run Tinkjam Sync on the computer where Scribe runs.";
+const MEETINGS_HELP = "Open Tinkjam Sync on the computer where Scribe records.";
 
 // Which meeting each section came from, by board, as this browser kept it before boards did.
 const SECTIONS_KEY = "t3code:board-meetings:v1";
@@ -157,6 +159,8 @@ interface ScribeComputer {
   readonly readsScribe: boolean;
   /** Its Tinkjam Sync checks for itself that a call still records. */
   readonly current: boolean;
+  /** The Scribe folder saved in its settings, or "" for Scribe's own. */
+  readonly folder: string;
 }
 
 /** The viewer's own computers, the one their agent here runs on first. */
@@ -174,6 +178,7 @@ function useScribeComputers(primary: EnvironmentId | null): ReadonlyArray<Scribe
         connected: environment.connection.phase === "connected",
         readsScribe: capabilities?.scribeMeetings === true,
         current: capabilities?.scribeSessionWatch === true,
+        folder: environment.serverConfig?.settings.scribeFolder ?? "",
       };
     })
     .toSorted((a, b) => Number(b.environmentId === primary) - Number(a.environmentId === primary));
@@ -187,6 +192,7 @@ function ScribeSessionWatch({
   computerId,
   current,
   linked,
+  liveNoted,
   onOffer,
   onSession,
 }: {
@@ -194,6 +200,8 @@ function ScribeSessionWatch({
   readonly current: boolean;
   /** The call the viewer linked here, offered once its note is there even if this page missed its end. */
   readonly linked: BoardPromptMeeting | null;
+  /** Calls live notes ran for: their notes are on the board already. */
+  readonly liveNoted: ReadonlySet<string>;
   readonly onOffer: (computerId: EnvironmentId, meeting: BoardPromptMeeting) => void;
   readonly onSession: (
     computerId: EnvironmentId,
@@ -222,12 +230,13 @@ function ScribeSessionWatch({
       now,
       new Set(readOffered()),
       linkedId === null ? null : { meetingId: linkedId, title: linkedTitle },
+      liveNoted,
     );
     watch.current = step.watch;
     if (step.offer === null) return;
     rememberOffered(step.offer.meetingId);
     onOffer(computerId, step.offer);
-  }, [raw, current, computerId, linkedId, linkedTitle, onOffer, onSession]);
+  }, [raw, current, computerId, linkedId, linkedTitle, liveNoted, onOffer, onSession]);
   return null;
 }
 
@@ -290,6 +299,7 @@ export function useBoardMeetings(input: {
   const shared =
     host !== undefined && (source?.boardMeeting === true || host.meeting !== undefined);
   const boardLink = host?.meeting;
+  const face = boardLink === undefined ? undefined : host?.faceOf?.(boardLink.guestId);
   const link: BoardMeetingLinkView | null = shared
     ? boardLink === undefined
       ? null
@@ -299,6 +309,7 @@ export function useBoardMeetings(input: {
           mine: (boardLink.guestId ?? null) === host.viewer,
           name: host.nameOf(boardLink.guestId),
           at: Date.parse(boardLink.at),
+          ...(face === undefined ? {} : { face }),
         }
     : ownLink === null
       ? null
@@ -315,6 +326,9 @@ export function useBoardMeetings(input: {
     follow,
     callRequests: source?.callRequests === true,
   });
+  // Kept by content, so the watches look again only when it changes.
+  const ranForKey = [...liveNotes.ranFor].toSorted().join("\n");
+  const ranFor = new Set(ranForKey === "" ? [] : ranForKey.split("\n"));
   const meetingNotes = useBoardMeetingNotes({
     computerId,
     agentThreadId: source?.canAsk === true ? source.agentThreadId : undefined,
@@ -335,6 +349,7 @@ export function useBoardMeetings(input: {
     link,
     recordings.map((one) => one.meeting),
     now,
+    { notes: liveNotes.running, acting: liveNotes.acting },
   );
 
   const rememberAsked = (meetingId: string) =>
@@ -397,8 +412,7 @@ export function useBoardMeetings(input: {
       linkMeeting(prompt.meeting);
       toastManager.add({
         type: "info",
-        title: `Linked ${prompt.meeting.title === "" ? "the call" : `"${prompt.meeting.title}"`} to this board`,
-        description: "Live notes are on, so your agent takes notes here while Scribe records.",
+        title: `Linked ${prompt.meeting.title === "" ? "the call" : `"${prompt.meeting.title}"`}`,
       });
     },
   );
@@ -443,7 +457,7 @@ export function useBoardMeetings(input: {
           result._tag !== "Success"
             ? "Your computer did not answer. Check that Tinkjam Sync is running on it, then try again."
             : text === null
-              ? "Scribe has no enhanced note for it. Enhance it in Scribe first."
+              ? "Scribe hasn't written its notes for this call yet."
               : "Its note in Scribe is not one Tinkjam can read.",
       });
       return false;
@@ -470,49 +484,39 @@ export function useBoardMeetings(input: {
     const title = meeting.title === "" ? "Untitled meeting" : meeting.title;
     const line = boardMeetingLine(meeting);
     const linkedHere = link?.mine === true && link.meetingId === meeting.meetingId;
+    const canAsk =
+      input.onAsk !== undefined && source.canAsk && computer.environmentId === computerId;
     return (
       <li
         key={meeting.meetingId}
         data-meeting={meeting.meetingId}
-        className="flex min-w-0 items-center gap-2 py-2"
+        className="-mx-2 flex min-h-12 min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-accent"
       >
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{title}</p>
           {line === "" ? null : <p className="truncate text-xs text-muted-foreground">{line}</p>}
         </div>
-        {blocked !== null ? (
-          <>
-            <p className="max-w-40 shrink-0 text-end text-xs text-muted-foreground">
-              {linkedHere ? "Linked to this board" : blocked}
-            </p>
-            {meeting.meetingId === recordingId && !linkedHere ? (
-              <Button
-                size="compact"
-                variant="ghost"
-                aria-label={`Link ${title} to this board`}
-                onClick={() => linkMeeting({ meetingId: meeting.meetingId, title: meeting.title })}
-              >
-                {nobodyElse ? "Link" : "Take over"}
-              </Button>
-            ) : null}
-          </>
+        {blocked !== null && linkedHere ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  role="img"
+                  aria-label="Linked to this board"
+                  className="flex size-7 shrink-0 items-center justify-center"
+                />
+              }
+            >
+              <LinkIcon aria-hidden className="size-4 text-icon-muted" />
+            </TooltipTrigger>
+            <TooltipPopup side="top">Linked to this board</TooltipPopup>
+          </Tooltip>
+        ) : blocked !== null ? (
+          <p className="shrink-0 text-end text-xs text-muted-foreground">
+            {meeting.meetingId === recordingId ? "Recording" : blocked}
+          </p>
         ) : (
-          <>
-            {input.onAsk === undefined ||
-            !source.canAsk ||
-            computer.environmentId !== computerId ? null : (
-              <Button
-                size="compact"
-                variant="ghost"
-                aria-label={`Ask your agent about ${title}`}
-                onClick={() => {
-                  setListings(null);
-                  input.onAsk?.({ meetingId: meeting.meetingId, title });
-                }}
-              >
-                Ask your agent
-              </Button>
-            )}
+          <div className="flex shrink-0 items-center gap-0.5">
             <Button
               size="compact"
               variant="ghost"
@@ -526,9 +530,29 @@ export function useBoardMeetings(input: {
                 )
               }
             >
-              {adding === meeting.meetingId ? "Adding…" : "Add to board"}
+              {adding === meeting.meetingId ? "Adding…" : "Add"}
             </Button>
-          </>
+            {canAsk ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={`Ask your agent about ${title}`}
+                      onClick={() => {
+                        setListings(null);
+                        input.onAsk?.({ meetingId: meeting.meetingId, title });
+                      }}
+                    />
+                  }
+                >
+                  <MessageSquareIcon />
+                </TooltipTrigger>
+                <TooltipPopup side="top">Ask your agent</TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </div>
         )}
       </li>
     );
@@ -548,58 +572,113 @@ export function useBoardMeetings(input: {
     };
   };
 
-  const section = (computer: ScribeComputer, many: boolean) => {
+  const muted = "text-sm text-muted-foreground";
+  const section = (computer: ScribeComputer) => {
     const id = computer.environmentId;
     const listing = listings?.[id];
     const recordingId = boardRecordingOf(sessionOf(id))?.meetingId || null;
+    const notFound = listing?.status === "ready" && !listing.result.found;
     return (
-      <section
-        key={id}
-        className="flex min-w-0 flex-col gap-1"
-        data-scribe-computer={computer.name}
-      >
-        {many ? <h3 className="text-sm font-medium">{computer.name}</h3> : null}
-        <p role="status" className="text-sm text-muted-foreground">
-          {boardScribeComputerLine(computer.name, stateOf(computer))}
+      <div key={id} className="flex min-w-0 flex-col gap-1" data-scribe-computer={computer.name}>
+        <p role="status" className="text-xs text-muted-foreground">
+          {!notFound
+            ? boardScribeComputerLine(computer.name, stateOf(computer))
+            : computer.folder === ""
+              ? `Scribe isn't on ${computer.name}.`
+              : `No Scribe in ${computer.folder}. Clear it to use Scribe's own.`}
         </p>
-        {listing === undefined ? null : listing.status === "loading" ? (
-          <p className="text-sm text-muted-foreground">Looking for meetings…</p>
+        {!computer.connected ? (
+          <p className={muted}>{MEETINGS_HELP}</p>
+        ) : listing === undefined ? null : listing.status === "loading" ? (
+          <p className={muted}>Looking for meetings…</p>
         ) : listing.status === "failed" ? (
-          <p role="alert" className="text-sm text-muted-foreground">
-            {computer.name} could not list its meetings. Update Tinkjam Sync on it, then try again.
+          <p role="alert" className={muted}>
+            Couldn't list meetings. Update Tinkjam Sync on {computer.name}.
           </p>
-        ) : !listing.result.found ? (
-          <>
-            <p className="text-sm text-muted-foreground">{MEETINGS_HELP}</p>
-            <BoardScribeFolder computerId={id} onSaved={() => list(id, true)} />
-          </>
+        ) : notFound ? (
+          <BoardScribeFolder computerId={id} onSaved={() => list(id, true)} />
         ) : listing.result.meetings.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No meetings in Scribe yet. Once Scribe has recorded a call, it shows here.
-          </p>
+          <p className={muted}>No meetings yet.</p>
         ) : (
-          <ul className="flex flex-col">
+          <ul className="mt-1 flex flex-col">
             {boardMeetingsOrder(listing.result.meetings, recordingId).map((meeting) =>
               row(computer, meeting, recordingId),
             )}
           </ul>
         )}
-      </section>
+      </div>
     );
   };
 
-  const linkedLine =
-    link === null
-      ? null
-      : link.mine
-        ? `You're taking notes from "${link.title || "your call"}".`
-        : nobodyElse
-          ? null
-          : `${link.name} is taking notes from "${link.title || "their call"}".`;
   const shown = computers.filter(
     (computer) => computer.connected || computer.environmentId === computerId,
   );
-  const only = shown.length === 1 ? shown[0] : undefined;
+  // A call of the viewer's that the board's link could be.
+  const ownCall = recordings.find((one) => one.meeting.meetingId !== "")?.meeting;
+  const quote = (title: string, otherwise: string) => (title === "" ? otherwise : `"${title}"`);
+  const boardLine =
+    link?.mine === true
+      ? {
+          text: `You're taking notes from ${quote(link.title, "your call")}`,
+          action: (
+            <Button size="compact" variant="ghost" onClick={unlink}>
+              Unlink
+            </Button>
+          ),
+        }
+      : link !== null && !nobodyElse
+        ? {
+            text: `${link.name} is taking notes from ${quote(link.title, "their call")}`,
+            action:
+              ownCall === undefined ? null : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button size="compact" variant="ghost" onClick={() => linkMeeting(ownCall)} />
+                    }
+                  >
+                    Take over
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {link.name} stops taking notes, and you take them from{" "}
+                    {quote(ownCall.title, "your call")}.
+                  </TooltipPopup>
+                </Tooltip>
+              ),
+          }
+        : ownCall === undefined
+          ? null
+          : {
+              text: `Scribe is recording ${quote(ownCall.title, "a call")}`,
+              action: (
+                <Button size="compact" variant="ghost" onClick={() => linkMeeting(ownCall)}>
+                  Link
+                </Button>
+              ),
+            };
+  const setting = (props: {
+    readonly label: string;
+    readonly description: string;
+    readonly checked: boolean;
+    readonly disabled?: boolean;
+    readonly onChange: (on: boolean) => void;
+    readonly "data-live-notes-setting"?: true;
+    readonly "data-call-requests-setting"?: true;
+  }) => {
+    const { label, description, checked, disabled = false, onChange, ...data } = props;
+    return (
+      <label className="flex min-w-0 items-center justify-between gap-4" {...data}>
+        <span className="flex min-w-0 flex-col">
+          <span className={cn("text-sm font-medium", disabled && "text-muted-foreground")}>
+            {label}
+          </span>
+          <span className="text-xs text-muted-foreground">{description}</span>
+        </span>
+        <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
+      </label>
+    );
+  };
+  const acting = liveNotes.acts;
 
   const picker =
     listings === null ? null : (
@@ -612,74 +691,62 @@ export function useBoardMeetings(input: {
         <DialogPopup className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Meetings</DialogTitle>
-            <DialogDescription>Your recent meetings in Scribe.</DialogDescription>
           </DialogHeader>
-          {linkedLine === null ? null : (
-            <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-meeting-link>
-              <LinkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-              <p className="min-w-0 flex-1 text-sm">{linkedLine}</p>
-              {link?.mine === true ? (
-                <Button size="compact" variant="ghost" onClick={unlink}>
-                  Unlink
-                </Button>
-              ) : null}
-            </div>
-          )}
-          {liveNotes.available ? (
-            <label
-              className="flex min-w-0 items-center justify-between gap-3 px-6 pb-3"
-              data-live-notes-setting
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium">Live notes</span>
-                <span className="text-xs text-muted-foreground">
-                  Your agent takes notes here while Scribe records a call.
-                </span>
-              </span>
-              <Switch
-                checked={liveNotes.on}
-                onCheckedChange={(on) => {
-                  if (!on) liveNotes.turnOff();
-                  else {
-                    setListings(null);
-                    liveNotes.turnOn();
-                  }
-                }}
-              />
-            </label>
-          ) : null}
-          {liveNotes.available && liveNotes.acts.available ? (
-            <label
-              className="flex min-w-0 items-center justify-between gap-3 px-6 pb-3"
-              data-call-requests-setting
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium">Act on requests in the call</span>
-                <span className="text-xs text-muted-foreground">
-                  Your agent does what people in the call ask of this board.
-                </span>
-              </span>
-              <Switch
-                checked={liveNotes.acts.on}
-                onCheckedChange={(on) => {
-                  if (!on) liveNotes.acts.turnOff();
-                  else {
-                    setListings(null);
-                    liveNotes.acts.turnOn();
-                  }
-                }}
-              />
-            </label>
-          ) : liveNotes.available && liveNotes.acts.unavailable !== null ? (
-            <p className="px-6 pb-3 text-sm text-muted-foreground" data-call-requests-setting>
-              {liveNotes.acts.unavailable}
-            </p>
-          ) : null}
           <div
-            className="flex max-h-[min(28rem,60dvh)] flex-col gap-4 overflow-y-auto px-6 pb-6"
+            className="flex max-h-[min(34rem,70dvh)] min-w-0 flex-col gap-6 overflow-y-auto px-6 pb-6"
             data-board-meetings
           >
-            {shown.map((computer) => section(computer, only === undefined))}
+            {boardLine === null ? null : (
+              <div className="flex min-w-0 items-center gap-2" data-meeting-link>
+                <p className="min-w-0 flex-1 text-sm">{boardLine.text}</p>
+                {boardLine.action}
+              </div>
+            )}
+            {liveNotes.available ? (
+              <div className="flex min-w-0 flex-col gap-4">
+                {setting({
+                  label: "Live notes",
+                  description: "Your agent notes each call Scribe records here.",
+                  checked: liveNotes.on,
+                  "data-live-notes-setting": true,
+                  onChange: (on) => {
+                    if (!on) liveNotes.turnOff();
+                    else {
+                      setListings(null);
+                      liveNotes.turnOn();
+                    }
+                  },
+                })}
+                {acting.available
+                  ? setting({
+                      label: "Act on requests in the call",
+                      description: "Your agent does what people in the call ask of this board.",
+                      checked: acting.on,
+                      "data-call-requests-setting": true,
+                      onChange: (on) => {
+                        if (!on) acting.turnOff();
+                        else {
+                          setListings(null);
+                          acting.turnOn();
+                        }
+                      },
+                    })
+                  : acting.unavailable !== null
+                    ? setting({
+                        label: "Act on requests in the call",
+                        description: acting.unavailable,
+                        checked: false,
+                        disabled: true,
+                        "data-call-requests-setting": true,
+                        onChange: () => {},
+                      })
+                    : null}
+              </div>
+            ) : null}
+            <section className="flex min-w-0 flex-col gap-2">
+              <h3 className="text-sm font-medium">Recent</h3>
+              {shown.map(section)}
+            </section>
           </div>
         </DialogPopup>
       </Dialog>
@@ -700,8 +767,71 @@ export function useBoardMeetings(input: {
     .find((one) => one.step.kind === "ask");
   const asking = prompt === undefined || prompt.step.kind === "none" ? null : prompt;
 
-  const called =
-    offer === null ? "" : offer.title === "" ? "Your call" : `Your call "${offer.title}"`;
+  const callEnded =
+    offer === null || ranFor.has(offer.meetingId) ? null : (
+      <BoardMeetingNotice
+        data-call-ended={offer.meetingId}
+        icon={<MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />}
+        title={`${quote(offer.title, "Your call")} ended`}
+        line={
+          meetingNotes.available && offer.computerId === computerId
+            ? "Your agent can write its notes here."
+            : null
+        }
+      >
+        <Button
+          size="compact"
+          disabled={busy}
+          onClick={() =>
+            void add(offer.computerId, offer).then((added) => {
+              if (added) setOffer(null);
+            })
+          }
+        >
+          {meetingNotes.available && offer.computerId === computerId ? "Write notes" : "Add notes"}
+        </Button>
+        <Button size="compact" variant="ghost" onClick={() => setOffer(null)}>
+          Not now
+        </Button>
+      </BoardMeetingNotice>
+    );
+  const linkOffer =
+    asking === null || asking.step.kind === "none" ? null : (
+      <BoardMeetingNotice
+        data-link-offer={asking.step.meeting.meetingId}
+        icon={<MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />}
+        title={`Scribe is recording ${quote(asking.step.meeting.title, "a call")}`}
+        line={
+          liveNotes.available && asking.computer.environmentId === computerId
+            ? "Your agent takes notes here, on your subscription."
+            : null
+        }
+      >
+        <Button
+          size="compact"
+          onClick={() => {
+            if (asking.step.kind !== "none") linkMeeting(asking.step.meeting);
+          }}
+        >
+          Link
+        </Button>
+        <Button
+          size="compact"
+          variant="ghost"
+          onClick={() => {
+            if (asking.step.kind !== "none") rememberAsked(asking.step.meeting.meetingId);
+          }}
+        >
+          Not now
+        </Button>
+      </BoardMeetingNotice>
+    );
+  // One notice at a time, the most pressing first.
+  const shownNotice =
+    [liveNotes.requestNotice, callEnded, linkOffer, meetingNotes.notice, liveNotes.notice].find(
+      (one) => one != null && one !== false,
+    ) ?? null;
+
   const notice = (
     <>
       {ready.map((computer) => (
@@ -710,14 +840,12 @@ export function useBoardMeetings(input: {
           computerId={computer.environmentId}
           current={computer.current}
           linked={follow}
+          liveNoted={ranFor}
           onOffer={onOffer}
           onSession={onSession}
         />
       ))}
-      {offer === null &&
-      liveNotes.notice === null &&
-      meetingNotes.notice === null &&
-      asking === null ? null : (
+      {shownNotice === null ? null : (
         <div
           className={cn(
             "pointer-events-none fixed inset-x-0 z-[45] flex flex-col items-center gap-2 px-4",
@@ -725,67 +853,7 @@ export function useBoardMeetings(input: {
             belowWaiting ? "top-[6.75rem] max-md:top-[8.5rem]" : "top-14 max-md:top-[5.25rem]",
           )}
         >
-          {liveNotes.notice}
-          {meetingNotes.notice}
-          {asking === null || asking.step.kind === "none" ? null : (
-            <BoardNotice data-link-offer={asking.step.meeting.meetingId}>
-              <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-              <div role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                <p>
-                  Scribe is recording{" "}
-                  {asking.step.meeting.title === "" ? "a call" : `"${asking.step.meeting.title}"`}.
-                  Link this meeting to this board?
-                </p>
-                {liveNotes.available && asking.computer.environmentId === computerId ? (
-                  <p className="text-xs text-muted-foreground">
-                    Your agent takes notes here while it records, on your plan.
-                  </p>
-                ) : null}
-              </div>
-              <Button
-                size="compact"
-                onClick={() => {
-                  if (asking.step.kind !== "none") linkMeeting(asking.step.meeting);
-                }}
-              >
-                Link
-              </Button>
-              <Button
-                size="compact"
-                variant="ghost"
-                onClick={() => {
-                  if (asking.step.kind !== "none") rememberAsked(asking.step.meeting.meetingId);
-                }}
-              >
-                Not now
-              </Button>
-            </BoardNotice>
-          )}
-          {offer === null ? null : (
-            <BoardNotice data-call-ended={offer.meetingId}>
-              <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-              <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {called} just ended.{" "}
-                {meetingNotes.available
-                  ? "Your agent can read its transcript and write the notes here."
-                  : "Put its notes on this board?"}
-              </p>
-              <Button
-                size="compact"
-                disabled={busy}
-                onClick={() =>
-                  void add(offer.computerId, offer).then((added) => {
-                    if (added) setOffer(null);
-                  })
-                }
-              >
-                Add
-              </Button>
-              <Button size="compact" variant="ghost" onClick={() => setOffer(null)}>
-                Not now
-              </Button>
-            </BoardNotice>
-          )}
+          {shownNotice}
         </div>
       )}
     </>
@@ -828,7 +896,7 @@ export function useMeetingsOnComputer(): (
         return "The computer that runs this agent could not look for the meeting. Update Tinkjam Sync on it, then try again.";
       }
       if (result.value.note === null) {
-        return `"${meeting.title}" is not in Scribe on the computer that runs this agent, or Scribe has not enhanced it yet. Remove the meeting, or ask an agent on the computer where Scribe runs.`;
+        return `"${meeting.title}" isn't in Scribe on the computer this agent runs on, or Scribe hasn't written its notes yet. Take the meeting off your message, or ask an agent that runs on the computer where Scribe records.`;
       }
     }
     return null;
