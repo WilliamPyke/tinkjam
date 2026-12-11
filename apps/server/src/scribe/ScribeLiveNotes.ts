@@ -1,4 +1,9 @@
-import type { ScribeLiveNotesInput, ScribeLiveNotesResult, ThreadId } from "@t3tools/contracts";
+import {
+  isBoardOnlyThread,
+  type ScribeLiveNotesInput,
+  type ScribeLiveNotesResult,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type {
   LiveNotesGenerationInput,
   LiveNotesGenerationResult,
@@ -92,13 +97,19 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** Whether any of the person's agents on the board works for them now, or waits on them. */
+  /**
+   * Whether any of the person's agents on the board works for them now, or waits on them. The box
+   * acting on requests from the call is left out: it runs on the board's tools alone, and notes go
+   * on beside it.
+   */
   const busy = (threads: ReadonlyArray<ThreadId>) =>
     Effect.forEach(threads, (threadId) =>
-      orchestrator.getThreadShell(threadId).pipe(
-        Effect.map((shell) => shell?.activeRunId != null || shell?.pendingRuntimeRequest != null),
-        Effect.orElseSucceed(() => false),
-      ),
+      Effect.gen(function* () {
+        const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+        if (isBoardOnlyThread(thread)) return false;
+        const shell = yield* orchestrator.getThreadShell(threadId);
+        return shell?.activeRunId != null || shell?.pendingRuntimeRequest != null;
+      }).pipe(Effect.orElseSucceed(() => false)),
     ).pipe(Effect.map((states) => states.includes(true)));
 
   const update = Effect.fn("ScribeLiveNotes.update")(function* (input: ScribeLiveNotesInput) {

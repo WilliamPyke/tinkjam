@@ -21,6 +21,7 @@ import * as ScribeMeetings from "./ScribeMeetings.ts";
 
 const threadId = ThreadId.make("thread:room");
 const boxThreadId = ThreadId.make("thread:box");
+const callBoxThreadId = ThreadId.make("thread:call-box");
 const meetingId = "0192f3a1-0000-7000-8000-000000000001";
 const meeting: ScribeMeeting = {
   meetingId,
@@ -51,7 +52,7 @@ const world = (
 ) => {
   const calls: Array<LiveNotesGenerationInput> = [];
   const reads: Array<{ from: number; toEnd: boolean }> = [];
-  const state = { busy: false };
+  const state = { busy: false, callBusy: false };
   const said = options.said === undefined ? SAID : options.said;
   const generate =
     options.generate ??
@@ -69,17 +70,22 @@ const world = (
   const layer = ScribeLiveNotes.layer.pipe(
     Layer.provide(
       Layer.mock(Orchestrator.OrchestratorV2)({
-        getThreadRecords: () =>
+        getThreadRecords: (id) =>
           Effect.succeed({
             thread: {
               deletedAt: null,
               modelSelection: { instanceId: ProviderInstanceId.make("mine"), model: "big-model" },
-              roomLink: { boxes: { box: boxThreadId } },
+              roomLink: { boxes: { box: boxThreadId, calls: callBoxThreadId } },
+              // The box that acts on requests from the call is kept to the board's tools.
+              ...(id === callBoxThreadId ? { boardOnly: true } : {}),
             },
           } as never),
         getThreadShell: (id) =>
           Effect.succeed({
-            activeRunId: id === boxThreadId && state.busy ? "run:1" : null,
+            activeRunId:
+              (id === boxThreadId && state.busy) || (id === callBoxThreadId && state.callBusy)
+                ? "run:1"
+                : null,
             pendingRuntimeRequest: null,
           } as never),
       }),
@@ -181,31 +187,35 @@ it.effect("waits while little was said, and reads it all at the next update", ()
   }),
 );
 
-it.effect("skips while the person's agent works for them, and never runs two at once", () =>
-  Effect.gen(function* () {
-    const started = yield* Deferred.make<void>();
-    const release = yield* Deferred.make<void>();
-    const { calls, state, layer, update } = world({
-      generate: () =>
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Deferred.await(release)),
-          Effect.as({ notes: [] }),
-        ),
-    });
-    yield* Effect.gen(function* () {
-      state.busy = true;
-      assert.deepEqual(yield* update(), { status: "busy", next: 100 });
-      assert.lengthOf(calls, 0);
-      state.busy = false;
-      const first = yield* update().pipe(Effect.forkChild);
-      yield* Deferred.await(started);
-      // The first is still running: the second waits for the next tick, which reads all since.
-      assert.deepEqual(yield* update(), { status: "busy", next: 100 });
-      yield* Deferred.succeed(release, undefined);
-      assert.equal((yield* Fiber.join(first)).status, "updated");
-      assert.lengthOf(calls, 1);
-    }).pipe(Effect.provide(layer));
-  }),
+it.effect(
+  "skips while the person's agent works for them, not while it acts on a request from the call, and never runs two at once",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { calls, state, layer, update } = world({
+        generate: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ notes: [] }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        state.busy = true;
+        assert.deepEqual(yield* update(), { status: "busy", next: 100 });
+        assert.lengthOf(calls, 0);
+        state.busy = false;
+        // A request from the call running on its board-only box holds nothing up.
+        state.callBusy = true;
+        const first = yield* update().pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        // The first is still running: the second waits for the next tick, which reads all since.
+        assert.deepEqual(yield* update(), { status: "busy", next: 100 });
+        yield* Deferred.succeed(release, undefined);
+        assert.equal((yield* Fiber.join(first)).status, "updated");
+        assert.lengthOf(calls, 1);
+      }).pipe(Effect.provide(layer));
+    }),
 );
 
 it.effect("says when the agent cannot take live notes, or the call is not here", () =>

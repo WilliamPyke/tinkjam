@@ -138,6 +138,8 @@ function inSight(plane: HTMLElement, element: Element): boolean {
 export interface AgentActivityStore {
   readonly push: (steps: ReadonlyArray<AgentStep>) => void;
   readonly setWorking: (boxIds: ReadonlySet<string>) => void;
+  /** A box whose agent works outside a turn, as this person's does taking live notes, or null. */
+  readonly setAlsoWorking: (boxId: string | null) => void;
   readonly setEnabled: (on: boolean) => void;
   readonly setWho: (who: (boxId: string) => AgentWho | null) => void;
   readonly who: (boxId: string) => AgentWho | null;
@@ -164,6 +166,8 @@ export function createAgentActivityStore(): AgentActivityStore {
   let overlay: HTMLElement | null = null;
   let enabled = true;
   let working: ReadonlySet<string> = new Set();
+  let reported: ReadonlySet<string> = working;
+  let also: string | null = null;
   let who: (boxId: string) => AgentWho | null = () => null;
   let visit: ((boxId: string, x: number, y: number) => void) | null = null;
   let cursors = NO_CURSORS;
@@ -473,6 +477,34 @@ export function createAgentActivityStore(): AgentActivityStore {
     }, AGENT_SLIDE_MARK_MS);
   };
 
+  /** Shows a resting cursor on each box whose agent works, and lets the others' go. */
+  const applyWorking = () => {
+    const next = also === null || reported.has(also) ? reported : new Set([...reported, also]);
+    working = next;
+    if (!enabled) return;
+    let changed = false;
+    for (const boxId of next) {
+      if (agents.has(boxId) || who(boxId) === null) continue;
+      const agent = agentFor(boxId);
+      if (agent === null) continue;
+      agent.cursor = { ...agent.cursor, resting: true };
+      changed = true;
+    }
+    for (const agent of agents.values()) {
+      if (!agent.cursor.resting || agent.planned.length > 0) continue;
+      if (next.has(agent.boxId) && agent.cursor.leaving) {
+        if (agent.timer !== null) clearTimeout(agent.timer);
+        agent.timer = null;
+        agent.cursor = { ...agent.cursor, leaving: false };
+        changed = true;
+      } else if (!next.has(agent.boxId) && !agent.cursor.leaving) {
+        leave(agent);
+        changed = true;
+      }
+    }
+    if (changed) notify();
+  };
+
   return {
     push: (steps) => {
       if (!enabled || steps.length === 0) return;
@@ -522,34 +554,21 @@ export function createAgentActivityStore(): AgentActivityStore {
       notify();
     },
     setWorking: (next) => {
-      working = next;
-      if (!enabled) return;
-      let changed = false;
-      for (const boxId of next) {
-        if (agents.has(boxId) || who(boxId) === null) continue;
-        const agent = agentFor(boxId);
-        if (agent === null) continue;
-        agent.cursor = { ...agent.cursor, resting: true };
-        changed = true;
-      }
-      for (const agent of agents.values()) {
-        if (!agent.cursor.resting || agent.planned.length > 0) continue;
-        if (next.has(agent.boxId) && agent.cursor.leaving) {
-          if (agent.timer !== null) clearTimeout(agent.timer);
-          agent.timer = null;
-          agent.cursor = { ...agent.cursor, leaving: false };
-          changed = true;
-        } else if (!next.has(agent.boxId) && !agent.cursor.leaving) {
-          leave(agent);
-          changed = true;
-        }
-      }
-      if (changed) notify();
+      reported = next;
+      applyWorking();
+    },
+    setAlsoWorking: (boxId) => {
+      if (boxId === also) return;
+      also = boxId;
+      applyWorking();
     },
     setEnabled: (on) => {
       if (on === enabled) return;
       enabled = on;
-      if (on) return;
+      if (on) {
+        applyWorking();
+        return;
+      }
       for (const agent of agents.values()) remove(agent);
       notify();
     },
@@ -666,12 +685,16 @@ export function useAgentActivity({
   store.setWho(whoOf);
   store.setEnabled(enabled);
   const seen = useRef<RoomBoard | null>(null);
+  // Steps this browser's own writes stand for, played once the board has drawn them.
+  const drawnNext = useRef<ReadonlyArray<AgentStep>>([]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands what agents changed to the activity store, which animates it on its own timers outside React
   useEffect(() => {
     const before = seen.current;
+    const own = drawnNext.current;
     seen.current = board;
+    drawnNext.current = [];
     if (before === null || board === null) return;
-    store.push(boardAgentSteps(before, board));
+    store.push([...boardAgentSteps(before, board), ...own]);
   }, [store, board]);
   const boxIds = boxes.map((box) => box.id).join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the activity store which boxes' agents work now, from the board's live store
@@ -693,6 +716,13 @@ export function useAgentActivity({
   useEffect(() => () => store.close(), [store]);
   return {
     store,
+    /**
+     * Plays steps of an agent whose writes reach the board as this person's own, as live notes'
+     * do, once the board change they come with is drawn.
+     */
+    pushOnDraw: (steps: ReadonlyArray<AgentStep>) => {
+      drawnNext.current = [...drawnNext.current, ...steps];
+    },
     /** What a followed agent is called, or null for a person's key. */
     nameOf: (key: string) => {
       const boxId = boardAgentKeyBox(key);

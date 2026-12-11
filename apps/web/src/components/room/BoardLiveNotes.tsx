@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import type { AgentStep } from "./agentActivity.logic";
 import {
   CALL_REQUESTS_PER_CALL_MAX,
   type CallRequestEntry,
@@ -54,6 +55,7 @@ import {
   type LiveNotesRun,
   type LiveNotesStop,
   LiveNotesStored,
+  liveNotesAgentSteps,
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
@@ -70,8 +72,8 @@ import {
 } from "./boardLiveNotes.logic";
 import type { BoardPoint, BoardRect } from "./roomBoard.logic";
 
-// How often running live notes look again; they ask the agent far less often.
-const LOOK_EVERY_MS = 15_000;
+// How often running live notes look again; they ask the agent less often.
+const LOOK_EVERY_MS = 4_000;
 
 /** What the board gives live notes: its cards as shown, and a way to write their own. */
 export interface BoardLiveNotesHost {
@@ -89,6 +91,18 @@ export interface BoardLiveNotesHost {
   readonly reveal: (rect: BoardRect) => void;
   /** Where the person's agent can act on requests made in the call; absent where it cannot. */
   readonly calls?: BoardCallRequestsHost | undefined;
+  /** The person's own agent's cursor, which live notes show at work; absent with no box of theirs. */
+  readonly agent?: BoardLiveNotesAgent | undefined;
+}
+
+/** The person's own agent on the board, as its cursor shows it. */
+export interface BoardLiveNotesAgent {
+  /** Their box that live notes are written from. */
+  readonly boxId: string;
+  /** Rests its cursor on that box while live notes run, or lets it go with null. */
+  readonly working: (boxId: string | null) => void;
+  /** Sends its cursor to what it just wrote, once the board shows it. */
+  readonly wrote: (steps: ReadonlyArray<AgentStep>) => void;
 }
 
 /** What the board gives acting on requests from the call: the person's own box that runs them. */
@@ -290,7 +304,9 @@ export function useBoardLiveNotes(input: {
     });
     const size = roomBoardNoteSize(section);
     const spot = host.placeSection(size);
-    host.write({ puts: [{ ...section, ...spot }], removes: [], section: null });
+    const put = { ...section, ...spot };
+    host.write({ puts: [put], removes: [], section: null });
+    host.agent?.wrote(liveNotesAgentSteps(host.agent.boxId, host.board, [put]));
     // Shown when the person just turned them on; one that starts by itself leaves the view be.
     if (revealNext.current) host.reveal({ ...spot, width: size.w, height: size.h });
     revealNext.current = false;
@@ -327,7 +343,11 @@ export function useBoardLiveNotes(input: {
               newId: randomUUID,
             })
           : null;
-      if (changes !== null) ready.host.write(changes);
+      if (changes !== null) {
+        const { host } = ready;
+        host.write(changes);
+        host.agent?.wrote(liveNotesAgentSteps(host.agent.boxId, host.board, changes.puts));
+      }
       const answered = liveNotesAnswered(now, {
         kind: "answer",
         result: result.value,
@@ -477,6 +497,19 @@ export function useBoardLiveNotes(input: {
   };
 
   const looking = held && follow !== null && ready !== null;
+  // The person's agent is at work for as long as live notes run here, not only while an update
+  // is on its way: those come every few seconds, and its cursor would blink with each.
+  const agentBox =
+    looking && run !== null && run.stopped === null && run.meetingId === follow?.meetingId
+      ? (ready?.host.agent?.boxId ?? null)
+      : null;
+  const showAgent = ready?.host.agent?.working;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the board's agent cursors are kept outside React, in its activity store
+  useEffect(() => {
+    if (showAgent === undefined) return;
+    showAgent(agentBox);
+    return () => showAgent(null);
+  }, [showAgent, agentBox]);
   const pumping = held && callsHost !== null;
   const watchedBox = stored.run?.calls?.boxId ?? null;
   // What acting on requests looks at: a request heard, started or ended, and its box's turn.
@@ -827,9 +860,10 @@ export function useBoardLiveNotes(input: {
           <AlertDialogHeader>
             <AlertDialogTitle>Take live notes on every call?</AlertDialogTitle>
             <AlertDialogDescription>
-              While Scribe records a call on your computer, your agent reads the transcript about
-              once a minute and keeps one section of this board up to date: tasks, decisions, open
-              questions and key points. Each update runs your agent, on your own plan.
+              While Scribe records a call on your computer, your agent reads the transcript every 15
+              seconds or so while people talk, and keeps one section of this board up to date:
+              tasks, decisions, open questions and key points. Each update runs your agent, on your
+              own plan.
             </AlertDialogDescription>
             <AlertDialogDescription>
               Only the transcript and the notes it wrote go to your agent, never other cards. Each

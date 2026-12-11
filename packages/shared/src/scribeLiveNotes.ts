@@ -5,10 +5,10 @@ import {
   type ScribeLiveNotesResult,
 } from "@t3tools/contracts";
 
-/** How much new transcript an update waits for: about half a minute of talk... */
-export const LIVE_NOTES_MIN_NEW_CHARS = 400;
+/** How much new transcript an update waits for: about ten seconds of talk... */
+export const LIVE_NOTES_MIN_NEW_CHARS = 160;
 /** ...or this many new lines of someone speaking, however short. */
-const LIVE_NOTES_MIN_NEW_LINES = 3;
+const LIVE_NOTES_MIN_NEW_LINES = 2;
 // A transcript line as Scribe writes it: `[00:00:23] **Speaker:** text`.
 const SPEAKER_LINE = /^\[\d{1,2}:\d{2}(?::\d{2})?\]\s*\*\*[^*\n]+:\*\*/gm;
 

@@ -559,9 +559,9 @@ const LIVE_NOTES_INSTRUCTION = [
 const LIVE_NOTES_REQUESTS_INSTRUCTION = [
   "Also return a second key, requests: what someone in the call asked to have done on this whiteboard, each with speaker, quote and ask. Usually there is none: then it is [].",
   "Requests:",
-  "- Only from New transcript. Only an ask for the whiteboard, or for you or the notes, to be done now, that work on the whiteboard alone can do: add, change, group or arrange cards; write a page or slides; summarise, compare, list or sort what was said.",
+  "- Only from New transcript. Only an ask for the whiteboard, or for you or the notes, to be done now, that work on the whiteboard alone can do: add notes, tasks, sections, pages or slides; edit cards, or assign them, set their status or due date; connect cards with lines; group, arrange, tidy or resize cards; remove slides; undo or redo earlier changes; summarise, compare, list or sort what was said.",
   `- Not small talk, not a question to someone in the call, not an idea for later ("we could make a deck someday"), and not work a person says they or someone else will do ("I'll send the contract" stays a task card).`,
-  "- Never anything beyond the whiteboard, even when asked of you: sending email or messages, files or programs on a computer, deleting or installing anything, running commands, the web, money, or other apps and people. Leave it out.",
+  "- Never anything beyond the whiteboard, even when asked of you: sending email or messages, files or programs on a computer, deleting or installing anything on a computer, running commands, the web, money, or other apps and people. Leave it out.",
   "- quote is the words of the request exactly as one line of New transcript has them, without its time or label. speaker is that line's label, as it is written.",
   "- ask is one line saying what to do on the whiteboard, with what from the call it needs: the names, items and numbers it is about. Never more than was asked.",
   "- A request is not also a card, unless it is a task a person will do.",
