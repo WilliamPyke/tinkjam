@@ -25,10 +25,12 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Switch } from "../ui/switch";
 import { cn } from "~/lib/utils";
 
 import { toastManager } from "../ui/toast";
 import { useWaitingBarAgents } from "./AgentWaiting";
+import { BoardNotice } from "./BoardChrome";
 import { type BoardLiveNotesHost, useBoardLiveNotes } from "./BoardLiveNotes";
 import { useBoardMeetingNotes } from "./BoardMeetingNotes";
 import { BoardMeetingControl } from "./BoardMeetingControl";
@@ -228,9 +230,6 @@ function ScribeSessionWatch({
   }, [raw, current, computerId, linkedId, linkedTitle, onOffer, onSession]);
   return null;
 }
-
-const banner =
-  "pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border";
 
 /**
  * The viewer's meetings in Scribe on their computers: a picker to add one or hand it to their own
@@ -475,7 +474,7 @@ export function useBoardMeetings(input: {
       <li
         key={meeting.meetingId}
         data-meeting={meeting.meetingId}
-        className="flex min-w-0 items-center gap-2 border-b border-border/60 py-2 last:border-b-0"
+        className="flex min-w-0 items-center gap-2 py-2"
       >
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{title}</p>
@@ -489,7 +488,7 @@ export function useBoardMeetings(input: {
             {meeting.meetingId === recordingId && !linkedHere ? (
               <Button
                 size="compact"
-                variant="outline"
+                variant="ghost"
                 aria-label={`Link ${title} to this board`}
                 onClick={() => linkMeeting({ meetingId: meeting.meetingId, title: meeting.title })}
               >
@@ -516,7 +515,7 @@ export function useBoardMeetings(input: {
             )}
             <Button
               size="compact"
-              variant="outline"
+              variant="ghost"
               aria-label={`Add ${title} to the board`}
               disabled={busy}
               onClick={() =>
@@ -613,68 +612,64 @@ export function useBoardMeetings(input: {
         <DialogPopup className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Meetings</DialogTitle>
-            <DialogDescription>
-              Your recent meetings in Scribe.{" "}
-              {meetingNotes.available
-                ? "Adding one runs your agent: it reads the call's transcript and writes the notes on this board."
-                : "Adding one puts its summary, topics, decisions and tasks on this board."}{" "}
-              Linking the call Scribe records makes you its note-taker here.
-            </DialogDescription>
+            <DialogDescription>Your recent meetings in Scribe.</DialogDescription>
           </DialogHeader>
           {linkedLine === null ? null : (
             <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-meeting-link>
               <LinkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
               <p className="min-w-0 flex-1 text-sm">{linkedLine}</p>
               {link?.mine === true ? (
-                <Button size="compact" variant="outline" onClick={unlink}>
+                <Button size="compact" variant="ghost" onClick={unlink}>
                   Unlink
                 </Button>
               ) : null}
             </div>
           )}
           {liveNotes.available ? (
-            <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-live-notes-setting>
-              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-                {liveNotes.on
-                  ? "Live notes are on: each call Scribe records is linked here, and your agent takes notes."
-                  : "Live notes: link each call Scribe records here by itself, and have your agent take notes."}
-              </p>
-              <Button
-                size="compact"
-                variant="outline"
-                onClick={() => {
-                  if (liveNotes.on) liveNotes.turnOff();
+            <label
+              className="flex min-w-0 items-center justify-between gap-3 px-6 pb-3"
+              data-live-notes-setting
+            >
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm font-medium">Live notes</span>
+                <span className="text-xs text-muted-foreground">
+                  Your agent takes notes here while Scribe records a call.
+                </span>
+              </span>
+              <Switch
+                checked={liveNotes.on}
+                onCheckedChange={(on) => {
+                  if (!on) liveNotes.turnOff();
                   else {
                     setListings(null);
                     liveNotes.turnOn();
                   }
                 }}
-              >
-                {liveNotes.on ? "Turn off" : "Turn on"}
-              </Button>
-            </div>
+              />
+            </label>
           ) : null}
           {liveNotes.available && liveNotes.acts.available ? (
-            <div className="flex min-w-0 items-center gap-2 px-6 pb-3" data-call-requests-setting>
-              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-                {liveNotes.acts.on
-                  ? "Your agent acts on requests in the call: anyone in it can ask it to change this board."
-                  : "Act on requests in the call: your agent does what people in it ask of this board."}
-              </p>
-              <Button
-                size="compact"
-                variant="outline"
-                onClick={() => {
-                  if (liveNotes.acts.on) liveNotes.acts.turnOff();
+            <label
+              className="flex min-w-0 items-center justify-between gap-3 px-6 pb-3"
+              data-call-requests-setting
+            >
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm font-medium">Act on requests in the call</span>
+                <span className="text-xs text-muted-foreground">
+                  Your agent does what people in the call ask of this board.
+                </span>
+              </span>
+              <Switch
+                checked={liveNotes.acts.on}
+                onCheckedChange={(on) => {
+                  if (!on) liveNotes.acts.turnOff();
                   else {
                     setListings(null);
                     liveNotes.acts.turnOn();
                   }
                 }}
-              >
-                {liveNotes.acts.on ? "Turn off" : "Turn on"}
-              </Button>
-            </div>
+              />
+            </label>
           ) : liveNotes.available && liveNotes.acts.unavailable !== null ? (
             <p className="px-6 pb-3 text-sm text-muted-foreground" data-call-requests-setting>
               {liveNotes.acts.unavailable}
@@ -685,12 +680,6 @@ export function useBoardMeetings(input: {
             data-board-meetings
           >
             {shown.map((computer) => section(computer, only === undefined))}
-            {only === undefined ? null : (
-              <p className="text-xs text-muted-foreground">
-                Meetings come from Scribe on {only.name}. To see calls you record on another
-                computer, run Tinkjam Sync there too.
-              </p>
-            )}
           </div>
         </DialogPopup>
       </Dialog>
@@ -739,7 +728,7 @@ export function useBoardMeetings(input: {
           {liveNotes.notice}
           {meetingNotes.notice}
           {asking === null || asking.step.kind === "none" ? null : (
-            <div className={banner} data-link-offer={asking.step.meeting.meetingId}>
+            <BoardNotice data-link-offer={asking.step.meeting.meetingId}>
               <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
               <div role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <p>
@@ -770,10 +759,10 @@ export function useBoardMeetings(input: {
               >
                 Not now
               </Button>
-            </div>
+            </BoardNotice>
           )}
           {offer === null ? null : (
-            <div className={banner} data-call-ended={offer.meetingId}>
+            <BoardNotice data-call-ended={offer.meetingId}>
               <MicIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
               <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 {called} just ended.{" "}
@@ -795,7 +784,7 @@ export function useBoardMeetings(input: {
               <Button size="compact" variant="ghost" onClick={() => setOffer(null)}>
                 Not now
               </Button>
-            </div>
+            </BoardNotice>
           )}
         </div>
       )}

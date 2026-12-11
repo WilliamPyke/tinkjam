@@ -35,6 +35,31 @@ describe("callRequestsHeard", () => {
     expect(callRequestsHeard(again, [heard(10)])).toBe(again);
   });
 
+  it("knows a request read again elsewhere in a transcript Scribe wrote again", () => {
+    const untimed = { at: 10, speaker: "Rosa", quote: "Put the risks on a card.", ask: "Risks" };
+    const said = { ...untimed, time: "00:03:00" };
+    const once = callRequestsHeard(NO_CALL_REQUESTS, [said]);
+    // Moved, and its words corrected: the same line, by when and who.
+    expect(
+      callRequestsHeard(once, [{ ...said, at: 140, quote: "Put the risks on a card, please." }]),
+    ).toBe(once);
+    // Its speaker named at the end of the call: the same line, by when and what was said.
+    expect(callRequestsHeard(once, [{ ...said, at: 140, speaker: "Speaker 2" }])).toBe(once);
+    // From a computer that does not say when: the same words from the same person, nearby.
+    expect(callRequestsHeard(once, [{ ...untimed, at: 140 }])).toBe(once);
+    // The same words said again later are asked again.
+    const later = callRequestsHeard(once, [{ ...said, at: 300, time: "00:09:00" }]);
+    expect(later.list.map((entry) => entry.at)).toEqual([10, 300]);
+    const untimedOnce = callRequestsHeard(NO_CALL_REQUESTS, [untimed]);
+    const untimedLater = callRequestsHeard(untimedOnce, [{ ...untimed, at: 20_000 }]);
+    expect(untimedLater.list.map((entry) => entry.at)).toEqual([10, 20_000]);
+    // Another line where this one was, after the transcript was written again.
+    const moved = callRequestsHeard(once, [
+      { ...said, time: "00:04:00", quote: "Make slides of the plan." },
+    ]);
+    expect(moved.list.map((entry) => entry.time)).toEqual(["00:03:00", "00:04:00"]);
+  });
+
   it("keeps a few waiting and skips the rest for good, and stops at the call's cap", () => {
     const many = Array.from({ length: CALL_REQUESTS_WAITING_MAX + 2 }, (_, index) => heard(index));
     const calls = callRequestsHeard(NO_CALL_REQUESTS, many);

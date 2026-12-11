@@ -123,15 +123,11 @@ export function useBoardMarquee(onSelect: (rect: ClientRect, additive: boolean) 
   };
 }
 
-/**
- * Something a selection can do, which the bar shows as an icon named in its tooltip, or in its
- * menu. The `primary` one keeps its words beside its icon.
- */
+/** Something a selection can do, which the bar shows as a labelled button or in its menu. */
 export interface SelectionAction {
   readonly label: string;
   readonly icon: ReactNode;
   readonly run: () => void;
-  readonly primary?: boolean;
 }
 
 /** An icon on the selection's bar, named on hover and focus. */
@@ -175,6 +171,9 @@ function unionIn(rects: ReadonlyArray<DOMRect>, area: DOMRect): DOMRect {
     Math.max(...rects.map((rect) => rect.bottom)) - top,
   );
 }
+
+// Beside the cards, the first few actions keep their labels; the rest wait in its menu.
+const LABELLED_ACTIONS = 3;
 
 /**
  * Whether the selection's bar docks, on a board surface this wide. The board marks its root with
@@ -329,29 +328,7 @@ export function SelectionBar({
         {children}
         {docked ? (
           <>
-            {actions.length === 0 ? null : (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      size="icon-lg"
-                      variant="ghost-muted"
-                      aria-label="More for the selection"
-                    />
-                  }
-                >
-                  <EllipsisIcon />
-                </MenuTrigger>
-                <MenuPopup align="center" side="top">
-                  {actions.map((action) => (
-                    <MenuItem key={action.label} onClick={action.run}>
-                      {action.icon}
-                      {action.label}
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            )}
+            <SelectionMenu actions={actions} docked />
             {removable === 0 ? (
               kept === 0 ? null : (
                 <WhyNot reason={keptReason}>
@@ -382,21 +359,13 @@ export function SelectionBar({
           </>
         ) : (
           <>
-            {actions
-              .filter((action) => action.primary === true)
-              .map((action) => (
-                <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
-                  {action.icon}
-                  {action.label}
-                </Button>
-              ))}
-            {actions
-              .filter((action) => action.primary !== true)
-              .map((action) => (
-                <BarIconButton key={action.label} label={action.label} onClick={action.run}>
-                  {action.icon}
-                </BarIconButton>
-              ))}
+            {actions.slice(0, LABELLED_ACTIONS).map((action) => (
+              <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
+                {action.icon}
+                {action.label}
+              </Button>
+            ))}
+            <SelectionMenu actions={actions.slice(LABELLED_ACTIONS)} docked={false} />
             {removable === 0 ? (
               kept === 0 ? null : (
                 <WhyNot reason={keptReason}>
@@ -428,5 +397,39 @@ export function SelectionBar({
         )}
       </div>
     </>
+  );
+}
+
+/** The selection's actions behind a ⋯ button, as many as the bar has no room to label. */
+function SelectionMenu({
+  actions,
+  docked,
+}: {
+  readonly actions: ReadonlyArray<SelectionAction>;
+  readonly docked: boolean;
+}) {
+  if (actions.length === 0) return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size={docked ? "icon-lg" : "icon-sm"}
+            variant="ghost-muted"
+            aria-label="More for the selection"
+          />
+        }
+      >
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align={docked ? "center" : "start"} side={docked ? "top" : "bottom"}>
+        {actions.map((action) => (
+          <MenuItem key={action.label} onClick={action.run}>
+            {action.icon}
+            {action.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }

@@ -10,15 +10,7 @@ import {
 import { decodeBoardPreview } from "@t3tools/shared/boardPreview";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import {
-  BotIcon,
-  ChevronDownIcon,
-  HandIcon,
-  LockIcon,
-  PlusIcon,
-  SearchIcon,
-  UsersIcon,
-} from "lucide-react";
+import { BotIcon, ChevronDownIcon, HandIcon, LockIcon, SearchIcon, UsersIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useLayoutEffect, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -399,32 +391,18 @@ export function BoardsHome() {
                   ) : null}
                 </div>
               </div>
-              {shown.length === 0 && searching ? (
-                <p className="text-ui-sm text-muted-foreground" data-boards-no-match>
-                  No boards match "{query.trim()}". Try another word.
-                </p>
+              {shown.length === 0 ? (
+                searching ? (
+                  <p className="text-ui-sm text-muted-foreground" data-boards-no-match>
+                    No boards match "{query.trim()}". Try another word.
+                  </p>
+                ) : workspace === null ? (
+                  // In a workspace, its invite already says it has none.
+                  <p className="text-ui-sm text-muted-foreground">No boards yet.</p>
+                ) : null
               ) : (
                 <ul className={BOARD_GRID_CLASS} data-boards-grid>
                   {shown.map(tileOf)}
-                  {!searching ? (
-                    <li className="hidden @lg:block">
-                      <button
-                        type="button"
-                        disabled={waiting}
-                        aria-busy={waiting || undefined}
-                        className="flex h-full min-h-48 w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-rule text-ui-sm font-medium text-body outline-none transition-colors hover:border-input hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                        onClick={() => void startNewBoard()}
-                      >
-                        <span
-                          aria-hidden
-                          className="grid size-8 place-items-center rounded-md bg-card ring-1 ring-inset ring-rule"
-                        >
-                          {waiting ? <Spinner aria-hidden /> : <PlusIcon className="size-3.5" />}
-                        </span>
-                        New board
-                      </button>
-                    </li>
-                  ) : null}
                 </ul>
               )}
             </section>

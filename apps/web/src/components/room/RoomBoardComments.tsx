@@ -9,7 +9,14 @@ import {
 } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { isRoomCardOwnedBy, roomMentionsIn } from "@t3tools/shared/roomBoard";
-import { ArrowUpIcon, BotIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  BotIcon,
+  CircleCheckIcon,
+  RotateCcwIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import {
   type CSSProperties,
   type PointerEvent,
@@ -29,6 +36,7 @@ import { useInlineActionConfirm } from "../pullRequest/useInlineActionConfirm";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardAgentIcon } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { MentionText, useMentionPicker } from "./BoardMentions";
@@ -515,7 +523,7 @@ export function CommentThreadPanel({
         close();
       }}
     >
-      <header className="flex shrink-0 items-center gap-1 border-b border-board-hairline py-1.5 ps-3 pe-1.5">
+      <header className="flex shrink-0 items-center gap-1 py-1.5 ps-3 pe-1.5">
         <h2 className="min-w-0 flex-1 truncate font-mono text-2xs font-normal text-faint">
           {draft
             ? "New comment"
@@ -526,9 +534,21 @@ export function CommentThreadPanel({
                 : `${replies.length + 1} comments`}
         </h2>
         {draft || !canEdit ? null : (
-          <Button size="compact" variant="ghost" onClick={() => onResolve(!resolved)}>
-            {resolved ? "Reopen" : "Resolve"}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={resolved ? "Reopen" : "Resolve"}
+                  onClick={() => onResolve(!resolved)}
+                />
+              }
+            >
+              {resolved ? <RotateCcwIcon /> : <CircleCheckIcon />}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{resolved ? "Reopen" : "Resolve"}</TooltipPopup>
+          </Tooltip>
         )}
         {draft || onDelete === undefined ? null : (
           <Button

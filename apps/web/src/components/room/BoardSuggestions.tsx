@@ -84,20 +84,19 @@ export function BoardSuggestionsTray({
         aria-label="Suggestions"
       >
         <div className="flex max-h-[min(32rem,70dvh)] flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2 px-1.5">
+          <div className="px-1.5">
             <PopoverTitle>Suggestions</PopoverTitle>
-            <span className="text-xs text-muted-foreground">Only you see these</span>
           </div>
           {line === "" ? null : (
             <p role="status" className="px-1.5 text-ui-sm text-muted-foreground">
               {line}
             </p>
           )}
-          <ol className="flex min-h-0 flex-col gap-1 overflow-y-auto pb-0.5">
+          <ol className="flex min-h-0 flex-col gap-2 overflow-y-auto pb-0.5">
             {suggestions.items.map((suggestion) => (
               <li
                 key={suggestion.id}
-                className="flex flex-col gap-1.5 rounded-md border border-border px-2 py-2"
+                className="flex flex-col gap-1.5 px-1.5 py-1"
                 data-suggestion={suggestion.id}
               >
                 <div className="flex min-w-0 items-start gap-2">
@@ -112,7 +111,7 @@ export function BoardSuggestionsTray({
                 <div className="flex flex-wrap items-center gap-1">
                   <Button
                     size="xs"
-                    variant="outline"
+                    variant="ghost"
                     disabled={!canAdd}
                     onClick={() => {
                       suggestions.done(suggestion.id);
@@ -124,7 +123,7 @@ export function BoardSuggestionsTray({
                   {canRun ? (
                     <Button
                       size="xs"
-                      variant="outline"
+                      variant="ghost"
                       disabled={!canAdd}
                       onClick={() => {
                         suggestions.done(suggestion.id);

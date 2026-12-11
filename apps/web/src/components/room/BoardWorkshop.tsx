@@ -388,7 +388,7 @@ function TimerStartForm({
     <>
       <div className="grid grid-cols-4 gap-1.5">
         {ROOM_TIMER_PRESETS.map((preset) => (
-          <Button key={preset} size="sm" variant="outline" onClick={() => void start(preset)}>
+          <Button key={preset} size="sm" variant="secondary" onClick={() => void start(preset)}>
             {preset} min
           </Button>
         ))}

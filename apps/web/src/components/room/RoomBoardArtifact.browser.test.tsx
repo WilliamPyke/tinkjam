@@ -234,6 +234,10 @@ describe("RoomArtifactLive", () => {
         />,
       ),
     );
+    // With a mouse, a page's bar shows while the pointer is over its card, selected or not.
+    const card = screen.container.querySelector("[data-board-selected]");
+    if (card === null) throw new Error("The card was not drawn");
+    await userEvent.hover(card);
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     const field = screen.getByRole("textbox", { name: "Page text" });
     await expect.element(field).toHaveValue(expect.stringContaining("\n    <main>\n      <h1>"));

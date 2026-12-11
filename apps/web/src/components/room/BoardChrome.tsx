@@ -105,6 +105,19 @@ export function BoardFloat({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
+/** A passing notice over the board: an icon, a line or two, and its actions at the end. */
+export function BoardNotice({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <BoardFloat
+      className={cn(
+        "pointer-events-auto w-[min(32rem,100%)] min-w-0 gap-2 py-1.5 ps-3 pe-1.5 text-sm",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /**
  * The chrome drawn along one edge of the board, inside `root`: the header at the top; the zoom
  * corner and, while it lies along the bottom of a narrow board, the tool rail at the bottom. Beside

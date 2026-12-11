@@ -12,6 +12,17 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-11",
+    title: "A cleaner board, and steadier meetings",
+    items: [
+      "Fewer boxes and outlines: buttons on agent boxes, the Plan, Share, Suggestions, Agents, Meetings and the slide editor stay plain until you point at them, and the lines between rows are gone.",
+      "Selecting cards shows three actions, with the rest under More. A page's toolbar shows when you point at it, and Showing where to start steps aside while you select.",
+      "A board's header stays on one row on smaller screens.",
+      "In the Plan, pick You under Whose tasks to see your own; the Only mine button is gone.",
+      "Meetings turns Live notes on and off with a switch. Adding a meeting again after it stopped carries on where it left off, and never restarts live notes you stopped.",
+    ],
+  },
+  {
     date: "2026-12-10",
     title: "Timer, voting, shapes, text, align, and edits that stay put",
     items: [

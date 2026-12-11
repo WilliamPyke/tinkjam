@@ -61,11 +61,18 @@ const setup = (answer: (input: ScribeLiveNotesInput) => ScribeLiveNotesResult) =
 
 const linked = { meetingId, title: "Pricing sync" };
 
-/** What the person's box for requests from the call was asked to do, as the board shows it. */
-const callBox = () => ({
+/**
+ * What the person's box for requests from the call was asked to do, as the board shows it. Its
+ * turn can be stopped only once `run` resolved, as the person's computer then names its thread.
+ * With `hold`, each run waits for `starting` to be called before its turn begins.
+ */
+const callBox = (hold = false) => ({
   ran: [] as Array<string>,
   stopped: [] as Array<string>,
   undone: [] as Array<number>,
+  started: new Set<string>(),
+  hold,
+  starting: [] as Array<() => void>,
 });
 
 /** A board of one person, kept in memory, with live notes on it. */
@@ -97,14 +104,19 @@ function Board({
           hasBox: (boxId) => notes.some((note) => note.id === boxId),
           run: async (boxId, _meetingId, request) => {
             box.ran.push(`${boxId}: ${request.ask}`);
+            if (box.hold) await new Promise<void>((resolve) => box.starting.push(resolve));
+            box.started.add(boxId);
             setRunning(request.ask);
             return true;
           },
           running: () => running !== null,
-          stop: (boxId) => () => {
-            box.stopped.push(boxId);
-            setRunning(null);
-          },
+          stop: (boxId) =>
+            box.started.has(boxId)
+              ? () => {
+                  box.stopped.push(boxId);
+                  setRunning(null);
+                }
+              : undefined,
           undo: (_boxId, since) => () => box.undone.push(since),
           show: () => {},
         };
@@ -258,6 +270,10 @@ it("asks before it is turned on for every call, and before it acts on requests i
   await userEvent.click(screen.getByRole("button", { name: "Act on requests" }));
   await userEvent.click(page.getByRole("button", { name: "Turn on", exact: true }).last());
   await expect.element(screen.getByRole("button", { name: "Stop acting" })).toBeVisible();
+  // Turning live notes on again keeps acting on requests as it was.
+  await userEvent.click(screen.getByRole("button", { name: "Turn on" }).first());
+  await userEvent.click(page.getByRole("button", { name: "Turn on live notes" }));
+  await expect.element(screen.getByRole("button", { name: "Stop acting" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Stop acting" }));
   await expect.element(screen.getByRole("button", { name: "Act on requests" })).toBeVisible();
 
@@ -327,6 +343,70 @@ it("acts on requests heard in the call one at a time, saying who asked, with Sto
     .not.toBeInTheDocument();
   // Each request ran once, however often the call was read.
   expect(box.ran).toHaveLength(2);
+});
+
+it("ends the turn a request starts when Stop was pressed while it was still starting", async () => {
+  const asked = {
+    status: "updated" as const,
+    next: 900,
+    notes: [],
+    requests: [{ at: 120, speaker: "Rosa", quote: "make a page", ask: "A page" }],
+  };
+  setup((input) => (input.requests === true ? asked : { status: "quiet", next: input.from }));
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({ on: false, act: true, run: null }),
+  );
+  const box = callBox(true);
+  await using screen = await render(<Board session={recording} follow={linked} box={box} />);
+  await vi.waitFor(() => expect(box.starting).toHaveLength(1));
+  await userEvent.click(screen.getByRole("button", { name: "Stop this request" }));
+  await expect.element(screen.getByText("Stopped a request from the call")).toBeVisible();
+  // Live notes' record goes meanwhile, as a Resume with the section gone does: the Stop holds.
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({ on: false, act: true, run: null }),
+  );
+
+  box.starting[0]?.();
+  await vi.waitFor(() => expect(box.stopped).toEqual(["call-box"]));
+  await expect
+    .element(screen.getByRole("button", { name: "Finish A page" }))
+    .not.toBeInTheDocument();
+});
+
+it("keeps no tab to a running request it cannot stop here", async () => {
+  setup((input) => ({ status: "quiet", next: input.from }));
+  const request = { at: 5, speaker: "Rosa", quote: "make a page", ask: "A page" };
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({
+      on: false,
+      act: true,
+      run: {
+        meetingId: "an-earlier-call",
+        title: "Standup",
+        sectionId: "earlier",
+        startedAt: 1,
+        from: 500,
+        askedAt: 1,
+        updatedAt: 1,
+        written: {},
+        finalTries: 1,
+        stopped: "ended",
+        calls: { boxId: "call-box", list: [{ ...request, state: "running", startedAt: 1 }] },
+      },
+    }),
+  );
+  // A tab whose agent cannot do requests shows no Stop for it, so the other tab runs live notes.
+  await using screen = await render(
+    <>
+      <Board session={recording} />
+      <Board session={recording} follow={linked} />
+    </>,
+  );
+  await expect.element(screen.getByText(/Notes: Pricing sync\./)).toBeVisible();
+  expect(document.body.textContent).not.toContain("They run in another tab of this board.");
 });
 
 it("stays on for the board, says so while nothing records, and runs on the call linked next", async () => {

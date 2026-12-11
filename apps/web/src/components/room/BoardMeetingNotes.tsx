@@ -22,6 +22,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { BoardNotice } from "./BoardChrome";
 import type { BoardLiveNotesHost } from "./BoardLiveNotes";
 import {
   LIVE_NOTES_OFF,
@@ -44,6 +45,7 @@ import {
   type MeetingNotesEnd,
   meetingNotesBoard,
   meetingNotesNext,
+  meetingNotesReplaces,
   meetingNotesStart,
 } from "./boardMeetingNotes.logic";
 
@@ -144,10 +146,14 @@ export function useBoardMeetingNotes(input: {
     setWriting(next);
   };
   const stored = () => readLocalStorageValue(key, LIVE_NOTES_OFF, LiveNotesStored);
-  /** Keeps the run as live notes' record, unless live notes since started on another call. */
-  const keep = (run: LiveNotesRun) => {
+  /**
+   * Keeps the run as live notes' record, unless live notes since started on another call. A new
+   * Add's `first` keep takes the place of a run that is over and left nothing to do.
+   */
+  const keep = (run: LiveNotesRun, first = false) => {
     const current = stored().run;
-    if (current !== null && current.startedAt !== run.startedAt) return;
+    const replaces = first && meetingNotesReplaces(current);
+    if (current !== null && current.startedAt !== run.startedAt && !replaces) return;
     writeLocalStorageValue(
       key,
       (value) => ({ ...value, run: liveNotesKept(run) }),
@@ -380,7 +386,7 @@ export function useBoardMeetingNotes(input: {
       sectionId: section.id,
       now: Date.now(),
     });
-    keep({ ...run, stopped: "stopped" });
+    keep({ ...run, stopped: "stopped" }, true);
     void write({ ...base, run, made: true });
   };
 
@@ -391,10 +397,7 @@ export function useBoardMeetingNotes(input: {
 
   const notice: ReactNode =
     writing === null ? null : (
-      <div
-        className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
-        data-meeting-notes={writing.meeting.meetingId}
-      >
+      <BoardNotice data-meeting-notes={writing.meeting.meetingId}>
         <NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <div role="status" className="min-w-0 flex-1">
           <p className="truncate font-medium">
@@ -410,7 +413,7 @@ export function useBoardMeetingNotes(input: {
         <Button size="compact" variant="outline" onClick={stop}>
           Stop
         </Button>
-      </div>
+      </BoardNotice>
     );
 
   const dialog =

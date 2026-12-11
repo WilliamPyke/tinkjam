@@ -329,7 +329,7 @@ export function WorkspaceInvite({ workspace }: { readonly workspace: CloudWorksp
   return (
     // Stacked on a phone: beside a wide button the words have no room.
     <div
-      className="flex flex-col gap-3 rounded-tile border border-dashed border-rule p-4 sm:flex-row sm:items-center"
+      className="flex flex-col gap-3 rounded-tile border border-rule bg-raised p-4 sm:flex-row sm:items-center"
       data-workspace-invite
     >
       <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
@@ -338,11 +338,12 @@ export function WorkspaceInvite({ workspace }: { readonly workspace: CloudWorksp
           <p className="wrap-anywhere text-ui-sm font-medium text-foreground">
             {alone ? `Invite your team to ${workspace.name}` : `No boards in ${workspace.name} yet`}
           </p>
-          <p className="text-ui-sm text-muted-foreground">
-            {alone
-              ? "Everyone you invite sees this workspace's boards and opens them as themselves. Tinkjam does not send emails yet: copy the link and send it."
-              : "Press New board to start one, and everyone in the workspace sees it. A board you already made can move here from its menu."}
-          </p>
+          {alone ? null : (
+            <p className="text-ui-sm text-muted-foreground">
+              Press New board to start one, and everyone in the workspace sees it. A board you
+              already made can move here from its menu.
+            </p>
+          )}
         </div>
       </div>
       {workspace.invite === undefined ? null : (
@@ -381,7 +382,7 @@ export function WorkspacePeople({ workspace }: { readonly workspace: CloudWorksp
           }))}
         />
       </button>
-      <Button variant="outline" size="md" onClick={() => setOpen(true)} data-workspace-invite-open>
+      <Button variant="ghost" size="md" onClick={() => setOpen(true)} data-workspace-invite-open>
         Invite
       </Button>
       {open ? <WorkspacePeopleDialog workspace={workspace} onClose={() => setOpen(false)} /> : null}

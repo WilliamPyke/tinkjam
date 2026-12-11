@@ -717,7 +717,7 @@ function BoardLinkRow({
         ) : (
           <Button
             size="xs"
-            variant={kind === "edit" ? "default" : "outline"}
+            variant={kind === "edit" ? "default" : "ghost"}
             onClick={() => copyToClipboard(link)}
           >
             {isCopied ? <CheckIcon /> : <CopyIcon />}

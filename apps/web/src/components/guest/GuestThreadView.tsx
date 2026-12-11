@@ -693,9 +693,11 @@ function GuestThreadSession({
     reportFailure: false,
   });
   const interruptOwnBox = useAtomCommand(threadEnvironment.interruptTurn, "stop your agent");
+  // The thread a request from the call just started on, before this page renders it as the box's.
+  const callRequestThreads = useRef(new Map<string, ScopedThreadRef>());
   // Only a box this guest's own machine runs can be stopped from here.
   const stopBox = (boxId: string) => {
-    const ref = boxThread(boxId);
+    const ref = boxThread(boxId) ?? callRequestThreads.current.get(boxId);
     if (ref === undefined) return undefined;
     return () =>
       interruptOwnBox({
@@ -1055,6 +1057,10 @@ function GuestThreadSession({
     });
     if (result._tag === "Success" && result.value.threadId !== null) {
       setBoxThread(own.environmentId, boxId, result.value.threadId);
+      callRequestThreads.current.set(
+        boxId,
+        scopeThreadRef(own.environmentId, result.value.threadId),
+      );
       return true;
     }
     if (result._tag === "Failure" && isAtomCommandInterrupted(result)) return false;

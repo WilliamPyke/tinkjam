@@ -5,6 +5,7 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -15,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import type { ScribeSession } from "@t3tools/contracts";
 
+import { bootedAtMillis } from "../serverRuntimeState.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
 
@@ -144,8 +146,8 @@ const world = Effect.gen(function* () {
       Effect.provideService(HostProcess.Environment, env),
       Effect.provideService(HostProcess.Platform, options.platform ?? "linux"),
     );
-  const scribe = <A>(
-    use: (service: ScribeMeetings.ScribeMeetings["Service"]) => Effect.Effect<A>,
+  const scribe = <A, E = never>(
+    use: (service: ScribeMeetings.ScribeMeetings["Service"]) => Effect.Effect<A, E>,
   ) => run(Effect.flatMap(ScribeMeetings.ScribeMeetings, use));
 
   return {
@@ -558,17 +560,12 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           const first = yield* scribe((service) => service.transcript(idOf(1), 0, false));
           expect(first?.meeting.meetingId).toBe(idOf(1));
           expect(first?.from).toBe(0);
-          // The line still being said waits; the offset counts bytes, not characters.
+          // The line still being said waits. Offsets count bytes, not characters, from the end
+          // of the frontmatter.
+          const body = whole.slice(whole.indexOf("\n---\n") + 5);
+          expect(first?.text).toBe(body.slice(0, body.indexOf("[00:00:09]")));
           expect(first?.text.trim()).toBe("[00:00:01] **Rosa:** We keep the café plan.");
-          expect(first?.next).toBe(bytes(whole) - bytes("[00:00:09] **Marc:** I will dra"));
-          // Where the text starts in the file, past the frontmatter, so a request said in it
-          // is named by its place in the file.
-          expect(
-            new TextDecoder()
-              .decode(encoder.encode(whole).subarray(first?.textAt ?? 0))
-              .startsWith(first?.text ?? "-"),
-          ).toBe(true);
-          expect(first?.textAt).toBeGreaterThan(0);
+          expect(first?.next).toBe(bytes(body) - bytes("[00:00:09] **Marc:** I will dra"));
 
           yield* fs.writeFileString(file, "ft the page.\n[00:00:15] **Rosa:** Thanks.\n", {
             flag: "a",
@@ -580,12 +577,11 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
             "[00:00:09] **Marc:** I will draft the page.\n[00:00:15] **Rosa:** Thanks.\n",
           );
           const end = second?.next ?? 0;
-          expect(second?.textAt).toBe(first?.next);
+          expect(second?.from).toBe(first?.next);
           expect(yield* scribe((service) => service.transcript(idOf(1), end, false))).toEqual({
             meeting: second?.meeting,
             from: end,
             text: "",
-            textAt: end,
             next: end,
           });
 
@@ -594,21 +590,72 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           expect((yield* scribe((service) => service.transcript(idOf(1), end, false)))?.text).toBe(
             "",
           );
-          expect((yield* scribe((service) => service.transcript(idOf(1), end, true)))?.text).toBe(
-            "[00:00:20] **Marc:** Bye",
-          );
+          const last = yield* scribe((service) => service.transcript(idOf(1), end, true));
+          expect(last?.text).toBe("[00:00:20] **Marc:** Bye");
 
-          // A transcript Scribe wrote anew, shorter than where the last read stopped, starts over.
+          // When the call ends Scribe writes the transcript again with more frontmatter: the
+          // next read goes on from the same words, so nothing said is read twice.
+          const ended = yield* fs.readFileString(file);
           yield* fs.writeFileString(
             file,
-            `---\nmeeting_id: ${idOf(1)}\n---\n[00:00:01] **Me:** Hi\n`,
+            [
+              "---",
+              "voice: true",
+              "type: transcript",
+              `meeting_id: ${idOf(1)}`,
+              "duration_s: 21",
+              "turns: 4",
+              "corrected_at: 2026-08-12T15:02:10Z",
+              "corrector: scribe",
+              "---",
+              `${ended.slice(ended.indexOf("\n---\n") + 5)}`,
+              "[00:00:25] **Rosa:** One more thing.",
+              "",
+            ].join("\n"),
+          );
+          const after = yield* scribe((service) =>
+            service.transcript(idOf(1), last?.next ?? 0, true),
+          );
+          expect(after?.text).toBe("\n[00:00:25] **Rosa:** One more thing.\n");
+
+          // A transcript Scribe wrote anew, shorter than where the last read stopped, starts
+          // over; a byte order mark before its frontmatter moves no offset.
+          yield* fs.writeFileString(
+            file,
+            `\uFEFF---\nmeeting_id: ${idOf(1)}\n---\n[00:00:01] **Me:** Hi\n[00:00:02] **Me:** Bye`,
           );
           const again = yield* scribe((service) => service.transcript(idOf(1), end, false));
           expect(again?.from).toBe(0);
           expect(again?.text).toBe("[00:00:01] **Me:** Hi\n");
+          expect(
+            (yield* scribe((service) => service.transcript(idOf(1), again?.next ?? 0, true)))?.text,
+          ).toBe("[00:00:02] **Me:** Bye");
 
           expect(yield* scribe((service) => service.transcript(idOf(9), 0, false))).toBeNull();
         }),
+    );
+
+    it.effect("fails rather than answer that nothing was said when the transcript hangs", () =>
+      Effect.gen(function* () {
+        const { path, call, run, hanging } = yield* world;
+        yield* call("2026-08-12-live", { id: idOf(1) });
+        hanging.files.add(path.join("2026-08-12-live", "transcript.md"));
+        const exit = yield* run(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const service = yield* ScribeMeetings.ScribeMeetings;
+              const reading = yield* service.transcript(idOf(1), 0, true).pipe(Effect.forkScoped);
+              yield* Deferred.await(hanging.started);
+              yield* TestClock.adjust(ScribeMeetings.SCRIBE_READ_TIMEOUT);
+              return yield* Fiber.await(reading);
+            }),
+          ),
+          {},
+          { readTimeout: ScribeMeetings.SCRIBE_READ_TIMEOUT },
+        );
+        // An answer of nothing would end the call's live notes without its last words.
+        expect(Exit.isFailure(exit)).toBe(true);
+      }),
     );
 
     it.effect("reads a long transcript a part at a time, and never past its bound", () =>
@@ -671,6 +718,23 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           pid: DEAD,
         });
         expect(yield* session).toMatchObject({ recording: false, meeting: { meetingId: idOf(1) } });
+        // Nor did one whose session was written before this computer started, whatever now
+        // has its process id.
+        yield* write({
+          active: true,
+          kind: "meeting",
+          file: path.join(dir, "transcript.md"),
+          pid: process.pid,
+        });
+        // @effect-diagnostics-next-line globalDateInEffect:off -- utimes takes a Date.
+        const old = new Date("2020-01-01");
+        yield* fs.utimes(sessionFile, old, old);
+        expect(yield* session).toMatchObject({ recording: false, meeting: { meetingId: idOf(1) } });
+        // A minute before, as this computer's clock had it before a correction moved it on.
+        // @effect-diagnostics-next-line globalDateInEffect:off -- utimes takes a Date.
+        const justBefore = new Date(bootedAtMillis() - 60_000);
+        yield* fs.utimes(sessionFile, justBefore, justBefore);
+        expect(yield* session).toMatchObject({ recording: true, meeting: { meetingId: idOf(1) } });
 
         // A dictation is not a meeting; an earlier Scribe said `mode`.
         yield* write({ active: true, kind: "dictation", file: path.join(dir, "notes.md") });
@@ -827,6 +891,24 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           yield* Queue.offer(folderWrites, { _tag: "Create", path: "2026-08-13-standup" });
           yield* TestClock.adjust(ScribeMeetings.SCRIBE_WATCH_SETTLE);
           expect(yield* Queue.take(seen)).toMatchObject({ recording: true, folderVersion: 1 });
+
+          // Half a session file, caught as Scribe writes it: the call still records.
+          yield* fs.writeFileString(sessionFile, '{"active": tr');
+          yield* Queue.offer(sessionWrites, { _tag: "Update", path: "session.json" });
+          yield* Queue.offer(folderWrites, { _tag: "Create", path: "2026-08-14-retro" });
+          yield* TestClock.adjust(ScribeMeetings.SCRIBE_WATCH_SETTLE);
+          expect(yield* Queue.take(seen)).toMatchObject({
+            recording: true,
+            meeting: { meetingId: idOf(1) },
+            folderVersion: 2,
+          });
+          // Left that way, as by a crash: after a few polls nothing records.
+          yield* TestClock.adjust(Duration.seconds(30));
+          expect(yield* Queue.take(seen)).toMatchObject({
+            recording: false,
+            meeting: null,
+            folderVersion: 2,
+          });
 
           yield* Fiber.interrupt(listening);
           expect(watching.now).toBe(0);

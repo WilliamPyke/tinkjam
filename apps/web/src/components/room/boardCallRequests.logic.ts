@@ -18,6 +18,7 @@ type CallRequestState = (typeof CALL_REQUEST_STATES)[number];
 
 const CallRequestEntry = Schema.Struct({
   at: Schema.Number,
+  time: Schema.optional(Schema.String),
   speaker: Schema.String,
   quote: Schema.String,
   ask: Schema.String,
@@ -29,7 +30,7 @@ export type CallRequestEntry = typeof CallRequestEntry.Type;
 
 /**
  * The requests heard in one call on one board, as the browser that runs live notes keeps them:
- * each once, by where it was said, so a later update that reads the same words again adds none.
+ * each once, so a later update that reads the same words again adds none.
  */
 export const CallRequestsStored = Schema.Struct({
   /** The person's box that runs them, once there is one. */
@@ -42,6 +43,23 @@ export type CallRequestsStored = typeof CallRequestsStored.Type;
 
 export const NO_CALL_REQUESTS: CallRequestsStored = { boxId: null, list: [] };
 
+// How far a line moves when Scribe writes the transcript again, older computers' frontmatter too.
+const MOVED_AT_MOST = 4096;
+
+/**
+ * Whether two requests are one. Scribe writes the transcript again when a call ends, which moves
+ * its lines and may correct who said them or their words. With times: the same time of the call,
+ * and the same person or words. Without: the same place, or the same person's words nearby.
+ */
+type Said = Pick<ScribeCallRequest, "at" | "time" | "speaker" | "quote">;
+const sameRequest = (left: Said, right: Said) =>
+  left.time !== undefined && right.time !== undefined
+    ? left.time === right.time && (left.speaker === right.speaker || left.quote === right.quote)
+    : left.at === right.at ||
+      (left.speaker === right.speaker &&
+        left.quote === right.quote &&
+        Math.abs(left.at - right.at) <= MOVED_AT_MOST);
+
 /**
  * Requests an update heard, added to the call's list: one already there is not added again, one
  * past the call's cap is not added at all, and one with too many waiting is kept as skipped, so
@@ -51,14 +69,17 @@ export function callRequestsHeard(
   calls: CallRequestsStored,
   heard: ReadonlyArray<ScribeCallRequest>,
 ): CallRequestsStored {
-  const known = new Set(calls.list.map((entry) => entry.at));
   const list = [...calls.list];
   for (const request of heard) {
-    if (known.has(request.at) || list.length >= CALL_REQUESTS_PER_CALL_MAX) continue;
-    known.add(request.at);
+    if (
+      list.some((entry) => sameRequest(entry, request)) ||
+      list.length >= CALL_REQUESTS_PER_CALL_MAX
+    )
+      continue;
     const waiting = list.filter((entry) => entry.state === "waiting").length;
     list.push({
       at: request.at,
+      ...(request.time === undefined ? {} : { time: request.time }),
       speaker: request.speaker,
       quote: request.quote,
       ask: request.ask,

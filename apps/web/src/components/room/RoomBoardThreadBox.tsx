@@ -144,7 +144,7 @@ function BoxReply({
         {onToArtifact === undefined ? null : (
           <Button
             size="micro"
-            variant="outline"
+            variant="ghost-muted"
             onPointerDown={stopPointer}
             onClick={() => onToArtifact(title)}
           >
@@ -729,7 +729,7 @@ function BoxResumeButton({ onResume }: { readonly onResume: ResumeBoxAgent }) {
   return (
     <Button
       size="micro"
-      variant="outline"
+      variant="ghost-muted"
       aria-busy={resuming}
       disabled={resuming}
       onPointerDown={stopPointer}

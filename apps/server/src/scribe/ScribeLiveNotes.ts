@@ -112,7 +112,13 @@ const make = Effect.gen(function* () {
     updating.add(input.threadId);
     return yield* Effect.gen(function* () {
       if (yield* busy(agent.threads)) return skipped("busy");
-      const part = yield* scribe.transcript(input.meetingId, input.from, input.final);
+      const part = yield* scribe.transcript(input.meetingId, input.from, input.final).pipe(
+        Effect.catchTags({
+          ScribeTranscriptUnreadable: () => Effect.succeed("failed" as const),
+        }),
+      );
+      // A failed update is tried again, the last one of a call too.
+      if (part === "failed") return skipped("failed");
       if (part === null) return skipped("no_meeting");
       // Nothing is read on: what was said waits for the next update.
       if (!liveNotesDue(part.text, input.final)) return skipped("quiet", part.from);
@@ -135,7 +141,7 @@ const make = Effect.gen(function* () {
         next: part.next,
         notes,
         ...(requests
-          ? { requests: callRequestsOfReply(reply, { text: part.text, at: part.textAt }) }
+          ? { requests: callRequestsOfReply(reply, { text: part.text, at: part.from }) }
           : {}),
       };
     }).pipe(

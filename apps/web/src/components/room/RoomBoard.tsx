@@ -8343,7 +8343,7 @@ export function RoomBoard({
             {actions.artifact ? (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={() => addBoxArtifact(actions.from)}
               >
@@ -8355,7 +8355,7 @@ export function RoomBoard({
               <WhatItDoes hint={BOARD_CODE_WINDOW_HINT}>
                 <Button
                   size="micro"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={() => addBeside(actions.from, "code", "from")}
                 >
@@ -8367,7 +8367,7 @@ export function RoomBoard({
             {actions.pullRequest === null ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={() => {
                   if (actions.pullRequest !== null) {
@@ -8382,7 +8382,7 @@ export function RoomBoard({
             {actions.conversation === undefined ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={actions.conversation}
               >
@@ -8393,7 +8393,7 @@ export function RoomBoard({
             {actions.inCode === undefined ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={actions.inCode}
               >
@@ -9295,7 +9295,7 @@ export function RoomBoard({
                 {BOARD_TEMPLATES.filter((template) => template.items.length > 0).map((template) => (
                   <Button
                     key={template.id}
-                    variant="outline"
+                    variant="ghost"
                     onClick={() => {
                       flushSync(() => setTemplatePickerOpen(false));
                       // Now, not once the picker has faded out: Ctrl+Z right after undoes it.
@@ -9319,11 +9319,11 @@ export function RoomBoard({
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
               "relative z-30 flex h-11 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-3 @3xl/board:pr-3.5 @3xl/board:pl-4",
-              "@max-[42rem]/board:h-auto @max-[42rem]/board:flex-wrap @max-[42rem]/board:gap-x-2 @max-[42rem]/board:gap-y-2 @max-[42rem]/board:py-2 @max-[42rem]/board:pl-2",
+              "@max-[41rem]/board:h-auto @max-[41rem]/board:flex-wrap @max-[41rem]/board:gap-x-2 @max-[41rem]/board:gap-y-2 @max-[41rem]/board:py-2 @max-[41rem]/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
-            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[42rem]/board:min-w-30">
+            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 @max-[41rem]/board:min-w-30">
               {backLabel === null ? null : (
                 <>
                   {/* A crumb where there is room for its word; a narrow board keeps the arrow. */}
@@ -9341,7 +9341,7 @@ export function RoomBoard({
                   </span>
                 </>
               )}
-              <h1 className="min-w-0 @max-[42rem]/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
+              <h1 className="min-w-0 @max-[41rem]/board:min-w-20 truncate text-ui-sm font-medium text-foreground">
                 {titleEditor ?? title}
                 {sharing === undefined ? (
                   <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
@@ -9351,7 +9351,7 @@ export function RoomBoard({
               </h1>
             </div>
             {plannable ? (
-              <div className="flex shrink-0 justify-center @max-[42rem]/board:order-last @max-[42rem]/board:basis-full">
+              <div className="flex shrink-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full">
                 <BoardViewSwitch
                   view={planShown ? pickedView : "board"}
                   onView={switchView}
@@ -9425,10 +9425,10 @@ export function RoomBoard({
               agentEntries.length > 0 && "@max-xl/board:mt-14",
             )}
           >
-            {firstView === null || view !== firstView || planShown ? null : (
+            {firstView === null || view !== firstView || planShown || selected.size > 0 ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-first-view>
                 Showing where to start
-                <Button size="xs" variant="outline" onClick={() => thenBoard(fitAll)}>
+                <Button size="xs" variant="ghost" onClick={() => thenBoard(fitAll)}>
                   Fit all
                 </Button>
               </BoardFloat>
@@ -11452,9 +11452,7 @@ export function RoomBoard({
                 ...(farSlide === undefined
                   ? []
                   : [{ label: "Present", icon: <PlayIcon />, run: () => presentSlides(farSlide) }]),
-                ...(canAsk
-                  ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk, primary: true }]
-                  : []),
+                ...(canAsk ? [{ label: "Ask an agent", icon: <BotIcon />, run: openAsk }] : []),
                 ...(selectionRun.tasks.length > 0
                   ? [
                       {
@@ -11935,7 +11933,6 @@ export function RoomBoard({
             attachments={planAttachments}
             people={people}
             guests={guests}
-            viewer={viewer}
             ownerAssignable={ownerAssignable}
             canEdit={canEdit}
             cannotAdd={cannotAdd}
@@ -13455,15 +13452,16 @@ function BoardNote({
             {agentStatus}
           </div>
         ) : null}
+        {/* Selected, the selection's bar offers Ask in its place. */}
         {artifact &&
         slideCard === undefined &&
-        (onAttachAgent !== undefined || onAsk !== undefined) ? (
+        (onAttachAgent !== undefined || (onAsk !== undefined && !selected)) ? (
           <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
-            {onAsk === undefined ? null : (
+            {onAsk === undefined || selected ? null : (
               <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
                 <Button
                   size="micro-touch"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={onAsk}
                 >
@@ -13475,7 +13473,7 @@ function BoardNote({
               <WhatItDoes hint={onAttachAgent.hint}>
                 <Button
                   size="micro-touch"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={onAttachAgent.run}
                 >
@@ -13580,7 +13578,7 @@ function BoardNote({
                 : image !== null
                   ? "px-2.5 pb-2"
                   : titled
-                    ? "border-t border-board-hairline px-3 py-2"
+                    ? "px-3 py-2"
                     : "px-4 pb-3"
         }
       />
