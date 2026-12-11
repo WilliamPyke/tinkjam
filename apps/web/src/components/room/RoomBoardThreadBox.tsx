@@ -96,7 +96,7 @@ function BoxReply({
         {onToArtifact === undefined ? null : (
           <Button
             size="micro"
-            variant="outline"
+            variant="ghost-muted"
             onPointerDown={stopPointer}
             onClick={() => onToArtifact(title)}
           >
@@ -408,7 +408,7 @@ function BoxResumeButton({ onResume }: { readonly onResume: ResumeBoxAgent }) {
   return (
     <Button
       size="micro"
-      variant="outline"
+      variant="ghost-muted"
       aria-busy={resuming}
       disabled={resuming}
       onPointerDown={stopPointer}
@@ -544,7 +544,7 @@ export function BoxApproval({
   const [error, setError] = useState<string | null>(null);
   const open =
     onOpen === undefined ? null : (
-      <Button size="micro" variant="outline" onPointerDown={stopPointer} onClick={onOpen}>
+      <Button size="micro" variant="ghost-muted" onPointerDown={stopPointer} onClick={onOpen}>
         Open conversation
       </Button>
     );

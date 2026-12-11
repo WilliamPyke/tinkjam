@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { isProcessAlive } from "../serverRuntimeState.ts";
+import { bootedAtMillis, isProcessAlive } from "../serverRuntimeState.ts";
 
 /** Points this server at another Scribe folder, for development and tests. */
 export const SCRIBE_DIR_ENV = "T3CODE_SCRIBE_DIR";
@@ -126,18 +126,36 @@ export interface ScribeMeetingContext {
   readonly transcriptPath: string;
 }
 
-/** Some of a call's transcript, read on from where the last read stopped. */
+/**
+ * Some of a call's transcript, read on from where the last read stopped. Offsets are bytes after
+ * the frontmatter, which Scribe writes again with more in it when a call ends.
+ */
 interface ScribeTranscriptPart {
   readonly meeting: ScribeMeeting;
   /** Where this read started: 0 again when Scribe wrote the transcript anew. */
   readonly from: number;
-  /** Whole lines said from there, without the file's frontmatter. */
+  /** Whole lines said from there. */
   readonly text: string;
-  /** Where `text` starts in the file, in bytes: past the frontmatter, when it was left out. */
-  readonly textAt: number;
   /** Where the next read starts. */
   readonly next: number;
 }
+
+/** A call's transcript is there but could not be read now, as when a cloud drive hangs on it. */
+export class ScribeTranscriptUnreadable extends Schema.TaggedError<ScribeTranscriptUnreadable>()(
+  "ScribeTranscriptUnreadable",
+  { meetingId: Schema.String },
+) {
+  override get message(): string {
+    return `Could not read the transcript of call ${this.meetingId}.`;
+  }
+}
+
+/** Where what follows a file's frontmatter, and any byte order mark, starts in it, in bytes. */
+const bodyStartOf = (head: Uint8Array): number => {
+  const bom = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
+  const frontmatter = FRONTMATTER.exec(new TextDecoder().decode(head.subarray(bom)))?.[0];
+  return bom + (frontmatter === undefined ? 0 : new TextEncoder().encode(frontmatter).length);
+};
 
 /**
  * The person's meetings in Scribe on this computer, read from the folder Scribe writes and from
@@ -162,7 +180,7 @@ export class ScribeMeetings extends Context.Service<
       meetingId: string,
       from: number,
       toEnd: boolean,
-    ) => Effect.Effect<ScribeTranscriptPart | null>;
+    ) => Effect.Effect<ScribeTranscriptPart | null, ScribeTranscriptUnreadable>;
     /** What Scribe is doing now, or did last. */
     readonly session: Effect.Effect<ScribeSession>;
     /**
@@ -200,7 +218,8 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
    * of a Scribe file goes through it, many per listing.
    */
   const guarded = Effect.fnUntraced(function* <A>(file: string, read: Effect.Effect<A>, unread: A) {
-    if (reading.has(file) || hung >= HUNG_READS_MAX) return unread;
+    // The session file is not kept on a cloud drive, and says when a call ends.
+    if (reading.has(file) || (hung >= HUNG_READS_MAX && file !== sessionFile)) return unread;
     reading.add(file);
     const state = { ended: false, late: false };
     const fiber = yield* read.pipe(
@@ -434,40 +453,49 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
   ) {
     const call = yield* find(meetingId);
     if (call === null) return null;
-    const { size } = call.transcriptFile;
-    const start = from > size ? 0 : from;
-    const length = Math.min(size - start, SCRIBE_TRANSCRIPT_PART_BYTES);
-    const bytes =
-      length <= 0
-        ? Option.none<Uint8Array>()
+    const { path: file, size } = call.transcriptFile;
+    // `start` and `end` count bytes after the frontmatter.
+    type Part = { readonly start: number; readonly read: Uint8Array; readonly end: number };
+    const part =
+      size === 0
+        ? Option.some<Part>({ start: 0, read: new Uint8Array(), end: 0 })
         : yield* guarded(
-            call.transcriptFile.path,
+            file,
             Effect.scoped(
-              Effect.flatMap(fs.open(call.transcriptFile.path, { flag: "r" }), (opened) =>
-                opened.readAlloc(length, { position: BigInt(start) }),
-              ),
-            ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
-            Option.none<Uint8Array>(),
+              Effect.gen(function* () {
+                const opened = yield* fs.open(file, { flag: "r" });
+                const head = yield* opened.readAlloc(Math.min(size, HEAD_BYTES), {
+                  position: 0n,
+                });
+                if (Option.isNone(head)) return Option.none<Part>();
+                const body = bodyStartOf(head.value);
+                const end = size - body;
+                const start = from > end ? 0 : from;
+                const length = Math.min(end - start, SCRIBE_TRANSCRIPT_PART_BYTES);
+                if (length <= 0) return Option.some<Part>({ start, read: new Uint8Array(), end });
+                const read = yield* opened.readAlloc(length, { position: BigInt(body + start) });
+                return Option.map(read, (bytes): Part => ({ start, read: bytes, end }));
+              }),
+            ).pipe(Effect.orElseSucceed(() => Option.none<Part>())),
+            Option.none<Part>(),
           );
-    const read = Option.getOrElse(bytes, () => new Uint8Array());
+    // Answering that nothing was said would end a call's live notes without its last words.
+    if (Option.isNone(part)) return yield* new ScribeTranscriptUnreadable({ meetingId });
+    const { start, read, end } = part.value;
     const lastLine = read.lastIndexOf(NEWLINE);
     // A line longer than a whole part would never end here, so it is taken as it is.
     const kept =
-      toEnd && start + read.length >= size
+      toEnd && start + read.length >= end
         ? read.length
         : lastLine !== -1
           ? lastLine + 1
           : read.length >= SCRIBE_TRANSCRIPT_PART_BYTES
             ? read.length
             : 0;
-    const whole = new TextDecoder().decode(read.subarray(0, kept));
-    const text = start === 0 ? whole.replace(FRONTMATTER, "") : whole;
-    const encoder = new TextEncoder();
     return {
       meeting: call.meeting,
       from: start,
-      text,
-      textAt: start + encoder.encode(whole).length - encoder.encode(text).length,
+      text: new TextDecoder().decode(read.subarray(0, kept)),
       next: start + kept,
     };
   });
@@ -482,7 +510,11 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     return dir === null ? null : yield* callIn(root, path.relative(root, dir));
   });
 
-  const session = Effect.gen(function* () {
+  /**
+   * What the session file says now, and whether it could be read: Scribe may be partway through
+   * writing it, which says nothing about whether a call goes on.
+   */
+  const sessionNow = Effect.gen(function* () {
     const root = yield* vault;
     const none: ScribeSession = {
       found: false,
@@ -490,43 +522,57 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
       meeting: null,
       folder: root !== null,
     };
-    const info = yield* fs.stat(sessionFile).pipe(Effect.option);
-    if (Option.isNone(info) || info.value.type !== "File") return none;
     const idle: ScribeSession = { ...none, found: true };
-    if (Number(info.value.size) > SESSION_MAX_BYTES) return idle;
+    const unread = { now: idle, read: false };
+    const info = yield* fs.stat(sessionFile).pipe(
+      Effect.asSome,
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound" ? Effect.succeedNone : Effect.succeed(null),
+      ),
+    );
+    if (info === null) return unread;
+    if (Option.isNone(info) || info.value.type !== "File") return { now: none, read: true };
+    if (Number(info.value.size) > SESSION_MAX_BYTES) return { now: idle, read: true };
     const text = yield* guarded(
       sessionFile,
-      fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => "")),
-      "",
+      fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => null)),
+      null,
     );
-    const state = decodeSession(text);
-    if (Option.isNone(state)) return idle;
+    const state = text === null ? Option.none() : decodeSession(text);
+    if (Option.isNone(state)) return unread;
+    const now = (session: ScribeSession) => ({ now: session, read: true });
     const { active, kind, mode, file, last_file, last_ended, pid, started } = state.value;
-    // Scribe that quit or crashed mid-call leaves its session saying it records.
-    if (active === true && pid != null && !isProcessAlive(pid)) {
+    // Scribe that quit or crashed mid-call leaves its session saying it records, and after a
+    // restart another process may have its id.
+    const stale =
+      Option.exists(info.value.mtime, (written) => written.getTime() < bootedAtMillis()) ||
+      (pid != null && !isProcessAlive(pid));
+    if (active === true && stale) {
       const last = yield* callOf(root, file);
-      return { ...idle, meeting: last?.meeting ?? null };
+      return now({ ...idle, meeting: last?.meeting ?? null });
     }
     if (active !== true) {
       const last = yield* callOf(root, last_file);
-      return {
+      return now({
         ...idle,
         meeting: last?.meeting ?? null,
         ...(last_ended == null ? {} : { endedAt: last_ended.slice(0, 64) }),
-      };
+      });
     }
     // Earlier Scribe wrote `mode`: conference and irl are meetings, the rest dictations.
     const meeting = kind == null ? mode === "conference" || mode === "irl" : kind === "meeting";
-    if (!meeting) return idle;
+    if (!meeting) return now(idle);
     const call = yield* callOf(root, file);
     // The file may still name its call under the name it had before a rename.
-    return {
+    return now({
       ...idle,
       recording: true,
       meeting: call?.meeting ?? null,
       ...(started == null ? {} : { startedAt: started.slice(0, 64) }),
-    };
+    });
   }).pipe(Effect.withSpan("ScribeMeetings.session"));
+
+  const session = Effect.map(sessionNow, (state) => state.now);
 
   // A place that cannot be watched, or stops being watched, is left to the poll.
   const changesIn = (dir: string, recursive: boolean) =>
@@ -536,6 +582,8 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     Effect.gen(function* () {
       const root = yield* vault;
       let folderVersion = 0;
+      // What the session file last said when it could be read.
+      let last: ScribeSession | null = null;
       const sessionName = path.basename(sessionFile);
       const sessionWrites = changesIn(path.dirname(sessionFile), false).pipe(
         Stream.filter((event) => path.basename(event.path) === sessionName),
@@ -562,7 +610,12 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
         Stream.tick(SCRIBE_SESSION_POLL),
         Stream.merge(sessionWrites, folderWrites).pipe(Stream.debounce(SCRIBE_WATCH_SETTLE)),
       ).pipe(
-        Stream.mapEffect(() => Effect.map(session, (now) => ({ ...now, folderVersion }))),
+        Stream.mapEffect(() =>
+          Effect.map(sessionNow, (state) => {
+            if (state.read) last = state.now;
+            return { ...(state.read ? state.now : (last ?? state.now)), folderVersion };
+          }),
+        ),
         Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
       );
     }),

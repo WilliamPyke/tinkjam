@@ -699,14 +699,11 @@ export function BoardAgents({
             ))}
           </ol>
           {takeAgentAway === undefined ? null : (
-            <div className="flex items-center gap-2 px-1.5 pb-1">
-              <p className="min-w-0 flex-1 text-ui-sm text-muted-foreground">
-                Your agent is on this board. Only you can send it work.
-              </p>
+            <div className="flex items-center justify-end gap-2 px-1.5 pb-1">
               {changeAgentFolder === undefined ? null : (
                 <Button
                   size="xs"
-                  variant="outline"
+                  variant="ghost"
                   disabled={takingAway}
                   onClick={async () => {
                     setTakingAway(true);
@@ -721,7 +718,7 @@ export function BoardAgents({
               )}
               <Button
                 size="xs"
-                variant="outline"
+                variant="ghost"
                 disabled={takingAway}
                 onClick={async () => {
                   setTakingAway(true);
@@ -741,7 +738,7 @@ export function BoardAgents({
               </p>
               <Button
                 size="xs"
-                variant="outline"
+                variant="ghost"
                 onClick={() => {
                   onOpenChange(false);
                   bringAgent();

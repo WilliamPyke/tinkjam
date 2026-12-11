@@ -8284,7 +8284,7 @@ export function RoomBoard({
             {actions.artifact ? (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={() => addBoxArtifact(actions.from)}
               >
@@ -8296,7 +8296,7 @@ export function RoomBoard({
               <WhatItDoes hint={BOARD_CODE_WINDOW_HINT}>
                 <Button
                   size="micro"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={() => addBeside(actions.from, "code", "from")}
                 >
@@ -8308,7 +8308,7 @@ export function RoomBoard({
             {actions.pullRequest === null ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={() => {
                   if (actions.pullRequest !== null) {
@@ -8323,7 +8323,7 @@ export function RoomBoard({
             {actions.conversation === undefined ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={actions.conversation}
               >
@@ -8334,7 +8334,7 @@ export function RoomBoard({
             {actions.inCode === undefined ? null : (
               <Button
                 size="micro"
-                variant="outline"
+                variant="ghost-muted"
                 onPointerDown={stopPointer}
                 onClick={actions.inCode}
               >
@@ -11644,7 +11644,6 @@ export function RoomBoard({
             attachments={planAttachments}
             people={people}
             guests={guests}
-            viewer={viewer}
             ownerAssignable={ownerAssignable}
             canEdit={canEdit}
             cannotAdd={cannotAdd}
@@ -13141,7 +13140,7 @@ function BoardNote({
           slideCard !== undefined
             ? "pointer-events-auto absolute start-3 -bottom-2.5 z-10"
             : titled
-              ? "border-t border-board-hairline px-3 py-2"
+              ? "px-3 py-2"
               : "px-4 pb-3"
         }
       />

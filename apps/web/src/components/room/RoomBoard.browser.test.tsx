@@ -2882,7 +2882,7 @@ describe("RoomBoard keys and pointer", () => {
   });
 
   it("fits a tall task menu and an empty priority cell into a short phone viewport", async () => {
-    await using _viewport = await boardSizedViewport(390, 420);
+    await using _viewport = await boardSizedViewport(390, 380);
     const longTitle = "Decide the launch story and every step the team still owes";
     const board = renderBoard(
       [
@@ -2898,7 +2898,7 @@ describe("RoomBoard keys and pointer", () => {
         { id: "second", text: "Second", x: 300, y: 300, kind: "task" },
       ],
       undefined,
-      { containerSize: { width: 390, height: 420 } },
+      { containerSize: { width: 390, height: 380 } },
     );
     await using screen = await board.screen;
     const view = (name: string) =>

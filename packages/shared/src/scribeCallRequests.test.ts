@@ -40,12 +40,14 @@ describe("callRequestsOfReply", () => {
     expect(requests).toEqual([
       {
         at: startOf(0),
+        time: "00:03:00",
         speaker: "Rosa Díaz",
         quote: "Can you make a page comparing the three plans?",
         ask: "A page comparing plans",
       },
       {
         at: startOf(1),
+        time: "00:03:05",
         speaker: "Speaker 2",
         quote: "Sure. Also — put the risks on a card, please.",
         ask: "A card of risks",
@@ -68,6 +70,7 @@ describe("callRequestsOfReply", () => {
     expect(callRequestsOfReply(reply, { text: SAID, at: AT })).toEqual([
       {
         at: startOf(0),
+        time: "00:03:00",
         speaker: "Rosa Díaz",
         quote: "Can you make a page comparing the three plans?",
         ask: "A page",

@@ -359,38 +359,20 @@ export function BoardsHome() {
                 ) : null}
               </div>
             </div>
-            {shown.length === 0 && searching ? (
-              <p className="text-sm text-muted-foreground" data-boards-no-match>
-                No boards match "{query.trim()}". Try another word.
-              </p>
+            {shown.length === 0 ? (
+              searching ? (
+                <p className="text-sm text-muted-foreground" data-boards-no-match>
+                  No boards match "{query.trim()}". Try another word.
+                </p>
+              ) : workspace === null ? (
+                // In a workspace, its invite already says it has none.
+                <p className="text-sm text-muted-foreground">No boards yet.</p>
+              ) : null
             ) : (
               <ul
                 className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @lg:gap-4.5 @3xl:grid-cols-3 @5xl:grid-cols-4"
                 data-boards-grid
               >
-                {!searching ? (
-                  <li className="hidden @lg:block">
-                    <button
-                      type="button"
-                      disabled={waiting}
-                      aria-busy={waiting || undefined}
-                      className="group/new flex h-full min-h-48 w-full flex-col items-center justify-center gap-2.5 rounded-tile border border-dashed border-rule text-sm font-semibold text-foreground outline-none transition-colors hover:border-quiet/60 hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                      onClick={() => void startNewBoard()}
-                    >
-                      <span
-                        aria-hidden
-                        className="grid size-10 place-items-center rounded-xl bg-accent-tint text-accent-text"
-                      >
-                        {waiting ? (
-                          <Spinner aria-hidden size="md" />
-                        ) : (
-                          <PlusIcon className="size-4.5" />
-                        )}
-                      </span>
-                      New board
-                    </button>
-                  </li>
-                ) : null}
                 {shown.map(tile)}
               </ul>
             )}

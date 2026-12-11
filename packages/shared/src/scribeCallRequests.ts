@@ -48,7 +48,7 @@ export const callRequestsOfferedBy = (
   callRequestsOffered(provider.driver, provider.installedVersion ?? provider.version);
 
 // A transcript line as Scribe writes it: `[00:00:23] **Speaker:** text`.
-const SPEAKER_LINE = /^\[\d{1,2}:\d{2}(?::\d{2})?\]\s*\*\*([^*\n]+):\*\*(.*)$/;
+const SPEAKER_LINE = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*\*\*([^*\n]+):\*\*(.*)$/;
 
 const fieldOf = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null && key in value
@@ -73,15 +73,16 @@ const wordsOf = (text: string) =>
     .trim()} `;
 
 interface SpokenLine {
-  /** Where the line starts in the transcript file, in bytes. */
+  /** Where the line starts in the transcript, in bytes. */
   readonly at: number;
+  readonly time: string;
   readonly speaker: string;
   /** What the line says, as the transcript has it. */
   readonly said: string;
   readonly words: string;
 }
 
-/** Each speaker's line of what was read, with where it starts in the file. */
+/** Each speaker's line of what was read, with where it starts in the transcript. */
 function spokenLines(text: string, at: number): ReadonlyArray<SpokenLine> {
   const encoder = new TextEncoder();
   const lines: Array<SpokenLine> = [];
@@ -91,9 +92,10 @@ function spokenLines(text: string, at: number): ReadonlyArray<SpokenLine> {
     if (match !== null) {
       lines.push({
         at: offset,
-        speaker: oneLine(match[1] ?? ""),
-        said: oneLine(match[2] ?? ""),
-        words: wordsOf(match[2] ?? ""),
+        time: match[1] ?? "",
+        speaker: oneLine(match[2] ?? ""),
+        said: oneLine(match[3] ?? ""),
+        words: wordsOf(match[3] ?? ""),
       });
     }
     offset += encoder.encode(line).length + 1;
@@ -110,7 +112,7 @@ export function callRequestsOfReply(
   reply: unknown,
   read: {
     readonly text: string;
-    /** Where `text` starts in the transcript file, in bytes. */
+    /** Where `text` starts in the transcript, in bytes. */
     readonly at: number;
   },
 ): ReadonlyArray<ScribeCallRequest> {
@@ -130,6 +132,7 @@ export function callRequestsOfReply(
     if (line === undefined || found.has(line.at)) continue;
     found.set(line.at, {
       at: line.at,
+      time: line.time,
       speaker: clip(line.speaker, 100),
       quote: clip(line.said, SCRIBE_CALL_REQUEST_QUOTE_MAX_CHARS),
       ask: clip(said, SCRIBE_CALL_REQUEST_ASK_MAX_CHARS),

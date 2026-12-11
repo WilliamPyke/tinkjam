@@ -45,6 +45,7 @@ import {
   callRequestsHeard,
   callRequestsWaiting,
 } from "./boardCallRequests.logic";
+import { BoardNotice } from "./BoardChrome";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import {
   LIVE_NOTES_OFF,
@@ -98,6 +99,7 @@ export interface BoardCallRequestsHost {
   /** Runs one request on that box, with the board's tools alone. Resolves to whether it ran. */
   readonly run: (boxId: string, meetingId: string, request: ScribeCallRequest) => Promise<boolean>;
   readonly running: (boxId: string) => boolean;
+  /** Ends the box's turn; undefined until the box has one to end, as before `run` resolves. */
   readonly stop: (boxId: string) => (() => void) | undefined;
   /** Undo of what the box's agent did to the board since `since`, where it can be taken back. */
   readonly undo: (boxId: string, since: number) => (() => void) | undefined;
@@ -234,11 +236,17 @@ export function useBoardLiveNotes(input: {
       ? (ready.host.calls ?? null)
       : null;
   const acting = stored.act === true && callsHost !== null;
-  // Requests whose box showed them running, and a request on its way to its box.
-  const seenRunning = useRef(new Set<number>());
+  // Requests of this run whose box showed them running, and a request on its way to its box.
+  const seenRunning = useRef({ startedAt: 0, ats: new Set<number>() });
   const starting = useRef(false);
   const open = useRef(true);
-  const held = useTabLock(follow !== null && ready !== null ? `tinkjam-live-notes:${key}` : null);
+  const [cappedHidden, setCappedHidden] = useState<number | null>(null);
+  // A request still running keeps this tab on it after an Unlink, so its Stop stays here.
+  const requestRunning =
+    stored.run?.calls !== undefined && callRequestRunning(stored.run.calls) !== undefined;
+  const held = useTabLock(
+    (follow !== null || requestRunning) && ready !== null ? `tinkjam-live-notes:${key}` : null,
+  );
 
   // Only the call linked here: another one Scribe records is no business of this board's.
   const recordingMeeting =
@@ -372,6 +380,7 @@ export function useBoardLiveNotes(input: {
   });
 
   const withCalls = (run: LiveNotesRun, calls: CallRequestsStored) => commit({ ...run, calls });
+  const stopBox = useStableCallback((boxId: string) => callsHost?.stop(boxId)?.());
   /**
    * Requests from the call, one at a time on the person's own box: the one running is watched
    * until its box is idle again, then the next waiting one starts. Requests wait only while
@@ -382,14 +391,17 @@ export function useBoardLiveNotes(input: {
     const now = runNow();
     const calls = now?.calls;
     if (now === null || calls === undefined) return;
+    if (seenRunning.current.startedAt !== now.startedAt) {
+      seenRunning.current = { startedAt: now.startedAt, ats: new Set() };
+    }
     const running = callRequestRunning(calls);
     if (running !== undefined) {
       const boxRunning = calls.boxId !== null && callsHost.running(calls.boxId);
-      if (boxRunning) seenRunning.current.add(running.at);
+      if (boxRunning) seenRunning.current.ats.add(running.at);
       const over = callRequestOver({
         entry: running,
         boxRunning,
-        seenRunning: seenRunning.current.has(running.at),
+        seenRunning: seenRunning.current.ats.has(running.at),
         now: Date.now(),
       });
       if (over && !starting.current) {
@@ -403,9 +415,11 @@ export function useBoardLiveNotes(input: {
       return;
     }
     const next = callRequestNext(calls);
-    // A stopped turn can take a moment to end: the next waits for its box to be idle.
+    // A stopped turn can take a moment to end: the next waits for its box to be idle. None
+    // starts once the person is no longer the call's note-taker here.
     const boxBusy = calls.boxId !== null && callsHost.running(calls.boxId);
-    if (next === undefined || starting.current || boxBusy) return;
+    const noteTaker = follow !== null && follow.meetingId === now.meetingId;
+    if (next === undefined || starting.current || boxBusy || !noteTaker) return;
     const boxId =
       calls.boxId !== null && callsHost.hasBox(calls.boxId) ? calls.boxId : callsHost.addBox();
     if (boxId === null) {
@@ -417,7 +431,10 @@ export function useBoardLiveNotes(input: {
     void callsHost.run(boxId, now.meetingId, next).then((ran) => {
       starting.current = false;
       const after = runNow();
-      if (ran || after?.calls === undefined) return;
+      const entry = after?.calls?.list.find((one) => one.at === next.at);
+      // Stopped while it was starting: the turn it started ends now.
+      if (ran && entry?.state === "stopped") stopBox(boxId);
+      if (ran || after === null || after.calls === undefined || entry?.state !== "running") return;
       withCalls(after, callRequestEnded(after.calls, next.at, "failed", Date.now()));
     });
   });
@@ -425,7 +442,8 @@ export function useBoardLiveNotes(input: {
     const now = runNow();
     const running = now?.calls === undefined ? undefined : callRequestRunning(now.calls);
     if (now === null || now.calls === undefined || running === undefined) return;
-    if (now.calls.boxId !== null) callsHost?.stop(now.calls.boxId)?.();
+    // One still starting has no turn to end yet: it is ended once `run` resolves.
+    if (now.calls.boxId !== null && !starting.current) stopBox(now.calls.boxId);
     withCalls(now, callRequestEnded(now.calls, running.at, "stopped", Date.now()));
   };
   const hideRequest = (entry: CallRequestEntry) => {
@@ -449,10 +467,12 @@ export function useBoardLiveNotes(input: {
   };
 
   const looking = held && follow !== null && ready !== null;
+  const pumping = held && callsHost !== null;
   const watchedBox = stored.run?.calls?.boxId ?? null;
   // What acting on requests looks at: a request heard, started or ended, and its box's turn.
   const pumpNow = [
-    looking,
+    pumping,
+    follow?.meetingId,
     acting,
     stored.run?.stopped,
     stored.run?.calls?.list.map((entry) => entry.state).join(","),
@@ -462,13 +482,12 @@ export function useBoardLiveNotes(input: {
   useEffect(() => {
     if (pumpNow.startsWith("true:")) pump();
   }, [pumpNow, pump]);
-  const canAct = callsHost !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request whose box never shows it running is ended once its grace runs out; the clock is outside React
   useEffect(() => {
-    if (!looking || !canAct) return;
+    if (!pumping) return;
     const timer = window.setInterval(pump, LOOK_EVERY_MS);
     return () => window.clearInterval(timer);
-  }, [looking, canAct, pump]);
+  }, [pumping, pump]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paces calls to the person's own computer while live notes are on in this tab; the clock is outside React
   useEffect(() => {
     if (!looking) return;
@@ -507,6 +526,7 @@ export function useBoardLiveNotes(input: {
         kept.stopped === "stopped" &&
         kept.meetingId === recordingMeeting?.meetingId;
       return {
+        ...current,
         on: true,
         run: kept !== null && resumes ? { ...kept, stopped: null, askedAt: null } : kept,
       };
@@ -514,6 +534,7 @@ export function useBoardLiveNotes(input: {
   };
   const turnOff = () =>
     setStored((current) => ({
+      ...current,
       on: false,
       run:
         current.run !== null && current.run.stopped === null
@@ -557,8 +578,7 @@ export function useBoardLiveNotes(input: {
     /** A second line, for what the agent does. */
     readonly detail?: string;
   }) => (
-    <div
-      className="pointer-events-auto flex w-[min(32rem,100%)] min-w-0 items-center gap-2 rounded-lg bg-popover py-1.5 ps-3 pe-1.5 text-sm text-popover-foreground shadow-lg ring-1 ring-border"
+    <BoardNotice
       {...(body.request === true
         ? { "data-call-request": body.state }
         : { "data-live-notes": body.state })}
@@ -576,7 +596,7 @@ export function useBoardLiveNotes(input: {
         )}
       </div>
       {body.actions}
-    </div>
+    </BoardNotice>
   );
   const turnOffButton = (
     <Button size="compact" variant="ghost" onClick={turnOff}>
@@ -674,13 +694,21 @@ export function useBoardLiveNotes(input: {
     calls === null || callsHost === null
       ? null
       : shownRequest === undefined
-        ? callRequestsCapped(calls) && acting
+        ? callRequestsCapped(calls) && acting && cappedHidden !== run?.startedAt
           ? bar({
               request: true,
               state: "capped",
               title: "No more requests for this call",
               line: `Your agent acted on ${CALL_REQUESTS_PER_CALL_MAX} requests in this call, the most it takes in one.`,
-              actions: null,
+              actions: (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => setCappedHidden(run?.startedAt ?? null)}
+                >
+                  Hide
+                </Button>
+              ),
             })
           : null
         : bar({

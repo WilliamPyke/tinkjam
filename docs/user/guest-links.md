@@ -1058,8 +1058,8 @@ and moving it here changes it there, for everyone. Drag a card to another column
 its menu's **Move to**. **Add a task** at the bottom of a column, or press **C**, adds it there and
 on the board, in rows with the other tasks; in a section, the section grows to hold it. Click a card
 to change its text, status, assignee, priority or due day; **Show on board** goes to its card, and
-**Run with an agent** runs it as on the board. Search, **Only mine**, a person and **Hide done**
-narrow what shows, and each column sorts by its own order, priority or due date. Shift-click or
+**Run with an agent** runs it as on the board. Search, a person (pick **You** for your own) and
+**Hide done** narrow what shows, and each column sorts by its own order, priority or due date. Shift-click or
 Ctrl-click cards to pick several, then **Move to** moves them together. **List** shows the same
 tasks as rows. The address keeps which view is open, so a link to the Plan opens the Plan.
 

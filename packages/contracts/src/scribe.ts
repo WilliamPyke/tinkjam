@@ -117,10 +117,16 @@ export const SCRIBE_CALL_REQUEST_ASK_MAX_CHARS = 300;
  */
 export const ScribeCallRequest = Schema.Struct({
   /**
-   * Where in the transcript the line it was said in starts, in bytes. Names the request: one
-   * found again by a later update is the same one.
+   * Where the line it was said in starts, in bytes after the transcript's frontmatter (from the
+   * top of the file on older computers). Names the request while the transcript is not written
+   * again: one found again by a later update is the same one.
    */
   at: NonNegativeInt,
+  /**
+   * When in the call that line was said, as the transcript has it (`00:03:05`). With `speaker`,
+   * names the request after Scribe writes the transcript again. Absent from older computers.
+   */
+  time: Schema.optional(Bounded(16)),
   /** Who said it, as the transcript labels them: a name, `Me`, or `Speaker 2`. */
   speaker: Bounded(100),
   /** Their words, as the transcript has them. */

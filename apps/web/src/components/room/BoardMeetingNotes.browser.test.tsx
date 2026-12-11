@@ -112,6 +112,25 @@ function Board({
 
 it("writes a meeting's notes from its whole transcript, and adding it again writes no second section", async () => {
   setup(twoParts);
+  // Live notes of an earlier call, over: this meeting's notes are kept in their place.
+  localStorage.setItem(
+    liveNotesStoreKey("board"),
+    JSON.stringify({
+      on: false,
+      run: {
+        meetingId: "0192f3a1-0000-7000-8000-000000000002",
+        title: "Standup",
+        sectionId: "earlier",
+        startedAt: 1,
+        from: 500,
+        askedAt: 1,
+        updatedAt: 1,
+        written: {},
+        finalTries: 1,
+        stopped: "ended",
+      },
+    }),
+  );
   await using screen = await render(<Board start={[theirs]} />);
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
 

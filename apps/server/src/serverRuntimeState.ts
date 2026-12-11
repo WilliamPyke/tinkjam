@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -138,6 +140,10 @@ export const isProcessAlive = (pid: number): boolean => {
     return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 };
+
+/** When this computer started: a process id saved before then names another process now, if any. */
+// @effect-diagnostics-next-line globalDate:off -- uptime is wall-clock; a test clock would date the boot to 1970.
+export const bootedAtMillis = (): number => Date.now() - NodeOS.uptime() * 1000;
 
 export const readPersistedServerRuntimeState = Effect.fn(
   "serverRuntimeState.readPersistedServerRuntimeState",

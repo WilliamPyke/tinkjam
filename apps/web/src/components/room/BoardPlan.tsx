@@ -233,7 +233,6 @@ export function BoardPlan({
   attachments,
   people,
   guests,
-  viewer,
   ownerAssignable,
   canEdit,
   cannotAdd,
@@ -259,8 +258,6 @@ export function BoardPlan({
   readonly attachments: ReadonlyMap<string, BoardPlanAttached>;
   readonly people: BoardPeople;
   readonly guests: ReadonlyArray<ThreadGuest>;
-  /** Who is looking: a guest, or null for the owner. */
-  readonly viewer: string | null;
   readonly ownerAssignable: boolean;
   readonly canEdit: boolean;
   /** Why no task can be added now, or null. */
@@ -672,7 +669,6 @@ export function BoardPlan({
       tasks={all}
       people={people}
       guests={guests}
-      viewer={viewer}
       ownerAssignable={ownerAssignable}
       picked={picked}
       onMoveAll={(to) => onMoveAll(picked, to)}
@@ -702,27 +698,14 @@ export function BoardPlan({
             <EmptyTitle>{layout === "list" ? "List the work" : "Plan the work"}</EmptyTitle>
             <EmptyDescription>
               {canEdit ? (
-                layout === "list" ? (
-                  <>
-                    The List shows this board&apos;s tasks in one list, with who they are for and
-                    when they are due. Every task you add here is a card on the board too.{" "}
-                    <span className="pointer-coarse:hidden">Press C to add one.</span>
-                    <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
-                    {notesMakeTasks ? " Or select notes on the board and choose Make tasks." : null}
-                  </>
-                ) : (
-                  <>
-                    The Plan shows this board&apos;s tasks to move through, and every task you add
-                    here is a card on the board too.{" "}
-                    <span className="pointer-coarse:hidden">Press C to add one.</span>
-                    <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
-                    {notesMakeTasks ? " Or select notes on the board and choose Make tasks." : null}
-                  </>
-                )
-              ) : layout === "list" ? (
-                "The List shows this board's tasks in one list. This board has none yet."
+                <>
+                  Every task here is also a card on the board.{" "}
+                  <span className="pointer-coarse:hidden">Press C to add one.</span>
+                  <span className="hidden pointer-coarse:inline">Tap + to add one.</span>
+                  {notesMakeTasks ? " Or select notes on the board and choose Make tasks." : null}
+                </>
               ) : (
-                "The Plan shows this board's tasks to move through. This board has none yet."
+                "No tasks yet."
               )}
             </EmptyDescription>
           </EmptyHeader>
@@ -976,7 +959,6 @@ function PlanToolbar({
   tasks,
   people,
   guests,
-  viewer,
   ownerAssignable,
   picked,
   onMoveAll,
@@ -993,7 +975,6 @@ function PlanToolbar({
   readonly tasks: ReadonlyArray<RoomBoardNote>;
   readonly people: BoardPeople;
   readonly guests: ReadonlyArray<ThreadGuest>;
-  readonly viewer: string | null;
   readonly ownerAssignable: boolean;
   readonly picked: ReadonlySet<string>;
   readonly onMoveAll: (to: RoomTaskStatus) => void;
@@ -1007,7 +988,6 @@ function PlanToolbar({
   const person = filter.person;
   const personValue =
     person === null ? EVERYONE : person === "nobody" ? NOBODY : (person.guestId ?? OWNER);
-  const mine = person !== null && person !== "nobody" && person.guestId === viewer;
   const choices = [
     ...(ownerAssignable ? [OWNER] : []),
     ...guests.map((guest) => guest.id as string),
@@ -1132,17 +1112,7 @@ function PlanToolbar({
       </div>
       <Toggle
         size="sm"
-        variant="outline"
-        pressed={mine}
-        onPressedChange={(pressed) =>
-          onFilter({ ...filter, person: pressed ? { guestId: viewer } : null })
-        }
-      >
-        Only mine
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
+        variant="ghost"
         pressed={filter.hideDone}
         onPressedChange={(hideDone) => onFilter({ ...filter, hideDone })}
       >

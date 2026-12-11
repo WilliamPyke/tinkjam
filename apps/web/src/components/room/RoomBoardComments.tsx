@@ -36,6 +36,7 @@ import { useInlineActionConfirm } from "../pullRequest/useInlineActionConfirm";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardAgentIcon } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { MentionText, useMentionPicker } from "./BoardMentions";
@@ -522,15 +523,26 @@ export function CommentThreadPanel({
         close();
       }}
     >
-      <header className="flex shrink-0 items-center gap-1 border-b border-board-hairline py-1.5 ps-3 pe-1.5">
+      <header className="flex shrink-0 items-center gap-1 py-1.5 ps-3 pe-1.5">
         <h2 className="min-w-0 flex-1 truncate text-xs font-semibold">
           {draft ? "New comment" : resolved ? "Resolved" : "Comment"}
         </h2>
         {draft || !canEdit ? null : (
-          <Button size="compact" variant="outline" onClick={() => onResolve(!resolved)}>
-            {resolved ? <RotateCcwIcon /> : <CircleCheckIcon />}
-            {resolved ? "Reopen" : "Resolve"}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={resolved ? "Reopen" : "Resolve"}
+                  onClick={() => onResolve(!resolved)}
+                />
+              }
+            >
+              {resolved ? <RotateCcwIcon /> : <CircleCheckIcon />}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{resolved ? "Reopen" : "Resolve"}</TooltipPopup>
+          </Tooltip>
         )}
         {draft || onDelete === undefined ? null : (
           <Button

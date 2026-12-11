@@ -110,7 +110,6 @@ const world = (
                   meeting,
                   from,
                   text: said,
-                  textAt: from,
                   next: from + new TextEncoder().encode(said).length,
                 },
           );
@@ -272,12 +271,14 @@ it.effect(
         // The words kept are the line's own, not the run's.
         {
           at: 100,
+          time: "00:03:00",
           speaker: "Rosa",
           quote: "Can you make a page comparing the three plans?",
           ask: "A page comparing the plans",
         },
         {
           at: third,
+          time: "00:03:09",
           speaker: "Me",
           quote: "Put these on slides for Thursday.",
           ask: "Slides of the cards",
