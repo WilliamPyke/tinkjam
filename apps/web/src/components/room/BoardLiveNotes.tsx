@@ -239,11 +239,15 @@ export function useBoardLiveNotes(input: {
   // Requests of this run whose box showed them running, and a request on its way to its box.
   const seenRunning = useRef({ startedAt: 0, ats: new Set<number>() });
   const starting = useRef(false);
+  // The box whose turn, still starting when Stop was pressed, ends once it has one.
+  const stopOnceStarted = useRef<string | null>(null);
   const open = useRef(true);
   const [cappedHidden, setCappedHidden] = useState<number | null>(null);
   // A request still running keeps this tab on it after an Unlink, so its Stop stays here.
   const requestRunning =
-    stored.run?.calls !== undefined && callRequestRunning(stored.run.calls) !== undefined;
+    callsHost !== null &&
+    stored.run?.calls !== undefined &&
+    callRequestRunning(stored.run.calls) !== undefined;
   const held = useTabLock(
     (follow !== null || requestRunning) && ready !== null ? `tinkjam-live-notes:${key}` : null,
   );
@@ -427,13 +431,16 @@ export function useBoardLiveNotes(input: {
       return;
     }
     starting.current = true;
+    stopOnceStarted.current = null;
     withCalls(now, callRequestStarted(calls, next.at, boxId, Date.now()));
     void callsHost.run(boxId, now.meetingId, next).then((ran) => {
       starting.current = false;
+      const stopNow = stopOnceStarted.current === boxId;
+      stopOnceStarted.current = null;
+      // Stopped while it was starting: the turn it started ends now.
+      if (ran && stopNow) stopBox(boxId);
       const after = runNow();
       const entry = after?.calls?.list.find((one) => one.at === next.at);
-      // Stopped while it was starting: the turn it started ends now.
-      if (ran && entry?.state === "stopped") stopBox(boxId);
       if (ran || after === null || after.calls === undefined || entry?.state !== "running") return;
       withCalls(after, callRequestEnded(after.calls, next.at, "failed", Date.now()));
     });
@@ -443,7 +450,10 @@ export function useBoardLiveNotes(input: {
     const running = now?.calls === undefined ? undefined : callRequestRunning(now.calls);
     if (now === null || now.calls === undefined || running === undefined) return;
     // One still starting has no turn to end yet: it is ended once `run` resolves.
-    if (now.calls.boxId !== null && !starting.current) stopBox(now.calls.boxId);
+    if (now.calls.boxId !== null) {
+      if (starting.current) stopOnceStarted.current = now.calls.boxId;
+      else stopBox(now.calls.boxId);
+    }
     withCalls(now, callRequestEnded(now.calls, running.at, "stopped", Date.now()));
   };
   const hideRequest = (entry: CallRequestEntry) => {

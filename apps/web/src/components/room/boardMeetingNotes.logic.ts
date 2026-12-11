@@ -1,6 +1,11 @@
 import type { RoomBoard, ScribeLiveNotesResult } from "@t3tools/contracts";
 
 import {
+  callRequestRunning,
+  callRequestShown,
+  callRequestsWaiting,
+} from "./boardCallRequests.logic";
+import {
   type LiveNotesChanges,
   type LiveNotesRun,
   type LiveNotesStored,
@@ -49,6 +54,22 @@ export function meetingNotesStart(input: {
   }
   const other = board.notes.find((note) => note.section === true && note.meetingId === meetingId);
   return other === undefined ? { kind: "new" } : { kind: "there", sectionId: other.id };
+}
+
+/**
+ * Whether a new Add takes the place of live notes' record of another call: only of one that ended
+ * by itself, with no request from it running, waiting or still shown with its Undo. A Stop, the
+ * cap or any other stop stays, or live notes would start that call again.
+ */
+export function meetingNotesReplaces(run: LiveNotesStored["run"]): boolean {
+  if (run === null || run.stopped !== "ended") return false;
+  const calls = run.calls;
+  return (
+    calls === undefined ||
+    (callRequestRunning(calls) === undefined &&
+      callRequestsWaiting(calls) === 0 &&
+      callRequestShown(calls) === undefined)
+  );
 }
 
 /**

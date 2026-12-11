@@ -16,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import type { ScribeSession } from "@t3tools/contracts";
 
+import { bootedAtMillis } from "../serverRuntimeState.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
 
@@ -729,6 +730,11 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
         const old = new Date("2020-01-01");
         yield* fs.utimes(sessionFile, old, old);
         expect(yield* session).toMatchObject({ recording: false, meeting: { meetingId: idOf(1) } });
+        // A minute before, as this computer's clock had it before a correction moved it on.
+        // @effect-diagnostics-next-line globalDateInEffect:off -- utimes takes a Date.
+        const justBefore = new Date(bootedAtMillis() - 60_000);
+        yield* fs.utimes(sessionFile, justBefore, justBefore);
+        expect(yield* session).toMatchObject({ recording: true, meeting: { meetingId: idOf(1) } });
 
         // A dictation is not a meeting; an earlier Scribe said `mode`.
         yield* write({ active: true, kind: "dictation", file: path.join(dir, "notes.md") });
@@ -894,6 +900,13 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           expect(yield* Queue.take(seen)).toMatchObject({
             recording: true,
             meeting: { meetingId: idOf(1) },
+            folderVersion: 2,
+          });
+          // Left that way, as by a crash: after a few polls nothing records.
+          yield* TestClock.adjust(Duration.seconds(30));
+          expect(yield* Queue.take(seen)).toMatchObject({
+            recording: false,
+            meeting: null,
             folderVersion: 2,
           });
 

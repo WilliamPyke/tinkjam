@@ -159,6 +159,49 @@ it("writes a meeting's notes from its whole transcript, and adding it again writ
   expect(document.querySelectorAll("[data-section]")).toHaveLength(1);
 });
 
+it("keeps live notes' record of a call stopped by hand, or with a request from it still to do", async () => {
+  const other = "0192f3a1-0000-7000-8000-000000000002";
+  const request = { at: 5, speaker: "Rosa", quote: "Put the risks on a card.", ask: "Risks" };
+  const earlier = {
+    meetingId: other,
+    title: "Standup",
+    sectionId: "earlier",
+    startedAt: 1,
+    from: 500,
+    askedAt: 1,
+    updatedAt: 1,
+    written: {},
+    finalTries: 1,
+  };
+  for (const run of [
+    { ...earlier, stopped: "stopped" },
+    { ...earlier, stopped: "cap" },
+    {
+      ...earlier,
+      stopped: "ended",
+      calls: { boxId: "box", list: [{ ...request, state: "running", startedAt: 1 }] },
+    },
+    {
+      ...earlier,
+      stopped: "ended",
+      calls: { boxId: "box", list: [{ ...request, state: "waiting" }] },
+    },
+  ]) {
+    setup(twoParts);
+    localStorage.setItem(liveNotesStoreKey("board"), JSON.stringify({ on: true, run }));
+    await using screen = await render(<Board start={[theirs]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await vi.waitFor(() => expect(mocks.asked).toHaveLength(3));
+    await expect
+      .element(screen.getByRole("list", { name: "Board" }).getByText("Rosa sends the price list"))
+      .toBeVisible();
+    expect(JSON.parse(localStorage.getItem(liveNotesStoreKey("board")) ?? "null")).toEqual({
+      on: true,
+      run,
+    });
+  }
+});
+
 it("carries on from where live notes stopped, with the cards they wrote", async () => {
   setup(twoParts);
   localStorage.setItem(

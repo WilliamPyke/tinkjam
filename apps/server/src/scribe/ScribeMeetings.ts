@@ -10,6 +10,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { type ScribeFileHead, readScribeFileHead } from "@t3tools/shared/scribeNote";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -47,6 +48,11 @@ export const SCRIBE_WATCH_SETTLE = Duration.millis(300);
 export const SCRIBE_READ_TIMEOUT = Duration.seconds(2);
 // A hung read holds one of the few threads that every file read of this server shares.
 const HUNG_READS_MAX = 2;
+// How long a session file that cannot be read keeps what it said last: Scribe writes it in a
+// moment, so one still unreadable after a few polls was left that way, as by a crash.
+const SESSION_UNREAD_KEPT = Duration.seconds(12);
+// How far this computer's clock may have been set forward since it started, as at a correction.
+const BOOT_CLOCK_SLACK_MS = 5 * 60_000;
 
 // Frontmatter sits at the top of a file: a transcript is never read past this.
 const HEAD_BYTES = 16_384;
@@ -545,7 +551,10 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     // Scribe that quit or crashed mid-call leaves its session saying it records, and after a
     // restart another process may have its id.
     const stale =
-      Option.exists(info.value.mtime, (written) => written.getTime() < bootedAtMillis()) ||
+      Option.exists(
+        info.value.mtime,
+        (written) => written.getTime() < bootedAtMillis() - BOOT_CLOCK_SLACK_MS,
+      ) ||
       (pid != null && !isProcessAlive(pid));
     if (active === true && stale) {
       const last = yield* callOf(root, file);
@@ -582,8 +591,8 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     Effect.gen(function* () {
       const root = yield* vault;
       let folderVersion = 0;
-      // What the session file last said when it could be read.
-      let last: ScribeSession | null = null;
+      // What the session file last said when it could be read, and when.
+      let last: { readonly now: ScribeSession; readonly at: number } | null = null;
       const sessionName = path.basename(sessionFile);
       const sessionWrites = changesIn(path.dirname(sessionFile), false).pipe(
         Stream.filter((event) => path.basename(event.path) === sessionName),
@@ -611,9 +620,15 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
         Stream.merge(sessionWrites, folderWrites).pipe(Stream.debounce(SCRIBE_WATCH_SETTLE)),
       ).pipe(
         Stream.mapEffect(() =>
-          Effect.map(sessionNow, (state) => {
-            if (state.read) last = state.now;
-            return { ...(state.read ? state.now : (last ?? state.now)), folderVersion };
+          Effect.gen(function* () {
+            const state = yield* sessionNow;
+            const at = yield* Clock.currentTimeMillis;
+            if (state.read) last = { now: state.now, at };
+            const kept =
+              !state.read && last !== null && at - last.at < Duration.toMillis(SESSION_UNREAD_KEPT)
+                ? last.now
+                : state.now;
+            return { ...kept, folderVersion };
           }),
         ),
         Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),

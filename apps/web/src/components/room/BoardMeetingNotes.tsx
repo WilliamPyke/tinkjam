@@ -45,6 +45,7 @@ import {
   type MeetingNotesEnd,
   meetingNotesBoard,
   meetingNotesNext,
+  meetingNotesReplaces,
   meetingNotesStart,
 } from "./boardMeetingNotes.logic";
 
@@ -147,11 +148,11 @@ export function useBoardMeetingNotes(input: {
   const stored = () => readLocalStorageValue(key, LIVE_NOTES_OFF, LiveNotesStored);
   /**
    * Keeps the run as live notes' record, unless live notes since started on another call. A new
-   * Add's `first` keep takes the place of a run that is over, never of one still going.
+   * Add's `first` keep takes the place of a run that is over and left nothing to do.
    */
   const keep = (run: LiveNotesRun, first = false) => {
     const current = stored().run;
-    const replaces = first && current !== null && current.stopped !== null;
+    const replaces = first && meetingNotesReplaces(current);
     if (current !== null && current.startedAt !== run.startedAt && !replaces) return;
     writeLocalStorageValue(
       key,

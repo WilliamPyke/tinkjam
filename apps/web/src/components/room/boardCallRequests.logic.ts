@@ -43,18 +43,22 @@ export type CallRequestsStored = typeof CallRequestsStored.Type;
 
 export const NO_CALL_REQUESTS: CallRequestsStored = { boxId: null, list: [] };
 
+// How far a line moves when Scribe writes the transcript again, older computers' frontmatter too.
+const MOVED_AT_MOST = 4096;
+
 /**
- * Whether two requests are one: at the same place, or the same person's line at the same time
- * of the call, or, when one does not say when, their same words. Scribe writes the transcript
- * again when a call ends, which moves its lines and may correct their words.
+ * Whether two requests are one. Scribe writes the transcript again when a call ends, which moves
+ * its lines and may correct who said them or their words. With times: the same time of the call,
+ * and the same person or words. Without: the same place, or the same person's words nearby.
  */
 type Said = Pick<ScribeCallRequest, "at" | "time" | "speaker" | "quote">;
 const sameRequest = (left: Said, right: Said) =>
-  left.at === right.at ||
-  (left.speaker === right.speaker &&
-    (left.time !== undefined && right.time !== undefined
-      ? left.time === right.time
-      : left.quote === right.quote));
+  left.time !== undefined && right.time !== undefined
+    ? left.time === right.time && (left.speaker === right.speaker || left.quote === right.quote)
+    : left.at === right.at ||
+      (left.speaker === right.speaker &&
+        left.quote === right.quote &&
+        Math.abs(left.at - right.at) <= MOVED_AT_MOST);
 
 /**
  * Requests an update heard, added to the call's list: one already there is not added again, one

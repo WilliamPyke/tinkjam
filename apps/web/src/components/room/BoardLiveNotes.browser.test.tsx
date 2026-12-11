@@ -362,12 +362,51 @@ it("ends the turn a request starts when Stop was pressed while it was still star
   await vi.waitFor(() => expect(box.starting).toHaveLength(1));
   await userEvent.click(screen.getByRole("button", { name: "Stop this request" }));
   await expect.element(screen.getByText("Stopped a request from the call")).toBeVisible();
+  // Live notes' record goes meanwhile, as a Resume with the section gone does: the Stop holds.
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({ on: false, act: true, run: null }),
+  );
 
   box.starting[0]?.();
   await vi.waitFor(() => expect(box.stopped).toEqual(["call-box"]));
   await expect
     .element(screen.getByRole("button", { name: "Finish A page" }))
     .not.toBeInTheDocument();
+});
+
+it("keeps no tab to a running request it cannot stop here", async () => {
+  setup((input) => ({ status: "quiet", next: input.from }));
+  const request = { at: 5, speaker: "Rosa", quote: "make a page", ask: "A page" };
+  localStorage.setItem(
+    "t3code:live-notes:v1:board",
+    JSON.stringify({
+      on: false,
+      act: true,
+      run: {
+        meetingId: "an-earlier-call",
+        title: "Standup",
+        sectionId: "earlier",
+        startedAt: 1,
+        from: 500,
+        askedAt: 1,
+        updatedAt: 1,
+        written: {},
+        finalTries: 1,
+        stopped: "ended",
+        calls: { boxId: "call-box", list: [{ ...request, state: "running", startedAt: 1 }] },
+      },
+    }),
+  );
+  // A tab whose agent cannot do requests shows no Stop for it, so the other tab runs live notes.
+  await using screen = await render(
+    <>
+      <Board session={recording} />
+      <Board session={recording} follow={linked} />
+    </>,
+  );
+  await expect.element(screen.getByText(/Notes: Pricing sync\./)).toBeVisible();
+  expect(document.body.textContent).not.toContain("They run in another tab of this board.");
 });
 
 it("stays on for the board, says so while nothing records, and runs on the call linked next", async () => {
