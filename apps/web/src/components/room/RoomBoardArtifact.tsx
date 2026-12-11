@@ -1006,9 +1006,9 @@ function RoomArtifactEditor({
 }
 
 /**
- * The bar floating above an artifact's card, shown while the card is hovered, focused or selected,
- * or always while `pinned`. Out of sight it takes no presses, so the board above the card stays the
- * board's.
+ * The bar floating above an artifact's card, shown while the card is hovered or focused (or
+ * selected, by touch), or always while `pinned`. Out of sight it takes no presses, so the board
+ * above the card stays the board's.
  */
 function ArtifactToolPill({
   pinned,
@@ -1025,7 +1025,8 @@ function ArtifactToolPill({
         "pointer-events-none invisible absolute bottom-full left-1/2 z-20 flex -translate-x-1/2 pb-2.5",
         "[@media(hover:hover)]:group-hover/item:pointer-events-auto [@media(hover:hover)]:group-hover/item:visible",
         "group-focus-within/item:pointer-events-auto group-focus-within/item:visible",
-        "group-data-[board-selected]/item:pointer-events-auto group-data-[board-selected]/item:visible",
+        // A mouse shows it on hover; a finger, which has none, gets it with the selection.
+        "pointer-coarse:group-data-[board-selected]/item:pointer-events-auto pointer-coarse:group-data-[board-selected]/item:visible",
         "has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:visible",
         pinned && "pointer-events-auto visible",
       )}
@@ -1047,12 +1048,9 @@ function ArtifactToolPill({
 export function ArtifactMarkUpButton({
   on,
   onToggle,
-  variant,
 }: {
   readonly on: boolean;
   readonly onToggle: () => void;
-  /** Its look while off: quiet in a bar of actions, outlined on its own. */
-  readonly variant: "ghost" | "outline";
 }) {
   return (
     <Tooltip>
@@ -1060,7 +1058,7 @@ export function ArtifactMarkUpButton({
         render={
           <Button
             size="xs"
-            variant={on ? "secondary" : variant}
+            variant={on ? "secondary" : "ghost"}
             aria-pressed={on}
             onClick={onToggle}
             data-artifact-mark
@@ -1150,7 +1148,7 @@ function RoomArtifactToolbar({
         </Button>
       )}
       {markUp === undefined ? null : (
-        <ArtifactMarkUpButton on={markUp.on} onToggle={markUp.toggle} variant="ghost" />
+        <ArtifactMarkUpButton on={markUp.on} onToggle={markUp.toggle} />
       )}
       {slide || onEdit === undefined ? null : (
         <Button size="xs" variant="ghost" onClick={onEdit} data-artifact-edit>
@@ -1199,7 +1197,7 @@ function RoomArtifactMeta({
         : `${relative.value} ${relative.suffix}`;
   const cards = artifact.cards ?? [];
   return (
-    <div className="flex shrink-0 flex-col gap-0.5 border-t border-board-hairline px-3 py-2">
+    <div className="flex shrink-0 flex-col gap-0.5 px-3 py-2">
       <p className="min-w-0 truncate text-2xs text-muted-foreground">
         {[author, artifact.model, updated]
           .filter((part) => part !== undefined && part !== "")

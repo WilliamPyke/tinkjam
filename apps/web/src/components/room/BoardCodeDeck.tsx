@@ -86,13 +86,11 @@ function DeckSlide({
         </span>
         <span className="min-w-0 flex-1 truncate">{slide.title}</span>
         {mark === null ? null : <span className="shrink-0 text-primary">{mark}</span>}
-        {marks === undefined ? null : (
-          <ArtifactMarkUpButton on={markingUp} onToggle={onMarkUp} variant="outline" />
-        )}
+        {marks === undefined ? null : <ArtifactMarkUpButton on={markingUp} onToggle={onMarkUp} />}
         {edit === undefined ? null : (
           <Button
             size="xs"
-            variant="outline"
+            variant="ghost"
             aria-label={`Edit slide ${number}`}
             data-code-slide-edit
             onClick={edit}

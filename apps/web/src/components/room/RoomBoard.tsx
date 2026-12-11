@@ -9163,7 +9163,7 @@ export function RoomBoard({
                 {BOARD_TEMPLATES.filter((template) => template.items.length > 0).map((template) => (
                   <Button
                     key={template.id}
-                    variant="outline"
+                    variant="ghost"
                     onClick={() => {
                       flushSync(() => setTemplatePickerOpen(false));
                       // Now, not once the picker has faded out: Ctrl+Z right after undoes it.
@@ -9187,7 +9187,7 @@ export function RoomBoard({
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
               "relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-4 @3xl/board:pr-4 @3xl/board:pl-5",
-              "@max-[50rem]/board:h-auto @max-[50rem]/board:flex-wrap @max-[50rem]/board:gap-x-2 @max-[50rem]/board:gap-y-2 @max-[50rem]/board:py-2 @max-[50rem]/board:pl-2",
+              "@max-[41rem]/board:h-auto @max-[41rem]/board:flex-wrap @max-[41rem]/board:gap-x-2 @max-[41rem]/board:gap-y-2 @max-[41rem]/board:py-2 @max-[41rem]/board:pl-2",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
@@ -9214,11 +9214,11 @@ export function RoomBoard({
             </div>
             {plannable ? (
               // A share of the row like either side; the views show their names only where it fits them.
-              <div className="@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[50rem]/board:order-last @max-[50rem]/board:basis-full">
+              <div className="@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full">
                 <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
               </div>
             ) : null}
-            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[50rem]/board:flex-none">
+            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[41rem]/board:flex-none">
               {boardMeetings.control}
               {workshopLink === undefined ? null : (
                 <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
@@ -9319,10 +9319,10 @@ export function RoomBoard({
           {sharingBanner}
           {/* Passing states sit under the header's right end (and any banner), never squeezing the title. */}
           <div className="absolute end-3 top-full mt-3 flex flex-col items-end gap-2">
-            {firstView === null || view !== firstView || planShown ? null : (
+            {firstView === null || view !== firstView || planShown || selected.size > 0 ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-first-view>
                 Showing where to start
-                <Button size="xs" variant="outline" onClick={() => thenBoard(fitAll)}>
+                <Button size="xs" variant="ghost" onClick={() => thenBoard(fitAll)}>
                   Fit all
                 </Button>
               </BoardFloat>
@@ -13018,15 +13018,16 @@ function BoardNote({
             {agentStatus}
           </div>
         ) : null}
+        {/* Selected, the selection's bar offers Ask in its place. */}
         {artifact &&
         slideCard === undefined &&
-        (onAttachAgent !== undefined || onAsk !== undefined) ? (
+        (onAttachAgent !== undefined || (onAsk !== undefined && !selected)) ? (
           <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
-            {onAsk === undefined ? null : (
+            {onAsk === undefined || selected ? null : (
               <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
                 <Button
                   size="micro-touch"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={onAsk}
                 >
@@ -13038,7 +13039,7 @@ function BoardNote({
               <WhatItDoes hint={onAttachAgent.hint}>
                 <Button
                   size="micro-touch"
-                  variant="outline"
+                  variant="ghost-muted"
                   onPointerDown={stopPointer}
                   onClick={onAttachAgent.run}
                 >

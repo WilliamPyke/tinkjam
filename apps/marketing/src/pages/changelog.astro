@@ -1,6 +1,17 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec11 = [
+  {
+    title: "A cleaner board",
+    text: "Fewer boxes and outlines: buttons on agent boxes, the Plan, Share, Suggestions, Agents, Meetings and the slide editor are plain until you point at them, and the lines between rows are gone. Selecting cards shows three actions with the rest under More, and a page's toolbar shows when you point at it. A board's header stays on one row on smaller screens. In the Plan, pick You under Whose tasks to see your own.",
+  },
+  {
+    title: "Meetings, steadier",
+    text: "Meetings turns Live notes on and off with a switch. Adding a meeting again after it stopped carries on where it left off, and never restarts live notes you stopped. With the next Tinkjam Sync, a call's notes keep going when Scribe's session file is briefly unreadable, and the end of a call is never lost to a slow read.",
+  },
+];
+
 const dec10 = [
   {
     title: "Notes become tasks",
@@ -952,6 +963,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>11 December</h2>
+      <ul class="changelog__list">
+        {
+          dec11.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>10 December</h2>
       <ul class="changelog__list">

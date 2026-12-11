@@ -10,6 +10,7 @@ import {
   type RoomCursor,
   type ThreadGuest,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
@@ -21,12 +22,15 @@ import { useCommandPaletteStore } from "../../commandPaletteStore";
 // The host loads the palette on first open; loading it up front keeps that off each test's clock.
 import "../CommandPalette";
 import { CommandPalette } from "../CommandPaletteHost";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { readRoomBoardCardDraft } from "../chat/roomTaskDraft";
+import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
 import { AGENT_EFFECTS_MAX, AGENT_LINGER_MS, AGENT_STEP_MS } from "./AgentCursors";
 import { AGENT_STEPS_MAX } from "./agentActivity.logic";
 import { BOARD_SLIDE_CARD_SIZE, newBoardSlide } from "./boardSlide.logic";
+import type { BoardWorkshopLink, BoardWorkshopState } from "./boardWorkshop.logic";
 import { RoomBoard, RoomCursors } from "./RoomBoard";
 import { slideLayoutPage } from "./slides/slideLayouts";
 import { textBox, xfrm, zipOf } from "./slides/slideImportTestDeck";
@@ -1456,7 +1460,9 @@ describe("RoomBoard selection", () => {
     expect(Math.min(...tidy.moves.map((change) => change.x))).toBe(600);
     expect(Math.min(...tidy.moves.map((change) => change.y))).toBe(500);
 
-    await userEvent.click(screen.getByRole("button", { name: "Group in a section" }));
+    // Past the first three actions, the rest wait in the bar's menu.
+    await userEvent.click(screen.getByRole("button", { name: "More for the selection" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Group in a section" }));
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
     expect(onChange.mock.calls[1]?.[0]).toMatchObject({
       type: "note.put",
@@ -2243,7 +2249,7 @@ describe("RoomBoard selection bar", () => {
     };
 
     await userEvent.click(header());
-    const clear = screen.getByRole("button", { name: "Clear", exact: true });
+    const clear = screen.getByRole("button", { name: "Clear selection", exact: true });
     clear.element().focus();
     await expect.element(clear).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -5349,6 +5355,104 @@ describe("RoomBoard card menus", () => {
       ),
     );
   });
+});
+
+describe("RoomBoard header", () => {
+  // A cloud board's header as a guest sees it below 62rem, where its sharing is the people's faces
+  // and Share. The meeting control is drawn here too, as the board draws it, beside them.
+  const cloudHeader = (width: number) => {
+    const workshop: BoardWorkshopLink = {
+      state: Atom.make<BoardWorkshopState | null>(null).pipe(Atom.keepAlive),
+      send: async () => null,
+      me: "bea",
+      canEdit: true,
+      manages: false,
+      nameOf: (guestId) => guestId,
+    };
+    const face = <span className="size-6 rounded-full bg-muted ring-2 ring-background" />;
+    return render(
+      <AppAtomRegistryProvider>
+        <RoomLiveContext value={createRoomLiveStore()}>
+          <RoomBoard
+            title="Launch plan for the spring campaign"
+            backLabel={null}
+            cloud={{ agents: true }}
+            workshop={workshop}
+            suggestions={{
+              on: false,
+              setOn: () => {},
+              status: { kind: "nothing" },
+              items: [],
+              threadKey: undefined,
+              done: () => {},
+              clear: () => {},
+            }}
+            sharingFolds
+            sharing={
+              <>
+                <Button size="sm" variant="ghost" aria-label="Link a meeting to this board">
+                  <span className="sr-only @3xl/board:not-sr-only">Link a meeting</span>
+                </Button>
+                <span className="flex -space-x-1.5">
+                  {face}
+                  {face}
+                  {face}
+                </span>
+                <Button size="sm">
+                  <span className="@max-xl/board:hidden">Share</span>
+                </Button>
+              </>
+            }
+            room={{ messages: [], board: { positions: {}, notes: [], edges: [] } }}
+            online={[]}
+            messages={[]}
+            viewer={GuestId.make("bea")}
+            ownerName={undefined}
+            cursorLayer={null}
+            onOpenThread={() => {}}
+            onOpenReply={() => {}}
+            onChange={vi.fn()}
+            onCursor={undefined}
+            onUseNote={undefined}
+          />
+        </RoomLiveContext>
+      </AppAtomRegistryProvider>,
+      { container: sizedContainer(width, 600) },
+    );
+  };
+
+  // Down to 656px the views share the title's row; narrower, they take a row of their own.
+  it.each([
+    [800, true],
+    [656, true],
+    [640, false],
+  ])(
+    "lays the header out at %ipx with nothing cut off, the views on the title's row: %s",
+    async (width, oneRow) => {
+      await using _viewport = await boardSizedViewport();
+      await using screen = await cloudHeader(width);
+      const views = screen.getByRole("radiogroup", { name: "View" });
+      await expect.element(views).toBeVisible();
+      const header = screen.container.querySelector<HTMLElement>('[data-board-chrome="top"]');
+      const title = screen.container.querySelector<HTMLElement>("header h1");
+      if (header === null || title === null) throw new Error("The board drew no header");
+      const drawn = (element: Element) => element.getBoundingClientRect();
+      const middle = (element: Element) => drawn(element).top + drawn(element).height / 2;
+      if (oneRow) {
+        expect(Math.abs(middle(views.element()) - middle(title))).toBeLessThanOrEqual(1);
+        expect(drawn(header).height).toBeLessThanOrEqual(56);
+      } else {
+        expect(drawn(views.element()).top).toBeGreaterThanOrEqual(drawn(title).bottom);
+      }
+      // A long title may trail off; no control may be pushed out of the group that holds it.
+      for (const element of [header, ...header.querySelectorAll<HTMLElement>("*")]) {
+        if (element.querySelector("button") === null) continue;
+        expect(element.scrollWidth, element.outerHTML.slice(0, 120)).toBeLessThanOrEqual(
+          element.clientWidth,
+        );
+      }
+    },
+  );
 });
 
 describe("RoomBoard guide", () => {

@@ -56,7 +56,7 @@ export interface SlideAskLink {
  */
 export function SlideAskButton({ onOpen }: { readonly onOpen: () => void }) {
   return (
-    <Button size="sm" variant="outline" aria-label="Ask an agent" data-slide-ask onClick={onOpen}>
+    <Button size="sm" variant="ghost" aria-label="Ask an agent" data-slide-ask onClick={onOpen}>
       <BotIcon />
       <span className="max-lg:sr-only">Ask an agent</span>
     </Button>

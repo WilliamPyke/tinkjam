@@ -1876,7 +1876,8 @@ export function SlideEditor({
                       notify={notify}
                     />
                   )}
-                  <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
+                  {/* Space, not a rule, between undoing and adding. */}
+                  <span aria-hidden className="w-3 shrink-0" />
                 </>
               }
               tools={[
@@ -2089,7 +2090,7 @@ export function SlideEditor({
               )}
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 onClick={() => {
                   flush();
                   onPresent(slideId);

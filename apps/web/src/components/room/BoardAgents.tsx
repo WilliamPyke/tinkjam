@@ -583,7 +583,7 @@ export function BoardAgents({
             }
           >
             <BotIcon />
-            <span className="sr-only @3xl/board:not-sr-only">Agents</span>
+            <span className="sr-only @5xl/board:not-sr-only">Agents</span>
             {working ? <span aria-hidden className="size-1.5 rounded-full bg-primary" /> : null}
             {needs === 0 ? null : (
               <Badge size="sm" variant="warning">

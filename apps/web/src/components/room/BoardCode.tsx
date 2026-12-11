@@ -221,7 +221,7 @@ function Offer({
     return (
       <Tooltip>
         <TooltipTrigger
-          render={<Button size="icon-sm" variant="outline" aria-label={action} onClick={onAct} />}
+          render={<Button size="icon-sm" variant="ghost" aria-label={action} onClick={onAct} />}
         >
           <Icon />
         </TooltipTrigger>

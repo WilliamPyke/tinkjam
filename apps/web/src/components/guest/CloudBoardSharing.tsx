@@ -425,7 +425,7 @@ export function CloudBoardSharing({
           />
         </label>
       ) : null}
-      <div className="flex flex-col gap-3 border-t pt-4">
+      <div className="flex flex-col gap-3 pt-2">
         <p className="text-sm font-semibold" data-cloud-board-people-count>
           {boardPeopleSummary({ joined: guests.length, here: here.length, viewing })}
         </p>
@@ -709,7 +709,7 @@ function BoardLinkRow({
             />
             <Button
               size="sm"
-              variant={kind === "edit" ? "default" : "outline"}
+              variant={kind === "edit" ? "default" : "ghost"}
               onClick={() => copyToClipboard(link)}
             >
               {isCopied ? <CheckIcon /> : <CopyIcon />}

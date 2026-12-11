@@ -13,6 +13,7 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { boardChromeAt, boardRailReach } from "./BoardChrome";
 import { selectionBarSpot } from "./roomBoard.logic";
 import { holdPointer } from "./roomBoardPointer";
@@ -132,6 +133,8 @@ export interface SelectionAction {
 const COARSE_QUERY = "(pointer: coarse)";
 const DOCKED_BELOW_WIDTH = 640;
 const DOCK_GAP = 8;
+// Beside the cards, the first few actions keep their labels; the rest wait in its menu.
+const LABELLED_ACTIONS = 3;
 
 /**
  * Whether the selection's bar docks, on a board surface this wide. The board marks its root with
@@ -269,29 +272,7 @@ export function SelectionBar({
       {children}
       {docked ? (
         <>
-          {actions.length === 0 ? null : (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    size="icon-lg"
-                    variant="ghost-muted"
-                    aria-label="More for the selection"
-                  />
-                }
-              >
-                <EllipsisIcon />
-              </MenuTrigger>
-              <MenuPopup align="center" side="top">
-                {actions.map((action) => (
-                  <MenuItem key={action.label} onClick={action.run}>
-                    {action.icon}
-                    {action.label}
-                  </MenuItem>
-                ))}
-              </MenuPopup>
-            </Menu>
-          )}
+          <SelectionMenu actions={actions} docked />
           {removable === 0 ? (
             kept === 0 ? null : (
               <WhyNot reason={keptReason}>
@@ -322,12 +303,13 @@ export function SelectionBar({
         </>
       ) : (
         <>
-          {actions.map((action) => (
+          {actions.slice(0, LABELLED_ACTIONS).map((action) => (
             <Button key={action.label} size="ui-sm" variant="ghost" onClick={action.run}>
               {action.icon}
               {action.label}
             </Button>
           ))}
+          <SelectionMenu actions={actions.slice(LABELLED_ACTIONS)} docked={false} />
           {removable === 0 ? (
             kept === 0 ? null : (
               <span className="px-1.5 whitespace-nowrap text-muted-foreground" data-selection-kept>
@@ -335,23 +317,74 @@ export function SelectionBar({
               </span>
             )
           ) : (
-            <Button
-              size="ui-sm"
-              variant="ghost"
-              aria-label={deleteLabel}
-              data-selection-delete
-              onClick={onDelete}
-            >
-              <Trash2Icon />
-              Delete
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={deleteLabel}
+                    data-selection-delete
+                    onClick={onDelete}
+                  />
+                }
+              >
+                <Trash2Icon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">Delete</TooltipPopup>
+            </Tooltip>
           )}
-          <Button size="ui-sm" variant="ghost" onClick={onClear}>
-            <XIcon />
-            Clear
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label="Clear selection"
+                  onClick={onClear}
+                />
+              }
+            >
+              <XIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">Clear selection</TooltipPopup>
+          </Tooltip>
         </>
       )}
     </div>
+  );
+}
+
+/** The selection's actions behind a ⋯ button, as many as the bar has no room to label. */
+function SelectionMenu({
+  actions,
+  docked,
+}: {
+  readonly actions: ReadonlyArray<SelectionAction>;
+  readonly docked: boolean;
+}) {
+  if (actions.length === 0) return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size={docked ? "icon-lg" : "icon-sm"}
+            variant="ghost-muted"
+            aria-label="More for the selection"
+          />
+        }
+      >
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align={docked ? "center" : "start"} side={docked ? "top" : "bottom"}>
+        {actions.map((action) => (
+          <MenuItem key={action.label} onClick={action.run}>
+            {action.icon}
+            {action.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
