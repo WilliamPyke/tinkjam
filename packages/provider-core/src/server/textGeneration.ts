@@ -1,8 +1,10 @@
 import type {
+  OwnSuggestionItem,
   BranchNamingOptions,
   ChatAttachment,
   ModelSelection,
   PullRequestReviewGuide,
+  ScribeLiveNote,
   TextGenerationError,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
@@ -107,7 +109,76 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface SuggestionsGenerationInput {
+  /** An empty directory: the run reads nothing but its prompt. */
+  cwd: string;
+  /** One person's own writing, and nothing else. */
+  items: ReadonlyArray<OwnSuggestionItem>;
+  /** Suggestions that person already added or dismissed. */
+  handled: ReadonlyArray<string>;
+  modelSelection: ModelSelection;
+}
+
+/** As the model wrote it. `ownSuggestionsOfReply` decides what of it may be shown. */
+export interface SuggestionsGenerationResult {
+  suggestions: ReadonlyArray<{
+    readonly kind: string;
+    readonly text: string;
+    readonly why: string;
+    readonly about: ReadonlyArray<string>;
+  }>;
+}
+
+export interface LiveNotesGenerationInput {
+  /** An empty directory: the run reads nothing but its prompt. */
+  cwd: string;
+  /** The call's title, from Scribe. */
+  title: string;
+  /** The cards live notes wrote that nobody changed since, and no others. */
+  notes: ReadonlyArray<ScribeLiveNote>;
+  /** What was said since the last update, from the person's own recording. */
+  transcript: string;
+  /** The call ended: this is the last update. */
+  final: boolean;
+  /** Also find requests for the board made in the call. */
+  requests?: boolean;
+  /** Who was in the call, as the person's Scribe lists them. */
+  participants?: ReadonlyArray<string>;
+  /** The note-taker's own name on the board. */
+  noteTaker?: string;
+  modelSelection: ModelSelection;
+}
+
+/**
+ * As the model wrote it. `liveNotesOfReply` decides what of it goes on the board, and
+ * `callRequestsOfReply` which requests the transcript bears out.
+ */
+export interface LiveNotesGenerationResult {
+  notes: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly text: string }>;
+  requests?: ReadonlyArray<{
+    readonly speaker: string;
+    readonly quote: string;
+    readonly ask: string;
+  }>;
+}
+
 export interface ProviderTextGeneration {
+  /**
+   * Keeps a section of notes from a call's transcript. It must change nothing, so only a driver
+   * whose run starts with every tool off has it, as `generateSuggestions`.
+   */
+  readonly generateLiveNotes?: (
+    input: LiveNotesGenerationInput,
+  ) => Effect.Effect<LiveNotesGenerationResult, TextGenerationError>;
+
+  /**
+   * Suggests what one person could do next from their own writing. It must change nothing, so
+   * only a driver whose run starts with every tool off has it; on any other it is absent.
+   */
+  readonly generateSuggestions?: (
+    input: SuggestionsGenerationInput,
+  ) => Effect.Effect<SuggestionsGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

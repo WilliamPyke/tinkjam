@@ -383,6 +383,64 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("suggests from a person's own writing in a read-only sandbox, with nothing added", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({
+          suggestions: [
+            { kind: "task", text: "Book the venue", why: "No date yet.", about: ["n1"] },
+          ],
+        }),
+        // No plugins, apps, shell, browser or computer tools, no saved session, and a sandbox that
+        // cannot write or reach out.
+        requireArg:
+          "--config features.plugins=false --config features.apps=false --config features.shell_tool=false --config features.browser_use=false --config features.computer_use=false --ephemeral --skip-git-repo-check -s read-only",
+        forbidArg: "--image",
+        stdinMustContain: "[n1] note: Launch party in May",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateSuggestions!({
+            cwd: process.cwd(),
+            items: [{ id: "n1", kind: "note", text: "Launch party in May" }],
+            handled: [],
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.suggestions).toEqual([
+            { kind: "task", text: "Book the venue", why: "No date yet.", about: ["n1"] },
+          ]);
+        }),
+    ),
+  );
+
+  it.effect("keeps live notes from a transcript in a read-only sandbox, with nothing added", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({
+          notes: [{ id: "c1", kind: "decision", text: "Keep the free plan" }],
+        }),
+        requireArg:
+          "--config features.plugins=false --config features.apps=false --config features.shell_tool=false --config features.browser_use=false --config features.computer_use=false --ephemeral --skip-git-repo-check -s read-only",
+        forbidArg: "--image",
+        stdinMustContain: "[00:01:02] **Rosa:** Keep the free plan.",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateLiveNotes!({
+            cwd: process.cwd(),
+            title: "Pricing sync",
+            notes: [],
+            transcript: "[00:01:02] **Rosa:** Keep the free plan.",
+            final: true,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.notes).toEqual([
+            { id: "c1", kind: "decision", text: "Keep the free plan" },
+          ]);
+        }),
+    ),
+  );
+
   it.effect("still generates when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {

@@ -1,5 +1,18 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
+import * as GuestLinkNames from "../guest/GuestLinkNames.ts";
+import * as GuestTeamShares from "../guest/GuestTeamShares.ts";
+import * as GuestSignIn from "../guest/GuestSignIn.ts";
+import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
+import * as RoomBoardAgent from "../guest/RoomBoardAgent.ts";
+import * as RoomBoxes from "../guest/RoomBoxes.ts";
+import * as RoomCodeDiffs from "../guest/RoomCodeDiffs.ts";
+import * as RoomPullRequests from "../guest/RoomPullRequests.ts";
+import * as SharedRoomLink from "../guest/SharedRoomLink.ts";
+import * as OwnSuggestions from "../suggestions/OwnSuggestions.ts";
+import * as ScribeLiveNotes from "../scribe/ScribeLiveNotes.ts";
+import * as ScribeMeetings from "../scribe/ScribeMeetings.ts";
+import * as SharedThreadJoin from "../guest/SharedThreadJoin.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Layer from "effect/Layer";
@@ -368,6 +381,42 @@ export const layer = Layer.mergeAll(
   layerLegacyV1ThreadImporterProvided,
 );
 
+const layerRoomBoxesProvided = RoomBoxes.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerOrchestratorProvided, layerThreadLaunchProvided, ScribeMeetings.layer),
+  ),
+);
+const layerRoomCodeDiffsProvided = RoomCodeDiffs.layer.pipe(
+  Layer.provide(
+    Layer.merge(
+      layerOrchestratorProvided,
+      CheckpointDiffQuery.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+    ),
+  ),
+);
+// Reads with the owner's GitHub sign-in, which the server provides as PullRequestService.
+const layerRoomPullRequestsProvided = RoomPullRequests.layer.pipe(
+  Layer.provide(layerOrchestratorProvided),
+);
+const layerSharedRoomLinkProvided = SharedRoomLink.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerOrchestratorProvided,
+      layerProjectService,
+      layerThreadLaunchProvided,
+      layerRoomBoxesProvided,
+      layerRoomCodeDiffsProvided,
+      ScribeMeetings.layer,
+    ),
+  ),
+);
+// A box whose thread runs here but whose board is on someone else's server asks there.
+const layerRoomBoardAgentProvided = RoomBoardAgent.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerOrchestratorProvided, layerRoomBoxesProvided, layerSharedRoomLinkProvided),
+  ),
+);
+
 export const layerProduction = Layer.mergeAll(
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
@@ -379,8 +428,33 @@ export const layerProduction = Layer.mergeAll(
   layerScheduledTaskProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
+  layerSharedRoomLinkProvided,
+  layerRoomBoxesProvided,
+  layerRoomBoardAgentProvided,
+  OwnSuggestions.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  ScribeLiveNotes.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, ScribeMeetings.layer)),
+  ),
+  SharedThreadJoin.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(layerThreadLaunchProvided, layerSharedRoomLinkProvided, layerProjectService),
+    ),
+  ),
   GuestShareService.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
+    Layer.provide(
+      Layer.mergeAll(
+        layerOrchestratorProvided,
+        layerCommandOutputHubProvided,
+        layerProjectService,
+        layerRoomBoxesProvided,
+        layerRoomCodeDiffsProvided,
+        layerRoomPullRequestsProvided,
+        layerRoomBoardAgentProvided,
+        GuestSignIn.layer,
+        GuestLinkNames.layer,
+        GuestTeamShares.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+      ),
+    ),
   ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(

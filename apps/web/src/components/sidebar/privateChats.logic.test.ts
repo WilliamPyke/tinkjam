@@ -1,0 +1,151 @@
+import {
+  guestEnvironmentId,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { newChatProjectRef, sidebarChats } from "./privateChats.logic";
+
+const computer = EnvironmentId.make("computer");
+const otherComputer = EnvironmentId.make("other-computer");
+const projectA = ProjectId.make("project-a");
+const projectB = ProjectId.make("project-b");
+
+function chat(
+  id: string,
+  fields: Partial<{
+    environmentId: EnvironmentId;
+    projectId: ProjectId;
+    archivedAt: string;
+    at: string;
+    relationshipToParent: "fork" | "subagent";
+    sideChat: boolean;
+    delegated: boolean;
+    guestShared: boolean;
+    hasRoomBoard: boolean;
+    roomLinked: boolean | undefined;
+    boxes: string[];
+  }> = {},
+) {
+  const threadId = ThreadId.make(id);
+  return {
+    environmentId: fields.environmentId ?? computer,
+    id: threadId,
+    projectId: fields.projectId ?? projectA,
+    archivedAt: fields.archivedAt ?? null,
+    deletedAt: null,
+    lineage: {
+      parentThreadId: fields.relationshipToParent === undefined ? null : ThreadId.make("parent"),
+      relationshipToParent: fields.relationshipToParent ?? null,
+      rootThreadId: threadId,
+      ...(fields.sideChat === undefined ? {} : { sideChat: fields.sideChat }),
+    },
+    delegatedFrom:
+      fields.delegated === true
+        ? { environmentId: otherComputer, threadId: ThreadId.make("asker"), title: "Asker" }
+        : null,
+    ...(fields.guestShared === undefined ? {} : { guestShared: fields.guestShared }),
+    ...(fields.hasRoomBoard === undefined ? {} : { hasRoomBoard: fields.hasRoomBoard }),
+    ...(!("roomLinked" in fields)
+      ? { roomLinked: false }
+      : fields.roomLinked === undefined
+        ? {}
+        : { roomLinked: fields.roomLinked }),
+    ...(fields.boxes === undefined
+      ? {}
+      : { boardBoxThreadIds: fields.boxes.map((box) => ThreadId.make(box)) }),
+    latestUserMessageAt: fields.at ?? null,
+    latestRun: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    createdAt: "2026-12-01T00:00:00.000Z",
+  };
+}
+
+describe("sidebarChats", () => {
+  it("lists the person's own chats newest first with their agents on boards marked, leaving out boards", () => {
+    const listed = sidebarChats(
+      [
+        chat("older", { at: "2026-12-02T00:00:00.000Z" }),
+        chat("newer", { at: "2026-12-05T00:00:00.000Z" }),
+        chat("archived", { archivedAt: "2026-12-03T00:00:00.000Z" }),
+        chat("board", { hasRoomBoard: true, boxes: ["box"] }),
+        chat("box"),
+        chat("shared", { guestShared: true }),
+        chat("on-their-board", { roomLinked: true }),
+        chat("older-computer", { roomLinked: undefined }),
+        chat("subagent", { relationshipToParent: "subagent" }),
+        chat("side", { sideChat: true }),
+        chat("delegated", { delegated: true }),
+        chat("their-share", { environmentId: guestEnvironmentId("share") }),
+        chat("fork", { relationshipToParent: "fork", at: "2026-12-04T00:00:00.000Z" }),
+        chat("run-elsewhere"),
+      ],
+      new Set([threadKey(scopeThreadRef(computer, ThreadId.make("run-elsewhere")))]),
+    );
+    expect(listed.map(({ thread, onBoard }) => [thread.id, onBoard])).toEqual([
+      ["newer", false],
+      ["fork", false],
+      ["older", false],
+      ["box", true],
+      ["older-computer", false],
+      ["on-their-board", true],
+    ]);
+  });
+});
+
+describe("newChatProjectRef", () => {
+  const projects = [
+    { environmentId: computer, id: projectA, archivedAt: null },
+    { environmentId: computer, id: projectB, archivedAt: null },
+  ];
+
+  it("starts in the open chat's folder, then the newest chat's", () => {
+    const chats = [chat("new", { projectId: projectB }), chat("old", { projectId: projectA })];
+    expect(
+      newChatProjectRef({
+        openThread: scopeThreadRef(computer, ThreadId.make("old")),
+        openDraftProject: null,
+        chats,
+        projects,
+      }),
+    ).toEqual(scopeProjectRef(computer, projectA));
+    // A board on screen is not a chat, so it does not choose the folder.
+    expect(
+      newChatProjectRef({
+        openThread: scopeThreadRef(computer, ThreadId.make("a-board")),
+        openDraftProject: null,
+        chats,
+        projects,
+      }),
+    ).toEqual(scopeProjectRef(computer, projectB));
+  });
+
+  it("skips archived and shared folders, and asks when several are left with no chat to go by", () => {
+    const archivedB = [projects[0]!, { ...projects[1]!, archivedAt: "2026-12-01T00:00:00.000Z" }];
+    expect(
+      newChatProjectRef({
+        openThread: null,
+        openDraftProject: null,
+        chats: [chat("in-b", { projectId: projectB })],
+        projects: archivedB,
+      }),
+    ).toEqual(scopeProjectRef(computer, projectA));
+    expect(
+      newChatProjectRef({
+        openThread: null,
+        openDraftProject: null,
+        chats: [],
+        projects: [
+          projects[0]!,
+          { environmentId: guestEnvironmentId("share"), id: projectB, archivedAt: null },
+        ],
+      }),
+    ).toEqual(scopeProjectRef(computer, projectA));
+    expect(
+      newChatProjectRef({ openThread: null, openDraftProject: null, chats: [], projects }),
+    ).toBeNull();
+  });
+});

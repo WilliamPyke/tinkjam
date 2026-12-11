@@ -41,6 +41,16 @@ const CODEX_NO_PLUGIN_ARGS = [
   "--config",
   "features.apps=false",
 ] as const;
+// A suggesting run reads its prompt and nothing else. The read-only sandbox already stops writes
+// and the network; these take the shell, browser and computer tools away as well.
+const CODEX_NO_TOOL_ARGS = [
+  "--config",
+  "features.shell_tool=false",
+  "--config",
+  "features.browser_use=false",
+  "--config",
+  "features.computer_use=false",
+] as const;
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
 );
@@ -303,6 +313,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // A user's MCP server could act on the text-generation prompt.
           ...CODEX_NO_PLUGIN_ARGS,
           ...(mcpServersOff ? ["--config", mcpServersOff] : []),
+          ...(operation === "generateSuggestions" || operation === "generateLiveNotes"
+            ? CODEX_NO_TOOL_ARGS
+            : []),
           "--ephemeral",
           "--skip-git-repo-check",
           "-s",
@@ -411,5 +424,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson);
+  return {
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
+    // A read-only sandbox with no network, MCP servers or plugins: this run can change nothing.
+    generateSuggestions: TextGenerationOperations.suggestionsFromRunner(
+      "CodexTextGeneration",
+      runCodexJson,
+    ),
+    generateLiveNotes: TextGenerationOperations.liveNotesFromRunner(
+      "CodexTextGeneration",
+      runCodexJson,
+    ),
+  };
 });

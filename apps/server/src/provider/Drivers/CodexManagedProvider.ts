@@ -274,6 +274,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ),
     );
   const textGeneration: ProviderInstance["textGeneration"] = {
+    generateSuggestions: (value) =>
+      protect("generateSuggestions", nativeGeneration.generateSuggestions(value)),
+    generateLiveNotes: (value) =>
+      protect("generateLiveNotes", nativeGeneration.generateLiveNotes(value)),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>

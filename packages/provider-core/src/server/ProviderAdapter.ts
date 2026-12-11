@@ -56,6 +56,11 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
+  /**
+   * The thread runs requests from a call: Tinkjam's board tools are its only tools. Only an
+   * adapter in `BOARD_ONLY_DRIVERS` may start a turn with it; the policy refuses any other.
+   */
+  boardOnly: Schema.optional(Schema.Literal(true)),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

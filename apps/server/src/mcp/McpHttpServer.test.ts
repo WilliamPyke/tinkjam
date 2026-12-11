@@ -1294,6 +1294,108 @@ it.effect("hides tools for links and refuses another environment while the beta 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("answers a board-only thread's credential with the board's tools alone", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const token = "boardOnlyToken";
+      const scope: McpInvocationContext.McpThreadInvocationScope = {
+        environmentId,
+        requestNamespace: token,
+        thread: {
+          threadId: ThreadId.make("thread-call-box"),
+          providerSessionId: token,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+        boardOnly: true,
+      };
+      const ran: Array<string> = [];
+      const CallToolkit = Toolkit.make(
+        Tool.make("t3_board_read", {
+          description: "Reads the board.",
+          success: Schema.Struct({ cards: Schema.Number }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }),
+        Tool.make("t3_thread_launch", {
+          description: "Starts a thread.",
+          success: Schema.Struct({ started: Schema.Boolean }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }),
+      );
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          CallToolkit,
+          McpToolAccess.toLayer(CallToolkit, {
+            t3_board_read: McpToolAccess.reads(() =>
+              Effect.sync(() => ran.push("t3_board_read")).pipe(Effect.as({ cards: 2 })),
+            ),
+            t3_thread_launch: McpToolAccess.reads(() =>
+              Effect.sync(() => ran.push("t3_thread_launch")).pipe(Effect.as({ started: true })),
+            ),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (presented) => Effect.succeed(presented === token ? scope : undefined),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+      };
+      const initialize = yield* httpClient.post("/mcp", {
+        headers,
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+          "application/json",
+        ),
+      });
+      const call = (name: string) =>
+        httpClient
+          .post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: { name, arguments: {} },
+              }),
+              "application/json",
+            ),
+          })
+          .pipe(
+            Effect.flatMap((response) => response.json),
+            Effect.map((body) => (body as { result: Record<string, unknown> }).result),
+          );
+
+      expect((yield* call("t3_board_read")).structuredContent).toEqual({ cards: 2 });
+      expect(yield* call("t3_thread_launch")).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("the board's tools and no other") }],
+      });
+      // Refused before it ran.
+      expect(ran).toEqual(["t3_board_read"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("lists pull request watch tools only to threads that are not delegated children", () =>
   Effect.scoped(
     Effect.gen(function* () {

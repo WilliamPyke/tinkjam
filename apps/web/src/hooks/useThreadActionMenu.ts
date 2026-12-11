@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
+import { requestCustomSnooze } from "../components/CustomSnoozeDialogHost";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { roomBoardLocation } from "../components/room/roomBoardNavigation";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -18,6 +19,7 @@ import { useRouter } from "@tanstack/react-router";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
+  simpleThreadActionMenuItems,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -35,6 +37,7 @@ import {
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
+import { isSimpleShell } from "../shellMode";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -150,7 +153,8 @@ export function useThreadActionMenu(input: {
         canShareWithGuest,
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       });
-      const clicked = await settlePromise(() => api.contextMenu.show(items, position));
+      const shown = isSimpleShell() ? simpleThreadActionMenuItems(items) : items;
+      const clicked = await settlePromise(() => api.contextMenu.show(shown, position));
       if (clicked._tag === "Failure" || clicked.value === null) return;
       const action: ThreadActionMenuId = clicked.value;
       if (
@@ -262,6 +266,9 @@ export function useThreadActionMenu(input: {
         case "share-guest":
           openGuestShareDialog(threadRef);
           return;
+        case "open-board":
+          void router.navigate(roomBoardLocation(threadRef));
+          return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
           if (result._tag === "Success") {
@@ -306,7 +313,9 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+              api.dialogs.confirm(
+                `Archive ${isSimpleShell() ? "chat" : "thread"} "${thread.title}"?`,
+              ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -329,8 +338,10 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  `Delete thread "${thread.title}"?`,
-                  "This permanently clears conversation history for this thread.",
+                  `Delete ${isSimpleShell() ? "chat" : "thread"} "${thread.title}"?`,
+                  isSimpleShell()
+                    ? "This permanently clears this chat."
+                    : "This permanently clears conversation history for this thread.",
                 ].join("\n"),
                 { variant: "destructive" },
               ),

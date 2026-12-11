@@ -133,6 +133,30 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Absent on older servers and on Windows hosts, which cannot stop a discovered server. */
   localServerStop: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
+  /** Serves ownSuggestions.watch and ownSuggestions.observe. */
+  ownSuggestions: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.listMeetings, scribe.readMeeting, subscribeScribeSession and meetings on prompts. */
+  scribeMeetings: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.updateLiveNotes: live notes from a call while Scribe records it. */
+  scribeLiveNotes: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Live notes also find requests made in the call, and `sharedThread.promptCallRequest` runs one
+   * on the person's agent with board tools only.
+   */
+  scribeCallRequests: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.record and scribe.stopRecording: the person starts and stops Scribe from here. */
+  scribeRecord: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Its Scribe session says at once when a call starts or ends or Scribe's folder changes, says
+   * whether that folder is here, and never says a call records once Scribe stopped.
+   */
+  scribeSessionWatch: Schema.optionalKey(Schema.Boolean),
+  /** Takes `scribeFolder` in its settings: the person can point it at their Scribe folder. */
+  scribeFolderSetting: Schema.optionalKey(Schema.Boolean),
+  /** Its rooms' boards keep shapes and plain text. Older servers keep them as notes. */
+  boardShapes: Schema.optionalKey(Schema.Boolean),
+  /** Its rooms' boards take `board.meeting`: who takes notes from which meeting. */
+  boardMeeting: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),
@@ -190,6 +214,8 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   label: TrimmedNonEmptyString,
   platform: ExecutionEnvironmentPlatform,
   serverVersion: TrimmedNonEmptyString,
+  /** The packaged release it runs, such as a Tinkjam Sync version, when that says more than `serverVersion`. */
+  serverBuild: Schema.optionalKey(TrimmedNonEmptyString),
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),
   /** Highest migration this server's database holds; absent on older servers. */
   databaseMigration: Schema.optionalKey(Schema.Int),

@@ -1,0 +1,1208 @@
+---
+import Layout from "../layouts/Layout.astro";
+
+const dec11 = [
+  {
+    title: "Record with Scribe from the board",
+    text: "Record with Scribe, in Meetings, starts Scribe recording on your computer after you confirm, and Stop recording ends it. Live notes now know the names of the people in the call and your own, so tasks say who will do them when the call says so. Everyone on the board sees whether live notes are running now and whether the note-taker's agent acts on requests, and notes keep up while the board is in a background tab. Recording, names and background tabs need the newest Tinkjam Sync.",
+  },
+  {
+    title: "Meetings you can trust",
+    text: "A pause in Scribe no longer ends a call's live notes, the last minutes of a long call are read before its notes are done, and live notes never delete a card or touch one someone assigned, ticked, dated or recoloured. A deleted notes section can be resumed, and resuming never resets the 20 requests a call can make. One meeting notice shows at a time, the header says who is taking notes and whether your agent acts on requests, and Meetings shows this board's meeting, two switches and your recent calls.",
+  },
+  {
+    title: "A board that fits your phone",
+    text: "On a phone the toolbar fits with Undo and Redo, the view tabs no longer cut off, and menus leave out keyboard shortcuts. Share is shorter, with one Share button and the link in a plain field. A task in progress shows a half-filled circle, and selected cards' buttons no longer cover a section's title.",
+  },
+  {
+    title: "Your agent acts on requests in a call",
+    text: "Turn on Act on requests in the call, in Meetings. While you take notes from a call linked to a board, your agent does what people in the call ask of that board, such as \"put these on slides\" or \"make a page comparing the plans\". It can only use the board: not your files, email, the web or other apps. Each request shows who asked, one runs at a time, and you can stop or undo it. For Claude agents, up to 20 requests a call. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Live notes, closer to live",
+    text: "Live notes come every 15 seconds or so while people talk, not once a minute, and keep going while your agent does a request from the call. Your agent's cursor sits on its box while it takes notes and goes to each note it writes. Requests from the call can use every board tool: drawing lines, assigning, due dates, tidying, removing slides and undo. Faster notes need the newest Tinkjam Sync.",
+  },
+  {
+    title: "Calmer cards, Plan and home",
+    text: "Task cards show priority and due dates as plain words, with colour only for urgent or overdue, and a done task goes grey. In progress is a half-filled circle. Labels no longer spill out of notes an agent worked on, an agent box's first line is no longer cut in half, and line labels sit on the line as plain text. Tool tips give the tool's key, the separate Fit button is gone (Fit board is in the zoom menu), and the boards home drops the Recently opened row that repeated the grid. Settings, Account, My tasks and What's new lose their boxes, capitals and badges, and the wording across Tinkjam is shorter.",
+  },
+  {
+    title: "A cleaner board",
+    text: "Fewer boxes and outlines: buttons on agent boxes, the Plan, Share, Suggestions, Agents, Meetings and the slide editor are plain until you point at them, and the lines between rows are gone. Selecting cards shows three actions with the rest under More, and a page's toolbar shows when you point at it. A board's header stays on one row on smaller screens. In the Plan, pick You under Whose tasks to see your own.",
+  },
+  {
+    title: "Meetings, steadier",
+    text: "Meetings turns Live notes on and off with a switch. Adding a meeting again after it stopped carries on where it left off, and never restarts live notes you stopped. With the newest Tinkjam Sync, a call's notes keep going when Scribe's session file is briefly unreadable, and the end of a call is never lost to a slow read.",
+  },
+];
+
+const dec10 = [
+  {
+    title: "Notes become tasks",
+    text: "Select notes and choose Make tasks (or Make it a task on one note) and they become tasks in the Plan, with one Undo to turn them back. After a dot vote on the whole board, Sort each section by votes puts each section's cards in order. On boards saved in Tinkjam.",
+  },
+  {
+    title: "Chats",
+    text: "The Code view is now called Chats: it's where you talk with each agent on the board. Code windows and pull requests no longer show on boards saved in Tinkjam, which can't hold them.",
+  },
+  {
+    title: "Live notes from Scribe",
+    text: "Link the call Scribe is recording to a board, and your own agent keeps a Notes section of tasks, decisions, open questions and key points while people talk, leaving out the small talk. When Scribe starts recording the board asks once whether to link it, and everyone on the board sees who is taking notes, so five people recording one call don't get five sets of notes. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Meetings, written up by your agent",
+    text: "Adding a meeting runs your agent over the call's whole transcript and writes its notes in one section, carrying on from live notes when they ran. Meetings names the computer it reads Scribe on, updates as soon as a recording starts or ends, and no longer says a call is still recording after Scribe stopped. With an older Tinkjam Sync, Add reads Scribe's own note, now including its summary and topics.",
+  },
+  {
+    title: "Boards on your computer catch up",
+    text: "With the newest Tinkjam Sync, boards kept on your computer get shapes and text, section locks, labels on lines, the timer, dot votes and Recently deleted cards, and an edit that arrives late no longer undoes a teammate's change.",
+  },
+  {
+    title: "Board menu, slide tools and a readable code editor",
+    text: "Right-click an empty spot on a board for Add agent box, now first in the menu, and Add comment. Each slide in Chats has Edit and Mark up, always shown. Editing a page's code shows it coloured and laid out, with Cancel and Done above it, so there is always a way back.",
+  },
+  {
+    title: "Open a page in Chats",
+    text: "Double-click a page or slide, or choose Open in Chats from its menu, and Chats opens it beside your agent, already in its message box. Nothing is sent until you press Send. Slides open in their editor from Edit.",
+  },
+  {
+    title: "A calmer Chats view",
+    text: "Chats has one row of controls instead of four stacked bars. A deck's slide numbers and Present sit in that row, and the extra borders and outlined buttons are gone. The Boards button is gone from a board's header too: Boards is in the sidebar. A page in Chats now works at once, with no click needed first.",
+  },
+  {
+    title: "Clearer words",
+    text: "The 👍 on a card is now +1, and Vote in the header is Dot vote, so the two are easy to tell apart. Artifacts are now pages. Share names its two links the same way everywhere: Invite link (can edit) and View-only link. A board warns you from 20 cards before its limit, and a new account's first board is a Brainstorm.",
+  },
+  {
+    title: "Get deleted cards back",
+    text: "Recently deleted, in the board menu and Ctrl+K, lists the cards deleted from a board in the last 30 days, by who and when. Restore one card or a whole group, lines included, even after the page that deleted them is closed. On boards saved in Tinkjam.",
+  },
+  {
+    title: "A timer everyone sees",
+    text: "Timer, in a board's header, starts a countdown for everyone on it: 1, 3, 5 or 10 minutes, or your own. Pause it, add a minute or stop it. At zero it says Time's up with a short sound you can mute. On boards saved in Tinkjam.",
+  },
+  {
+    title: "Vote together",
+    text: "Dot vote, in a board's header, asks a question and gives everyone a few votes to put on the cards you choose. Nobody sees anyone else's votes until it ends; then the results show for everyone at once and Sort by votes puts them in order. On boards saved in Tinkjam.",
+  },
+  {
+    title: "Shapes and plain text",
+    text: "The Shape tool adds rectangles, rounded rectangles, ellipses, diamonds, triangles, speech bubbles and arrows, with words inside. Text adds words with no card behind them, in four sizes, bold and colours. R adds a rectangle, O an ellipse, Shift+T text. Boards kept on a computer get them with the next Tinkjam Sync.",
+  },
+  {
+    title: "Align and distribute",
+    text: "With several cards selected, Align lines them up by an edge or their middles, or spaces them evenly, as one step to undo. Alt+W, Alt+S, Alt+D and Alt+H align; Alt+Shift+H and Alt+Shift+V space them out.",
+  },
+  {
+    title: "Find a card",
+    text: "Ctrl+F (Cmd+F) on a board searches its cards; pick one to go to it.",
+  },
+  {
+    title: "Bring everyone here",
+    text: "In the list of people on a board, Bring everyone here asks the others to follow your view. Each person chooses Go or Dismiss. On boards saved in Tinkjam.",
+  },
+  {
+    title: "Edits that stay put",
+    text: "Moving a card no longer undoes a teammate's tick, colour, due date or assignee from the same moment. A card someone deleted no longer comes back when someone else was still moving it. Moving a lot of cards at once saves in one go, Undo after Delete brings back votes and reactions, and you can undo your typing after a teammate moves the note.",
+  },
+  {
+    title: "Templates on any board",
+    text: "Add from template, in the board menu and Ctrl+K, puts a template's sections and notes in the middle of your view, as one step to undo. New workshop templates: Brainstorm, 2×2 priorities, Affinity map and User journey.",
+  },
+  {
+    title: "Sections you draw",
+    text: "With the Section tool, drag to draw a section at the size you want; a click places one clear of the cards already there. A locked section shows its lock next to its name.",
+  },
+  {
+    title: "Select with a finger",
+    text: "On a tablet, with Select chosen, one finger draws a selection box; two fingers move and zoom. With the Hand tool, one finger moves the board. On a narrow screen, Shape and Text are in the More menu.",
+  },
+  {
+    title: "Smaller fixes",
+    text: "Download board as PNG shows pictures and lines as the board draws them, and Download selection as PNG saves just what you picked. Cancelling a delete keeps the lines too. Tidy leaves everything alone when a locked section would need to grow. Redo works after moving cards with the arrow keys. The selection bar counts the lines you selected. Making text bigger widens it too, and Fit board keeps cards clear of the toolbar. The board's header keeps its name readable and no longer hides Copy invite link on smaller screens, pressing N twice no longer puts one note on top of the other, Ctrl+Z after an action from a card's menu undoes that action, a +1 no longer makes a card taller, and a template wider than the view zooms out to show it whole.",
+  },
+  {
+    title: "Labels on lines",
+    text: "Double-click a line, or choose Add label, to write a few words on it. The label sits in the middle of the line and comes along when you copy it. Agents can label the lines they draw.",
+  },
+  {
+    title: "Lines in the selection",
+    text: "Drag a box round some cards and the lines between them are selected too, so Delete removes both. Shift-click a line to add it. Ctrl+A selects lines as well.",
+  },
+  {
+    title: "Lock a section",
+    text: "Lock section in a section's menu keeps it where it is: nobody, and no agent, can move, resize or delete it until someone unlocks it. The cards inside stay free to move. On boards saved in Tinkjam.",
+  },
+  {
+    title: "Recently deleted",
+    text: "Deleting a board you made while signed in moves it to Recently deleted on Boards. Nobody can open it there; you can restore it, with its links and people, for 30 days, or delete it forever.",
+  },
+  {
+    title: "Start on a board",
+    text: "A new account now opens straight onto a board you can use and share. Tinkjam asks you to connect your computer with Tinkjam Sync when you first add your agent.",
+  },
+  {
+    title: "Room for 130 cards",
+    text: "A board saved in Tinkjam now holds 130 cards, up from 100. Boards kept on a computer still hold 100.",
+  },
+  {
+    title: "Copies leave agents out",
+    text: "Make a copy no longer leaves a grey note where each agent box was.",
+  },
+];
+
+const dec9 = [
+  {
+    title: "Agents keep the board tidy",
+    text: "Agents never put a card on top of another one. What they add is laid out one screen tall and runs to the right, so you read across instead of scrolling down; a new part of the project starts a new row below. Tidy fits each column to its own cards.",
+  },
+  {
+    title: "Artifacts sized for phone or web",
+    text: "Ask your agent for a phone screen, a web page or something in between, and its artifact is sized for that: phone-shaped, wide enough for a desktop layout, or in between. Resized inside a section, the section grows to hold it. Needs the latest Tinkjam Sync.",
+  },
+  {
+    title: "Agents make artifacts",
+    text: "Ask your agent for a page, a doc or a prototype on the board and it adds an artifact with it. Ask it to change one and it reads the page first, then rewrites it; it can also fill an empty artifact you drew, and Undo empties it again. An artifact that goes to someone else's agent stays theirs to change. Needs the latest Tinkjam Sync.",
+  },
+  {
+    title: "Zoom to selection",
+    text: "Shift+2 zooms to what you selected. Click the zoom percentage for Fit board, Zoom to selection and 100%. The board now zooms from 5% to 400%.",
+  },
+  {
+    title: "Drop several images at once",
+    text: "Each image you drop is added, in a row, clear of other cards.",
+  },
+  {
+    title: "Make a copy of a board",
+    text: "Make a copy is in a cloud board's menu on Boards. The copy keeps its cards, sections, lines, pages, slides and images, without comments, votes or agents. Anyone who can edit a board can copy it; people who can only look need Allow copies.",
+  },
+  {
+    title: "Select all takes sections",
+    text: "Ctrl+A selects sections too, so moving everything keeps each section with its cards.",
+  },
+  {
+    title: "Undo a move after a teammate's edit",
+    text: "Undo takes back a move even when a teammate has since changed the words on one of the cards, and keeps their words.",
+  },
+  {
+    title: "Slides say when a save did not go through",
+    text: "When the board does not take a slide save, the slide editor says Not saved and offers Retry, instead of Saved.",
+  },
+  {
+    title: "Smaller board fixes",
+    text: "Delete with only someone else's cards selected now says why nothing went. Download board as PNG shows a page's words instead of its HTML. Tabbing from an artifact's text to Cancel no longer saves it. A toast's Undo goes away once a newer edit means it could no longer bring the card back.",
+  },
+  {
+    title: "Letter keys work while a note is selected",
+    text: "Select a note and press a letter such as L or T and the tool runs, as the toolbar shows; the letter no longer ends up in the note. Press Enter or double-click to write in it.",
+  },
+  {
+    title: "New notes land in clear space",
+    text: "Press N on a full board and the new note goes to the nearest clear spot, and the board moves to show it, instead of landing on top of a card.",
+  },
+  {
+    title: "A note's buttons sit above it",
+    text: "Vote, react and colour now show above a note when you point at it, not over its words. Delete is in the selection bar, the card's menu and the Delete key.",
+  },
+  {
+    title: "Group in a section takes only what you picked",
+    text: "When the section would also take in a card you did not select, the cards you picked are tidied into clear space first, in the same undo.",
+  },
+  {
+    title: "Long pastes say what fit",
+    text: "A note holds 800 characters. A paste that does not fit now says how much went in, and near the end of a note a quiet count shows how many characters are left.",
+  },
+  {
+    title: "Lines go round cards",
+    text: "A curved line that would run through a card between its two ends now leaves by the sides that keep it clear.",
+  },
+  {
+    title: "Board pictures fill their tiles",
+    text: "On Boards, each board's picture now fills its tile instead of sitting small in the middle.",
+  },
+  {
+    title: "A meeting section works for everyone",
+    text: "A section added from a Scribe meeting remembers its meeting on the board, so Ask your agent about this meeting works from any browser. Decisions and shout-outs from a meeting are now the size of a note you add yourself.",
+  },
+];
+
+const dec8 = [
+  {
+    title: "Your agents on boards are back in Chats",
+    text: "Chats in the sidebar lists your agents' conversations on boards again, beside your own chats, newest first. One on a board has a robot icon instead of a speech bubble. Click one to open the whole conversation.",
+  },
+  {
+    title: "Your meetings from Scribe, on a board",
+    text: "With Tinkjam Sync running on the computer where Scribe runs, a board lists your recent meetings from Scribe: open the command menu and choose Meetings, or right-click the board and choose Add from a meeting. Pick one and its decisions, tasks and shout-outs go down as one section. When a call you recorded ends while a board is open and Scribe has enhanced it, the board asks once whether to add it. Nothing is added unless you press Add.",
+  },
+  {
+    title: "Ask your agent about a meeting",
+    text: "Choose Ask your agent in the list of meetings, or Ask your agent about this meeting in the menu of a section that came from one. The meeting shows as a chip on your agent's next prompt, and you can remove it before you send. When you press Send, your agent gets the meeting's note from Scribe on your computer and can read the transcript there. The transcript is never put on the board, and no one else's agent gets the meeting.",
+  },
+  {
+    title: "A new Tinkjam Sync",
+    text: "The new Tinkjam Sync is out. With it on your computer, the Chats list shows the chats on that computer, others see when your agent waits for you, and a board kept on your computer takes notes past 280 characters and 100 cards.",
+  },
+  {
+    title: "Drop a Scribe meeting note on a board",
+    text: "Drop a Scribe meeting note (the enhanced.md file in a call's folder) on a board, or paste its text, and it becomes one section named after the meeting. Each decision is a note, each action item is a task, ticked if it was ticked in Scribe, and the shout-outs are one note. A task is given to the person on the board whose name matches its owner; when nobody or more than one person matches, the owner's name stays at the start of the task. One undo takes it all back. Only decisions, action items and shout-outs come onto the board: the rest of the note and the transcript stay in Scribe, and no agent is started or sent anything. On a board kept on someone's computer, long lines are cut at 280 characters and a very long meeting may not fit whole; the board says how many were left out.",
+  },
+  {
+    title: "Code: your agents and their conversations in one view",
+    text: "Next to Board, Plan and List, a board now has Code. It lists every agent on the board, yours first and then each other person's under their name, with its model, what it is doing now and when it last did something. An agent of yours that waits for you is marked. Pick one of yours to work in its whole conversation, with approvals, changes and Stop; pick someone else's to read what the board shows everyone about it. An agent connected to an artifact shows it beside the conversation, updating as the agent rewrites it; with several, pick which one to see. Slides of one deck show as the deck, every slide in one scrolling column. A slide with no title is now named by its place in its deck, Slide 1, Slide 2, wherever the board names it. Go to it on the board takes you back to its box, and Open in Code on an agent box or in the Agents list brings you here. On a phone it is the list first, then the conversation. Fold the list of agents to a strip of faces, or drag its edge, and drag the artifact's edge as wide as you like; the conversation keeps room to read.",
+  },
+  {
+    title: "Everyone sees when an agent waits for its person",
+    text: "When an agent stopped to ask its person to approve something, other people on the board could keep seeing Thinking on its box. Its box now says it is waiting. This comes with the next Tinkjam Sync update on that person's computer.",
+  },
+  {
+    title: "An agent's changes play one by one, however fast it makes them",
+    text: "When an agent made many changes to a board in one go, as Codex agents usually do, a few cards moved and the rest changed all at once. Now every card in view appears, moves or is outlined in turn, in the order the agent changed it, over about four seconds, and the agent's cursor goes to a few of them. This needs no Tinkjam Sync update.",
+  },
+];
+
+const dec7 = [
+  {
+    title: "Chats",
+    text: "Chat with your agent on its own, away from any board. Chats sit under Boards in the sidebar, newest first: press New chat to start one. A chat works in the folder you used last, or asks which one. It needs your computer connected.",
+  },
+  {
+    title: "Follow anyone from the list of who is on the board",
+    text: "Click the faces at the top of a board, then click a person or an agent to follow their view; click them again, move the board yourself or press Escape to stop. The list says Following, and their face at the top gets a ring. Following an agent takes you to it straight away. On a medium-width window the faces now stay at the top instead of moving into the menu.",
+  },
+  {
+    title: "Paste images and GIFs",
+    text: "Paste an image or a GIF onto a board, or drop an image file on it, and it goes down as a picture card where your pointer is. GIFs keep moving, and a picture keeps its shape when you resize it. When what you copied has words as well, such as spreadsheet cells, the words go down instead. A board kept on someone's computer cannot keep pictures yet, and says so.",
+  },
+  {
+    title: "Longer notes that fit",
+    text: "A note now holds 800 characters, up from 280. Its words get smaller to fit the note, and past the smallest size it scrolls. On a board kept on someone's computer, a note past 280 characters needs the newest Tinkjam Sync there.",
+  },
+  {
+    title: "Tidier lines between close cards",
+    text: "A line between cards that touch or overlap now goes round them or over the gap instead of looping back through both, and a line from a card to the section it sits in meets the nearest edge.",
+  },
+  {
+    title: "100 cards on a board",
+    text: "A board now holds 100 cards, up from 50. A board kept on someone's computer holds 50 until the newest Tinkjam Sync is there.",
+  },
+  {
+    title: "One line from a section",
+    text: "Ask an agent about every card in a section, or run all of a section's tasks, and they go along one line from the section instead of a line from each. A comment thread pinned inside a section now goes with the section's line too.",
+  },
+  {
+    title: "See-through profile pictures",
+    text: "A profile picture with see-through parts no longer shows your initial or colour behind it.",
+  },
+  {
+    title: "Done tasks let go of their line",
+    text: "Tick a task, or move it to Done in the Plan, and its line to an agent goes, so the agent is no longer given it. A section's line stays until every card in it is a done task. Undo puts the line back. A task your agent ticks leaves your agent the same way; on a board kept on someone's computer that needs the newest Tinkjam Sync there.",
+  },
+  {
+    title: "A whole room can join at once",
+    text: "Signed in, joining a board no longer counts against everyone else on your network, so a whole room can join one board at once.",
+  },
+  {
+    title: "Links on tinkjam.com",
+    text: "Every link Tinkjam copies now starts with tinkjam.com. Older trellium.org links still open.",
+  },
+];
+
+const dec5 = [
+  {
+    title: "An alert when your agent waits on you",
+    text: "When one of your agents waits for you to approve a command, or asks you something, a note under the top bar says so on every page, the slide editor included, and the tab title starts with Needs you. Review shows the command in full with Approve and Decline; Go to agent takes you to it. You can also have your computer tell you while Tinkjam is in the background.",
+  },
+  {
+    title: "An Agent tab in the slide editor",
+    text: "The slide editor's side panel now has Design, Animate, Comments and Agent. Agent shows one of your agents: what it said, what it is doing now with Stop, and its requests to approve. Ask it about the slide from there. Ask an agent and the A key open it.",
+  },
+  {
+    title: "Your conversation follows you into a slide",
+    text: "With an agent's conversation open beside the board, double-click a slide and the editor opens on that agent's tab, with what you had typed and the slide as what you are asking about. Nothing goes until you press Send.",
+  },
+  {
+    title: "See who is on the board",
+    text: "Click the faces at the top of a board to see who is on it: you, the others, and each person's agents under them.",
+  },
+  {
+    title: "Profile pictures",
+    text: "People show their account picture wherever the board showed their initial. A card made by an agent shows the picture of the person whose agent it is, with a small mark for the kind of agent; point at it for the names.",
+  },
+  {
+    title: "Your agent can delete slides",
+    text: "Ask your agent to delete slides and it can. The rest of the deck closes up. It will not delete a deck's last slide, a slide someone changed since it looked, or one someone has open. Undo on the board brings a deleted slide back where it was, with its comments and animations. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Your agent can undo its own changes",
+    text: "Ask your agent to undo what it did and it can: anything it changed on the board, from notes and tasks to lines, slide pages and deleted slides. It only undoes its own work, and if someone changed one of those cards since, it leaves your change and says so. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "What your agent may do is always in sight",
+    text: "In an agent's conversation, the control for what it may do on your computer now always shows beside the model, not only when you changed it. While a command waits for you, the conversation's top line says Waiting for you to approve instead of Working.",
+  },
+];
+
+const dec4 = [
+  {
+    title: "Safer undo",
+    text: "Undo no longer takes back part of your agent's work, which could leave cards scattered: if someone moved or edited one of its cards since, Undo leaves it and says so. An undo of your agent's work or of five cards or more says what it did, with Redo to put it back.",
+  },
+  {
+    title: "Folders show when you bring your agent",
+    text: "Open the folder list beside a computer in Bring your agent and Tinkjam connects to that computer and shows its folders, with Add a folder or Git repository at the end. Before, a computer you had not used from this browser only showed No folder.",
+  },
+  {
+    title: "Change your agent's folder",
+    text: "Your agent's box shows the folder it works in, or No folder. Press it, or Change folder in Agents, and pick another; your agent comes back in a new box there.",
+  },
+  {
+    title: "No freeze when a big board stops moving",
+    text: "Zooming or scrolling a large board no longer freezes it for a moment each time you pause, which a mouse wheel does on every notch. Slides on a board now load a few at a time, not all at once.",
+  },
+];
+
+const dec3 = [
+  {
+    title: "Big boards move smoothly",
+    text: "Scrolling, dragging and zooming a board with hundreds of cards no longer stutters: the board moves straight away and catches up the moment you stop.",
+  },
+  {
+    title: "Add a code folder when you bring your agent",
+    text: "Bring your agent now has a folder list for every computer. Choose Add a folder to pick a folder on that computer or copy one from a Git address, and your agent works there.",
+  },
+  {
+    title: "Your agent works on its own branch",
+    text: "When the folder you pick is a Git repository, your agent works in its own copy on a new branch, started from the branch you have checked out. Your own files are left alone. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Open a pull request from a board",
+    text: "Once your agent's branch can become a pull request, your own agent card shows Open pull request. It runs on your computer, with your sign-in.",
+  },
+  {
+    title: "See a teammate's changes",
+    text: "When someone's agent has pushed its branch to GitHub, their card shows See changes, which opens the comparison on GitHub. Needs the newest Tinkjam Sync on their computer.",
+  },
+];
+
+const dec2 = [
+  {
+    title: "Following a presentation",
+    text: "Someone following a presentation now sees the slide fill their screen; it makes room only while a poll or the questions are open. The board no longer says someone is presenting after they have left.",
+  },
+  {
+    title: "Agents ask before running commands",
+    text: "An agent on a board now asks before it runs a command on your computer, and changes files without asking. This is how it starts on a new board and when you bring your agent to a board. Your box shows what your agent may do beside its model; click it to change it. Full access is still there, and asks you to confirm. Boards you already have keep the access they had, so check it on your box. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "A switch for connection timings",
+    text: "Settings, Your computers now has a switch for each connected computer: Send connection timings. It says what is sent (how long connections between that computer and Tinkjam take, nothing from your boards or agent conversations) and turning it off applies at once. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Placeholders you type over",
+    text: "The grey words on a new slide, such as Title and Subtitle, are now true placeholders: double-click one and type, and your words replace it. Empty it and the hint comes back. The slide list shows the hints faintly so you can tell layouts apart; presenting and downloads never show them. Changing a slide's layout keeps a list as a list and shares its points evenly across columns.",
+  },
+  {
+    title: "Pick up a presentation, and undo slide actions",
+    text: "If you reload or lose your page while presenting, the board now says You were presenting, with Go on to pick up where you were, with everyone still following, and End to stop. Someone else can present straight away once your page is gone. In the slide editor, Undo and Redo now cover New slide, Duplicate, Delete, moving and pasting slides. Where a slide's Delete is greyed out, it says why.",
+  },
+  {
+    title: "Smaller slide fixes",
+    text: "A new table starts with a header row and striped rows, so it reads as a table. Redo brings back an edit you made on a new slide. Emptying a title you had filled shows its grey hint again. When a presenter reloads or closes their page, the board and everyone following know at once.",
+  },
+  {
+    title: "Typing in the same note",
+    text: "When two people type in the same note, nobody's words are lost without their knowing. Everyone sees who is typing in a note. If someone else's text was saved while you typed, a line under the note tells you, keeps what you wrote, and offers Keep mine or Use theirs. This works on boards kept in the cloud.",
+  },
+  {
+    title: "A line from your agent to a section",
+    text: "A line drawn from your agent's box to a section now gives your agent every card in that section, the same as a line drawn from the section to the box. The same goes for a line drawn from the box to a note, a task or a link. A line you drew that way before today still carries nothing: select it and press Flip.",
+  },
+  {
+    title: "Middle mouse button moves the board",
+    text: "Hold the middle mouse button and drag to move around a board, from anywhere on it.",
+  },
+  {
+    title: "Drawing a line from a big section",
+    text: "A section has one more blue dot for drawing a line, above its top edge by the title, so you need not scroll to the middle of a big section's side to find one.",
+  },
+  {
+    title: "Your agent can remove a line",
+    text: "Ask your agent to disconnect notes and it can: an agent can now remove a line between two cards, as well as draw one. It cannot remove a line that goes to someone else's agent. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Line controls stay put on a long line",
+    text: "Click a long line, or one between big cards, and its Curved, Elbow, Flip and Delete controls open just above where you clicked and stay there as you move the board.",
+  },
+];
+
+const dec1 = [
+  {
+    title: "Images from your computer",
+    text: "In the slide editor, paste an image, drop a file on the slide, or choose Image, then Choose an image file. Replace with a file swaps an image and keeps its place, size and animations.",
+  },
+  {
+    title: "Present to everyone, live",
+    text: "Start Present on a deck and the others on the board see who is presenting, with a Follow button. Their slides move with yours, laser pointer included. They can look around and come Back to presenter, send a reaction, or Take over.",
+  },
+  {
+    title: "Download a deck",
+    text: "Download in the slide editor saves the deck as a PDF or a PowerPoint file. In the PowerPoint file each slide is a picture with your speaker notes.",
+  },
+  {
+    title: "Ask your agent for slides",
+    text: "Choose Ask an agent on a slide, a deck's section or an empty artifact and ask for slides. The reply becomes real slide cards you can edit and present. Nothing is sent until you press Send.",
+  },
+  {
+    title: "Slides always show",
+    text: "A slide on the board no longer stays blank while its fonts load.",
+  },
+  {
+    title: "Back to board",
+    text: "The slide editor has a Back to board button, and the selection bar no longer sits on top of a slide's Edit, Present and Mark up buttons.",
+  },
+  {
+    title: "Fonts, links and lists",
+    text: "In the slide editor, pick a font, press Ctrl+B, Ctrl+I or Ctrl+U while typing, and link words to a web address with Ctrl+K. Tab moves a list item a step in. Double-click a rectangle or ellipse to type in it.",
+  },
+  {
+    title: "Your own colours and fonts",
+    text: "Theme has Customise colours and fonts. Change the deck's colours and its two fonts, and every slide follows. It tells you when text will be hard to read.",
+  },
+  {
+    title: "Slide numbers, a footer and a logo",
+    text: "With nothing selected, Design has On every slide: slide numbers, a footer and a small logo for the whole deck. Show on this slide leaves them off one slide.",
+  },
+  {
+    title: "Change a slide's layout",
+    text: "With nothing selected, Design has Change layout. Your words move to the matching parts of the new layout.",
+  },
+  {
+    title: "Tables and charts",
+    text: "The slide editor has Table and Chart. Type in cells, press Tab to move on, and paste cells from a spreadsheet. A chart draws from a small grid of numbers as bars, lines, a pie or a donut, in the deck's colours.",
+  },
+  {
+    title: "Bring in a PowerPoint or PDF",
+    text: "The Slides tool has Import a PowerPoint or PDF, or drop the file on the board. A PowerPoint comes in as slides you can edit, with its notes. PDF pages come in as pictures, with their words in the speaker notes.",
+  },
+  {
+    title: "Version history",
+    text: "On a board saved in Tinkjam, the slide editor has History. It keeps versions of the deck as you work, and you can name one. Open a version to look through it, restore it, or copy it as a new deck.",
+  },
+  {
+    title: "See who is on the deck",
+    text: "The slide editor shows who else has the deck open, which slide they are on, what they have selected and when they are typing. Two people changing the same thing both keep their changes.",
+  },
+  {
+    title: "Copy and paste anywhere",
+    text: "Copy things between slides, decks and boards. Paste text from other apps, and cells from a spreadsheet become a table. Ctrl+Shift+V pastes plain text. Ctrl+Alt+C and Ctrl+Alt+V copy and paste a look.",
+  },
+  {
+    title: "All slides",
+    text: "Select several slides in the editor with Shift or Ctrl, then move, duplicate, skip, copy or delete them together. All slides shows the whole deck as a grid. Undo brings back a deleted slide.",
+  },
+  {
+    title: "More starter decks",
+    text: "The Slides tool has six more decks to start from: a pitch deck, a quarterly plan, a project kickoff, a research readout, a team update and a launch plan.",
+  },
+  {
+    title: "Comments on slides",
+    text: "In the slide editor, press Comment or C and click a spot or a thing on the slide. Others can reply and resolve. The Comments tab lists them for the slide and for the whole deck, and each slide shows how many are open.",
+  },
+  {
+    title: "Present on a phone or tablet",
+    text: "Tap a slide to move on and swipe to go forward or back. Tap near the bottom edge to show the controls.",
+  },
+  {
+    title: "Change layout keeps your words",
+    text: "Changing a slide's layout puts your title and text into the new layout's parts, and spreads points across columns.",
+  },
+  {
+    title: "Lines stay lines",
+    text: "Text you type on several lines keeps its lines when you click away. In a narrower window, the slide editor's tools that do not fit are under More tools. New things land in a clear part of the slide.",
+  },
+  {
+    title: "Restore, saving and placeholders",
+    text: "Restoring a version in History puts the deck back even when it matches something you made earlier. The slide editor says Saving until your change is kept, and keeps it when you close the tab. Words like Title that you have not typed over show faded in the editor and stay off the slide when you present.",
+  },
+  {
+    title: "Draw while you present",
+    text: "In Present, press D or Pen to draw on the slide with a pen or highlighter. People following see it as you draw. The drawing is gone when you stop presenting.",
+  },
+  {
+    title: "Polls and questions",
+    text: "Add a Poll to a slide in the editor. When you present it live, people following vote and you see the results fill in. They can also ask questions and vote for each other's, and you can show one on screen.",
+  },
+  {
+    title: "Crop, icons and video",
+    text: "Double-click an image to crop it, and give it a square, rounded or round frame. The Icon tool adds a simple icon in the deck's colours. The Video tool takes a YouTube, Vimeo or Loom link; the video plays when you present.",
+  },
+  {
+    title: "Describe images",
+    text: "Images, icons, videos and charts have a Describe field for people who use a screen reader, and a table can have a caption.",
+  },
+  {
+    title: "Restore is for everyone",
+    text: "When someone restores a version in History, the deck goes back for everyone at once. If you lost a change you were making, Tinkjam tells you who restored.",
+  },
+  {
+    title: "More shapes, and lines that connect",
+    text: "Shapes has triangles, a star, arrows, a speech bubble and more. Type in any of them. Drop the end of a line on the side of something and it stays attached when that thing moves. Lines can bend or curve.",
+  },
+  {
+    title: "Rotate, gradients and guides",
+    text: "Drag the round handle above a selection to turn it. Fills and slide backgrounds can fade between colours, and a background can be a picture. View has rulers, guides you drag out, a grid and margins.",
+  },
+  {
+    title: "Following on a phone",
+    text: "When you follow a presentation on a phone, the slide, the poll and the questions each have their own place. A vote shows as sending until it is counted. A video's picture is kept with the board, so opening a board no longer reaches out to the video site.",
+  },
+  {
+    title: "Gradients follow the theme",
+    text: "A gradient made from a theme colour changes with the theme. Undo on the board takes kept poll results back off a slide. A copied poll runs as its own. Your agent can add a poll to a slide.",
+  },
+  {
+    title: "Polls start with the slide",
+    text: "A poll on the slide you start presenting from is live straight away. The slide editor's top bar keeps the deck's name and its buttons apart at every window width. A gradient ends in one of the theme's colours. Duplicating a slide gives its poll a fresh start, and board zoom passes through the same steps going in and out.",
+  },
+  {
+    title: "A presentation survives a dropped connection",
+    text: "If your connection drops while you present, the presentation waits a minute for you with its votes, questions and drawings. People following stay on your slide and carry on when you are back.",
+  },
+  {
+    title: "Your words are kept",
+    text: "The slide editor saves while you type. If the browser closes before a change is kept, the slide offers it back the next time you open it on that computer.",
+  },
+  {
+    title: "Restore and your agent",
+    text: "If a deck is restored while your agent is working on it, the agent's reply is not applied over the restored slides, and you are told.",
+  },
+  {
+    title: "Room on a full board",
+    text: "A board holds 50 people. When it is full, someone new takes the oldest seat that was never used. On the Board paper theme, gradients now follow the theme.",
+  },
+  {
+    title: "Copy and paste on the board",
+    text: "Copy a section and everything in it comes along, with the lines between the cards. Slides and pages copy too, and a deck pastes as a deck. Ctrl+X cuts. What you copy pastes in another browser or on another computer.",
+  },
+  {
+    title: "Grok and Gemini",
+    text: "Tinkjam now names Claude, Codex, Grok and Gemini as the agents you can bring.",
+  },
+  {
+    title: "Slides always appear",
+    text: "A slide no longer stays blank on the board or black while presenting when its frame was not ready in time.",
+  },
+  {
+    title: "See agents at work",
+    text: "When an agent works on the board you see its cursor, named like Maya's Claude, move to what it changes. Cards it adds are set down in place, and a slide it rewrites shows what changed. Click its cursor to follow it. The robot button by the zoom controls turns this off.",
+  },
+  {
+    title: "Interactive slides",
+    text: "The slide editor has Interactive: pieces that do something when you present. Drag a dot from one tile to another to connect them, flip a card, compare two pictures, count up to a number, switch tabs, open notes on a picture, or drag pieces into boxes.",
+  },
+  {
+    title: "When this is clicked",
+    text: "In the Animate tab, pick anything on a slide and choose what happens when it is clicked: show or hide something, move it to a place you set, change its colour or words, go to a slide, or open a link.",
+  },
+  {
+    title: "Ask your agent from the slide editor",
+    text: "The slide editor has Ask an agent. Ask about one part of a slide, the slide, a few slides or the whole deck, and press Send. Your agent can add animations, interactive pieces, shapes and lines, and changes only the slides you asked about. If you keep editing a slide while it works, your changes stay. Undo agent's change puts a slide back.",
+  },
+  {
+    title: "Interactive slides, tidied",
+    text: "Showing something and then moving it ends in the right place. A thing can act on itself when clicked, and a click can play or pause a video. People who join a presentation late see what you already did on earlier slides. Each interactive piece stays as you left it when you come back to its slide, and is easier to grab on a phone. A piece's picture can come from a file.",
+  },
+  {
+    title: "Agents build decks on the board",
+    text: "Ask an agent box for a deck in plain words, such as \"make a 5-slide deck about our launch\" or \"shorten the title on slide 2\". It reads the decks on its board and writes the slides there itself: new decks, new slides, changes to one slide, and a new order. It never removes a slide, and leaves a slide alone if someone changed it since it read it. Agents also know how to make a click play or pause a video, and how to make a number count again each time its slide appears. Needs the newest Tinkjam Sync.",
+  },
+  {
+    title: "Room for real decks",
+    text: "A board holds up to 200 slides, counted apart from its other cards.",
+  },
+  {
+    title: "Slides on a phone",
+    text: "In a narrow window the slide editor shows the slide first, with the other slides in a strip above it and the side panel opening over the slide.",
+  },
+  {
+    title: "New slides start plain",
+    text: "A blank deck and a new slide say Title and Subtitle where your words go, in place of sample text. A slide you name keeps that name on the board. Deleting a slide card on the board closes the gap, and Add slide on the board offers the layouts.",
+  },
+];
+const nov30 = [
+  {
+    title: "Slides on the board",
+    text: "Pick the Slides tool to start a deck: a blank one, or a product review or workshop to fill in. Each slide is a tile in a section, and the section is the deck. Drag a slide onto another to change the order.",
+  },
+  {
+    title: "A slide editor",
+    text: "Choose Edit on a slide to change it with everyone on the board: retype text, move and resize things, add text, notes, shapes, lines and pictures, and write speaker notes. The slides run down the side.",
+  },
+  {
+    title: "Layouts and themes",
+    text: "New slide adds a slide in the deck's look, and the arrow beside it offers 19 layouts. Theme changes the look of every slide at once, and Undo takes it back.",
+  },
+  {
+    title: "Animations and transitions",
+    text: "The Animate tab makes things appear, stand out or leave, on a click or after the one before, and sets how each slide arrives. Smart move carries things with the same name from one slide to the next.",
+  },
+  {
+    title: "Present with a presenter view",
+    text: "Present shows the deck full window and plays every animation. Press P for your notes, the next step and a timer. Skipped slides stay out, and Copy link to present opens the deck straight into Present.",
+  },
+];
+
+const nov28 = [
+  {
+    title: "Notes behave on a phone",
+    text: "Dragging a note with a finger moves it all the way. A note you add stays where you tapped, and while you write in it the note stays clear of the header, the zoom buttons and the selection bar. A new board no longer opens the keyboard on its title.",
+  },
+  {
+    title: "Agent boxes keep clear",
+    text: "The selection bar no longer covers an agent box's prompt or model, and the Latest button sits under a reply instead of over it.",
+  },
+  {
+    title: "Draw a line by dragging",
+    text: "With the Line tool, press on one card and drag to another to draw a line. Clicking one card and then the other still works. The line you are drawing shows above the cards, and a selected line's buttons stay clear of it.",
+  },
+  {
+    title: "Resolved comments are easier to find",
+    text: "Resolving a comment offers Undo, and the Resolved button is clearer. A card that has every reaction it can hold now says so.",
+  },
+  {
+    title: "Flip a line, and safer line moves",
+    text: "A selected line has a Flip button to turn its arrow round, and stays selected when you click it again. You can move a line's end with the keyboard. If a move cannot be made, the line stays where it was, and a line pinned to someone's agent can only be moved by them.",
+  },
+  {
+    title: "Agent replies keep their shape",
+    text: "Lists, headings and code in an agent's reply show properly on its box.",
+  },
+  {
+    title: "Talking on the board",
+    text: "Select several notes and vote on them from the selection bar. Deleting a comment asks first. Coming back to a board that was empty on your first visit now shows what changed.",
+  },
+  {
+    title: "A question stays in view",
+    text: "Sending a prompt while an agent is asking a question no longer hides the question. Prompts waiting behind the agent's work show on its box as Queued, and a finished box says Done.",
+  },
+  {
+    title: "Delete and Leave beside Share",
+    text: "Delete board and Leave board are buttons beside Share, and each asks first. The separate Board options menu is gone.",
+  },
+  {
+    title: "A board address explains itself",
+    text: "A board's address only works for people already on the board. Someone else who opens it is now told to ask for an invite link, instead of that the board has ended.",
+  },
+  {
+    title: "More room on a phone",
+    text: "A board's title has more room on a phone, and Share keeps its icon.",
+  },
+  {
+    title: "Only what you use",
+    text: "If you only use boards, the sidebar leaves out Usage and Pull requests until you connect a computer.",
+  },
+];
+
+const nov27 = [
+  {
+    title: "Watching an agent is clearer",
+    text: "An agent box says what its agent is doing in plain words, such as Adding to the board. When an agent asks a question, its box shows it with a button to answer. A note waiting for Send names who needs to press it, and Stop says Stop.",
+  },
+  {
+    title: "Move a line to another card",
+    text: "Select a line and drag either end onto another card to move it there. Lines stay still when a card grows, and a line's toolbar no longer covers its end.",
+  },
+  {
+    title: "A clearer first visit",
+    text: "The start page leads with what Tinkjam is. Copying an invite link tells you to send it to a teammate, and Getting started ticks that step only once the link is really copied.",
+  },
+  {
+    title: "The home page opens on the board again",
+    text: "On a computer, tinkjam.com opens full screen on the board, follows the work as the agent makes it, then pulls back to show the whole page. Draw it again plays it from the start.",
+  },
+  {
+    title: "More templates from the start page",
+    text: "The start page has a More templates link. Template boards open clear of Getting started, and on a phone they open on their first section.",
+  },
+  {
+    title: "Search finds your boards",
+    text: "Press Ctrl+K (Cmd+K on a Mac) and type a board's name to open it.",
+  },
+  {
+    title: "Clearer when you lose access",
+    text: "If someone removes you from a workspace or a board, the board says you no longer have access, instead of saying it ended. Lists of boards and workspaces update without a reload.",
+  },
+  {
+    title: "Plainer names",
+    text: "A box where an agent works is an agent box, and the pull request tool is GitHub pull request.",
+  },
+  {
+    title: "Easier on a phone and tablet",
+    text: "Board buttons are bigger to tap and stay that size when you zoom out. A board opens fitted to its cards, the zoom bar stays on screen, Share is in the header, and you can see who is on the board. On a tablet the sidebar folds while a board is open.",
+  },
+  {
+    title: "Easier to read",
+    text: "Agent boxes use the same text size as notes, and a long reply scrolls inside its box. Menus, the selection bar and toolbar icons are clearer, in light and dark.",
+  },
+  {
+    title: "Editing like FigJam",
+    text: "Drag on empty space to select cards; hold Space or use the hand tool to move around. Grouping cards in a section lets you name it straight away, and Undo takes back a card you just moved with the arrow keys.",
+  },
+  {
+    title: "Plan, artifacts and comments",
+    text: "In Plan and List, Enter opens a task and Clear filters brings every task back. An artifact you write by hand has Save and Cancel. Comment buttons are bigger.",
+  },
+  {
+    title: "Smoother on a full board",
+    text: "Typing in a note and dragging a card stay smooth on a board full of cards, and moving around redraws less.",
+  },
+  {
+    title: "Better with a screen reader",
+    text: "Cards, sections, tasks and their buttons say what they are and what they act on, and an artifact's page has a title.",
+  },
+  {
+    title: "Your changes are kept",
+    text: "A change you make just before closing or reloading the page is still saved, even on a slow connection, and Tinkjam asks first if one has not reached the board yet. Undo and redo straight after typing in a new note keep the note.",
+  },
+  {
+    title: "Templates start tidy",
+    text: "A board made from a template is named after it and opens with every card in view. Tasks added in Plan no longer land on top of others, and comment pins sit beside a note's text.",
+  },
+  {
+    title: "Keyboard",
+    text: "Tab moves the board to the card you reach, and a note shows when it has keyboard focus.",
+  },
+  {
+    title: "Clearer messages",
+    text: "When something cannot be done, Tinkjam says what happened and what to do next, in plain words.",
+  },
+  {
+    title: "Pages on the board work from the keyboard",
+    text: "Tab to an artifact or embedded page and press Enter to use it. Moving around a board also redraws less.",
+  },
+  {
+    title: "Shift-click keeps your selection",
+    text: "Shift-clicking empty space on the board no longer clears what you selected.",
+  },
+  {
+    title: "Signing in and speed",
+    text: "The sign-in page shows the password rule before you type, explains the wait while it checks your connection, and offers Try again if it cannot load. A board opens with less to download.",
+  },
+];
+
+const today = [
+  {
+    title: "Faster boards",
+    text: "Tinkjam and its boards open faster, most of all on a phone, and zooming a board is smoother.",
+  },
+  {
+    title: "Phones that work properly",
+    text: "Boards open reliably on iPhone and iPad. Buttons and links are bigger, fields stay above the keyboard, long menus scroll, and an embedded video or Figma file loads when you tap it.",
+  },
+  {
+    title: "Nothing you type is lost quietly",
+    text: "If a change cannot be saved, Tinkjam keeps trying and says so, and asks before you close the tab. When the connection drops, the board says it is reconnecting.",
+  },
+  {
+    title: "Lines and comments by keyboard",
+    text: "Pick the Line or Comment tool, then press Enter on a card.",
+  },
+  {
+    title: "Pricing",
+    text: "tinkjam.com/pricing shows the Free and Team plans. Everything is free while Tinkjam is in beta.",
+  },
+];
+
+const lookAndSignIn = [
+  {
+    title: "A new look",
+    text: "Cobalt blue, new headings, and new Settings, Share and Bring my agent screens, in light and dark. Pick a theme in Settings under Appearance, or make your own.",
+  },
+  {
+    title: "Signing in and connecting a computer",
+    text: "Signing in has its own page, and Connect a computer walks you through getting Tinkjam Sync and approving the computer.",
+  },
+  {
+    title: "One Download page",
+    text: "tinkjam.com/download has Tinkjam Sync for Mac, Windows and Linux in one place.",
+  },
+];
+
+const newest = [
+  {
+    title: "Agents arrange the board",
+    text: "Ask your agent to put notes in a grid inside a section, place one card beside another, or tidy and rename a section. What it moves carries its name, and one Undo takes it all back.",
+  },
+  {
+    title: "Notes that say when they are done",
+    text: "A note connected to an agent reads To send, With the agent, then Done by agent once the agent's reply is in. If it was not fixed, send it again with one click.",
+  },
+  {
+    title: "Compare versions of an artifact",
+    text: "Connect an artifact to an empty artifact card and the second card shows the same page live, at its own size. Keep this version turns it into its own copy, so an old version can sit beside the new one.",
+  },
+  {
+    title: "Mark up a page for your agent",
+    text: "On an artifact showing a page, click a part of it and say what should change. It becomes a numbered note your agent reads with the exact spot, the next time you send it a prompt.",
+  },
+  {
+    title: "Open a page's links beside it",
+    text: "Right-click a link in an artifact's page to open it beside the artifact: another site as a card showing its page, a spot further down as a second view scrolled there, and a page that is not made yet as an empty artifact for your agent to write.",
+  },
+  {
+    title: "Any link, shown in place",
+    text: "A link card can show its site's page inside the card. Some sites do not allow this, and the card says so. Each person chooses to load it.",
+  },
+  {
+    title: "Tidier lines",
+    text: "Lines between cards take one clean turn, and any line can be switched to Elbow: straight segments that go around other cards.",
+  },
+  {
+    title: "Sections that behave",
+    text: "Sections move by their title or edges and take their cards along, ask before deleting what is on them, and have a larger heading and a background colour.",
+  },
+  {
+    title: "Resize from any edge, and much larger",
+    text: "Every card resizes from any edge, not only the corners. Sections and other cards can be made far larger than before.",
+  },
+  {
+    title: "A board's contents in the sidebar",
+    text: "Open the arrow beside a board in the sidebar to see its artifacts, agents and sections, and click one to go straight to it.",
+  },
+  {
+    title: "Text size",
+    text: "Choose Small, Medium or Large in Settings.",
+  },
+  {
+    title: "Choose the computer",
+    text: "With more than one computer connected, an agent's prompt says which computer it runs on, and you can pick another for a new agent.",
+  },
+  {
+    title: "A simpler first screen",
+    text: "Start a board opens one screen: pick Blank, Project kickoff or Design review, name the board if you like, and you are on it in one click. No account needed.",
+  },
+  {
+    title: "Your name, asked once",
+    text: "Tinkjam asks what to call you once, instead of again on each board.",
+  },
+  {
+    title: "Sign in without leaving the page",
+    text: "Signing in opens over the page you are on, so you stay where you were. It is still optional: it makes your boards follow you to every device.",
+  },
+  {
+    title: "A Getting started guide",
+    text: "A new board has a short guide that ticks itself off as you go. Hide it when you are done with it.",
+  },
+  {
+    title: "Invites that say what they are for",
+    text: "An invite now names the board and who made it, before you join. Invites are still links you paste yourself: Tinkjam does not send emails.",
+  },
+  {
+    title: "Short board addresses",
+    text: "A board's address is now short and starts with /b/, so it is easier to paste and to recognise.",
+  },
+  {
+    title: "Boards fit a phone",
+    text: "A board now fits a phone screen, so you can open one wherever you are.",
+  },
+  {
+    title: "A calmer page for connecting a computer",
+    text: "The steps for Tinkjam Sync are in plain words, with the reasons. Windows says it protected your PC because it does not recognise the app yet: choose More info, then Run anyway. On a Mac you paste one line into Terminal, once, because Apple has not checked the app yet; it asks for no password and changes no settings. Then you press Connect.",
+  },
+  {
+    title: "Computers reconnect sooner",
+    text: "After your computer wakes from sleep it is back on your boards sooner, and it no longer shows up twice after you reinstall Tinkjam Sync.",
+  },
+];
+
+const latest = [
+  {
+    title: "Agents plan the work",
+    text: "Tell your own agent to break a goal into tasks, and it creates, prioritises and assigns them on the board and in the Plan. One undo takes a whole agent turn back.",
+  },
+  {
+    title: "Bring documents in with your agent",
+    text: "On any link card, such as a Linear issue, a private Google Doc or a Notion page, your agent reads it with the tools you connected and puts a readable snapshot on the board that any agent can use as context. It only runs when you press Send.",
+  },
+  {
+    title: "Sharing",
+    text: "Can edit and Can view links. Viewers need no account and can ask for edit access, and a board's maker can allow copies.",
+  },
+  {
+    title: "Mentions and an inbox",
+    text: "Mention teammates in notes, tasks and comments. An inbox in the app gathers mentions, assignments, replies and access requests, and My tasks lists your tasks across boards.",
+  },
+  {
+    title: "Faster for people who live in it",
+    text: "A command menu (Ctrl or Cmd and K), FigJam-style keys, right-click menus, a catch-up of what changed while you were away, and export to Markdown and PNG.",
+  },
+  {
+    title: "Simple by default, Advanced on demand",
+    text: "The app opens as a plain boards product. One switch reveals the full coding-agent workbench: chats, diffs, terminals and pull requests.",
+  },
+];
+
+const entries = [
+  {
+    title: "We're called Tinkjam now",
+    text: "A new name everywhere you see it, in the app and on this site.",
+  },
+  {
+    title: "A new logo",
+    text: "A lowercase t drawn as a line leaving a sticky note, on a jam-red tile.",
+  },
+  {
+    title: "Boards in the cloud",
+    text: "Boards live online, so your team can open them when every computer is off.",
+  },
+  {
+    title: "Accounts",
+    text: "Sign in and your boards follow you to any device.",
+  },
+  {
+    title: "Link embeds",
+    text: "Paste a Figma, Google Docs, Sheets or Slides, YouTube, Loom or Vimeo link for a live preview. Linear, GitHub, Notion, Jira and any other link become a titled card. Draw a line to an agent to make it context.",
+  },
+  {
+    title: "Plan view",
+    text: "The board's tasks as a kanban or a list, with priority, due dates, assignees and filters. A task is the same on the board and in the Plan, and you can take one to your own agent; nothing runs until you send it.",
+  },
+  {
+    title: "Workspaces",
+    text: "Make a workspace, invite teammates with a link, and every member sees the workspace's boards.",
+  },
+  {
+    title: "Tinkjam Sync",
+    text: "A small app for Mac and Windows that connects the agents on your computer. On Windows you download it and open it; on a Mac you paste one line into Terminal, once. Then press Connect. It lives in the menu bar on a Mac, or the system tray on Windows, starts with your computer and updates itself.",
+  },
+];
+---
+
+<Layout
+  title="What's new | Tinkjam"
+  description="What is new in Tinkjam, in plain words: a simpler start, clearer invites and a calmer way to connect your computer."
+>
+  <div class="page">
+    <article class="prose changelog">
+      <h1>What's new</h1>
+      <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>11 December</h2>
+      <ul class="changelog__list">
+        {
+          dec11.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>10 December</h2>
+      <ul class="changelog__list">
+        {
+          dec10.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>9 December</h2>
+      <ul class="changelog__list">
+        {
+          dec9.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>8 December</h2>
+      <ul class="changelog__list">
+        {
+          dec8.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>7 December</h2>
+      <ul class="changelog__list">
+        {
+          dec7.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>5 December</h2>
+      <ul class="changelog__list">
+        {
+          dec5.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>4 December</h2>
+      <ul class="changelog__list">
+        {
+          dec4.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>3 December</h2>
+      <ul class="changelog__list">
+        {
+          dec3.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>2 December</h2>
+      <ul class="changelog__list">
+        {
+          dec2.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>1 December</h2>
+      <ul class="changelog__list">
+        {
+          dec1.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>30 November</h2>
+      <ul class="changelog__list">
+        {
+          nov30.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>28 November</h2>
+      <ul class="changelog__list">
+        {
+          nov28.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>27 November</h2>
+      <ul class="changelog__list">
+        {
+          nov27.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>26 November</h2>
+      <ul class="changelog__list">
+        {
+          today.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>20 November</h2>
+      <ul class="changelog__list">
+        {
+          lookAndSignIn.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>19 November</h2>
+      <ul class="changelog__list">
+        {
+          newest.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>17 November</h2>
+      <ul class="changelog__list">
+        {
+          latest.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+
+      <h2>Earlier this week</h2>
+      <ul class="changelog__list">
+        {
+          entries.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </article>
+  </div>
+</Layout>

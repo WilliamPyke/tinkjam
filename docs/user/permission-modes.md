@@ -17,6 +17,10 @@ and modes you choose in a draft keep their permissions.
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about others. |
 | **Full access**       | Allows commands and edits without approval prompts.                                   |
 
+On a board, an agent starts in **Auto-accept edits** and its box names the mode in plain words:
+**Asks before every change** (Supervised), **Asks before running commands** (Auto-accept edits) or
+**Full access**. See [What your agent may do on your computer](./guest-links.md#what-your-agent-may-do-on-your-computer).
+
 An administrator can cap the modes available on a machine with a
 [managed policy](./managed-policy.md#permission-modes); modes above the cap show who manages them.
 
@@ -34,14 +38,14 @@ to you for approval. On fx, prompts it still sends also come to you.
 Muse Code offers only **Supervised** and **Full access**. A Muse thread already set to another mode
 runs in **Supervised**.
 
-T3 Code offers no **Auto-accept edits** or **Full access** for fx. An fx thread already set to either runs in
+Tinkjam offers no **Auto-accept edits** or **Full access** for fx. An fx thread already set to either runs in
 **Supervised**.
 
 Grok offers no **Auto-accept edits**. A Grok thread already set to it runs in **Supervised**. Grok
 file-change approvals offer **Allow all edits this session**. Its command approvals have no
 session-wide choice, because Grok would remember that command for the whole project.
 
-ACP Registry agents run their own tools in their own mode; T3 Code answers their approval requests
+ACP Registry agents run their own tools in their own mode; Tinkjam answers their approval requests
 by the permission mode. See [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
 Claude can still ask in **Full access** when its settings disable bypass permissions or require

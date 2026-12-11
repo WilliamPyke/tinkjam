@@ -1147,7 +1147,7 @@ describe("CodexAdapterV2 session initialize", () => {
       assert.instanceOf(failure.cause, ProviderSetupError);
       assert.equal(
         failure.cause.message,
-        "Codex 0.144.3 does not work with this T3 Code release. Update Codex to >=0.159.0, then retry.",
+        "Codex 0.144.3 does not work with this version of Tinkjam. Update Codex to >=0.159.0, then retry.",
       );
     }).pipe(
       Effect.scoped,
@@ -1597,6 +1597,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect("adds the session MCP server without replacing launch-argument servers", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
+      // Called one by one, so a board changes during the turn, not all at once from a script.
+      const boardTools = [
+        "t3_board_read",
+        "t3_board_add",
+        "t3_board_update",
+        "t3_board_arrange",
+        "t3_board_slides",
+        "t3_board_delete_slides",
+        "t3_board_undo",
+      ];
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
         environmentId: EnvironmentId.make("environment-codex-mcp"),
         threadId: ThreadId.make(`thread-${scenario}`),
@@ -1635,7 +1645,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["t3_thread_wait"],
+              disabled_tools: ["t3_thread_wait", ...boardTools],
             },
             "mcp_servers.t3-code-direct": {
               url: "http://127.0.0.1:43123/mcp",
@@ -1643,6 +1653,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               http_headers: { Authorization: "Bearer secret-codex-token" },
               enabled_tools: ["t3_thread_wait"],
               omit_tools_from: ["code_mode", "deferred"],
+            },
+            "mcp_servers.t3-code-board": {
+              url: "http://127.0.0.1:43123/mcp",
+              tool_timeout_sec: 3_900,
+              http_headers: { Authorization: "Bearer secret-codex-token" },
+              enabled_tools: boardTools,
+              omit_tools_from: ["code_mode"],
             },
           },
         },

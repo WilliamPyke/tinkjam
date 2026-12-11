@@ -14,6 +14,7 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
+  ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -41,6 +42,24 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.scheduledTasksGetWebhookDelivery,
       WS_METHODS.scheduledTasksRotateWebhookToken,
     ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
+  it("lets only a computer's own operating clients change what its agents may do", () => {
+    // A board agent's access is the thread's mode, set only through a dispatched command here;
+    // guests and teammates reach this computer through guest routes, which carry no mode.
+    for (const method of [
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      WS_METHODS.sharedThreadJoin,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
+  it("lets only an operating client start or stop a recording in the person's Scribe", () => {
+    for (const method of [WS_METHODS.scribeRecord, WS_METHODS.scribeStopRecording]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
   });
@@ -425,6 +444,72 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
       });
     }
     expect(handled).toBe(1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("denies a person's meetings in Scribe before the handler without the files grant", () =>
+  Effect.gen(function* () {
+    const scribe = [
+      WS_METHODS.scribeListMeetings,
+      WS_METHODS.scribeReadMeeting,
+      WS_METHODS.subscribeScribeSession,
+    ] as const;
+    type Scribe = (typeof scribe)[number];
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, Scribe> =>
+          !scribe.some((method) => method === tag),
+      ),
+    );
+    let handled = 0;
+    const idle = { found: true, recording: false, meeting: null };
+    const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.scribeListMeetings, () =>
+              Effect.sync(() => {
+                handled++;
+                return { found: false, meetings: [] };
+              }),
+            ),
+            group.toLayerHandler(WS_METHODS.scribeReadMeeting, () =>
+              Effect.sync(() => {
+                handled++;
+                return { meeting: null, note: null };
+              }),
+            ),
+            group.toLayerHandler(WS_METHODS.subscribeScribeSession, () =>
+              Stream.sync(() => {
+                handled++;
+                return idle;
+              }),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+    // Running agents does not open a person's files.
+    const without = yield* clientWith([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    const meetingId = "0192f3a1-0000-7000-8000-000000000000";
+    const refused = [
+      yield* Effect.flip(without[WS_METHODS.scribeListMeetings]({})),
+      yield* Effect.flip(without[WS_METHODS.scribeReadMeeting]({ meetingId })),
+      yield* Effect.flip(Stream.runCollect(without[WS_METHODS.subscribeScribeSession]({}))),
+    ];
+    for (const denied of refused) {
+      expect(denied).toMatchObject({ requiredPermission: AuthFilesystemReadScope });
+    }
+    expect(handled).toBe(0);
+    const allowed = yield* clientWith([AuthFilesystemReadScope]);
+    expect(yield* allowed[WS_METHODS.scribeListMeetings]({})).toEqual({
+      found: false,
+      meetings: [],
+    });
+    expect(yield* Stream.runCollect(allowed[WS_METHODS.subscribeScribeSession]({}))).toEqual([
+      idle,
+    ]);
+    expect(handled).toBe(2);
   }).pipe(Effect.scoped),
 );
 
