@@ -6512,6 +6512,12 @@ export function RoomBoard({
     },
     show: (boxId) => revealItem(boardBoxRef(boxId)),
   };
+  // The box live notes are written from: the owner's room box, else a guest's own agent box.
+  const ownAgentBoxes = threadBoxes.filter((box) => (box.guestId ?? null) === viewer);
+  const liveNotesBox =
+    ownAgentBoxes.find((box) => box.id === ROOM_BOARD_ROOM_BOX) ??
+    ownAgentBoxes.find((box) => box.title !== CALL_REQUESTS_BOX_TITLE) ??
+    ownAgentBoxes[0];
   const boardMeetings = useBoardMeetings({
     source: cards === undefined && canEdit ? meetings : undefined,
     boardKey: viewKey ?? shareId ?? title,
@@ -6550,6 +6556,14 @@ export function RoomBoard({
               ]),
             reveal: (rect) => reveal(rect, true),
             calls: onCallRequest === undefined || cards !== undefined ? undefined : callsHost,
+            agent:
+              liveNotesBox === undefined
+                ? undefined
+                : {
+                    boxId: liveNotesBox.id,
+                    working: agentActivity.store.setAlsoWorking,
+                    wrote: agentActivity.pushOnDraw,
+                  },
           },
   });
   const fitAll = () => {

@@ -13,6 +13,7 @@ import {
   ScribeLiveNoteKind,
   type ScribeLiveNotesResult,
   type ScribeSession,
+  roomBoardNoteRef,
 } from "@t3tools/contracts";
 import {
   BOARD_SECTION_PADDING,
@@ -26,6 +27,7 @@ import {
 } from "@t3tools/shared/roomBoard";
 import * as Schema from "effect/Schema";
 
+import type { AgentStep } from "./agentActivity.logic";
 import { CallRequestsStored } from "./boardCallRequests.logic";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import { boardScribeText } from "./boardScribe.logic";
@@ -33,8 +35,13 @@ import { boardScribeText } from "./boardScribe.logic";
 /**
  * How often live notes ask the person's agent for an update, at most. Their computer skips one
  * when too little was said since; one still running holds the next, which then reads all since.
+ * Each update runs the agent on the person's plan, so this stays at about 15 seconds or more.
  */
-export const LIVE_NOTES_EVERY_MS = 60_000;
+export const LIVE_NOTES_EVERY_MS = 15_000;
+/** How soon an update skipped for too little talk, or a busy agent, is tried again. */
+export const LIVE_NOTES_RETRY_MS = 5_000;
+/** How often the last update of a call that ended is tried again while it is skipped. */
+export const LIVE_NOTES_FINAL_EVERY_MS = 60_000;
 /** Live notes stop by themselves after this long, whatever the call does. */
 export const LIVE_NOTES_MAX_MS = 3 * 60 * 60_000;
 /** How tall a column of notes grows before the next one starts: about a screen. */
@@ -73,7 +80,10 @@ export interface LiveNotesRun {
   readonly startedAt: number;
   /** Where in the transcript the next update reads from. */
   readonly from: number;
-  /** When an update was last asked for, which paces the next. */
+  /**
+   * When an update was last asked for, which paces the next. One skipped for too little talk or
+   * a busy agent counts as asked earlier, so the next try comes soon.
+   */
   readonly askedAt: number | null;
   /** When live notes last changed the section. */
   readonly updatedAt: number | null;
@@ -235,8 +245,9 @@ type LiveNotesStep =
   | { readonly kind: "stop"; readonly why: LiveNotesStop };
 
 /**
- * What live notes do now. At most one update a minute; never a second while one is on its way. When the call ends, one last update at once, tried again at the usual pace a few times
- * if it is skipped, then a stop; a stop too when the section is gone or after the hard cap.
+ * What live notes do now. At most one update every `LIVE_NOTES_EVERY_MS`; never a second while one
+ * is on its way. When the call ends, one last update at once, tried again a minute apart a few
+ * times if it is skipped, then a stop; a stop too when the section is gone or after the hard cap.
  */
 export function liveNotesNext(
   run: LiveNotesRun,
@@ -249,7 +260,8 @@ export function liveNotesNext(
   if (run.stopped !== null || run.asking) return { kind: "wait" };
   if (!input.sectionThere) return { kind: "stop", why: "section_gone" };
   if (input.now - run.startedAt >= LIVE_NOTES_MAX_MS) return { kind: "stop", why: "cap" };
-  const due = run.askedAt === null || input.now - run.askedAt >= LIVE_NOTES_EVERY_MS;
+  const every = input.recording === false ? LIVE_NOTES_FINAL_EVERY_MS : LIVE_NOTES_EVERY_MS;
+  const due = run.askedAt === null || input.now - run.askedAt >= every;
   if (input.recording === false) {
     if (run.finalTries >= LIVE_NOTES_FINAL_TRIES) return { kind: "stop", why: "ended" };
     return run.finalTries === 0 || due ? { kind: "ask", final: true } : { kind: "wait" };
@@ -487,6 +499,25 @@ export function liveNotesChanges(input: {
   };
 }
 
+/**
+ * What the person's agent did, for its cursor: each card live notes added or reworded, in the
+ * order they are laid out. A card only moved to make room is not one.
+ */
+export function liveNotesAgentSteps(
+  boxId: string,
+  board: Pick<RoomBoard, "notes">,
+  puts: ReadonlyArray<RoomBoardNote>,
+): ReadonlyArray<AgentStep> {
+  return puts.flatMap((note): ReadonlyArray<AgentStep> => {
+    const was = board.notes.find((candidate) => candidate.id === note.id);
+    const ref = roomBoardNoteRef(note.id);
+    if (was === undefined) return [{ boxId, kind: "added", ref }];
+    return was.text !== note.text || was.color !== note.color
+      ? [{ boxId, kind: "changed", ref }]
+      : [];
+  });
+}
+
 const sizeOf = (note: RoomBoardNote) => {
   const size = roomBoardNoteSize(note);
   return { w: size.w, h: size.h };
@@ -508,6 +539,9 @@ export function liveNotesAnswered(
   if (answer.kind === "offline") return { ...settled, problem: "offline" };
   const { result, changes } = answer;
   const next = { ...settled, from: result.next };
+  // Skipped without running the agent: tried again soon, so notes follow the talk closely.
+  const soon =
+    run.finalTries === 0 ? { askedAt: answer.now - LIVE_NOTES_EVERY_MS + LIVE_NOTES_RETRY_MS } : {};
   // The last update read what was left: live notes are done.
   const ended = run.finalTries > 0 ? { stopped: "ended" as const } : {};
   switch (result.status) {
@@ -521,9 +555,9 @@ export function liveNotesAnswered(
         ...ended,
       };
     case "quiet":
-      return { ...next, problem: null, ...ended };
+      return { ...next, ...soon, problem: null, ...ended };
     case "busy":
-      return { ...next, problem: "busy" };
+      return { ...next, ...soon, problem: "busy" };
     case "failed":
       return { ...next, problem: "failed" };
     case "unavailable":

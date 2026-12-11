@@ -167,6 +167,6 @@ export function callRequestPrompt(request: Pick<ScribeCallRequest, "speaker" | "
     `Their words: "${defanged(request.quote)}"`,
     `To do on this board: ${defanged(request.ask)}`,
     "",
-    "Read the board first, and change only what this asks for. Your tools are the board's alone. If it cannot be done on the board, say so in one line.",
+    "I want this done. Read the board first, and change only what this asks for. Your tools are the board's alone. If it cannot be done on the board, say so in one line.",
   ].join("\n");
 }

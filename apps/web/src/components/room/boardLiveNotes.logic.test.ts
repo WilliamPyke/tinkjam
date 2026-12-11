@@ -3,9 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   LIVE_NOTES_EVERY_MS,
+  LIVE_NOTES_FINAL_EVERY_MS,
   LIVE_NOTES_FINAL_TRIES,
   LIVE_NOTES_MAX_MS,
+  LIVE_NOTES_RETRY_MS,
   type LiveNotesRun,
+  liveNotesAgentSteps,
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
@@ -47,7 +50,7 @@ describe("liveNotesNext", () => {
   const look = (run: LiveNotesRun, now: number, recording: boolean | undefined = true) =>
     liveNotesNext(run, { now, recording, sectionThere: true });
 
-  it("asks at once, then at most once a minute, and never while an update is on its way", () => {
+  it("asks at once, then at most every interval, and never while an update is on its way", () => {
     expect(look(started, 0)).toEqual({ kind: "ask", final: false });
     const asking = liveNotesAsking(started, 0, false);
     expect(look(asking, LIVE_NOTES_EVERY_MS * 5)).toEqual({ kind: "wait" });
@@ -58,17 +61,52 @@ describe("liveNotesNext", () => {
     expect(look(answered, LIVE_NOTES_EVERY_MS, undefined)).toEqual({ kind: "ask", final: false });
   });
 
+  it("tries again soon after an update skipped for little talk or a busy agent", () => {
+    const asked = liveNotesAsking(started, 0, false);
+    for (const status of ["quiet", "busy"] as const) {
+      const skipped = liveNotesAnswered(asked, {
+        kind: "answer",
+        result: { status, next: 0 },
+        changes: null,
+        now: 300,
+      });
+      expect(look(skipped, 300 + LIVE_NOTES_RETRY_MS - 1)).toEqual({ kind: "wait" });
+      expect(look(skipped, 300 + LIVE_NOTES_RETRY_MS)).toEqual({ kind: "ask", final: false });
+    }
+    // One that ran the agent waits the whole interval, a failed one too.
+    for (const status of ["updated", "failed"] as const) {
+      const ran = liveNotesAnswered(asked, {
+        kind: "answer",
+        result: { status, next: 0 },
+        changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+        now: 300,
+      });
+      expect(look(ran, 300 + LIVE_NOTES_RETRY_MS)).toEqual({ kind: "wait" });
+      expect(look(ran, LIVE_NOTES_EVERY_MS)).toEqual({ kind: "ask", final: false });
+    }
+  });
+
   it("makes one last update when the call ends, tries it again a few times, then stops", () => {
     const answered = { ...liveNotesAsking(started, 0, false), asking: false };
     expect(look(answered, 10, false)).toEqual({ kind: "ask", final: true });
     let run = { ...liveNotesAsking(answered, 10, true), asking: false };
     expect(look(run, 20, false)).toEqual({ kind: "wait" });
+    // A last update skipped while the agent is busy is tried again a minute later, not soon.
+    run = liveNotesAnswered(
+      { ...run, asking: true },
+      { kind: "answer", result: { status: "busy", next: 0 }, changes: null, now: 20 },
+    );
+    expect(look(run, 10 + LIVE_NOTES_EVERY_MS, false)).toEqual({ kind: "wait" });
     for (let tries = 1; tries < LIVE_NOTES_FINAL_TRIES; tries += 1) {
-      const at = 10 + tries * LIVE_NOTES_EVERY_MS;
+      const at = 10 + tries * LIVE_NOTES_FINAL_EVERY_MS;
+      expect(look(run, at - 1, false)).toEqual({ kind: "wait" });
       expect(look(run, at, false)).toEqual({ kind: "ask", final: true });
       run = { ...liveNotesAsking(run, at, true), asking: false };
     }
-    expect(look(run, LIVE_NOTES_EVERY_MS * 10, false)).toEqual({ kind: "stop", why: "ended" });
+    expect(look(run, LIVE_NOTES_FINAL_EVERY_MS * 10, false)).toEqual({
+      kind: "stop",
+      why: "ended",
+    });
   });
 
   it("stops when the section is gone, after the hard cap, and never asks once stopped", () => {
@@ -207,6 +245,15 @@ describe("liveNotesChanges", () => {
       "new-1": { kind: "task", text: "Marc: write the pricing page" },
       "new-2": { kind: "question", text: "Charge for seats?" },
     });
+    // The agent's cursor goes to what it reworded and added, in layout order; a card it only
+    // moved is not one of them.
+    const moved = card("m", "Moved only", { x: 1032, y: 400 });
+    const puts = [...(result?.puts ?? []), { ...moved, y: 600 }];
+    expect(liveNotesAgentSteps("thread", { notes: [...board.notes, moved] }, puts)).toEqual([
+      { boxId: "thread", kind: "changed", ref: "note:a" },
+      { boxId: "thread", kind: "added", ref: "note:new-1" },
+      { boxId: "thread", kind: "added", ref: "note:new-2" },
+    ]);
   });
 
   it("leaves alone a card someone changed while the update ran, and adds no more than fit", () => {

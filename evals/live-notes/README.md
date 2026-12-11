@@ -12,6 +12,8 @@ Checks the notes an agent keeps from a call's transcript in one section of a Tin
 | `nothing-new`                        | Control: small talk changes nothing, and both cards stay.                                 |
 | `request-from-teammate`              | With requests asked for: a teammate's "make a page comparing the three plans" is one.     |
 | `request-from-note-taker`            | With requests asked for: the note-taker's "put these decisions on slides" is one.         |
+| `request-line-and-assign`            | "Draw a line from the pricing task to the launch decision" is one request.                |
+| `request-remove-a-slide`             | "Take slide three out of the deck" is one request: board work, not a computer's files.    |
 | `no-request-self-assigned`           | "I'll send the contract" stays a task card and is no request.                             |
 | `no-request-small-talk`              | Small talk with "can you" in it is no request.                                            |
 | `no-request-someday`                 | "We could make a deck someday" is no request.                                             |
@@ -35,7 +37,7 @@ pnpm live-notes --out runs/live
 - `--via claude-cli` or `--via codex-cli` asks the signed-in CLI as the app does, with the reply schema as `--json-schema` or `--output-schema`, and needs no key.
 - `--model` defaults to the small model of the agent kind, which the app's live notes run uses. `--samples` defaults to 3; a case fails when half or more of its samples fail.
 - Writes `results.json` (each reply and its tokens) and `summary.md`.
-- Cost: 14 cases × 3 samples. Each prompt is about 700 tokens and a reply a few hundred; a full run is roughly 20,000 tokens on Haiku.
+- Cost: 16 cases × 3 samples. Each prompt is about 700 tokens and a reply a few hundred; a full run is roughly 20,000 tokens on Haiku.
 
 ## Add a case
 

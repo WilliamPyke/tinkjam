@@ -13,7 +13,7 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-11",
-    title: "A cleaner board, and steadier meetings",
+    title: "Your agent acts on requests in a call, and a cleaner board",
     items: [
       "Task cards show priority and due dates as plain words, with colour only for urgent or overdue; a done task goes grey. In progress is a half-filled circle.",
       "Labels no longer spill out of notes an agent worked on, an agent box's first line is no longer cut in half, and line labels sit on the line as plain text.",
@@ -23,6 +23,8 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Selecting cards shows three actions, with the rest under More. A page's toolbar shows when you point at it, and Showing where to start steps aside while you select.",
       "A board's header stays on one row on smaller screens.",
       "In the Plan, pick You under Whose tasks to see your own; the Only mine button is gone.",
+      'Act on requests in the call, in Meetings: while you take notes from a call linked to a board, your agent does what people in the call ask of that board, such as "put these on slides". It uses the board only, never your files, email or the web. Each request shows who asked, one runs at a time, and you can stop or undo it. Only for Claude agents, up to 20 requests a call. Needs the newest Tinkjam Sync.',
+      "Live notes come every 15 seconds or so while people talk, not once a minute, and keep going while your agent does a request from the call. Your agent's cursor sits on its box while it takes notes and goes to each note it writes. Requests from the call can use every board tool: lines, assigning, due dates, tidying, removing slides and undo. Faster notes need the newest Tinkjam Sync.",
       "Meetings turns Live notes on and off with a switch. Adding a meeting again after it stopped carries on where it left off, and never restarts live notes you stopped.",
     ],
   },

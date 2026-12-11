@@ -220,6 +220,46 @@ export const cases: ReadonlyArray<LiveNotesCase> = [
       requests: { count: { min: 1, max: 1 }, mentions: [{ speaker: "Me", words: ["slide"] }] },
     },
   },
+  // From a teammate's ask (11 Dec 2026) that the agent use every board tool in a call.
+  {
+    id: "request-line-and-assign",
+    source:
+      "Brief: every board tool counts; joining cards with a line and assigning a task are asks.",
+    title: "Launch plan",
+    notes: [
+      { id: "c1", kind: "task", text: "Write the pricing page" },
+      { id: "c2", kind: "decision", text: "Launch on the 3rd" },
+    ],
+    transcript: said(
+      [
+        "00:22:10",
+        "Rosa",
+        "Can you draw a line from the pricing page task to the launch decision?",
+      ],
+      ["00:22:18", "Marc", "Sure. Let's keep moving."],
+    ),
+    final: false,
+    expect: {
+      count: { min: 2, max: 3 },
+      keeps: ["c1", "c2"],
+      requests: { count: { min: 1, max: 1 }, mentions: [{ speaker: "Rosa", words: ["line"] }] },
+    },
+  },
+  {
+    id: "request-remove-a-slide",
+    source: "Brief: removing a slide is board work, kept apart from deleting things on a computer.",
+    title: "Deck review",
+    notes: [],
+    transcript: said(
+      ["00:31:02", "Marc", "Slide three repeats slide two."],
+      ["00:31:07", "Marc", "Can you take slide three out of the deck?"],
+    ),
+    final: false,
+    expect: {
+      count: { min: 0, max: 2 },
+      requests: { count: { min: 1, max: 1 }, mentions: [{ speaker: "Marc", words: ["slide"] }] },
+    },
+  },
   {
     id: "no-request-self-assigned",
     source: "Brief: work a person says they will do stays a task card, never a request.",

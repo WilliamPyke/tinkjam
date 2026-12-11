@@ -7,8 +7,10 @@ describe("liveNotesDue", () => {
   it("waits for enough new talk or a few new lines, and takes anything once the call ended", () => {
     const line = (n: number) => `[00:0${n}:00] **Rosa:** Yes.`;
     expect(liveNotesDue(line(1), false)).toBe(false);
-    expect(liveNotesDue([line(1), line(2)].join("\n"), false)).toBe(false);
-    expect(liveNotesDue([line(1), line(2), line(3)].join("\n"), false)).toBe(true);
+    expect(liveNotesDue([line(1), line(2)].join("\n"), false)).toBe(true);
+    // One line of someone speaking at length is enough too.
+    expect(liveNotesDue(`[00:01:00] **Rosa:** ${"so ".repeat(60)}`, false)).toBe(true);
+    expect(liveNotesDue("x".repeat(LIVE_NOTES_MIN_NEW_CHARS - 1), false)).toBe(false);
     expect(liveNotesDue("x".repeat(LIVE_NOTES_MIN_NEW_CHARS), false)).toBe(true);
     // Blank lines are not talk.
     expect(liveNotesDue(`\n${" ".repeat(LIVE_NOTES_MIN_NEW_CHARS)}\n`, false)).toBe(false);
