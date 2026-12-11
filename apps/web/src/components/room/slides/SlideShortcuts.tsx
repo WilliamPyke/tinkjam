@@ -110,9 +110,11 @@ export function SlideShortcuts({
                     <div key={what} className="flex items-start justify-between gap-3 text-sm">
                       <dt className="min-w-0 text-pretty">{what}</dt>
                       <dd className="shrink-0">
-                        <KbdGroup>
+                        <KbdGroup alwaysShow>
                           {keys.map((key) => (
-                            <Kbd key={key}>{key}</Kbd>
+                            <Kbd key={key} alwaysShow>
+                              {key}
+                            </Kbd>
                           ))}
                         </KbdGroup>
                       </dd>

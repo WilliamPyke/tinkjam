@@ -2,7 +2,7 @@ import { type EnvironmentId, ScribeMeetingId, type ThreadId } from "@t3tools/con
 import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
 import * as Schema from "effect/Schema";
 import { NotebookPenIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -35,7 +35,6 @@ import {
   liveNotesKept,
   liveNotesOutgoing,
   liveNotesSection,
-  liveNotesSectionTitle,
   liveNotesStart,
   liveNotesStoreKey,
 } from "./boardLiveNotes.logic";
@@ -92,6 +91,30 @@ const ENDED: Record<Exclude<MeetingNotesEnd, "done">, { title: string; descripti
     description: "Add it from the computer where Scribe recorded it.",
   },
 };
+
+/** A notice of a meeting over the board: one title line, at most one muted line, its actions. */
+export function BoardMeetingNotice({
+  icon,
+  title,
+  line,
+  children,
+  ...props
+}: Omit<ComponentProps<"div">, "title"> & {
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly line?: string | null | undefined;
+}) {
+  return (
+    <BoardNotice {...props}>
+      {icon}
+      <div role="status" className="min-w-0 flex-1">
+        <p className="truncate font-medium">{title}</p>
+        {line == null ? null : <p className="text-xs text-muted-foreground">{line}</p>}
+      </div>
+      {children}
+    </BoardNotice>
+  );
+}
 
 /**
  * Adding a meeting with the person's own agent: it reads the call's whole transcript on their
@@ -397,23 +420,16 @@ export function useBoardMeetingNotes(input: {
 
   const notice: ReactNode =
     writing === null ? null : (
-      <BoardNotice data-meeting-notes={writing.meeting.meetingId}>
-        <NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-        <div role="status" className="min-w-0 flex-1">
-          <p className="truncate font-medium">
-            Writing notes from{" "}
-            {writing.meeting.title === "" ? "the meeting" : writing.meeting.title}…
-          </p>
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {writing.waiting
-              ? "Your agent is busy. Trying again shortly."
-              : `${liveNotesSectionTitle(writing.meeting.title)}. Your agent is reading the call.`}
-          </p>
-        </div>
-        <Button size="compact" variant="outline" onClick={stop}>
+      <BoardMeetingNotice
+        data-meeting-notes={writing.meeting.meetingId}
+        icon={<NotebookPenIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />}
+        title={`Writing notes from ${writing.meeting.title === "" ? "the meeting" : `"${writing.meeting.title}"`}…`}
+        line={writing.waiting ? "Your agent is busy. Trying again shortly." : null}
+      >
+        <Button size="compact" variant="ghost" onClick={stop}>
           Stop
         </Button>
-      </BoardNotice>
+      </BoardMeetingNotice>
     );
 
   const dialog =
@@ -433,7 +449,7 @@ export function useBoardMeetingNotes(input: {
             <AlertDialogDescription>
               Your agent reads the call's transcript on your computer and writes the notes in one
               section of this board: tasks, decisions, open questions and key points. It runs your
-              agent, on your own plan.
+              agent, on your own subscription.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -441,7 +457,7 @@ export function useBoardMeetingNotes(input: {
               render={<Button variant="outline" size="sm" />}
               onClick={asking.otherwise}
             >
-              Add the note as it is
+              Add Scribe's note
             </AlertDialogClose>
             <Button
               size="sm"

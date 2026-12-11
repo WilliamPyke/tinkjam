@@ -1,3 +1,5 @@
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import {
   ROOM_BOARD_NOTE_MAX_LENGTH,
   type RoomBoardAssignee,
@@ -147,9 +149,10 @@ export function BoardViewSwitch({
   readonly onView: (view: BoardViewMode) => void;
 }) {
   return (
-    <ToggleGroup
+    <ToggleGroupPrimitive
       role="radiogroup"
       aria-label="View"
+      className="flex items-center gap-0.5"
       value={[view]}
       onValueChange={(next) => {
         const picked = next[0];
@@ -158,7 +161,7 @@ export function BoardViewSwitch({
       }}
     >
       {VIEWS.map((one) => (
-        <GroupToggle
+        <TogglePrimitive
           key={one.view}
           value={one.view}
           role="radio"
@@ -166,13 +169,14 @@ export function BoardViewSwitch({
           aria-pressed={undefined}
           tabIndex={view === one.view ? 0 : -1}
           aria-label={one.title}
+          className="relative inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-pressed:bg-accent data-pressed:text-foreground [&_svg]:size-4"
         >
-          {one.icon}
           {/* Names where the header leaves the views room for them, else only the marks. */}
+          <span className="contents @[20rem]/views:hidden">{one.icon}</span>
           <span className="sr-only @[20rem]/views:not-sr-only">{one.title}</span>
-        </GroupToggle>
+        </TogglePrimitive>
       ))}
-    </ToggleGroup>
+    </ToggleGroupPrimitive>
   );
 }
 

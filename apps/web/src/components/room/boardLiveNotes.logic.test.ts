@@ -1,4 +1,9 @@
-import { GuestId, type RoomBoardNote, type ScribeSession } from "@t3tools/contracts";
+import {
+  GuestId,
+  type RoomBoardNote,
+  SCRIBE_LIVE_NOTES_MAX,
+  type ScribeSession,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,6 +11,8 @@ import {
   LIVE_NOTES_FINAL_EVERY_MS,
   LIVE_NOTES_FINAL_TRIES,
   LIVE_NOTES_MAX_MS,
+  LIVE_NOTES_PAUSE_MS,
+  LIVE_NOTES_READ_FULL,
   LIVE_NOTES_RETRY_MS,
   type LiveNotesRun,
   liveNotesAgentSteps,
@@ -16,6 +23,7 @@ import {
   liveNotesOutgoing,
   liveNotesRecording,
   liveNotesSection,
+  liveNotesSeen,
   liveNotesStart,
   liveNotesToStart,
 } from "./boardLiveNotes.logic";
@@ -86,8 +94,18 @@ describe("liveNotesNext", () => {
     }
   });
 
-  it("makes one last update when the call ends, tries it again a few times, then stops", () => {
-    const answered = { ...liveNotesAsking(started, 0, false), asking: false };
+  it("makes one last update once the call ended, tries it again a few times, then stops unfinished", () => {
+    const asked = { ...liveNotesAsking(started, 0, false), asking: false };
+    // A short pause in Scribe is not the end of the call: updates go on as they were.
+    const paused = liveNotesSeen(asked, false, 10 - LIVE_NOTES_PAUSE_MS);
+    expect(paused.pausedAt).toBe(10 - LIVE_NOTES_PAUSE_MS);
+    expect(liveNotesSeen(paused, false, 5)).toBe(paused);
+    expect(look(paused, 9, false)).toEqual({ kind: "wait" });
+    expect(look({ ...paused, pausedAt: 0 }, LIVE_NOTES_EVERY_MS, false)).toEqual({
+      kind: "ask",
+      final: false,
+    });
+    const answered = paused;
     expect(look(answered, 10, false)).toEqual({ kind: "ask", final: true });
     let run = { ...liveNotesAsking(answered, 10, true), asking: false };
     expect(look(run, 20, false)).toEqual({ kind: "wait" });
@@ -103,10 +121,27 @@ describe("liveNotesNext", () => {
       expect(look(run, at, false)).toEqual({ kind: "ask", final: true });
       run = { ...liveNotesAsking(run, at, true), asking: false };
     }
+    // Never read to the end: its notes are not done, and the bar does not say they are.
     expect(look(run, LIVE_NOTES_FINAL_EVERY_MS * 10, false)).toEqual({
       kind: "stop",
-      why: "ended",
+      why: "unfinished",
     });
+  });
+
+  it("goes on when Scribe records the same call again, even after its last update", () => {
+    const paused = liveNotesSeen(started, false, 0);
+    const back = liveNotesSeen({ ...paused, finalTries: 1 }, true, 50);
+    expect(back).toMatchObject({ pausedAt: null, finalTries: 0, stopped: null });
+    expect(liveNotesSeen(back, true, 60)).toBe(back);
+    for (const why of ["ended", "unfinished"] as const) {
+      const reopened = liveNotesSeen({ ...started, stopped: why, finalTries: 2 }, true, 70);
+      expect(reopened).toMatchObject({ stopped: null, finalTries: 0, pausedAt: null });
+      expect(look(reopened, 70)).toEqual({ kind: "ask", final: false });
+    }
+    // A Stop holds, and a call that cannot be told yet changes nothing.
+    const stopped = { ...started, stopped: "stopped" as const };
+    expect(liveNotesSeen(stopped, true, 70)).toBe(stopped);
+    expect(liveNotesSeen(paused, undefined, 70)).toBe(paused);
   });
 
   it("stops when the section is gone, after the hard cap, and never asks once stopped", () => {
@@ -147,6 +182,28 @@ describe("liveNotesRecording and liveNotesToStart", () => {
     expect(liveNotesRecording(session(false, meetingId), meetingId)).toBe(false);
   });
 
+  it("carries the read position and requests over to a new section for the same call", () => {
+    const calls = { boxId: "box", list: [] };
+    const before = { ...started, from: 900, stopped: "section_gone" as const, calls };
+    const again = liveNotesStart({
+      meetingId,
+      title: "Pricing sync",
+      sectionId: "s2",
+      now: 5,
+      previous: before,
+    });
+    expect(again).toMatchObject({ sectionId: "s2", from: 900, calls, stopped: null, written: {} });
+    const other = liveNotesStart({
+      meetingId: "another",
+      title: "Standup",
+      sectionId: "s3",
+      now: 5,
+      previous: before,
+    });
+    expect(other.from).toBe(0);
+    expect(other.calls).toBeUndefined();
+  });
+
   it("starts on a call Scribe records unless live notes already ran for it", () => {
     const call = { meetingId, title: "Pricing sync" };
     expect(liveNotesToStart(null, call)).toEqual(call);
@@ -165,16 +222,30 @@ describe("liveNotesOutgoing", () => {
         b: { kind: "task", text: "Marc: write the page" },
         c: { kind: "point", text: "Launch in May" },
         d: { kind: "question", text: "Seats?" },
+        g: { kind: "task", text: "Task g" },
+        h: { kind: "task", text: "Task h" },
+        i: { kind: "task", text: "Task i" },
+        j: { kind: "task", text: "Task j" },
+        k: { kind: "point", text: "Point k" },
+        l: { kind: "point", text: "Point l" },
       },
     };
     const board = {
       notes: [
         section,
-        card("a", "Keep the free plan", { x: 1040, y: 80 }),
+        card("a", "Keep the free plan", { x: 1040, y: 80 }, { color: "green" }),
         // Someone changed it: theirs now.
         card("b", "Marc: write the page by Friday", { x: 1040, y: 260 }, { kind: "task" }),
         // Moved out of the section.
         card("c", "Launch in May", { x: 0, y: 0 }),
+        // Someone took it over without changing its words: assigned, started, due, done,
+        // recoloured, or named someone in it.
+        card("g", "Task g", { x: 1040, y: 440 }, { kind: "task", assignee: { guestId: ada } }),
+        card("h", "Task h", { x: 1040, y: 600 }, { kind: "task", status: "doing" }),
+        card("i", "Task i", { x: 1300, y: 260 }, { kind: "task", due: "2026-12-12" }),
+        card("j", "Task j", { x: 1300, y: 440 }, { kind: "task", done: false }),
+        card("k", "Point k", { x: 1300, y: 600 }, { color: "yellow" }),
+        card("l", "Point l", { x: 1560, y: 80 }, { mentions: [{ guestId: ada, name: "Ada" }] }),
         // Someone else's card in the section, and elsewhere on the board.
         card("e", "Ada's private idea", { x: 1300, y: 80 }, { guestId: ada }),
         card("f", "Budget is secret", { x: 0, y: 400 }, { guestId: ada }),
@@ -183,7 +254,7 @@ describe("liveNotesOutgoing", () => {
     const { notes, cardOf } = liveNotesOutgoing(run, board);
     expect(notes).toEqual([{ id: "c1", kind: "decision", text: "Keep the free plan" }]);
     expect(cardOf).toEqual({ c1: "a" });
-    expect(JSON.stringify(notes)).not.toMatch(/Ada|Budget|Friday|May/);
+    expect(JSON.stringify(notes)).not.toMatch(/Ada|Budget|Friday|May|Task|Point/);
   });
 });
 
@@ -221,7 +292,9 @@ describe("liveNotesChanges", () => {
       { kind: "task", text: "Marc: write the pricing page" },
       { kind: "question", text: "Charge for seats?" },
     ]);
-    expect(result?.removes).toEqual(["b"]);
+    // The point it left out stays, still live notes' own: a slip cannot be told from a merge.
+    expect(result?.removes).toEqual([]);
+    expect(result?.written.b).toEqual({ kind: "point", text: "Launch in May" });
     const byId = new Map(result?.puts.map((note) => [note.id, note]));
     expect(byId.get("a")).toMatchObject({
       text: "Keep the free plan for everyone",
@@ -242,9 +315,21 @@ describe("liveNotesChanges", () => {
     }
     expect(result?.written).toEqual({
       a: { kind: "decision", text: "Keep the free plan for everyone" },
+      b: { kind: "point", text: "Launch in May" },
       "new-1": { kind: "task", text: "Marc: write the pricing page" },
       "new-2": { kind: "question", text: "Charge for seats?" },
     });
+    // Laid out with the rest, so no new card lands on it.
+    const kept = byId.get("b") ?? { x: 1032, y: 240 };
+    for (const id of ["a", "new-1", "new-2"]) {
+      const note = byId.get(id) ?? { x: -1000, y: -1000 };
+      const over =
+        note.x < kept.x + 192 &&
+        kept.x < note.x + 192 &&
+        note.y < kept.y + 144 &&
+        kept.y < note.y + 144;
+      expect(over).toBe(false);
+    }
     // The agent's cursor goes to what it reworded and added, in layout order; a card it only
     // moved is not one of them.
     const moved = card("m", "Moved only", { x: 1032, y: 400 });
@@ -275,8 +360,39 @@ describe("liveNotesChanges", () => {
       newId: ids(),
     });
     expect(result?.puts.some((note) => note.id === "a")).toBe(false);
-    expect(result?.removes).toEqual(["b"]);
+    expect(result?.removes).toEqual([]);
     expect(result?.puts.filter((note) => note.id.startsWith("new-"))).toHaveLength(1);
+    expect(result?.leftOut).toBe(1);
+  });
+
+  it("stops adding at the section's cap rather than drop the cards it wrote first", () => {
+    const written = Object.fromEntries(
+      Array.from({ length: SCRIBE_LIVE_NOTES_MAX }, (_, index) => [
+        `p${index}`,
+        { kind: "point" as const, text: `Point ${index}` },
+      ]),
+    );
+    const full = {
+      notes: [
+        { ...section, size: { w: 1600, h: 1800 } },
+        ...Object.entries(written).map(([id, note], index) =>
+          card(id, note.text, { x: 1032 + (index % 4) * 200, y: 72 + Math.floor(index / 4) * 160 }),
+        ),
+      ],
+    };
+    const result = liveNotesChanges({
+      run: { ...run, written },
+      board: full,
+      notes: [{ kind: "point", text: "One more" }],
+      cardOf: {},
+      viewer: me,
+      older: false,
+      cardsLeft: 100,
+      newId: ids(),
+    });
+    expect(result?.removes).toEqual([]);
+    expect(Object.keys(result?.written ?? {})).toHaveLength(SCRIBE_LIVE_NOTES_MAX);
+    expect(result?.puts.some((note) => note.text === "One more")).toBe(false);
     expect(result?.leftOut).toBe(1);
   });
 
@@ -340,6 +456,20 @@ describe("liveNotesAnswered", () => {
     expect(answer("failed")).toMatchObject({ problem: "failed", stopped: null });
     expect(answer("unavailable").stopped).toBe("unavailable");
     expect(answer("no_meeting").stopped).toBe("no_meeting");
+    // A last update that read a whole part has more to read: it asks again, not done yet.
+    const full = liveNotesAnswered(liveNotesAsking(started, 0, true), {
+      kind: "answer",
+      result: { status: "updated", next: LIVE_NOTES_READ_FULL },
+      changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+      now: 5,
+    });
+    expect(full).toMatchObject({ stopped: null, finalTries: 0, from: LIVE_NOTES_READ_FULL });
+    expect(
+      liveNotesNext(
+        { ...full, pausedAt: 0 },
+        { now: LIVE_NOTES_PAUSE_MS + 6, recording: false, sectionThere: true },
+      ),
+    ).toEqual({ kind: "ask", final: true });
     // The last update of an ended call that read what was left ends live notes for it.
     const last = liveNotesAsking(started, 0, true);
     expect(

@@ -226,8 +226,11 @@ export function SelectionBar({
       width: rect.width,
       height: rect.height,
     });
-    // Another box's prompt and model, which the bar would make hard to reach.
-    const controls = [...board.querySelectorAll("[data-board-controls]")]
+    // Another box's prompt and model, which the bar would make hard to reach, and the title of a
+    // section the cards sit in, which it would hide.
+    const controls = [
+      ...board.querySelectorAll("[data-board-controls], [data-board-section] > div > input"),
+    ]
       .filter((element) => element.closest("[data-board-selected]") === null)
       .map((element) => local(element.getBoundingClientRect()));
     const left = Math.min(...rects.map((rect) => rect.left));

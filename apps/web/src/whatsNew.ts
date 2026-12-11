@@ -13,6 +13,19 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-11",
+    title: "Calmer meetings, and a board that fits your phone",
+    items: [
+      "A pause in Scribe no longer ends a call's live notes: they wait 30 seconds, and carry on if the same call records again. The last minutes of a long call are read before its notes are done, and if they stop early, they say so.",
+      "Live notes never delete a card, and a card someone assigned, ticked, dated or recoloured is theirs: live notes leave it alone. They stop adding at 40 cards rather than dropping the first ones.",
+      "If someone deletes a call's notes section, Resume starts a new one where the notes left off. Resuming never resets the 20 requests a call can make, and only requests your agent did count towards them.",
+      "One meeting notice shows at a time, and nothing shows when all is well. The header says whether you're taking notes, whether your agent acts on requests, and who else is taking notes, with their face.",
+      "Meetings is simpler: this board's meeting first, then the two switches, then your recent calls with one action each. After a call that had live notes, it no longer offers to add it again.",
+      "On a phone, the toolbar fits with Undo and Redo, Page and Slides are under More, and the Board, Plan, List and Chats tabs no longer cut off. Menus leave out keyboard shortcuts on touch screens.",
+      "Share is shorter, with one Share button in the header and the link in a plain field beside Copy. A task in progress shows a half-filled circle, not a badge. Selected cards' buttons no longer cover a section's title.",
+    ],
+  },
+  {
+    date: "2026-12-11",
     title: "Your agent acts on requests in a call, and a cleaner board",
     items: [
       "Task cards show priority and due dates as plain words, with colour only for urgent or overdue; a done task goes grey. In progress is a half-filled circle.",

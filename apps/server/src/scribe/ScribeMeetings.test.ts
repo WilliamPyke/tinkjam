@@ -583,6 +583,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
             from: end,
             text: "",
             next: end,
+            atEnd: true,
           });
 
           // Once the call ended, the last line counts even with no line break after it.
@@ -670,6 +671,7 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
         const first = yield* scribe((service) => service.transcript(idOf(1), 0, false));
         expect(first?.next).toBeLessThanOrEqual(ScribeMeetings.SCRIBE_TRANSCRIPT_PART_BYTES);
         expect(first?.text.endsWith("\n")).toBe(true);
+        expect(first?.atEnd).toBe(false);
         const second = yield* scribe((service) =>
           service.transcript(idOf(1), first?.next ?? 0, false),
         );

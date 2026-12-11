@@ -86,9 +86,9 @@ function KeybindingPill({ value }: { value: string }) {
     return { part, key: seen === 0 ? part : `${part}-${seen}` };
   });
   return (
-    <KbdGroup>
+    <KbdGroup alwaysShow>
       {parts.map(({ part, key }) => (
-        <Kbd key={key}>
+        <Kbd key={key} alwaysShow>
           {part === "mod"
             ? navigator.platform.toLowerCase().includes("mac")
               ? "⌘"

@@ -1400,6 +1400,36 @@ describe("RoomBoard selection", () => {
     });
   });
 
+  it("keeps the selection bar off the title of the section the selected notes sit in", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "frame", text: "Goals", x: 0, y: 200, section: true, size: { w: 700, h: 260 } },
+      { id: "a", text: "First", x: 24, y: 264 },
+      { id: "b", text: "Second", x: 240, y: 264 },
+    ]);
+    await using screen = await board.screen;
+    await userEvent.keyboard("{Shift>}");
+    for (const id of ["a", "b"]) {
+      const header = screen.container.querySelector(`[data-board-item="note:${id}"] > div`);
+      if (header === null) throw new Error(`The board did not draw note ${id}`);
+      await userEvent.click(header);
+    }
+    await userEvent.keyboard("{/Shift}");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("2 selected");
+    const bar = screen.container.querySelector<HTMLElement>("[data-selection-bar]")!;
+    const title = screen.getByRole("textbox", { name: "Section title" }).element();
+    await vi.waitFor(() => {
+      const drawn = bar.getBoundingClientRect();
+      const named = title.getBoundingClientRect();
+      const overlaps =
+        drawn.left < named.right &&
+        drawn.right > named.left &&
+        drawn.top < named.bottom &&
+        drawn.bottom > named.top;
+      expect(overlaps).toBe(false);
+    });
+  });
+
   it("colours every selected note at once from the selection bar", async () => {
     const board = renderBoard([
       { id: "a", text: "First", x: 0, y: 0 },
@@ -2788,6 +2818,9 @@ describe("RoomBoard keys and pointer", () => {
 
     await userEvent.click(more);
     await expect.element(page.getByRole("menuitem", { name: "Link" })).toBeVisible();
+    // Off the phone's bar, so it fits; still a tap away here.
+    await expect.element(page.getByRole("menuitem", { name: "Page" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Slides" })).toBeVisible();
     await expect
       .element(page.getByRole("menuitem", { name: "Code window" }))
       .not.toBeInTheDocument();

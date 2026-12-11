@@ -1065,9 +1065,11 @@ function BoardShortcutsSheet({
                       className="flex items-center justify-between gap-3 text-sm"
                     >
                       <span>{shortcut.label}</span>
-                      <KbdGroup>
+                      <KbdGroup alwaysShow>
                         {shortcut.keys.map((key) => (
-                          <Kbd key={label(key)}>{label(key)}</Kbd>
+                          <Kbd key={label(key)} alwaysShow>
+                            {label(key)}
+                          </Kbd>
                         ))}
                       </KbdGroup>
                     </li>

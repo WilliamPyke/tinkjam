@@ -103,6 +103,23 @@ describe("boardCallWatch", () => {
     expect(step(idle(meeting({ meetingId: "m2", enhanced: true })))).toBeNull();
   });
 
+  it("offers nothing for a call whose notes went on the board live", () => {
+    const live = new Set(["m1"]);
+    const linked = { meetingId: "m1", title: "Linked" };
+    expect(boardCallWatch(NO_CALL_WATCH, idle(enhanced), 0, NONE, linked, live).offer).toBeNull();
+    let watch = NO_CALL_WATCH;
+    const offers = [recording(), idle(enhanced)].map((state, index) => {
+      const step = boardCallWatch(watch, state, index * 60_000, NONE, null, live);
+      watch = step.watch;
+      return step.offer;
+    });
+    expect(offers).toEqual([null, null]);
+    // Another call is still offered.
+    expect(
+      boardCallWatch(NO_CALL_WATCH, idle(enhanced), 0, NONE, linked, new Set(["m2"])).offer?.title,
+    ).toBe("Pricing sync");
+  });
+
   it("takes the call's name from where Scribe says it ended, when its files named none at first", () => {
     expect(watched([recording(null), idle(meeting({ title: "Renamed", enhanced: true }))])).toEqual(
       [null, "Renamed"],
@@ -150,12 +167,12 @@ describe("boardMeetingBlocked", () => {
   it("lets only an enhanced meeting onto the board, and says what to do otherwise", () => {
     expect(boardMeetingBlocked({ meetingId: "m1", enhanced: true }, null)).toBeNull();
     expect(boardMeetingBlocked({ meetingId: "m1", enhanced: false }, null)).toBe(
-      "Enhance it in Scribe first",
+      "Waiting for Scribe's notes",
     );
     expect(boardMeetingBlocked({ meetingId: "m1", enhanced: false }, "m1")).toBe("Recording now");
     // Only the session says a call records: an unclosed transcript of another call does not.
     expect(boardMeetingBlocked({ meetingId: "m2", enhanced: false }, "m1")).toBe(
-      "Enhance it in Scribe first",
+      "Waiting for Scribe's notes",
     );
   });
 
@@ -202,7 +219,7 @@ describe("what a computer's Scribe is said to do", () => {
     expect(line({ ...ready, folder: false, session: idle(null) })).toBe(
       "Scribe isn't on Studio Mac.",
     );
-    expect(line({ ...ready, session: null })).toBe("Asking Studio Mac…");
+    expect(line({ ...ready, session: null })).toBe("Checking Studio Mac…");
   });
 });
 
@@ -223,6 +240,8 @@ describe("linking a meeting to the board", () => {
       kind: "mine",
       title: "Pricing sync",
       recording: true,
+      notes: false,
+      acting: false,
     });
     expect(boardMeetingBadge(mine, [], now)).toMatchObject({ kind: "mine", recording: false });
     expect(boardMeetingBadge(sams, [call], now)).toEqual({
@@ -230,12 +249,32 @@ describe("linking a meeting to the board", () => {
       name: "Sam",
       title: "Pricing",
     });
+    const face = { color: "var(--person-2)" };
+    expect(boardMeetingBadge({ ...sams, face }, [], now)).toMatchObject({ kind: "other", face });
     // Hours later, Sam's link no longer says anyone takes notes.
     expect(boardMeetingBadge(sams, [call], now + BOARD_NOTE_TAKER_MS)).toEqual({
       kind: "recording",
       title: "Pricing sync",
     });
     expect(boardMeetingBadge(null, [], now)).toEqual({ kind: "none" });
+  });
+
+  it("says the viewer's agent takes notes, and acts on requests, only while the call records", () => {
+    const both = { notes: true, acting: true };
+    expect(boardMeetingBadge(mine, [call], now, both)).toMatchObject({ notes: true, acting: true });
+    expect(boardMeetingBadge(mine, [call], now, { notes: true, acting: false })).toMatchObject({
+      notes: true,
+      acting: false,
+    });
+    expect(boardMeetingBadge(mine, [call], now, { notes: false, acting: true })).toMatchObject({
+      notes: false,
+      acting: false,
+    });
+    expect(boardMeetingBadge(mine, [], now, both)).toMatchObject({
+      recording: false,
+      notes: false,
+      acting: false,
+    });
   });
 
   it("asks once per call, never while someone else takes notes, and links at once where live notes are on", () => {

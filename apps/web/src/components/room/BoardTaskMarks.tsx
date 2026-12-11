@@ -54,6 +54,19 @@ export function TaskPriorityMark({
   );
 }
 
+/** A task in progress: a half-filled circle and the words, in the card's muted text. */
+export function TaskProgressMark({ paper = false }: { readonly paper?: boolean }) {
+  return (
+    <span className={markClass(false, paper)}>
+      <span
+        aria-hidden
+        className="size-3 shrink-0 rounded-full border-2 border-current bg-linear-to-r from-current from-50% to-transparent to-50%"
+      />
+      In progress
+    </span>
+  );
+}
+
 /** The icon a priority shows with, for menus and pickers. */
 export function TaskPriorityIcon({ priority }: { readonly priority: RoomTaskPriority }) {
   const Icon = PRIORITY_ICON[priority];

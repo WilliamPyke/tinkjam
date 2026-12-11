@@ -28,6 +28,7 @@ export function BoardScribeFolder({
     reportFailure: true,
   });
   const id = useId();
+  const unchanged = folder.trim() === saved;
   if (config?.environment.capabilities.scribeFolderSetting !== true) return null;
 
   const save = async () => {
@@ -41,7 +42,7 @@ export function BoardScribeFolder({
   };
   return (
     <form
-      className="mt-4 flex flex-col gap-2"
+      className="mt-2 flex flex-col gap-2"
       data-scribe-folder
       onSubmit={(event) => {
         event.preventDefault();
@@ -51,11 +52,6 @@ export function BoardScribeFolder({
       <label htmlFor={id} className="text-sm font-medium">
         Your Scribe folder
       </label>
-      <p className="text-xs text-muted-foreground">
-        {saved === ""
-          ? "If Scribe keeps your calls in another folder, enter it here, as it is on your computer."
-          : `Tinkjam looks in ${saved}, and found no Scribe there. Clear it to look where Scribe says.`}
-      </p>
       <div className="flex min-w-0 gap-2">
         <Input
           id={id}
@@ -65,7 +61,7 @@ export function BoardScribeFolder({
           spellCheck={false}
           onChange={(event) => setFolder(event.target.value)}
         />
-        <Button type="submit" size="sm" disabled={saving || folder.trim() === saved}>
+        <Button type="submit" size="sm" variant="ghost" disabled={saving || unchanged}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>

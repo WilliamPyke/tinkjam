@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { roomBoardNoteSize } from "@t3tools/shared/roomBoard";
 import { CALL_REQUESTS_UNAVAILABLE } from "@t3tools/shared/scribeCallRequests";
-import { MessageSquareQuoteIcon, NotebookPenIcon } from "lucide-react";
+import { MessageSquareQuoteIcon, NotebookPenIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
@@ -29,9 +29,9 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { AgentStep } from "./agentActivity.logic";
 import {
-  CALL_REQUESTS_PER_CALL_MAX,
   type CallRequestEntry,
   type CallRequestsStored,
   NO_CALL_REQUESTS,
@@ -41,6 +41,7 @@ import {
   callRequestRunning,
   callRequestShown,
   callRequestStarted,
+  callRequestsActed,
   callRequestsCapped,
   callRequestsDropped,
   callRequestsHeard,
@@ -65,7 +66,7 @@ import {
   liveNotesRecording,
   liveNotesResumed,
   liveNotesSection,
-  liveNotesSectionTitle,
+  liveNotesSeen,
   liveNotesStart,
   liveNotesStoreKey,
   liveNotesToStart,
@@ -121,8 +122,9 @@ export interface BoardCallRequestsHost {
 }
 
 const STOPPED: Record<LiveNotesStop, string> = {
-  stopped: "Stopped for this call.",
+  stopped: "You stopped them for this call.",
   ended: "The call ended, and its notes are done.",
+  unfinished: "They stopped before the end of the call. Add the meeting to finish them.",
   cap: "They stopped after 3 hours.",
   section_gone: "Their section was deleted.",
   unavailable: "Your agent can't take live notes. They work with Claude and Codex agents.",
@@ -130,27 +132,31 @@ const STOPPED: Record<LiveNotesStop, string> = {
   no_room: "The board is full, so they could not start.",
 };
 
-const PROBLEMS: Record<LiveNotesProblem, string> = {
-  busy: "Skipped an update while your agent was busy.",
-  failed: "The last update did not work.",
+// A busy agent is no problem to show: the update is tried again in a few seconds.
+const PROBLEMS: Record<Exclude<LiveNotesProblem, "busy">, string> = {
+  failed: "The last update did not work. The next one tries again.",
   offline: "Your computer did not answer.",
   full: "The board is full, so some notes did not fit.",
 };
 
-const timeOf = (at: number) =>
-  new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+// Stops a person can pick up again from where they were.
+const RESUMES: ReadonlySet<LiveNotesStop> = new Set(["stopped", "section_gone"]);
 
-/** What the bar says of a run that goes on: true to what it does now, never more. */
-function statusOf(run: LiveNotesRun, ending: boolean): string {
-  if (run.asking) {
-    return ending
-      ? "The call ended. Last update…"
-      : run.updatedAt === null
-        ? "Reading the call…"
-        : "Updating…";
-  }
-  const updated = run.updatedAt === null ? "No notes yet." : `Updated ${timeOf(run.updatedAt)}.`;
-  return [updated, run.problem === null ? null : PROBLEMS[run.problem]].filter(Boolean).join(" ");
+const QUOTE_SHOWN = 48;
+const shortQuote = (quote: string) =>
+  quote.length > QUOTE_SHOWN ? `${quote.slice(0, QUOTE_SHOWN - 1).trimEnd()}…` : quote;
+
+function HideButton({ onClick }: { readonly onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<Button size="icon-sm" variant="ghost-muted" aria-label="Hide" onClick={onClick} />}
+      >
+        <XIcon />
+      </TooltipTrigger>
+      <TooltipPopup side="top">Hide</TooltipPopup>
+    </Tooltip>
+  );
 }
 
 /**
@@ -209,7 +215,19 @@ export function useBoardLiveNotes(input: {
   /** Asks the person to turn live notes on; it changes nothing until they confirm. */
   readonly turnOn: () => void;
   readonly turnOff: () => void;
+  /** Something wrong with live notes, only then. */
   readonly notice: ReactNode;
+  /** The request from the call the person's agent is doing, or last did. */
+  readonly requestNotice: ReactNode;
+  /** Live notes run on a call that is recording now. */
+  readonly running: boolean;
+  /** Acting on requests is on while they run. */
+  readonly acting: boolean;
+  /**
+   * The calls live notes have notes of on this board, or are still finishing: those need no Add
+   * once they end. Only the last call they ran for is known.
+   */
+  readonly ranFor: ReadonlySet<string>;
   readonly dialog: ReactNode;
   /** Acting on requests made in the call, beside live notes. */
   readonly acts: {
@@ -256,7 +274,7 @@ export function useBoardLiveNotes(input: {
   // The box whose turn, still starting when Stop was pressed, ends once it has one.
   const stopOnceStarted = useRef<string | null>(null);
   const open = useRef(true);
-  const [cappedHidden, setCappedHidden] = useState<number | null>(null);
+  const [cappedHidden, setCappedHidden] = useState<string | null>(null);
   // A request still running keeps this tab on it after an Unlink, so its Stop stays here.
   const requestRunning =
     callsHost !== null &&
@@ -290,7 +308,12 @@ export function useBoardLiveNotes(input: {
   const begin = (meeting: BoardPromptMeeting) => {
     if (ready === null) return;
     const { host } = ready;
-    const start = { meetingId: meeting.meetingId, title: meeting.title, now: Date.now() };
+    const start = {
+      meetingId: meeting.meetingId,
+      title: meeting.title,
+      now: Date.now(),
+      previous: runNow(),
+    };
     if (host.cardsLeft < 1) {
       commit({ ...liveNotesStart({ ...start, sectionId: "" }), stopped: "no_room" });
       return;
@@ -374,19 +397,22 @@ export function useBoardLiveNotes(input: {
       return;
     }
     if (now === null) return;
-    const step = liveNotesNext(now, {
+    const recording = liveNotesRecording(session, now.meetingId);
+    const seen = liveNotesSeen(now, recording, Date.now());
+    if (seen !== now) commit(seen);
+    const step = liveNotesNext(seen, {
       now: Date.now(),
-      recording: liveNotesRecording(session, now.meetingId),
+      recording,
       sectionThere: ready.host.board.notes.some(
-        (note) => note.id === now.sectionId && note.section === true,
+        (note) => note.id === seen.sectionId && note.section === true,
       ),
     });
     if (step.kind === "wait") return;
     if (step.kind === "stop") {
-      commit({ ...now, stopped: step.why });
+      commit({ ...seen, stopped: step.why });
       return;
     }
-    const asked = liveNotesAsking(now, Date.now(), step.final);
+    const asked = liveNotesAsking(seen, Date.now(), step.final);
     commit(asked);
     // Only the words live notes wrote, of cards still theirs: never another card of the board.
     const { notes, cardOf } = liveNotesOutgoing(asked, ready.host.board);
@@ -571,7 +597,10 @@ export function useBoardLiveNotes(input: {
       return {
         ...current,
         on: true,
-        run: kept !== null && resumes ? { ...kept, stopped: null, askedAt: null } : kept,
+        run:
+          kept !== null && resumes
+            ? { ...kept, stopped: null, askedAt: null, finalTries: 0, pausedAt: null }
+            : kept,
       };
     });
   };
@@ -584,42 +613,27 @@ export function useBoardLiveNotes(input: {
           ? { ...current.run, stopped: "stopped" }
           : current.run,
     }));
-  const stopCall = () =>
-    setStored((current) => ({
-      ...current,
-      run: current.run === null ? null : { ...current.run, stopped: "stopped" },
-    }));
-  const resumeCall = () =>
-    setStored((current) => {
-      const kept = current.run;
-      const there =
-        kept !== null &&
-        (host?.board.notes.some((note) => note.id === kept.sectionId && note.section === true) ??
-          false);
-      // With its section gone, the call starts again in a new one.
-      return {
-        ...current,
-        run:
-          kept !== null && there ? { ...kept, stopped: null, askedAt: null, finalTries: 0 } : null,
-      };
-    });
-  const showSection = () => {
-    const section = host?.board.notes.find(
-      (note) => note.id === run?.sectionId && note.section === true,
-    );
-    if (host === undefined || section === undefined) return;
-    const size = roomBoardNoteSize(section);
-    host.reveal({ x: section.x, y: section.y, width: size.w, height: size.h });
+  const resumeCall = () => {
+    const kept = runNow();
+    if (kept === null) return;
+    const there =
+      host?.board.notes.some((note) => note.id === kept.sectionId && note.section === true) ??
+      false;
+    if (there) {
+      commit({ ...kept, stopped: null, askedAt: null, finalTries: 0, pausedAt: null });
+      return;
+    }
+    // With its section gone, the call goes on in a new one, from where it was.
+    revealNext.current = true;
+    begin({ meetingId: kept.meetingId, title: kept.title });
   };
-
+  const [hiddenProblem, setHiddenProblem] = useState<string | null>(null);
   const bar = (body: {
     readonly state: string;
     readonly title: string;
     readonly line: string;
     readonly actions: ReactNode;
     readonly request?: boolean;
-    /** A second line, for what the agent does. */
-    readonly detail?: string;
   }) => (
     <BoardNotice
       {...(body.request === true
@@ -633,94 +647,70 @@ export function useBoardLiveNotes(input: {
       )}
       <div role="status" className="min-w-0 flex-1">
         <p className="truncate font-medium">{body.title}</p>
-        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.line}</p>
-        {body.detail === undefined ? null : (
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{body.detail}</p>
-        )}
+        <p className="truncate text-xs text-muted-foreground">{body.line}</p>
       </div>
       {body.actions}
     </BoardNotice>
   );
-  const turnOffButton = (
-    <Button size="compact" variant="ghost" onClick={turnOff}>
-      Turn off
-    </Button>
-  );
   const thisCall = run !== null && run.meetingId === recordingMeeting?.meetingId;
-  const ending =
-    run !== null &&
-    run.stopped === null &&
-    run.meetingId === follow?.meetingId &&
-    liveNotesRecording(session, run.meetingId) === false;
-  const waiting = stored.on
-    ? bar({
-        state: "waiting",
-        title: "Live notes are on",
-        line:
-          run !== null && run.stopped !== null && run.stopped !== "stopped"
-            ? `${liveNotesSectionTitle(run.title)}. ${STOPPED[run.stopped]} They start again when Scribe records.`
-            : "Your agent takes notes here when Scribe records a call.",
-        actions: turnOffButton,
-      })
-    : null;
-
-  const notice: ReactNode =
+  const running = ready !== null && follow !== null && thisCall && run.stopped === null;
+  const kept = stored.run;
+  const ranFor: ReadonlySet<string> = new Set(
+    kept !== null && kept.sectionId !== "" && (kept.stopped === null || kept.stopped === "ended")
+      ? [kept.meetingId]
+      : [],
+  );
+  const followed = run !== null && run.meetingId === follow?.meetingId;
+  // Something wrong with live notes for the call linked here; nothing while they run well.
+  const problem: { readonly key: string; readonly title: string; readonly line: string } | null =
     ready === null
-      ? stored.on
-        ? bar({
-            state: "unreachable",
-            title: "Live notes are on",
+      ? stored.on && follow !== null
+        ? {
+            key: "unreachable",
+            title: "Live notes paused",
             line:
               config == null
-                ? "Your computer is not connected, so they are not running."
+                ? "Your computer is not connected."
                 : !takesLiveNotes
                   ? "Update Tinkjam Sync on your computer to run them."
-                  : "Your agent is not on this board, so they are not running.",
-            actions: turnOffButton,
-          })
+                  : "Your agent is not on this board.",
+          }
         : null
-      : follow === null
-        ? waiting
-        : !held
-          ? bar({
-              state: "elsewhere",
-              title: "Your agent is taking live notes",
-              line: "They run in another tab of this board.",
-              actions: null,
-            })
-          : run !== null && run.stopped === null && (thisCall || ending)
-            ? bar({
-                state: "running",
-                title: "Your agent is taking live notes",
-                line: `${liveNotesSectionTitle(run.title)}. ${statusOf(run, ending)}`,
-                actions: (
-                  <>
-                    <Button size="compact" variant="ghost" onClick={showSection}>
-                      Show
-                    </Button>
-                    <Button size="compact" variant="outline" onClick={stopCall}>
-                      Stop
-                    </Button>
-                  </>
-                ),
-              })
-            : run !== null && run.stopped !== null && thisCall
-              ? bar({
-                  state: "stopped",
-                  title: "Live notes",
-                  line: `${liveNotesSectionTitle(run.title)}. ${STOPPED[run.stopped]}`,
-                  actions: (
-                    <>
-                      {run.stopped === "stopped" ? (
-                        <Button size="compact" variant="outline" onClick={resumeCall}>
-                          Resume
-                        </Button>
-                      ) : null}
-                      {stored.on ? turnOffButton : null}
-                    </>
-                  ),
-                })
-              : waiting;
+      : !held || run === null || !followed
+        ? null
+        : run.stopped === null
+          ? run.problem === null || run.problem === "busy"
+            ? null
+            : {
+                key: `${run.startedAt}:${run.problem}`,
+                title: "Live notes paused",
+                line: PROBLEMS[run.problem],
+              }
+          : run.stopped === "ended" || (run.stopped === "stopped" && !thisCall)
+            ? null
+            : {
+                key: `${run.startedAt}:${run.stopped}`,
+                title: "Live notes stopped",
+                line: STOPPED[run.stopped],
+              };
+  const notice: ReactNode =
+    problem === null || problem.key === hiddenProblem
+      ? null
+      : bar({
+          state: problem.key === "unreachable" ? "unreachable" : (run?.stopped ?? "paused"),
+          title: problem.title,
+          line: problem.line,
+          actions: (
+            <>
+              {run !== null && run.stopped !== null && RESUMES.has(run.stopped) ? (
+                <Button size="compact" variant="ghost" onClick={resumeCall}>
+                  Resume
+                </Button>
+              ) : null}
+              <HideButton onClick={() => setHiddenProblem(problem.key)} />
+            </>
+          ),
+        });
 
   const calls = held && run !== null ? (run.calls ?? null) : null;
   const shownRequest = calls === null ? undefined : callRequestShown(calls);
@@ -732,96 +722,75 @@ export function useBoardLiveNotes(input: {
     callsHost !== null
       ? callsHost.undo(calls.boxId, shownRequest.startedAt)
       : undefined;
-  const said = (entry: CallRequestEntry) => `${entry.speaker}: "${entry.quote}"`;
+  const requestLine = (entry: CallRequestEntry) =>
+    entry.state === "running"
+      ? [`Doing: ${entry.ask}`, waitingRequests === 0 ? null : `${waitingRequests} more waiting`]
+          .filter(Boolean)
+          .join(" · ")
+      : entry.state === "done"
+        ? `Done: ${entry.ask}`
+        : entry.state === "stopped"
+          ? "Stopped"
+          : "Couldn't do it";
   const requestNotice: ReactNode =
-    calls === null || callsHost === null
+    calls === null || callsHost === null || run === null
       ? null
       : shownRequest === undefined
-        ? callRequestsCapped(calls) && acting && cappedHidden !== run?.startedAt
+        ? callRequestsCapped(calls) && acting && cappedHidden !== run.meetingId
           ? bar({
               request: true,
               state: "capped",
-              title: "No more requests for this call",
-              line: `Your agent acted on ${CALL_REQUESTS_PER_CALL_MAX} requests in this call, the most it takes in one.`,
-              actions: (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  onClick={() => setCappedHidden(run?.startedAt ?? null)}
-                >
-                  Hide
-                </Button>
-              ),
+              title: "No more requests in this call",
+              line: `It did ${callRequestsActed(calls)}, the most for one call.`,
+              actions: <HideButton onClick={() => setCappedHidden(run.meetingId)} />,
             })
           : null
         : bar({
             request: true,
             state: shownRequest.state,
-            title:
-              shownRequest.state === "running"
-                ? "Your agent is doing a request from the call"
-                : shownRequest.state === "done"
-                  ? "Your agent did a request from the call"
-                  : shownRequest.state === "stopped"
-                    ? "Stopped a request from the call"
-                    : "Could not do a request from the call",
-            line: [
-              said(shownRequest),
-              waitingRequests === 0
-                ? null
-                : `${waitingRequests} more ${waitingRequests === 1 ? "waits" : "wait"}.`,
-              callRequestsCapped(calls) ? "That is the most for this call." : null,
-            ]
-              .filter(Boolean)
-              .join(" "),
-            // What the agent runs is its own reading of the words, so it shows too.
-            detail: `Your agent took it as: ${shownRequest.ask}`,
-            actions: (
-              <>
-                {calls.boxId === null ? null : (
+            title: `${shownRequest.speaker}: "${shortQuote(shownRequest.quote)}"`,
+            line: requestLine(shownRequest),
+            actions:
+              shownRequest.state === "running" ? (
+                <>
+                  {calls.boxId === null ? null : (
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      aria-label="Show the box doing requests"
+                      onClick={() =>
+                        calls.boxId === null ? undefined : callsHost.show(calls.boxId)
+                      }
+                    >
+                      Show
+                    </Button>
+                  )}
                   <Button
                     size="compact"
                     variant="ghost"
-                    aria-label="Show the box doing requests"
-                    onClick={() => (calls.boxId === null ? undefined : callsHost.show(calls.boxId))}
-                  >
-                    Show
-                  </Button>
-                )}
-                {shownRequest.state === "running" ? (
-                  <Button
-                    size="compact"
-                    variant="outline"
                     aria-label="Stop this request"
                     onClick={stopRequest}
                   >
                     Stop
                   </Button>
-                ) : (
-                  <>
-                    {undoRequest === undefined ? null : (
-                      <Button
-                        size="compact"
-                        variant="outline"
-                        onClick={() => {
-                          undoRequest();
-                          hideRequest(shownRequest);
-                        }}
-                      >
-                        Undo
-                      </Button>
-                    )}
+                </>
+              ) : (
+                <>
+                  {undoRequest === undefined ? null : (
                     <Button
                       size="compact"
                       variant="ghost"
-                      onClick={() => hideRequest(shownRequest)}
+                      onClick={() => {
+                        undoRequest();
+                        hideRequest(shownRequest);
+                      }}
                     >
-                      Hide
+                      Undo
                     </Button>
-                  </>
-                )}
-              </>
-            ),
+                  )}
+                  <HideButton onClick={() => hideRequest(shownRequest)} />
+                </>
+              ),
           });
 
   const actsDialog =
@@ -837,8 +806,8 @@ export function useBoardLiveNotes(input: {
             </AlertDialogDescription>
             <AlertDialogDescription>
               Anyone in the call can ask your agent to change this board, and each request runs your
-              agent on your plan. It can only use the board: not your files, email, the web or other
-              apps. Each one shows here with who asked, and you can stop it or undo it.
+              agent on your subscription. It can only use the board: not your files, email, the web
+              or other apps. Each one shows here with who asked, and you can stop it or undo it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -863,7 +832,7 @@ export function useBoardLiveNotes(input: {
               While Scribe records a call on your computer, your agent reads the transcript every 15
               seconds or so while people talk, and keeps one section of this board up to date:
               tasks, decisions, open questions and key points. Each update runs your agent, on your
-              own plan.
+              own subscription.
             </AlertDialogDescription>
             <AlertDialogDescription>
               Only the transcript and the notes it wrote go to your agent, never other cards. Each
@@ -887,13 +856,11 @@ export function useBoardLiveNotes(input: {
     on: stored.on,
     turnOn: () => setConfirming(true),
     turnOff,
-    notice:
-      notice === null && requestNotice === null ? null : (
-        <>
-          {notice}
-          {requestNotice}
-        </>
-      ),
+    notice,
+    requestNotice,
+    running,
+    acting: running && acting,
+    ranFor,
     dialog: (
       <>
         {dialog}

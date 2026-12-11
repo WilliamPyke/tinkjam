@@ -10,8 +10,6 @@ import {
   ChevronDownIcon,
   CopyIcon,
   EyeIcon,
-  GlobeIcon,
-  LinkIcon,
   LogOutIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -98,36 +96,33 @@ const LINK_WORDS: Record<
     name: "invite link",
     title: "Invite link (can edit)",
     copied: "Invite link copied",
-    hint: "Joins under a name and can change the board. Agents stay their owner's: nobody else can start yours.",
+    hint: "Anyone with the link can edit. Only you can start your agent.",
   },
   view: {
     name: "view-only link",
     title: "View-only link",
     copied: "View-only link copied",
-    hint: "Anyone with it can look, but not comment or change anything. To get comments, send the invite link.",
+    hint: "Anyone with the link can look.",
   },
 };
 
 const SHARING_WORDS: Record<
   CloudBoardLinkSharing,
-  { readonly short: string; readonly title: string; readonly hint: string; readonly done: string }
+  { readonly short: string; readonly title: string; readonly done: string }
 > = {
   edit: {
     short: "Can edit",
     title: "Anyone with the link can edit",
-    hint: "The invite link lets anyone join and change the board. The view-only link lets anyone look.",
     done: "Anyone with the link can edit",
   },
   view: {
     short: "Can view",
     title: "Anyone with the link can view",
-    hint: "The view-only link lets anyone look. The invite link lets nobody new in.",
     done: "Anyone with the link can view",
   },
   off: {
     short: "Off",
     title: "Off: only people already on this board",
-    hint: "No link lets anyone new in. Everyone on the board keeps their access, and turning sharing on again brings back the same links.",
     done: "Link sharing is off",
   },
 };
@@ -183,7 +178,7 @@ export function CloudBoardSharing({
   readonly board?: Pick<RoomBoard, "notes"> | undefined;
 }) {
   const editLink = links.edit == null ? null : cloudBoardLink(share, links.edit);
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
+  const { copyToClipboard } = useCopyToClipboard({
     onCopy: () => {
       markBoardGuideStep("invite");
       toastManager.add({
@@ -464,31 +459,13 @@ export function CloudBoardSharing({
         </span>
       ) : null}
       {editLink === null ? null : (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="@max-[62rem]/board:hidden"
+        // Not drawn: Share is the one way in. The board menu's "Copy invite link" presses this.
+        <button
+          type="button"
+          hidden
           onClick={() => copyToClipboard(editLink)}
           data-cloud-board-invite
-        >
-          {isCopied ? <CheckIcon /> : <LinkIcon />}
-          {/* Read out at every width; a narrow board shows the mark alone. Both words keep their
-              place, so the button keeps its width when it says Copied. */}
-          <span className="grid @max-[84rem]/board:sr-only">
-            <span
-              className={cn("col-start-1 row-start-1", isCopied && "invisible")}
-              aria-hidden={isCopied}
-            >
-              Copy invite link
-            </span>
-            <span
-              className={cn("col-start-1 row-start-1", !isCopied && "invisible")}
-              aria-hidden={!isCopied}
-            >
-              Copied
-            </span>
-          </span>
-        </Button>
+        />
       )}
       {faces}
       {phoneFaces}
@@ -623,9 +600,13 @@ function LinkSharingSetting({
           ))}
         </ToggleGroup>
       ) : null}
-      <p className="text-sm text-pretty text-muted-foreground">
-        <span className="text-foreground">{words.done}.</span> {words.hint}
-      </p>
+      {/* Each link says who it lets in; with none shown, this says why. */}
+      {sharing === "off" ? (
+        <p className="text-sm text-pretty text-muted-foreground">
+          Only people already on this board can open it. Turning sharing on brings back the same
+          links.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -693,26 +674,27 @@ function BoardLinkRow({
         </div>
       ) : (
         <>
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border bg-background py-1.5 ps-3.5 pe-1.5 focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset">
-            <GlobeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 items-center gap-2">
             <input
               readOnly
               value={link}
               aria-label={words.title}
-              className="h-8 min-w-0 flex-1 truncate bg-transparent text-sm text-foreground outline-none"
+              className="h-9 min-w-0 flex-1 truncate rounded-lg border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring sm:h-8"
               // Selected for a keyboard to copy; a finger would get the phone's selection handles.
+              // Either way the field scrolls back to the link's start, cut off at its end.
               onFocus={(event) => {
-                if (!window.matchMedia("(pointer: coarse)").matches) event.currentTarget.select();
+                const field = event.currentTarget;
+                if (window.matchMedia("(pointer: coarse)").matches) field.setSelectionRange(0, 0);
+                else field.select();
+                requestAnimationFrame(() => {
+                  field.scrollLeft = 0;
+                });
               }}
               data-cloud-board-invite-link={kind === "edit" ? "" : undefined}
             />
-            <Button
-              size="sm"
-              variant={kind === "edit" ? "default" : "ghost"}
-              onClick={() => copyToClipboard(link)}
-            >
+            <Button variant="outline" onClick={() => copyToClipboard(link)}>
               {isCopied ? <CheckIcon /> : <CopyIcon />}
-              {isCopied ? "Copied" : "Copy link"}
+              {isCopied ? "Copied" : "Copy"}
             </Button>
           </div>
           <p className="text-xs text-pretty text-muted-foreground">{words.hint}</p>

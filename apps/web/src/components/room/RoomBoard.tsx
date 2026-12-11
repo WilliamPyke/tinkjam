@@ -172,7 +172,16 @@ import { Group, GroupSeparator } from "../ui/group";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -545,7 +554,7 @@ import {
   rememberBoardLineShape,
   useBoardLineFocus,
 } from "./RoomBoardEdge";
-import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark } from "./BoardTaskMarks";
+import { TaskAssigneeDot, TaskDueChip, TaskPriorityMark, TaskProgressMark } from "./BoardTaskMarks";
 import { MentionChips, useMentionPicker } from "./BoardMentions";
 import { type BoardFocus, useBoardFocusRequest } from "./boardFocus";
 import { boardStartRect } from "./boardFirstView";
@@ -6470,6 +6479,13 @@ export function RoomBoard({
             meeting: shown.meeting,
             viewer,
             nameOf: (guestId) => boardPersonOwnName(people, guestId),
+            faceOf: (guestId) => {
+              const picture = boardPersonPicture(people, guestId);
+              return {
+                color: boardCursorColor(guests, guestId),
+                ...(picture === undefined ? {} : { imageUrl: picture }),
+              };
+            },
             send: onChange,
           },
     onAdd: (note) => landScribe(note, null),
@@ -9219,7 +9235,13 @@ export function RoomBoard({
             </div>
             {plannable ? (
               // A share of the row like either side; the views show their names only where it fits them.
-              <div className="@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full">
+              // On their own row they start at the header's edge, not after the sidebar's toggle.
+              <div
+                className={cn(
+                  "@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full",
+                  "@max-[41rem]/board:[[data-sidebar-state=collapsed]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)] @max-[41rem]/board:max-md:[[data-sidebar-state=expanded]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)]",
+                )}
+              >
                 <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
               </div>
             ) : null}
@@ -9548,60 +9570,69 @@ export function RoomBoard({
                       </MenuPopup>
                     </Menu>
                   )}
+                  {/* Page and Slides wait in More on a phone, so the bar fits its width. */}
                   {cards === undefined ? (
-                    <WhyNot reason={cannotAddArtifact}>
-                      <BoardTool
-                        label="Page"
-                        hint="Page: a document your agent writes, or you write, for everyone to see"
-                        disabled={cannotAddArtifact !== null}
-                        onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
-                      >
-                        <AppWindowIcon />
-                      </BoardTool>
-                    </WhyNot>
+                    <span className="contents @max-xl/board:hidden">
+                      <WhyNot reason={cannotAddArtifact}>
+                        <BoardTool
+                          label="Page"
+                          hint="Page: a document your agent writes, or you write, for everyone to see"
+                          disabled={cannotAddArtifact !== null}
+                          onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                        >
+                          <AppWindowIcon />
+                        </BoardTool>
+                      </WhyNot>
+                    </span>
                   ) : null}
                   {cards === undefined ? (
-                    <Menu>
-                      <WhyNot reason={cannotAddDeck}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            delay={200}
-                            render={
-                              <MenuTrigger
-                                disabled={cannotAddDeck !== null}
-                                render={
-                                  <Button size="icon" variant="ghost-strong" aria-label="Slides" />
-                                }
-                              />
-                            }
-                          >
-                            <PresentationIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
-                          </TooltipTrigger>
-                          <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
-                            Slides: a deck of slides in a section, to edit together and present
-                          </TooltipPopup>
-                        </Tooltip>
-                      </WhyNot>
-                      {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
-                      <MenuPopup align="start" finalFocus={false}>
-                        {SLIDE_STARTERS.map((starter) => (
-                          <SlideStarterItem
-                            key={starter.id}
-                            starter={starter}
-                            onPick={() => void addSlides(undefined, starter)}
-                          />
-                        ))}
-                        <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
-                          <span className="flex flex-col">
-                            Import a PowerPoint or PDF
-                            <span className="text-xs text-muted-foreground">
-                              Or drop the file on the board
+                    <span className="contents @max-xl/board:hidden">
+                      <Menu>
+                        <WhyNot reason={cannotAddDeck}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              delay={200}
+                              render={
+                                <MenuTrigger
+                                  disabled={cannotAddDeck !== null}
+                                  render={
+                                    <Button
+                                      size="icon"
+                                      variant="ghost-strong"
+                                      aria-label="Slides"
+                                    />
+                                  }
+                                />
+                              }
+                            >
+                              <PresentationIcon />
+                              <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
+                            </TooltipTrigger>
+                            <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
+                              Slides: a deck of slides in a section, to edit together and present
+                            </TooltipPopup>
+                          </Tooltip>
+                        </WhyNot>
+                        {/* The slide editor takes the focus: back on the tool, its tip would stay open. */}
+                        <MenuPopup align="start" finalFocus={false}>
+                          {SLIDE_STARTERS.map((starter) => (
+                            <SlideStarterItem
+                              key={starter.id}
+                              starter={starter}
+                              onPick={() => void addSlides(undefined, starter)}
+                            />
+                          ))}
+                          <MenuItem data-slide-import onClick={() => importInput.current?.click()}>
+                            <span className="flex flex-col">
+                              Import a PowerPoint or PDF
+                              <span className="text-xs text-muted-foreground">
+                                Or drop the file on the board
+                              </span>
                             </span>
-                          </span>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
+                    </span>
                   ) : null}
                   {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
@@ -9714,6 +9745,35 @@ export function RoomBoard({
                           <LinkIcon />
                           Link
                         </MenuItem>
+                        {cards === undefined ? (
+                          <MenuItem
+                            disabled={cannotAddArtifact !== null}
+                            onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                          >
+                            <AppWindowIcon />
+                            Page
+                          </MenuItem>
+                        ) : null}
+                        {cards === undefined ? (
+                          <MenuSub>
+                            <MenuSubTrigger disabled={cannotAddDeck !== null}>
+                              <PresentationIcon />
+                              Slides
+                            </MenuSubTrigger>
+                            <MenuSubPopup>
+                              {SLIDE_STARTERS.map((starter) => (
+                                <SlideStarterItem
+                                  key={starter.id}
+                                  starter={starter}
+                                  onPick={() => void addSlides(undefined, starter)}
+                                />
+                              ))}
+                              <MenuItem onClick={() => importInput.current?.click()}>
+                                Import a PowerPoint or PDF
+                              </MenuItem>
+                            </MenuSubPopup>
+                          </MenuSub>
+                        ) : null}
                         {machineTools ? (
                           <MenuItem
                             disabled={cannotAddCode !== null}
@@ -12659,9 +12719,9 @@ function BoardNote({
                 onCheckedChange={(done) => onTick(note, done)}
               />
               {roomTaskStatus(note) === "doing" ? (
-                <BoardChip tone="progress" className="ms-1.5">
-                  In progress
-                </BoardChip>
+                <span className="ms-1.5 flex">
+                  <TaskProgressMark paper={paper} />
+                </span>
               ) : null}
             </span>
           ) : linked !== null ? (

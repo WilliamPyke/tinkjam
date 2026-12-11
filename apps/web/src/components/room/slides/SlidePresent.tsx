@@ -1369,7 +1369,7 @@ function KeysSheet({
             <div key={row.does} className="contents">
               <dt className="flex gap-1">
                 {row.keys.split("  ").map((key) => (
-                  <Kbd key={key} variant="outline">
+                  <Kbd key={key} variant="outline" alwaysShow>
                     {key}
                   </Kbd>
                 ))}

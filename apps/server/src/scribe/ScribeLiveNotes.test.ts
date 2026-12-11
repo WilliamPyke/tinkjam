@@ -47,6 +47,8 @@ const world = (
     readonly driver?: string;
     readonly version?: string;
     readonly said?: string | null;
+    /** Whether a read reaches the end of the transcript; a long call's backlog does not. */
+    readonly atEnd?: boolean;
     readonly generate?: (input: LiveNotesGenerationInput) => Effect.Effect<unknown, string>;
   } = {},
 ) => {
@@ -117,6 +119,7 @@ const world = (
                   from,
                   text: said,
                   next: from + new TextEncoder().encode(said).length,
+                  atEnd: options.atEnd ?? true,
                 },
           );
         },
@@ -172,6 +175,16 @@ it.effect(
         ],
       });
     }),
+);
+
+it.effect("tells the agent an update is its last only on the part that ends the call", () =>
+  Effect.gen(function* () {
+    const { calls, layer, update } = world({ atEnd: false });
+    yield* Effect.gen(function* () {
+      assert.equal((yield* update({ from: 100, final: true })).status, "updated");
+      assert.isFalse(calls[0]?.final);
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect("waits while little was said, and reads it all at the next update", () =>
