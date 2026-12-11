@@ -40,7 +40,7 @@ function Section({
       <h2 className="flex items-baseline gap-2 text-ui-sm font-medium text-foreground">
         {title}
         {count === undefined ? null : (
-          <span className="font-mono text-2xs font-normal text-faint tabular-nums">{count}</span>
+          <span className="text-2xs font-normal text-faint tabular-nums">{count}</span>
         )}
       </h2>
       {children}
@@ -132,7 +132,7 @@ export function SimpleChatPanel({
                   />
                   <span className="min-w-0 truncate">{agent.displayName}</span>
                   {model === null ? null : (
-                    <span className="min-w-0 truncate font-mono text-2xs text-faint">{model}</span>
+                    <span className="min-w-0 truncate text-2xs text-faint">{model}</span>
                   )}
                 </Row>
               )}
@@ -185,7 +185,7 @@ export function SimpleChatPanel({
                 <button
                   type="button"
                   className={cn(
-                    "flex h-7 items-center self-start rounded-sm font-mono text-xs text-faint outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    "flex h-7 items-center self-start rounded-sm text-xs text-faint outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                     onOpenChanges !== undefined && "cursor-pointer hover:text-foreground",
                   )}
                   disabled={onOpenChanges === undefined}

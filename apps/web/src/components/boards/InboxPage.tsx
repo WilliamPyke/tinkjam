@@ -239,7 +239,7 @@ function InboxGroup({
       <h2 className="flex items-baseline gap-2 px-2.5 text-xs font-medium text-body">
         {title}
         {count === undefined ? null : (
-          <span className="font-mono text-2xs font-normal text-faint">{count}</span>
+          <span className="text-2xs font-normal text-faint">{count}</span>
         )}
       </h2>
       <ul
@@ -283,13 +283,11 @@ function InboxItemRow({
             >
               {inboxItemHeadline(item)}
             </span>
-            <span className="min-w-0 shrink-[3] truncate font-mono text-2xs text-faint">
-              {item.title}
-            </span>
+            <span className="min-w-0 shrink-[3] truncate text-2xs text-faint">{item.title}</span>
             {unread ? (
               <span className="shrink-0 text-2xs font-medium text-accent-text">New</span>
             ) : null}
-            <time dateTime={item.at} className="ms-auto shrink-0 font-mono text-2xs text-faint">
+            <time dateTime={item.at} className="ms-auto shrink-0 text-2xs text-faint">
               {formatRecentTimestamp(item.at, "locale", nowMs)}
             </time>
           </span>
@@ -314,7 +312,7 @@ function WaitingAgentRow({ thread }: { readonly thread: EnvironmentThreadShell }
         <span className="min-w-0 truncate text-ui-sm font-medium text-foreground">
           Your agent waits for you
         </span>
-        <span className="min-w-0 truncate font-mono text-2xs text-faint">
+        <span className="min-w-0 truncate text-2xs text-faint">
           {shownChatTitle(thread.title, "simple")}
         </span>
       </p>

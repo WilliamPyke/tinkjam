@@ -52,7 +52,7 @@ export function WhatsNewPage() {
           <ol className="flex flex-col gap-6">
             {byDay(WHATS_NEW).map((day) => (
               <li key={day.date} className="flex flex-col gap-1">
-                <h2 className="font-mono text-2xs text-faint">
+                <h2 className="text-2xs text-faint">
                   <time dateTime={day.date}>{formatDay(day.date)}</time>
                 </h2>
                 <ul className="flex flex-col">

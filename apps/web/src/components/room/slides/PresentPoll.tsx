@@ -145,7 +145,7 @@ function PollBars({
                 style={{ width: `${share}%` }}
               />
             )}
-            <span className="relative font-mono text-2xs text-present-ink-3">{LETTERS[at]}</span>
+            <span className="relative text-2xs text-present-ink-3">{LETTERS[at]}</span>
             <span
               className={cn("relative min-w-0 flex-1 truncate text-left", leads && "font-medium")}
             >
@@ -222,7 +222,7 @@ export function PresentPollsHost({
             </h2>
             <span
               className={cn(
-                "shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-2xs",
+                "shrink-0 rounded-sm px-1.5 py-0.5 text-2xs",
                 state.closed
                   ? "text-present-ink-3 ring-1 ring-present-ring-strong ring-inset"
                   : "bg-primary/30 text-present-ink",
@@ -232,7 +232,7 @@ export function PresentPollsHost({
             </span>
           </header>
           <PollBars poll={poll} state={state} voting={false} />
-          <p className="font-mono text-2xs text-present-ink-3 tabular-nums" role="status">
+          <p className="text-2xs text-present-ink-3 tabular-nums" role="status">
             {votesText(state.votes)}
           </p>
           <div className="mt-1 flex flex-wrap gap-1.5">

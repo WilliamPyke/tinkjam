@@ -48,9 +48,7 @@ export function HomeCard({
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-ui-sm font-medium text-foreground">{name}</span>
-        {meta === undefined ? null : (
-          <span className="truncate font-mono text-2xs text-faint">{meta}</span>
-        )}
+        {meta === undefined ? null : <span className="truncate text-2xs text-faint">{meta}</span>}
       </span>
     </button>
   );

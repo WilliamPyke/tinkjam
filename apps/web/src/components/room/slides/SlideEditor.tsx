@@ -1837,10 +1837,7 @@ export function SlideEditor({
                   {title.trim() || "Slides"}
                 </DialogPrimitive.Title>
               </Tip>
-              <span
-                className="ms-1 shrink-0 font-mono text-2xs text-faint max-md:hidden"
-                data-slide-count
-              >
+              <span className="ms-1 shrink-0 text-2xs text-faint max-md:hidden" data-slide-count>
                 Slide {Math.max(1, slides.findIndex((slide) => slide.id === slideId) + 1)} of{" "}
                 {slides.length}
               </span>
@@ -1882,7 +1879,7 @@ export function SlideEditor({
               <div className="flex shrink-0 items-center justify-end gap-1.5 max-md:order-4 max-md:ms-auto max-md:gap-1">
                 <span
                   role="status"
-                  className="me-1 flex shrink-0 font-mono text-2xs text-faint max-md:me-0"
+                  className="me-1 flex shrink-0 text-2xs text-faint max-md:me-0"
                   data-slide-saved
                 >
                   {saveBusy ? (
@@ -2318,7 +2315,7 @@ export function SlideEditor({
                       Fit
                       <kbd
                         aria-hidden
-                        className="font-mono text-2xs font-normal text-muted-foreground pointer-coarse:hidden"
+                        className="font-sans text-2xs font-normal text-muted-foreground pointer-coarse:hidden"
                       >
                         {boardKeyLabel(
                           { key: "1", shift: true },

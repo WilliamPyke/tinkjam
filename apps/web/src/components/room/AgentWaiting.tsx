@@ -267,7 +267,7 @@ export function AgentWaitingSignals() {
 function WaitingSince({ since }: { readonly since: string }) {
   const relative = useRelativeTimeState(since);
   if (relative.status !== "relative") return null;
-  return <span className="shrink-0 font-mono text-2xs text-faint">{relative.value}</span>;
+  return <span className="shrink-0 text-2xs text-faint">{relative.value}</span>;
 }
 
 const noticesAskable = () =>

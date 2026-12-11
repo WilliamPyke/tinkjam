@@ -163,7 +163,7 @@ export function MyTasks({
             className={cn(
               "tabular-nums",
               sidebar
-                ? "ms-auto shrink-0 font-mono text-2xs text-sidebar-muted-foreground"
+                ? "ms-auto shrink-0 text-2xs text-sidebar-muted-foreground"
                 : "text-muted-foreground",
             )}
           >

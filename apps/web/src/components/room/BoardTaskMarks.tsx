@@ -114,7 +114,7 @@ export function TaskDueChip({
     <span
       className={cn(
         MARK_CLASS,
-        "font-mono text-3xs",
+        "text-3xs",
         markTone(overdue && !done, paper),
         ruled && "border-s border-board-ring-strong ps-2",
       )}

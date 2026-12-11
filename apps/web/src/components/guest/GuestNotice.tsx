@@ -40,7 +40,7 @@ export function GuestNotice({
       {children ? (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{children}</div>
       ) : null}
-      {note ? <p className="mt-4 font-mono text-2xs text-faint">{note}</p> : null}
+      {note ? <p className="mt-4 text-2xs text-faint">{note}</p> : null}
     </div>
   );
   if (!canvas) return notice;

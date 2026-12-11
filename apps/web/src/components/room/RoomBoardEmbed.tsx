@@ -275,13 +275,19 @@ export function RoomEmbedBody({
   const bodyRef = useBoardPageRelease(active, onRelease);
   return (
     <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2">
+      {/* The card has room for these to wrap; in one row they sit at its foot. */}
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2",
+          frame === null && "mt-auto",
+        )}
+      >
         {addedBy}
         {actions}
         {onFrame === undefined || !canFramePage ? null : (
           <Button
             size="micro"
-            variant="outline"
+            variant="ghost-muted"
             onPointerDown={stopPointer}
             disabled={asking}
             onClick={() => (framed ? onFrame(false) : stays ? tryAnyway() : showPage())}

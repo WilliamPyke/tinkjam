@@ -173,7 +173,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Headings. A custom interface font replaces it too (appearanceFonts.ts). */
   --font-heading:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  /* The wordmark and the art panel's headline: the brand's own face in every theme. */
+  /* The "tinkjam" wordmark only (TinkjamLogo): the logo keeps its own face in every theme. */
   --font-brand:
     "Outfit Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono:
@@ -348,6 +348,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-board-hairline: var(--board-hairline);
   --color-board-ring-strong: var(--board-ring-strong);
   --color-board-hover: var(--board-hover);
+  --color-board-section: var(--board-section);
   --color-board-sunken: var(--board-sunken);
   --color-board-wait: var(--board-wait);
   --color-board-wait-text: var(--board-wait-text);
@@ -1475,12 +1476,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --board-hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
   --board-ring-strong: color-mix(in srgb, var(--foreground) 17%, transparent);
   --board-hover: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  /* A plain section: a step lighter than the grey canvas in light, a step up from black in dark. */
+  --board-section: color-mix(in srgb, var(--card) 45%, transparent);
   --board-sunken: color-mix(in srgb, var(--background) 97%, var(--foreground));
   --board-shadow: 0 1px 2px rgb(20 22 30 / 5%), 0 8px 24px -12px rgb(20 22 30 / 12%);
   --paint-shadow: 0 1px 2px rgb(20 22 30 / 6%), 0 3px 8px -4px rgb(20 22 30 / 10%);
-  /* Paper catches light along its top edge; a card on the canvas only casts a short shadow. */
-  --board-note-shadow: inset 0 1px 0 rgb(255 255 255 / 55%), 0 10px 22px -14px rgb(20 22 30 / 28%);
-  --board-card-shadow: 0 10px 22px -16px rgb(20 22 30 / 22%);
+  /* Paper has a soft shadow and no ring; a card has its ring and, in light, no shadow. */
+  --board-note-shadow: 0 1px 2px rgb(20 22 30 / 6%), 0 6px 14px -10px rgb(20 22 30 / 18%);
+  --board-card-shadow: none;
   /* The app's `--wait*` once the theme defines them; these are the same Graphite values. */
   --board-wait: var(--wait, #e0a100);
   --board-wait-text: var(--wait-foreground, #8a5e00);
@@ -1498,11 +1501,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --present-ring: rgb(255 255 255 / 9%);
   --present-ring-strong: rgb(255 255 255 / 17%);
   --present-hover: rgb(255 255 255 / 6%);
-  --paint-yellow: #ffe58a;
-  --paint-green: #c0ebca;
-  --paint-blue: #c6daff;
-  --paint-pink: #ffc4d0;
-  --paint-purple: #dccfff;
+  /* Paints a step toward the graphite ground, so notes sit calmly beside the chrome. */
+  --paint-yellow: #f9e7a6;
+  --paint-green: #c9ebd0;
+  --paint-blue: #d1dff8;
+  --paint-pink: #f9d0d7;
+  --paint-purple: #e0d6f9;
   --paint-grey: #e4e4e1;
   /* A paint's hue deep enough to read on the canvas: the minimap and a board's thumbnail. */
   --paint-yellow-deep: #925808;
@@ -1530,6 +1534,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --board-hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
     --board-ring-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
     --board-hover: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+    --board-section: var(--board-hover);
     --board-sunken: color-mix(in srgb, var(--background) 76%, black);
     --board-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -12px rgb(0 0 0 / 55%);
     --paint-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 10px -6px rgb(0 0 0 / 55%);
@@ -1549,11 +1554,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --present-ring: rgb(255 255 255 / 8%);
     --present-ring-strong: rgb(255 255 255 / 15%);
     --present-hover: rgb(255 255 255 / 5%);
-    --paint-yellow: #efd476;
-    --paint-green: #a6dbb3;
-    --paint-blue: #a9c5f5;
-    --paint-pink: #efa9ba;
-    --paint-purple: #c9b8f2;
+    --paint-yellow: #dcc77c;
+    --paint-green: #a3d0af;
+    --paint-blue: #a4bbe2;
+    --paint-pink: #dca4b3;
+    --paint-purple: #bdb0e0;
     --paint-grey: #c9cacd;
     --paint-yellow-deep: #e5c453;
     --paint-green-deep: #6fcf8e;

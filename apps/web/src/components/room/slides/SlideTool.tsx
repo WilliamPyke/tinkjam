@@ -33,7 +33,7 @@ export function SlideToolButton({
       {shortcut === undefined ? null : (
         <kbd
           aria-hidden
-          className="pointer-events-none absolute end-1 bottom-0.5 font-mono text-3xs leading-3 font-normal opacity-60 pointer-coarse:hidden"
+          className="pointer-events-none absolute end-1 bottom-0.5 font-sans text-3xs leading-3 font-normal opacity-60 pointer-coarse:hidden"
         >
           {shortcut}
         </kbd>

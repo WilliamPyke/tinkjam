@@ -218,7 +218,7 @@ export function BoardSection({
         {summary === undefined ? null : (
           <span
             data-board-section-summary
-            className="min-w-0 truncate font-mono whitespace-nowrap text-faint"
+            className="min-w-0 truncate whitespace-nowrap text-faint"
             style={{ fontSize: SECTION_SUMMARY_SIZE }}
           >
             {summary}

@@ -134,7 +134,7 @@ export function SlideAgentTab({
           )}
         </div>
         {model === undefined ? null : (
-          <span className="min-w-0 flex-1 truncate font-mono text-2xs text-faint">{model}</span>
+          <span className="min-w-0 flex-1 truncate text-2xs text-faint">{model}</span>
         )}
         <span className="ms-auto flex shrink-0">
           {fresh || target === null || onOpenConversation === undefined ? null : (
@@ -178,7 +178,7 @@ export function SlideAgentTab({
         )}
       </div>
       <div className="flex shrink-0 flex-col gap-2 px-4 pt-3 pb-4">
-        <p className="flex flex-col gap-0.5 font-mono text-2xs text-faint">
+        <p className="flex flex-col gap-0.5 text-2xs text-faint">
           <span className="flex min-w-0 items-center gap-1.5">
             <EyeIcon aria-hidden className="size-3 shrink-0" />
             <span className="min-w-0 truncate">

@@ -317,7 +317,7 @@ export function SelectionBar({
         data-selection-bar
         data-selection-docked={docked ? "" : undefined}
         className={cn(
-          "absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-hairline bg-card py-1 ps-3 pe-1 text-ui-sm text-card-foreground shadow-board",
+          "absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-ring-strong bg-card dark:border-board-hairline py-1 ps-3 pe-1 text-ui-sm text-card-foreground shadow-board",
           hidden && "invisible",
         )}
         onPointerDown={(event) => event.stopPropagation()}

@@ -246,8 +246,8 @@ function ComputerArt({ name, status }: { readonly name: string; readonly status:
           <span
             className={
               status === "waiting"
-                ? "ms-auto font-mono text-2xs text-foreground"
-                : "ms-auto font-mono text-2xs text-faint"
+                ? "ms-auto text-2xs text-foreground"
+                : "ms-auto text-2xs text-faint"
             }
           >
             {status === "waiting" ? "Almost there" : "Not connected"}

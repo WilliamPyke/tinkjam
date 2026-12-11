@@ -132,7 +132,7 @@ export function BoardSaved({
   return (
     <span
       role="status"
-      className="shrink-0 px-1 font-mono text-2xs text-muted-foreground @max-[62rem]/board:hidden"
+      className="shrink-0 px-1 text-2xs text-muted-foreground @max-[62rem]/board:hidden"
       data-board-saved
     >
       {waiting ? "Saving" : "Saved"}

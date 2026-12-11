@@ -974,7 +974,7 @@ function ToolTip({
     <span className="flex items-baseline gap-2">
       {hint}
       {shortcut === undefined ? null : (
-        <kbd className="font-mono text-2xs opacity-70 pointer-coarse:hidden">{shortcut}</kbd>
+        <kbd className="font-sans text-2xs opacity-70 pointer-coarse:hidden">{shortcut}</kbd>
       )}
     </span>
   );
@@ -10179,7 +10179,7 @@ export function RoomBoard({
                   Add your agent
                   <kbd
                     aria-hidden
-                    className="font-mono text-3xs font-normal opacity-70 pointer-coarse:hidden"
+                    className="font-sans text-3xs font-normal opacity-70 pointer-coarse:hidden"
                   >
                     A
                   </kbd>
@@ -13332,9 +13332,7 @@ function BoardNote({
             <BoardEmbedIcon source={linked.source} />
             <div className="grid min-w-0 flex-1 gap-0.5">
               {field}
-              <span className="truncate font-mono text-3xs leading-tight text-faint">
-                {linked.address}
-              </span>
+              <span className="truncate text-3xs leading-tight text-faint">{linked.address}</span>
             </div>
           </div>
         ) : box !== undefined ? null : (

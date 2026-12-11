@@ -434,7 +434,7 @@ function SidebarConnectComputer() {
       </span>
       <span
         className={cn(
-          "shrink-0 font-mono text-3xs",
+          "shrink-0 text-3xs",
           computer.connected
             ? "text-success-foreground"
             : computer.known

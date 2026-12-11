@@ -291,7 +291,7 @@ function CommentEntry({
             : boardCommentAgentAuthor({ guestId, agent }, people)}
         </span>
         {at === undefined ? null : (
-          <time dateTime={at} className="shrink-0 font-mono text-2xs text-faint">
+          <time dateTime={at} className="shrink-0 text-2xs text-faint">
             {boardTimeLabel(at, now) ?? ""}
           </time>
         )}
@@ -524,7 +524,7 @@ export function CommentThreadPanel({
       }}
     >
       <header className="flex shrink-0 items-center gap-1 py-1.5 ps-3 pe-1.5">
-        <h2 className="min-w-0 flex-1 truncate font-mono text-2xs font-normal text-faint">
+        <h2 className="min-w-0 flex-1 truncate text-2xs font-normal text-faint">
           {draft
             ? "New comment"
             : resolved

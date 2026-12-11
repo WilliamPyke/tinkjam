@@ -326,7 +326,7 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
 function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
-      className={cn("ms-auto font-mono text-2xs text-faint", className)}
+      className={cn("ms-auto font-sans text-2xs text-faint", className)}
       data-slot="menu-shortcut"
       {...props}
     />
@@ -338,7 +338,7 @@ function MenuShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
 function MenuItemDetail({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
-      className={cn("ms-auto shrink-0 ps-4 font-mono text-2xs text-faint tabular-nums", className)}
+      className={cn("ms-auto shrink-0 ps-4 text-2xs text-faint tabular-nums", className)}
       data-slot="menu-item-detail"
       {...props}
     />

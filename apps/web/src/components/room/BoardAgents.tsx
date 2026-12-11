@@ -582,7 +582,7 @@ export function BoardAgents({
             {/* How many agents are on the board, cobalt while one works; a count says how many wait for you. */}
             <span
               className={cn(
-                "font-mono text-2xs font-normal",
+                "text-2xs font-normal",
                 working ? "text-primary" : "text-muted-foreground",
               )}
               data-board-agents-count
@@ -609,7 +609,7 @@ export function BoardAgents({
         <div className="flex max-h-[min(32rem,70dvh)] flex-col gap-1.5">
           <div className="flex items-center justify-between px-1.5">
             <PopoverTitle>Agents</PopoverTitle>
-            <kbd className="font-mono text-2xs text-muted-foreground pointer-coarse:hidden">
+            <kbd className="font-sans text-2xs text-muted-foreground pointer-coarse:hidden">
               {boardAgentsShortcut()}
             </kbd>
           </div>

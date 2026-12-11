@@ -259,8 +259,8 @@ export function BringAgentDialog({
       {/* After an agent came, the caret goes to its box on the board, not back to a button. */}
       <DialogPopup
         className={cn(
-          size === "compact" ? "h-120" : "h-180",
-          "max-w-2xl sm:max-h-[calc(100dvh-2rem)]",
+          size === "compact" ? "h-120" : "h-160",
+          "max-w-2xl max-sm:h-auto sm:max-h-[calc(100dvh-2rem)]",
         )}
         finalFocus={brought ? false : undefined}
       >
@@ -533,9 +533,9 @@ export function ConnectComputerRoutes({
   const [os, setOs] = useState<SyncOs | null>(detectSyncOs);
   const signIn = withAccount && !signedIn;
   return (
-    <div className="flex flex-col gap-3" data-bring-agent-steps>
-      <section className="flex flex-col gap-4 rounded-lg bg-sunken p-4 ring-1 ring-inset ring-rule">
-        <h3 className="text-xs font-medium text-body">Install Tinkjam Sync</h3>
+    <div className="flex flex-col gap-5" data-bring-agent-steps>
+      <section className="flex flex-col gap-4">
+        <h3 className="text-ui-sm font-medium">Install Tinkjam Sync</h3>
         {os === null ? (
           <div className="flex flex-col gap-3 text-ui-sm" data-sync-other-device>
             <p>
@@ -600,11 +600,8 @@ function AgentRoute() {
       }),
   });
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border pt-3"
-      data-sync-agent-route
-    >
-      <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1" data-sync-agent-route>
+      <p className="min-w-48 flex-1 text-xs text-muted-foreground max-sm:basis-full">
         <span className="font-medium text-foreground">Rather have your coding agent do it?</span>{" "}
         Copy ready-made instructions and paste them into Claude Code, Codex or another coding agent
         on this computer.

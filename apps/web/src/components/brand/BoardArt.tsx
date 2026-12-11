@@ -88,7 +88,7 @@ function Task({
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-2xs font-medium text-foreground">{title}</span>
-        <span className="font-mono text-3xs text-faint">
+        <span className="text-3xs text-faint">
           {priority} · {due}
         </span>
       </span>
@@ -135,7 +135,7 @@ function AgentBox({
           <span className="truncate text-2xs leading-tight font-medium text-foreground">
             {owner}'s {agent}
           </span>
-          <span className="font-mono text-3xs leading-tight text-faint">{model}</span>
+          <span className="text-3xs leading-tight text-faint">{model}</span>
         </span>
         <span className="flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5 text-3xs text-quiet ring-1 ring-board-hairline">
           <ShieldIcon className="size-2.5" />
@@ -170,7 +170,7 @@ export function BoardArt() {
     <aside className="relative isolate hidden overflow-hidden bg-background min-[900px]:block">
       <p className="sr-only">A team's board, with their notes, their tasks and three agents.</p>
       <div aria-hidden className="pointer-events-none absolute inset-0 select-none">
-        <p className="absolute top-16 left-18 font-mono text-2xs text-faint">
+        <p className="absolute top-16 left-18 text-2xs text-faint">
           A board for a team: 4 people, 3 agents
         </p>
         <div className="absolute top-28 bottom-24 left-18 flex w-220 flex-col overflow-hidden rounded-xl bg-board-canvas ring-1 ring-board-ring-strong">
@@ -209,7 +209,7 @@ export function BoardArt() {
                     <span className="truncate text-2xs leading-tight font-medium text-foreground">
                       Checkout, live
                     </span>
-                    <span className="truncate font-mono text-3xs leading-tight text-faint">
+                    <span className="truncate text-3xs leading-tight text-faint">
                       example.com/checkout
                     </span>
                   </span>

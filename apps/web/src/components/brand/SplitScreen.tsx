@@ -35,7 +35,7 @@ export function SplitScreen({
           <div className="w-full max-w-92">{children}</div>
         </div>
         {footer ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-2xs text-faint">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
             {footer}
           </div>
         ) : null}

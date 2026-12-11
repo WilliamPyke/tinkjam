@@ -673,13 +673,13 @@ function BoardLinkRow({
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="text-ui-sm font-medium">{words.title}</h3>
           {link === null ? (
-            <p className="font-mono text-2xs text-faint">No {words.name} yet</p>
+            <p className="text-2xs text-faint">No {words.name} yet</p>
           ) : (
             <input
               readOnly
               value={link}
               aria-label={words.title}
-              className="h-4.5 min-w-0 truncate rounded-xs bg-transparent font-mono text-2xs text-faint outline-none focus-visible:text-foreground"
+              className="h-4.5 min-w-0 truncate rounded-xs bg-transparent text-2xs text-faint outline-none focus-visible:text-foreground"
               // Selected for a keyboard to copy; a finger would get the phone's selection handles.
               onFocus={(event) => {
                 if (!window.matchMedia("(pointer: coarse)").matches) event.currentTarget.select();
@@ -875,9 +875,7 @@ function BoardPeople({
                     · joined {joinedOn(guest.joinedAt)}
                   </span>
                 ) : null}
-                <span className="ps-2 font-mono text-2xs text-faint">
-                  {isHere ? "Here now" : "Away"}
-                </span>
+                <span className="ps-2 text-2xs text-faint">{isHere ? "Here now" : "Away"}</span>
               </span>
               {note === null ? null : (
                 <span className="block text-xs text-muted-foreground" data-cloud-board-link-access>

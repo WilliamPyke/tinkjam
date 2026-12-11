@@ -13,8 +13,9 @@ function Kbd({
   return (
     <kbd
       className={cn(
-        "pointer-events-none inline-flex h-4.5 min-w-4.5 select-none items-center justify-center gap-1 rounded-sm px-1 font-mono text-faint text-3xs [&_svg:not([class*='size-'])]:size-3",
-        variant === "outline" ? "border border-input px-1.5" : "border border-border",
+        "pointer-events-none inline-flex h-4.5 select-none items-center justify-center gap-1 rounded-sm font-sans text-faint text-2xs [&_svg:not([class*='size-'])]:size-3",
+        // Default is plain text: a shortcut is a neutral mark, not a chip.
+        variant === "outline" ? "min-w-4.5 border border-input px-1.5" : "",
         className,
       )}
       data-slot="kbd"

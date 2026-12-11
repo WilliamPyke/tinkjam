@@ -152,7 +152,7 @@ function GetSyncDialog({
               >
                 <LaptopIcon aria-hidden className="size-3.5 shrink-0 text-quiet" />
                 <span className="min-w-0 flex-1">Waiting for Tinkjam Sync on this computer</span>
-                <span className="shrink-0 font-mono text-2xs text-faint">Not found yet</span>
+                <span className="shrink-0 text-2xs text-faint">Not found yet</span>
               </div>
             )}
           </>

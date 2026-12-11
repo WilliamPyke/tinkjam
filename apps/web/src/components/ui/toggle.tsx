@@ -25,6 +25,9 @@ const toggleVariants = cva(
         pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground",
         ghost:
           "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-accent data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
+        // A text toggle in a row of quiet controls: muted until hovered or on.
+        "ghost-muted":
+          "border-transparent font-normal text-muted-foreground shadow-none before:shadow-none hover:text-foreground data-pressed:bg-accent data-pressed:text-foreground",
         outline:
           "border-input bg-card not-dark:bg-clip-padding dark:bg-input/32 dark:data-pressed:bg-input dark:hover:bg-input/64 [:disabled,:active,[data-pressed]]:shadow-none",
         segmented:

@@ -52,7 +52,7 @@ export function PanelSection({
         <h3 className="text-ui-sm font-medium">{title}</h3>
         {action ??
           (meta === undefined ? null : (
-            <span className="min-w-0 truncate font-mono text-2xs text-faint">{meta}</span>
+            <span className="min-w-0 truncate text-2xs text-faint">{meta}</span>
           ))}
       </header>
       {children}

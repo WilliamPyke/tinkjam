@@ -946,7 +946,7 @@ const BOARD_CODE_WINDOW_SIZE: RoomBoardSize = { w: 560, h: 420 };
 const BOARD_PULL_REQUEST_SIZE: RoomBoardSize = { w: 360, h: 300 };
 /** A link card whose source frames its page, and one that shows only its title and address. */
 const BOARD_EMBED_SIZE: RoomBoardSize = { w: 480, h: 360 };
-const BOARD_LINK_SIZE: RoomBoardSize = { w: 288, h: 84 };
+const BOARD_LINK_SIZE: RoomBoardSize = { w: 288, h: 108 };
 /** A link card someone chose to show its page in: wide enough for a site's own layout. */
 const BOARD_PAGE_SIZE: RoomBoardSize = { w: 640, h: 480 };
 

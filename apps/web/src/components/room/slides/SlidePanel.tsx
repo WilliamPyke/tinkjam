@@ -79,7 +79,7 @@ export function SlidePanel(props: SlidePanelProps) {
             >
               {one.label}
               {one.count === undefined || one.count === 0 ? null : (
-                <span className="font-mono text-2xs font-normal tabular-nums">{one.count}</span>
+                <span className="text-2xs font-normal tabular-nums">{one.count}</span>
               )}
               {one.mark}
             </button>

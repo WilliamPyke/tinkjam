@@ -126,7 +126,7 @@ export function ChatsPage() {
                         ) : null}
                         <time
                           dateTime={chatActivityAt(chat)}
-                          className="w-10 shrink-0 text-end font-mono text-2xs text-faint"
+                          className="w-10 shrink-0 text-end text-2xs text-faint"
                         >
                           {chatTimeLabel(chatActivityAt(chat), nowMs)}
                         </time>

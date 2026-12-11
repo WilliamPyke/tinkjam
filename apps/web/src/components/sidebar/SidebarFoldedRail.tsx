@@ -158,7 +158,7 @@ export default function SidebarFoldedRail() {
         {waiting > 0 ? (
           <span
             aria-hidden
-            className="absolute end-px top-px grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-wait px-0.75 font-mono text-3xs leading-none font-semibold text-wait-ink tabular-nums ring-2 ring-sidebar"
+            className="absolute end-px top-px grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-wait px-0.75 text-3xs leading-none font-semibold text-wait-ink tabular-nums ring-2 ring-sidebar"
             data-rail-waiting
           >
             {capped(waiting)}
@@ -166,7 +166,7 @@ export default function SidebarFoldedRail() {
         ) : unread > 0 ? (
           <span
             aria-hidden
-            className="absolute end-px top-px grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-sunken px-0.75 font-mono text-3xs leading-none text-quiet tabular-nums ring-2 ring-sidebar"
+            className="absolute end-px top-px grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-sunken px-0.75 text-3xs leading-none text-quiet tabular-nums ring-2 ring-sidebar"
             data-rail-unread
           >
             {capped(unread)}

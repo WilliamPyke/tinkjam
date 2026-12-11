@@ -171,7 +171,7 @@ export const ChatsSection = memo(function ChatsSection({
                 ) : null}
                 <time
                   dateTime={chatActivityAt(chat)}
-                  className="ms-auto shrink-0 font-mono text-3xs font-normal text-faint"
+                  className="ms-auto shrink-0 text-3xs font-normal text-faint"
                 >
                   {chatTimeLabel(chatActivityAt(chat), nowMs)}
                 </time>

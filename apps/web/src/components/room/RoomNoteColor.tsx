@@ -31,7 +31,7 @@ const SECTION_COLOR_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
   blue: "border-board-hairline bg-paint-blue/35 dark:bg-paint-blue/8",
   pink: "border-board-hairline bg-paint-pink/35 dark:bg-paint-pink/8",
   purple: "border-board-hairline bg-paint-purple/35 dark:bg-paint-purple/8",
-  grey: "border-board-hairline bg-board-hover",
+  grey: "border-board-hairline bg-board-section",
 };
 
 /** A section's backgrounds as its menu lists them: none first, which a section starts with. */

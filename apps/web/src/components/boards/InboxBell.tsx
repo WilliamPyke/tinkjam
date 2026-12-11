@@ -123,7 +123,7 @@ function InboxRow({ signedIn }: { readonly signedIn: boolean }) {
         {waiting > 0 ? (
           <span
             aria-hidden
-            className="ms-auto shrink-0 rounded-sm bg-wait px-1.25 py-0.5 font-mono text-3xs leading-none font-semibold text-wait-ink tabular-nums"
+            className="ms-auto shrink-0 rounded-sm bg-wait px-1.25 py-0.5 text-3xs leading-none font-semibold text-wait-ink tabular-nums"
             data-inbox-waiting
           >
             {capped(waiting)}
@@ -131,7 +131,7 @@ function InboxRow({ signedIn }: { readonly signedIn: boolean }) {
         ) : unread > 0 ? (
           <span
             aria-hidden
-            className="ms-auto shrink-0 font-mono text-3xs text-faint tabular-nums"
+            className="ms-auto shrink-0 text-3xs text-faint tabular-nums"
             data-inbox-unread
           >
             {capped(unread)}
@@ -202,7 +202,7 @@ function SignedInBell({ nudge }: { readonly nudge: string | undefined }) {
           {unread === 0 ? null : (
             <span
               aria-hidden
-              className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-primary px-1 font-mono text-3xs leading-none font-medium text-primary-foreground tabular-nums"
+              className="absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-sm bg-primary px-1 text-3xs leading-none font-medium text-primary-foreground tabular-nums"
             >
               {unread > 99 ? "99+" : unread}
             </span>
@@ -252,10 +252,7 @@ function SignedInBell({ nudge }: { readonly nudge: string | undefined }) {
                     >
                       {inboxItemHeadline(item)}
                     </span>
-                    <time
-                      dateTime={item.at}
-                      className="ms-auto shrink-0 font-mono text-2xs text-faint"
-                    >
+                    <time dateTime={item.at} className="ms-auto shrink-0 text-2xs text-faint">
                       {formatRecentTimestamp(item.at, "locale", nowMs)}
                     </time>
                   </span>

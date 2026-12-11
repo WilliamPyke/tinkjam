@@ -1173,7 +1173,7 @@ export function SlidePresent({
                   End
                   <kbd
                     aria-hidden
-                    className="rounded-xs px-1 font-mono text-2xs font-normal text-present-ink-2 ring-1 ring-present-ring-strong ring-inset max-sm:hidden"
+                    className="rounded-xs px-1 font-sans text-2xs font-normal text-present-ink-2 ring-1 ring-present-ring-strong ring-inset max-sm:hidden"
                   >
                     Esc
                   </kbd>
@@ -1183,7 +1183,7 @@ export function SlidePresent({
           ) : null}
           {typed !== "" && !overview ? (
             <p
-              className="absolute top-5 left-5 z-30 rounded-lg bg-present-raised px-3 py-1.5 font-mono text-xs text-present-ink tabular-nums ring-1 ring-present-ring-strong"
+              className="absolute top-5 left-5 z-30 rounded-lg bg-present-raised px-3 py-1.5 text-xs text-present-ink tabular-nums ring-1 ring-present-ring-strong"
               aria-live="polite"
             >
               Go to slide {typed}
@@ -1206,13 +1206,11 @@ export function SlidePresent({
               {/* Raised, as the header lies over the slide where the window is narrower than it. */}
               <div className="flex h-8 min-w-0 items-center gap-3 rounded-lg bg-present-raised px-3 ring-1 ring-present-ring-strong">
                 <h2 className="min-w-0 truncate text-sm font-medium text-present-ink">{title}</h2>
-                <span className="shrink-0 font-mono text-2xs text-present-ink-3">
-                  You are presenting
-                </span>
+                <span className="shrink-0 text-2xs text-present-ink-3">You are presenting</span>
               </div>
               <span
                 role="status"
-                className="ms-auto flex h-7 shrink-0 items-center rounded-full bg-present-raised px-3 font-mono text-2xs text-present-ink-2 ring-1 ring-present-ring-strong"
+                className="ms-auto flex h-7 shrink-0 items-center rounded-full bg-present-raised px-3 text-2xs text-present-ink-2 ring-1 ring-present-ring-strong"
                 data-slide-present-live
               >
                 {show.followers === 0 ? "No one following yet" : `${show.followers} following`}
@@ -1366,7 +1364,7 @@ function ToolButton({
       <TooltipPopup side="top">
         {label}
         {shortcut === undefined ? null : (
-          <span className="ms-1.5 font-mono text-2xs opacity-70">{shortcut}</span>
+          <span className="ms-1.5 text-2xs opacity-70">{shortcut}</span>
         )}
       </TooltipPopup>
     </Tooltip>

@@ -30,7 +30,7 @@ export function PageTopBar({
       {meta === undefined || meta === null ? null : (
         <p
           className={cn(
-            "min-w-0 shrink truncate font-mono text-2xs text-faint",
+            "min-w-0 shrink truncate text-2xs text-faint",
             // On a phone the page's actions need the room.
             children === undefined ? null : "max-sm:hidden",
           )}

@@ -252,7 +252,7 @@ export function BoardWaitCount({ className, ...props }: ComponentProps<"span">) 
   return (
     <span
       className={cn(
-        "inline-grid h-4 min-w-4 shrink-0 place-items-center rounded-sm bg-board-wait px-1 font-mono text-2xs leading-none font-semibold text-paint-ink",
+        "inline-grid h-4 min-w-4 shrink-0 place-items-center rounded-sm bg-board-wait px-1 text-2xs leading-none font-semibold text-paint-ink",
         className,
       )}
       {...props}

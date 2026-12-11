@@ -103,7 +103,7 @@ const APPROVAL_TITLES = {
 const KeyHint = ({ children }: { readonly children: string }) => (
   <kbd
     aria-hidden
-    className="-me-0.5 ms-0.5 grid h-4 min-w-4 place-items-center rounded-sm border border-current/35 px-0.5 font-mono text-3xs leading-none font-normal opacity-80 pointer-coarse:hidden"
+    className="-me-0.5 ms-0.5 grid h-4 min-w-4 place-items-center rounded-sm border border-current/35 px-0.5 font-sans text-3xs leading-none font-normal opacity-80 pointer-coarse:hidden"
   >
     {children}
   </kbd>
@@ -200,7 +200,7 @@ function TurnHead({
       />
       <span className="truncate font-medium">{boardPersonName(people, guestId)}</span>
       {at === undefined ? null : (
-        <span className="shrink-0 font-mono text-3xs text-faint">{turnClock(at)}</span>
+        <span className="shrink-0 text-3xs text-faint">{turnClock(at)}</span>
       )}
       {meta === undefined ? null : <span className="shrink-0 text-2xs text-faint">{meta}</span>}
     </span>
@@ -460,9 +460,7 @@ function BoxSteps({ boxId }: { readonly boxId: string }) {
             </span>
             <span className="min-w-0 flex-1 truncate">{boardProgressPhase(step)}</span>
             {next === undefined ? null : (
-              <span className="shrink-0 font-mono text-3xs text-faint">
-                {stepClock(next.at - step.at)}
-              </span>
+              <span className="shrink-0 text-3xs text-faint">{stepClock(next.at - step.at)}</span>
             )}
           </li>
         );
@@ -510,7 +508,7 @@ function BoxStateLine({
       )}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {meta == null ? null : (
-        <span className="shrink-0 font-mono text-3xs font-normal text-faint">{meta}</span>
+        <span className="shrink-0 text-3xs font-normal text-faint">{meta}</span>
       )}
     </p>
   );
@@ -669,11 +667,7 @@ export function BoxModelLine({
   const live = useBoxProgress(boxId)?.model;
   const parts = [live ?? model, note].filter((part) => part !== undefined && part !== "");
   if (parts.length === 0) return null;
-  return (
-    <span className="truncate font-mono text-3xs leading-tight text-faint">
-      {parts.join(" · ")}
-    </span>
-  );
+  return <span className="truncate text-3xs leading-tight text-faint">{parts.join(" · ")}</span>;
 }
 
 /**
@@ -823,7 +817,7 @@ export function BoxRequests({
                 >
                   Dismiss
                 </Button>
-                <span className="flex min-w-0 items-center gap-1 font-mono text-3xs text-faint">
+                <span className="flex min-w-0 items-center gap-1 text-3xs text-faint">
                   <LockIcon aria-hidden className="size-3 shrink-0" />
                   <span className="truncate">Your agent has not seen this</span>
                 </span>

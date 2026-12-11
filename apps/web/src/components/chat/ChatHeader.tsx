@@ -466,7 +466,7 @@ function ChatPrivacyNote({ threadRef }: { readonly threadRef: ScopedThreadRef })
     return null;
   }
   return (
-    <p className="shrink-0 font-mono text-2xs text-faint max-sm:hidden" data-chat-private>
+    <p className="shrink-0 text-2xs text-faint max-sm:hidden" data-chat-private>
       Private to you
     </p>
   );

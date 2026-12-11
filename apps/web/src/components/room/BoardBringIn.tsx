@@ -224,7 +224,7 @@ function BoardBringInButton({
   const button = (
     <Button
       size="micro"
-      variant={compact ? "ghost-muted" : "outline"}
+      variant="ghost-muted"
       disabled={action.run === undefined}
       onPointerDown={stopPointer}
       onClick={action.run}

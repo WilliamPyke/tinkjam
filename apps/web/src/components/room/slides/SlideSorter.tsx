@@ -102,7 +102,7 @@ export function SlideSorter({
     >
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-background px-4 py-1.5">
         <h2 className="text-ui-sm font-medium">All slides</h2>
-        <p className="font-mono text-2xs text-faint" role="status">
+        <p className="text-2xs text-faint" role="status">
           {count > 1 ? `${count} of ${slides.length} selected` : `${slides.length} slides`}
         </p>
         <div className="ms-auto flex flex-wrap items-center gap-0.5">

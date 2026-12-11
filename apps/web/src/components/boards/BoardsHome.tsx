@@ -327,10 +327,7 @@ export function BoardsHome() {
                 >
                   {searching ? "Search results" : sort === "recent" ? "Recent" : "Boards"}
                   {searching || scopeName === null ? null : (
-                    <span
-                      className="font-mono text-2xs font-normal text-faint"
-                      data-boards-home-crumb
-                    >
+                    <span className="text-2xs font-normal text-faint" data-boards-home-crumb>
                       in {scopeName}
                     </span>
                   )}
@@ -539,7 +536,7 @@ function BoardsHomeEmpty({ scopeName }: { readonly scopeName: string | null }) {
         <h2 className="flex items-baseline gap-2 text-ui-sm font-medium text-foreground">
           Recent
           {scopeName === null ? null : (
-            <span className="font-mono text-2xs font-normal text-faint">in {scopeName}</span>
+            <span className="text-2xs font-normal text-faint">in {scopeName}</span>
           )}
         </h2>
         <ul aria-hidden className={BOARD_GRID_CLASS}>
@@ -778,7 +775,7 @@ function BoardTile({
           />
           {waiting ? (
             <span
-              className="absolute start-2 top-2 flex items-center gap-1 rounded-sm bg-wait px-1.5 py-0.5 font-mono text-3xs font-medium text-wait-ink"
+              className="absolute start-2 top-2 flex items-center gap-1 rounded-sm bg-wait px-1.5 py-0.5 text-3xs font-medium text-wait-ink"
               data-board-waiting
             >
               <HandIcon aria-hidden className="size-3" />
@@ -811,7 +808,7 @@ function BoardTile({
                 </Badge>
               ) : null}
             </div>
-            <p className="min-w-0 truncate font-mono text-2xs text-faint">
+            <p className="min-w-0 truncate text-2xs text-faint">
               {subtitle === "" ? null : <span data-board-relation>{subtitle}</span>}
               {subtitle !== "" && activity !== null ? " · " : null}
               {activity === null ? null : <span data-board-activity>{activity}</span>}

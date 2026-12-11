@@ -160,7 +160,7 @@ function SettingsFoot() {
   const clerk = useClerk();
   return (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-      <p className="me-auto font-mono text-2xs text-faint">Tinkjam</p>
+      <p className="me-auto text-2xs text-faint">Tinkjam</p>
       <Button size="xs" variant="ghost" render={<Link to="/whats-new" />} data-settings-whats-new>
         What's new
       </Button>
@@ -285,7 +285,7 @@ function AppearanceSection() {
                 <span className="flex min-w-0 items-baseline gap-1.5 px-0.5">
                   <span className="truncate text-xs font-medium text-foreground">{card.label}</span>
                   {only === null ? null : (
-                    <span className="shrink-0 font-mono text-3xs text-faint">
+                    <span className="shrink-0 text-3xs text-faint">
                       {only === "light" ? "Light only" : "Dark only"}
                     </span>
                   )}
@@ -509,7 +509,7 @@ function AccountSection() {
           <span
             className={cn(
               "wrap-anywhere text-faint",
-              signedIn && account.email ? "font-mono text-2xs" : "text-xs",
+              signedIn && account.email ? "text-2xs" : "text-xs",
             )}
           >
             {signedIn

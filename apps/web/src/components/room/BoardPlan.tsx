@@ -717,7 +717,7 @@ export function BoardPlan({
         <>
           {layout === "list" ? (
             <>
-              <span className="hidden font-mono text-2xs text-faint @3xl/board:inline">
+              <span className="hidden text-2xs text-faint @3xl/board:inline">
                 {listSort === "manual"
                   ? "Grouped by status"
                   : listSort === "priority"
@@ -731,12 +731,12 @@ export function BoardPlan({
             <WhyNot reason={cannotAdd}>
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={cannotAdd !== null}
                 onClick={() => setAdding("todo")}
               >
                 New task
-                <kbd className="font-mono text-2xs text-muted-foreground pointer-coarse:hidden">
+                <kbd className="font-sans text-2xs text-muted-foreground pointer-coarse:hidden">
                   N
                 </kbd>
               </Button>
@@ -844,7 +844,7 @@ export function BoardPlan({
                           <h2 className="text-ui-sm font-medium text-foreground">
                             {BOARD_PLAN_COLUMNS.find((column) => column.status === status)?.title}
                           </h2>
-                          <span className="font-mono text-2xs text-faint tabular-nums">
+                          <span className="text-2xs text-faint tabular-nums">
                             {tasks.length === columns[status].length
                               ? tasks.length
                               : `${tasks.length} of ${columns[status].length}`}
@@ -906,7 +906,7 @@ export function BoardPlan({
               <header className="flex items-center gap-2 px-3.5 pt-3 pb-2">
                 <PlanStatusMark status={status} />
                 <h2 className="text-ui-sm font-medium text-foreground">{title}</h2>
-                <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+                <span className="text-2xs text-muted-foreground tabular-nums">
                   {tasks.length === column.length
                     ? column.length
                     : `${tasks.length} of ${column.length}`}
@@ -1196,7 +1196,7 @@ function PlanToolbar({
       </div>
       <Toggle
         size="sm"
-        variant="ghost"
+        variant="ghost-muted"
         pressed={filter.hideDone}
         onPressedChange={(hideDone) => onFilter({ ...filter, hideDone })}
       >
@@ -1213,7 +1213,7 @@ function PlanToolbar({
           </span>
         </span>
       ) : picked.size > 0 ? null : (
-        <p className="hidden font-mono text-2xs text-faint sm:block">
+        <p className="hidden text-2xs text-faint sm:block">
           {total === 1 ? "1 task" : `${total} tasks`}
         </p>
       )}
@@ -1645,7 +1645,7 @@ function PlanListRow({
           <PlanBoxChip box={box} />
         </span>
       )}
-      <span className="hidden w-28 min-w-0 truncate font-mono text-2xs text-faint @3xl/board:block">
+      <span className="hidden w-28 min-w-0 truncate text-2xs text-faint @3xl/board:block">
         {section}
       </span>
       <span
@@ -1958,7 +1958,7 @@ function PlanTaskPanel({
       }}
     >
       <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate font-mono text-2xs text-faint">
+        <p className="min-w-0 flex-1 truncate text-2xs text-faint">
           {section === undefined ? "Task" : `Task in ${section}`}
         </p>
         <Button size="icon-xs" variant="ghost-muted" aria-label="Close" onClick={close}>
