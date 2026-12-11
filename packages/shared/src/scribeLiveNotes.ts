@@ -70,3 +70,47 @@ export function liveNotesOfReply(reply: unknown, given: ReadonlySet<string>): Li
   }
   return result;
 }
+
+/** How long a name live notes are given is, at most. */
+export const LIVE_NOTES_NAME_MAX_CHARS = 80;
+/** How many names of people in the call live notes are given, at most. */
+const LIVE_NOTES_PEOPLE_MAX = 50;
+
+/**
+ * A name from the person's Scribe or their board, as live notes are given it: one line, short,
+ * and with nothing an agent's CLI would read as a file, command or skill. Empty when it is none.
+ */
+export function liveNotesName(name: string): string {
+  const line = name.replace(/\s+/g, " ").trim();
+  const short =
+    line.length <= LIVE_NOTES_NAME_MAX_CHARS
+      ? line
+      : line
+          .slice(0, LIVE_NOTES_NAME_MAX_CHARS)
+          .replace(/[\uD800-\uDBFF]$/, "")
+          .trimEnd();
+  return short
+    .replace(/@/g, "＠")
+    .replace(/!`/g, "！`")
+    .replace(/^\//, "／")
+    .replace(/^\$/, "＄")
+    .replace(/^!/, "！");
+}
+
+/** The people in a call, as live notes are given them: each once, none empty, the note-taker left out. */
+export function liveNotesPeople(
+  participants: ReadonlyArray<string>,
+  noteTaker: string | undefined,
+): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  if (noteTaker !== undefined) seen.add(liveNotesName(noteTaker).toLowerCase());
+  const people: Array<string> = [];
+  for (const participant of participants) {
+    const name = liveNotesName(participant);
+    if (name === "" || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    people.push(name);
+    if (people.length >= LIVE_NOTES_PEOPLE_MAX) break;
+  }
+  return people;
+}

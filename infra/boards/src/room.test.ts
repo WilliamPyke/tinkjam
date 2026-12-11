@@ -262,6 +262,14 @@ describe("cloud room", () => {
     markBoardChange(marks, maker, { client: "page-1", seq: 14 }, notePut("note-2"), at.nowMs);
     expect(late(13, typedIn)).toBe(true);
     expect(late(13, moveOf(40))).toBe(true);
+    // How a call's notes go, as the page said last, is never said over by what it said before.
+    const live = (notes: boolean): RoomBoardChange => ({
+      type: "board.meeting.live",
+      live: { notes, acting: false },
+    });
+    markBoardChange(marks, maker, { client: "page-1", seq: 20 }, live(false), at.nowMs);
+    expect(late(19, live(true))).toBe(true);
+    expect(late(21, live(true))).toBe(false);
   });
 
   it("answers each change past the rate limit as too fast", () => {
@@ -427,6 +435,37 @@ describe("cloud room", () => {
     expect(Result.isFailure(refused) && refused.failure).toMatchObject({ reason: "rejected" });
     const unlinked = Result.getOrThrow(changeBoard(linked, maker, meeting(null), NOW));
     expect(unlinked.board?.meeting).toBeUndefined();
+
+    // The note-taker's page says how notes go; the board stamps it, and nobody edited the board.
+    const later = "2026-11-16T10:05:00.000Z";
+    const live = (body: unknown) =>
+      decodeChange(JSON.stringify({ type: "board.meeting.live", live: body }));
+    const told = Result.getOrThrow(
+      changeBoard(
+        linked,
+        other,
+        live({ notes: true, acting: true, at: "2020-01-01T00:00:00.000Z" }),
+        later,
+      ),
+    );
+    expect(viewFor(told, told.guests[0]!).board?.meeting?.live).toEqual({
+      at: later,
+      notes: true,
+      acting: true,
+    });
+    expect(told.updatedAt).toBe(linked.updatedAt);
+    for (const someone of [maker, GuestId.make("guest-three")]) {
+      const refusedLive = changeBoard(third, someone, live({ notes: false, acting: false }), later);
+      expect(Result.isFailure(refusedLive) && refusedLive.failure).toMatchObject({
+        reason: "rejected",
+      });
+    }
+    expect(
+      Result.getOrThrow(changeBoard(unlinked, maker, live({ notes: true, acting: false }), later)),
+    ).toBe(unlinked);
+    expect(
+      Result.getOrThrow(changeBoard(told, maker, meeting(null), later)).board?.meeting,
+    ).toBeUndefined();
   });
 
   it("refuses a note's text typed over text someone else changed since", () => {

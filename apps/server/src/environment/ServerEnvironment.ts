@@ -271,6 +271,7 @@ export const make = Effect.gen(function* () {
       scribeMeetings: true,
       scribeLiveNotes: true,
       scribeCallRequests: true,
+      scribeRecord: true,
       scribeSessionWatch: true,
       scribeFolderSetting: true,
       boardShapes: true,

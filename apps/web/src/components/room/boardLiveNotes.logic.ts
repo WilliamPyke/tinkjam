@@ -25,6 +25,7 @@ import {
   roomBoardNoteSize,
   roomSectionCards,
 } from "@t3tools/shared/roomBoard";
+import { liveNotesName } from "@t3tools/shared/scribeLiveNotes";
 import * as Schema from "effect/Schema";
 
 import type { AgentStep } from "./agentActivity.logic";
@@ -279,6 +280,21 @@ export function liveNotesRecording(
   if (session.meeting === null) return undefined;
   return session.meeting.meetingId === meetingId;
 }
+
+/** The note-taker's own name as live notes are given it, cut to fit; undefined for none. */
+export const liveNotesNoteTaker = (name: string | undefined): string | undefined => {
+  const named = name === undefined ? "" : liveNotesName(name);
+  return named === "" ? undefined : named;
+};
+
+/**
+ * Scribe heard more of the call than the run read: worth a look now, not at the next timer, which
+ * a hidden tab slows. `liveNotesNext` still keeps updates apart.
+ */
+export const liveNotesHeardMore = (
+  run: Pick<LiveNotesRun, "from"> | null,
+  heard: number | undefined,
+): boolean => run !== null && heard !== undefined && heard > run.from;
 
 type LiveNotesStep =
   | { readonly kind: "wait" }

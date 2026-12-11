@@ -2409,10 +2409,21 @@ export function applyRoomBoardChange(
         }
         return Result.succeed(rest);
       }
+      // A new link starts with no word from its note-taker's page.
+      const { meetingId, title } = change.meeting;
       return Result.succeed({
         ...rest,
-        meeting: { ...change.meeting, ...(author === null ? {} : { guestId: author }), at },
+        meeting: { meetingId, title, ...(author === null ? {} : { guestId: author }), at },
       });
+    }
+    case "board.meeting.live": {
+      const current = board.meeting;
+      if (current === undefined) return Result.succeed(board);
+      if ((current.guestId ?? null) !== author) {
+        return Result.fail("Only whoever takes notes from this meeting can say how.");
+      }
+      const live = { at, notes: change.live.notes, acting: change.live.acting };
+      return Result.succeed({ ...board, meeting: { ...current, live } });
     }
   }
 }

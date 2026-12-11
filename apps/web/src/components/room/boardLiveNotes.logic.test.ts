@@ -19,7 +19,9 @@ import {
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
+  liveNotesHeardMore,
   liveNotesNext,
+  liveNotesNoteTaker,
   liveNotesOutgoing,
   liveNotesRecording,
   liveNotesSection,
@@ -92,6 +94,22 @@ describe("liveNotesNext", () => {
       expect(look(ran, 300 + LIVE_NOTES_RETRY_MS)).toEqual({ kind: "wait" });
       expect(look(ran, LIVE_NOTES_EVERY_MS)).toEqual({ kind: "ask", final: false });
     }
+  });
+
+  it("looks again as soon as Scribe hears more, still at most once each interval", () => {
+    const answered = liveNotesAnswered(liveNotesAsking(started, 0, false), {
+      kind: "answer",
+      result: { status: "updated", next: 640 },
+      changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+      now: 0,
+    });
+    expect(liveNotesHeardMore(answered, 640)).toBe(false);
+    expect(liveNotesHeardMore(answered, undefined)).toBe(false);
+    expect(liveNotesHeardMore(null, 900)).toBe(false);
+    expect(liveNotesHeardMore(answered, 641)).toBe(true);
+    // A look that more was heard is still kept to the interval.
+    expect(look(answered, LIVE_NOTES_EVERY_MS - 1)).toEqual({ kind: "wait" });
+    expect(look(answered, LIVE_NOTES_EVERY_MS)).toEqual({ kind: "ask", final: false });
   });
 
   it("makes one last update once the call ended, tries it again a few times, then stops unfinished", () => {
@@ -172,6 +190,13 @@ describe("liveNotesRecording and liveNotesToStart", () => {
             enhanced: false,
             finished: false,
           },
+  });
+
+  it("gives the note-taker's name on one line, cut to fit", () => {
+    expect(liveNotesNoteTaker(undefined)).toBeUndefined();
+    expect(liveNotesNoteTaker("  \n ")).toBeUndefined();
+    expect(liveNotesNoteTaker(" Bea\nMorgan ")).toBe("Bea Morgan");
+    expect(liveNotesNoteTaker("B".repeat(120))).toBe("B".repeat(80));
   });
 
   it("tells a call that ended from one that cannot be told yet", () => {

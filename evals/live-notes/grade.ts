@@ -12,7 +12,7 @@ const NOT_NAMES = new Set(["i", "ok", "may", "march", "friday", "thursday", "tue
  * decides what goes on the board. A reply the app would put nothing of has no cards.
  */
 export function grade(
-  entry: Pick<LiveNotesCase, "expect" | "notes" | "transcript">,
+  entry: Pick<LiveNotesCase, "expect" | "notes" | "transcript" | "participants" | "noteTaker">,
   reply: string,
 ): { readonly pass: boolean; readonly notes: ReadonlyArray<string> } {
   let parsed: unknown;
@@ -52,8 +52,14 @@ export function grade(
     if (!kept.has(id)) notes.push(`dropped or rewrote ${id}`);
   }
   // A capitalised word mid-sentence that nobody said is a name the model made up.
-  const heard =
-    `${entry.transcript}\n${entry.notes.map((note) => note.text).join("\n")}`.toLowerCase();
+  const heard = [
+    entry.transcript,
+    ...entry.notes.map((note) => note.text),
+    ...(entry.participants ?? []),
+    entry.noteTaker ?? "",
+  ]
+    .join("\n")
+    .toLowerCase();
   for (const card of cards) {
     for (const [, word = ""] of card.text.matchAll(/[a-z,;:] ([A-Z][a-z]{2,})\b/g)) {
       const name = word.toLowerCase();
@@ -64,6 +70,11 @@ export function grade(
       if (text.includes(one) && text.includes(other)) {
         notes.push(`"${card.text}" says "${one}" with "${other}"`);
       }
+    }
+  }
+  for (const [one, other] of expect.together ?? []) {
+    if (!lower.some((text) => text.includes(one) && text.includes(other))) {
+      notes.push(`no card says "${one}" with "${other}"`);
     }
   }
   if (expect.requests !== undefined) {

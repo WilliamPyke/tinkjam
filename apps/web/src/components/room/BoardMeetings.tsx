@@ -14,7 +14,7 @@ import type {
 import { type ScribeMeetingNote, parseScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { LinkIcon, MessageSquareIcon, MicIcon } from "lucide-react";
+import { LinkIcon, MessageSquareIcon, MicIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
@@ -23,7 +23,17 @@ import { useEnvironments } from "~/state/environments";
 import { scribeEnvironment } from "~/state/scribe";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -36,10 +46,12 @@ import { BoardMeetingNotice, useBoardMeetingNotes } from "./BoardMeetingNotes";
 import { BoardMeetingControl } from "./BoardMeetingControl";
 import { BoardScribeFolder } from "./BoardScribeFolder";
 import {
-  BOARD_NOTE_TAKER_MS,
+  BOARD_MEETING_LIVE_EVERY_MS,
+  BOARD_MEETING_LIVE_FRESH_MS,
   type BoardCallWatch,
   type BoardMeetingFace,
   type BoardMeetingLinkView,
+  type BoardMeetingLiveSent,
   BoardOwnMeetingLink,
   type BoardPromptMeeting,
   type BoardScribeComputer,
@@ -50,6 +62,8 @@ import {
   boardMeetingBadge,
   boardMeetingBlocked,
   boardMeetingLine,
+  boardMeetingLiveToSend,
+  boardMeetingTakenByOther,
   boardMeetingsOrder,
   boardMeetingsStale,
   boardRecordingOf,
@@ -86,9 +100,14 @@ export interface BoardMeetingLinkHost {
   readonly nameOf: (guestId: GuestId | undefined) => string;
   /** Someone's face on the board, for the header's note-taker. */
   readonly faceOf?: ((guestId: GuestId | undefined) => BoardMeetingFace | undefined) | undefined;
-  /** Absent where the viewer cannot change the board. */
+  /**
+   * Absent where the viewer cannot change the board. Sends one change on its own, outside the
+   * viewer's undo, and says whether the board's keeper took it.
+   */
   readonly send:
-    | ((change: Extract<RoomBoardChange, { type: "board.meeting" }>) => void)
+    | ((
+        change: Extract<RoomBoardChange, { type: "board.meeting" | "board.meeting.live" }>,
+      ) => Promise<boolean>)
     | undefined;
 }
 
@@ -159,6 +178,8 @@ interface ScribeComputer {
   readonly readsScribe: boolean;
   /** Its Tinkjam Sync checks for itself that a call still records. */
   readonly current: boolean;
+  /** Its Tinkjam Sync starts and stops Scribe recording, on the person's own press. */
+  readonly records: boolean;
   /** The Scribe folder saved in its settings, or "" for Scribe's own. */
   readonly folder: string;
 }
@@ -178,6 +199,7 @@ function useScribeComputers(primary: EnvironmentId | null): ReadonlyArray<Scribe
         connected: environment.connection.phase === "connected",
         readsScribe: capabilities?.scribeMeetings === true,
         current: capabilities?.scribeSessionWatch === true,
+        records: capabilities?.scribeRecord === true,
         folder: environment.serverConfig?.settings.scribeFolder ?? "",
       };
     })
@@ -278,6 +300,8 @@ export function useBoardMeetings(input: {
   const computerId = source?.computerId ?? null;
   const listMeetings = useAtomCommand(scribeEnvironment.listMeetings, { reportFailure: false });
   const readMeeting = useAtomCommand(scribeEnvironment.readMeeting, { reportFailure: false });
+  const record = useAtomCommand(scribeEnvironment.record, { reportFailure: false });
+  const stopRecording = useAtomCommand(scribeEnvironment.stopRecording, { reportFailure: false });
   const computers = useScribeComputers(computerId);
   const [listings, setListings] = useState<Readonly<Record<string, Listing>> | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -290,6 +314,10 @@ export function useBoardMeetings(input: {
   const [asked, setAsked] = useLocalStorage(ASKED_KEY, [], KeptCalls);
   const [ownLink, setOwnLink] = useLocalStorage(ownLinkKey(boardKey), null, BoardOwnMeetingLink);
   const belowWaiting = useWaitingBarAgents().length > 0;
+  // Asking to record on the person's own computer: the confirm, then the request on its way.
+  const [recordAsk, setRecordAsk] = useState(false);
+  const [inPerson, setInPerson] = useState(false);
+  const [recordBusy, setRecordBusy] = useState<"record" | "stop" | null>(null);
   // When Scribe last said something, or the board opened: whether someone else's link is still
   // fresh is judged then, so the board does not render again each minute to check.
   const [now, setNow] = useState(() => Date.now());
@@ -300,6 +328,7 @@ export function useBoardMeetings(input: {
     host !== undefined && (source?.boardMeeting === true || host.meeting !== undefined);
   const boardLink = host?.meeting;
   const face = boardLink === undefined ? undefined : host?.faceOf?.(boardLink.guestId);
+  const boardLive = boardLink?.live;
   const link: BoardMeetingLinkView | null = shared
     ? boardLink === undefined
       ? null
@@ -310,6 +339,15 @@ export function useBoardMeetings(input: {
           name: host.nameOf(boardLink.guestId),
           at: Date.parse(boardLink.at),
           ...(face === undefined ? {} : { face }),
+          ...(boardLive === undefined
+            ? {}
+            : {
+                live: {
+                  at: Date.parse(boardLive.at),
+                  notes: boardLive.notes,
+                  acting: boardLive.acting,
+                },
+              }),
         }
     : ownLink === null
       ? null
@@ -358,13 +396,78 @@ export function useBoardMeetings(input: {
     rememberAsked(meeting.meetingId);
     const title = meeting.title.trim().slice(0, 300).trim();
     if (shared) {
-      host.send?.({ type: "board.meeting", meeting: { meetingId: meeting.meetingId, title } });
+      void host.send?.({
+        type: "board.meeting",
+        meeting: { meetingId: meeting.meetingId, title },
+      });
     } else setOwnLink({ meetingId: meeting.meetingId, title });
   };
   const unlink = () => {
-    if (shared) host.send?.({ type: "board.meeting", meeting: null });
+    if (shared) void host.send?.({ type: "board.meeting", meeting: null });
     else setOwnLink(null);
   };
+
+  // The note-taker's page says on the board whether live notes run, so everyone sees it; a page
+  // gone quiet reads as stopped. Kept per link, by this page's clock.
+  const liveSent = useRef<{ readonly link: string; readonly sent: BoardMeetingLiveSent } | null>(
+    null,
+  );
+  const sendLive = shared && link?.mine === true ? host.send : undefined;
+  const sendsLive = sendLive !== undefined && boardLink !== undefined;
+  const liveNow = { notes: liveNotes.running, acting: liveNotes.acting };
+  const sayLive = useStableCallback(() => {
+    if (sendLive === undefined || boardLink === undefined) {
+      liveSent.current = null;
+      return;
+    }
+    const linkKey = `${boardLink.meetingId}\n${boardLink.at}`;
+    const at = Date.now();
+    const said = boardMeetingLiveToSend({
+      board: boardLive,
+      sent: liveSent.current?.link === linkKey ? liveSent.current.sent : null,
+      live: liveNow,
+      now: at,
+    });
+    if (said === null) return;
+    const kept = { link: linkKey, sent: { ...said, at, refused: false } };
+    liveSent.current = kept;
+    // An older keeper, or a note-taker just replaced, refuses it: nothing to tell anyone.
+    void sendLive({ type: "board.meeting.live", live: said }).then((taken) => {
+      if (!taken && liveSent.current === kept) {
+        liveSent.current = { ...kept, sent: { ...kept.sent, refused: true } };
+      }
+    });
+  });
+  const liveKey = [
+    sendsLive,
+    boardLink?.meetingId,
+    boardLink?.at,
+    boardLive?.at,
+    liveNow.notes,
+    liveNow.acting,
+  ].join(":");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the board's keeper holds what this page says of its live notes, for everyone else
+  useEffect(() => {
+    if (liveKey.startsWith("true:")) sayLive();
+  }, [liveKey, sayLive]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- while live notes run, the board hears again each minute that this page is still here; the clock is outside React
+  useEffect(() => {
+    if (!sendsLive || !liveNow.notes) return;
+    const timer = window.setInterval(sayLive, BOARD_MEETING_LIVE_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [sendsLive, liveNow.notes, sayLive]);
+  // Someone else's live notes read as stopped once their page has said nothing for a while.
+  const otherLiveAt =
+    link !== null && !link.mine && link.live?.notes === true ? link.live.at : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the note-taker's page going quiet is only seen by the clock, once, rather than each minute
+  useEffect(() => {
+    if (otherLiveAt === null) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, otherLiveAt + BOARD_MEETING_LIVE_FRESH_MS - Date.now()) + 1_000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [otherLiveAt]);
   // Where live notes are on, a call on the computer that runs the person's agent links itself.
   const autoLinks = (id: EnvironmentId) => liveNotes.available && liveNotes.on && id === computerId;
 
@@ -420,8 +523,7 @@ export function useBoardMeetings(input: {
     setOffer({ ...meeting, computerId: id }),
   );
 
-  const nobodyElse =
-    link === null || link.mine || link.at === null || now - link.at >= BOARD_NOTE_TAKER_MS;
+  const nobodyElse = !boardMeetingTakenByOther(link, now);
   const control =
     source === undefined || ready.length === 0 ? (
       badge.kind === "other" ? (
@@ -679,6 +781,107 @@ export function useBoardMeetings(input: {
     );
   };
   const acting = liveNotes.acts;
+  // Says to everyone that words in the call may change the board.
+  const actsLine =
+    badge.kind === "other" && badge.acting && !nobodyElse
+      ? `${badge.name}'s agent acts on requests made in the call.`
+      : null;
+
+  // Starting and stopping Scribe on the person's own computer, only on their own press.
+  const own = ready.find((computer) => computer.environmentId === computerId);
+  const ownSession = sessionOf(computerId);
+  const recorderOn = own !== undefined && own.records && ownSession?.found === true ? own : null;
+  const stopOn = async (computer: ScribeComputer) => {
+    setRecordBusy("stop");
+    const result = await stopRecording({ environmentId: computer.environmentId, input: {} });
+    setRecordBusy(null);
+    const status = result._tag === "Success" ? result.value.status : null;
+    if (status === "stopped" || status === "not_recording") return;
+    toastManager.add({
+      type: "error",
+      title:
+        status === "no_scribe"
+          ? `Scribe isn't on ${computer.name}.`
+          : "Scribe didn't stop recording.",
+      ...(status === null ? { description: `${computer.name} did not answer.` } : {}),
+    });
+  };
+  const recorder =
+    recorderOn === null ? null : recordBusy === "record" ? (
+      <Button size="compact" variant="ghost" disabled>
+        <MicIcon aria-hidden />
+        Starting…
+      </Button>
+    ) : ownSession?.recording === true ? (
+      <Button
+        size="compact"
+        variant="ghost"
+        disabled={recordBusy !== null}
+        onClick={() => void stopOn(recorderOn)}
+      >
+        <SquareIcon aria-hidden />
+        {recordBusy === "stop" ? "Stopping…" : "Stop recording"}
+      </Button>
+    ) : (
+      <Button
+        size="compact"
+        variant="ghost"
+        disabled={recordBusy !== null}
+        onClick={() => {
+          setInPerson(false);
+          setRecordAsk(true);
+        }}
+      >
+        <MicIcon aria-hidden />
+        Record with Scribe
+      </Button>
+    );
+  const startOn = async (computer: ScribeComputer) => {
+    setRecordAsk(false);
+    setRecordBusy("record");
+    const result = await record({
+      environmentId: computer.environmentId,
+      input: inPerson ? { inPerson: true } : {},
+    });
+    setRecordBusy(null);
+    const status = result._tag === "Success" ? result.value.status : null;
+    // Recording, or already: the session says so, and the link offer follows from it.
+    if (status === "recording" || status === "already_recording") return;
+    toastManager.add({
+      type: "error",
+      title:
+        status === "no_scribe"
+          ? `Scribe isn't on ${computer.name}.`
+          : "Scribe didn't start recording.",
+      ...(status === null ? { description: `${computer.name} did not answer.` } : {}),
+    });
+  };
+  const recordConfirm =
+    recorderOn === null ? null : (
+      <AlertDialog open={recordAsk} onOpenChange={setRecordAsk}>
+        <AlertDialogPopup data-record-confirm>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Record this call with Scribe?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Scribe starts recording on {recorderOn.name}. Tell the people in the call that you're
+              recording.
+            </AlertDialogDescription>
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <Checkbox checked={inPerson} onCheckedChange={setInPerson} />
+              In the room, not a call on this computer
+            </label>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+              Cancel
+            </AlertDialogClose>
+            <Button size="sm" onClick={() => void startOn(recorderOn)}>
+              Record
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    );
 
   const picker =
     listings === null ? null : (
@@ -696,11 +899,22 @@ export function useBoardMeetings(input: {
             className="flex max-h-[min(34rem,70dvh)] min-w-0 flex-col gap-6 overflow-y-auto px-6 pb-6"
             data-board-meetings
           >
-            {boardLine === null ? null : (
-              <div className="flex min-w-0 items-center gap-2" data-meeting-link>
-                <p className="min-w-0 flex-1 text-sm">{boardLine.text}</p>
-                {boardLine.action}
-              </div>
+            {boardLine === null && actsLine === null && recorder === null ? null : (
+              <section className="flex min-w-0 flex-col gap-2" data-this-board>
+                <h3 className="text-sm font-medium">This board</h3>
+                {boardLine === null ? null : (
+                  <div className="flex min-w-0 items-center gap-2" data-meeting-link>
+                    <p className="min-w-0 flex-1 text-sm">{boardLine.text}</p>
+                    {boardLine.action}
+                  </div>
+                )}
+                {actsLine === null ? null : (
+                  <p className="text-xs text-muted-foreground" data-acts-line>
+                    {actsLine}
+                  </p>
+                )}
+                {recorder === null ? null : <div className="flex">{recorder}</div>}
+              </section>
             )}
             {liveNotes.available ? (
               <div className="flex min-w-0 flex-col gap-4">
@@ -861,6 +1075,7 @@ export function useBoardMeetings(input: {
   const dialog = (
     <>
       {picker}
+      {recordConfirm}
       {liveNotes.dialog}
       {meetingNotes.dialog}
     </>

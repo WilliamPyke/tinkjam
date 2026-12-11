@@ -5,6 +5,8 @@ import {
   type ScribeMeeting,
   type ScribeMeetingReadResult,
   type ScribeMeetingsListResult,
+  type ScribeRecordInput,
+  type ScribeRecordResult,
   type ScribeSession,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -21,10 +23,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { bootedAtMillis, isProcessAlive } from "../serverRuntimeState.ts";
+import { nodeScribeApp, programOfOpenCommand, type ScribeApp } from "./scribeApp.ts";
 
 /** Points this server at another Scribe folder, for development and tests. */
 export const SCRIBE_DIR_ENV = "T3CODE_SCRIBE_DIR";
@@ -53,6 +57,13 @@ const HUNG_READS_MAX = 2;
 const SESSION_UNREAD_KEPT = Duration.seconds(12);
 // How far this computer's clock may have been set forward since it started, as at a correction.
 const BOOT_CLOCK_SLACK_MS = 5 * 60_000;
+/** How long Scribe is given to start or stop recording once asked, as its session file shows. */
+export const SCRIBE_COMMAND_WAIT = Duration.seconds(12);
+/** How often the session file is read while Scribe is given that time. */
+const SCRIBE_COMMAND_POLL = Duration.millis(250);
+// Where Windows keeps what opens a `scribe:` link, which Scribe's installer sets to its app.
+const SCRIBE_LINK_COMMAND_KEY = "HKCU\\Software\\Classes\\scribe\\shell\\open\\command";
+const SCRIBE_APP = "scribe-desktop";
 
 // Frontmatter sits at the top of a file: a transcript is never read past this.
 const HEAD_BYTES = 16_384;
@@ -83,6 +94,21 @@ const SessionFile = Schema.Struct({
   started: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(SessionFile));
+
+/** The session file as it was read: `Unread` when it could not be, or Scribe was partway through it. */
+type SessionRead =
+  | { readonly _tag: "Unread" }
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "TooLarge" }
+  | {
+      readonly _tag: "Read";
+      readonly state: typeof SessionFile.Type;
+      /** It says Scribe records, but Scribe quit or crashed since. */
+      readonly stale: boolean;
+    };
+
+const recordsIn = (read: SessionRead): boolean =>
+  read._tag === "Read" && read.state.active === true && !read.stale;
 
 const tomlString = (value: string): string | null => {
   const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(value);
@@ -197,10 +223,20 @@ export class ScribeMeetings extends Context.Service<
      * them, only while something listens.
      */
     readonly sessionChanges: Stream.Stream<ScribeSession>;
+    /**
+     * Asks Scribe's own app here to record a call, and says it does only once its session file
+     * says so. Only for the person's own press in their client: never for an agent.
+     */
+    readonly record: (input: ScribeRecordInput) => Effect.Effect<ScribeRecordResult>;
+    /** Asks Scribe to stop recording, and says it stopped only once its session file says so. */
+    readonly stopRecording: Effect.Effect<ScribeRecordResult>;
   }
 >()("t3/scribe/ScribeMeetings") {}
 
-const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.Duration) {
+const make = Effect.fn("ScribeMeetings.make")(function* (
+  readTimeout: Duration.Duration,
+  app: ScribeApp,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -337,16 +373,17 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
   });
 
   // Untraced: one listing reads the top of up to three files per call.
-  const head = Effect.fnUntraced(function* (file: string) {
-    const bytes = yield* guarded(
+  const headBytes = (file: string) =>
+    guarded(
       file,
       Effect.scoped(
         Effect.flatMap(fs.open(file, { flag: "r" }), (opened) => opened.readAlloc(HEAD_BYTES)),
       ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
       Option.none<Uint8Array>(),
     );
-    return Option.isNone(bytes) ? null : readScribeFileHead(new TextDecoder().decode(bytes.value));
-  });
+  const headOf = (bytes: Option.Option<Uint8Array>) =>
+    Option.isNone(bytes) ? null : readScribeFileHead(new TextDecoder().decode(bytes.value));
+  const head = (file: string) => Effect.map(headBytes(file), headOf);
 
   /** The call a folder of the Scribe folder holds: one with a transcript, by Scribe's own rule. */
   const callIn = Effect.fnUntraced(function* (root: string, folder: string) {
@@ -358,7 +395,8 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     const enhancedFile = yield* fileInside(root, path.join(dir, "enhanced.md"));
     const notesFile = yield* fileInside(root, path.join(dir, "notes.md"));
     const none: ScribeFileHead | null = null;
-    const transcript = yield* head(transcriptFile.path);
+    const transcriptHead = yield* headBytes(transcriptFile.path);
+    const transcript = headOf(transcriptHead);
     const enhanced = enhancedFile === null ? none : yield* head(enhancedFile.path);
     const notes = notesFile === null ? none : yield* head(notesFile.path);
     const heads = [enhanced, notes, transcript].flatMap((one) => (one === null ? [] : [one]));
@@ -376,7 +414,14 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
       // Only the transcript says so: an enhanced note copies the number and keeps it on a resume.
       finished: transcript?.finished === true,
     };
-    return { meeting, dir, enhancedFile, transcriptFile };
+    // Bytes said so far, counted as `transcript` counts them: from the end of the frontmatter.
+    const heard =
+      transcriptFile.size === 0
+        ? 0
+        : Option.isNone(transcriptHead)
+          ? null
+          : Math.max(0, transcriptFile.size - bodyStartOf(transcriptHead.value));
+    return { meeting, dir, enhancedFile, transcriptFile, heard };
   });
 
   /** The folders that may hold a call, the newest names first. */
@@ -519,6 +564,35 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     return dir === null ? null : yield* callIn(root, path.relative(root, dir));
   });
 
+  const sessionFileNow: Effect.Effect<SessionRead> = Effect.gen(function* () {
+    const info = yield* fs.stat(sessionFile).pipe(
+      Effect.asSome,
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound" ? Effect.succeedNone : Effect.succeed(null),
+      ),
+    );
+    if (info === null) return { _tag: "Unread" };
+    if (Option.isNone(info) || info.value.type !== "File") return { _tag: "Missing" };
+    if (Number(info.value.size) > SESSION_MAX_BYTES) return { _tag: "TooLarge" };
+    const text = yield* guarded(
+      sessionFile,
+      fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => null)),
+      null,
+    );
+    const state = text === null ? Option.none() : decodeSession(text);
+    if (Option.isNone(state)) return { _tag: "Unread" };
+    const { pid } = state.value;
+    // Scribe that quit or crashed mid-call leaves its session saying it records, and after a
+    // restart another process may have its id.
+    const stale =
+      Option.exists(
+        info.value.mtime,
+        (written) => written.getTime() < bootedAtMillis() - BOOT_CLOCK_SLACK_MS,
+      ) ||
+      (pid != null && !isProcessAlive(pid));
+    return { _tag: "Read", state: state.value, stale };
+  });
+
   /**
    * What the session file says now, and whether it could be read: Scribe may be partway through
    * writing it, which says nothing about whether a call goes on.
@@ -532,33 +606,13 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
       folder: root !== null,
     };
     const idle: ScribeSession = { ...none, found: true };
-    const unread = { now: idle, read: false };
-    const info = yield* fs.stat(sessionFile).pipe(
-      Effect.asSome,
-      Effect.catch((error) =>
-        error.reason._tag === "NotFound" ? Effect.succeedNone : Effect.succeed(null),
-      ),
-    );
-    if (info === null) return unread;
-    if (Option.isNone(info) || info.value.type !== "File") return { now: none, read: true };
-    if (Number(info.value.size) > SESSION_MAX_BYTES) return { now: idle, read: true };
-    const text = yield* guarded(
-      sessionFile,
-      fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => null)),
-      null,
-    );
-    const state = text === null ? Option.none() : decodeSession(text);
-    if (Option.isNone(state)) return unread;
+    const read = yield* sessionFileNow;
+    if (read._tag === "Unread") return { now: idle, read: false };
+    if (read._tag === "Missing") return { now: none, read: true };
+    if (read._tag === "TooLarge") return { now: idle, read: true };
     const now = (session: ScribeSession) => ({ now: session, read: true });
-    const { active, kind, mode, file, last_file, last_ended, pid, started } = state.value;
-    // Scribe that quit or crashed mid-call leaves its session saying it records, and after a
-    // restart another process may have its id.
-    const stale =
-      Option.exists(
-        info.value.mtime,
-        (written) => written.getTime() < bootedAtMillis() - BOOT_CLOCK_SLACK_MS,
-      ) ||
-      (pid != null && !isProcessAlive(pid));
+    const { active, kind, mode, file, last_file, last_ended, started } = read.state;
+    const stale = read.stale;
     if (active === true && stale) {
       const last = yield* callOf(root, file);
       return now({ ...idle, meeting: last?.meeting ?? null });
@@ -581,6 +635,7 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
       recording: true,
       meeting: call?.meeting ?? null,
       ...(started == null ? {} : { startedAt: started.slice(0, 64) }),
+      ...(call?.heard == null ? {} : { heard: call.heard }),
     });
   }).pipe(Effect.withSpan("ScribeMeetings.session"));
 
@@ -639,11 +694,120 @@ const make = Effect.fn("ScribeMeetings.make")(function* (readTimeout: Duration.D
     }),
   );
 
-  return ScribeMeetings.of({ list, read, context, transcript, session, sessionChanges });
+  const isFile = (file: string) =>
+    fs.stat(file).pipe(
+      Effect.map((info) => info.type === "File"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /** Scribe's own app on this computer, where its installer puts it; null when it is not here. */
+  const appPath = Effect.gen(function* () {
+    const name = platform === "win32" ? `${SCRIBE_APP}.exe` : SCRIBE_APP;
+    const places: Array<string> = [];
+    if (platform === "win32") {
+      const command = yield* app.registryDefault(SCRIBE_LINK_COMMAND_KEY);
+      const linked = command === null ? null : programOfOpenCommand(command, env);
+      // Another app may have taken `scribe:` links: only Scribe's own is started.
+      if (
+        linked !== null &&
+        path.isAbsolute(linked) &&
+        path.basename(linked).toLowerCase() === name
+      ) {
+        places.push(linked);
+      }
+      places.push(
+        path.join(env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "Scribe", name),
+      );
+    } else if (platform === "darwin") {
+      for (const apps of ["/Applications", path.join(home, "Applications")]) {
+        places.push(path.join(apps, "Scribe.app", "Contents", "MacOS", name));
+      }
+    } else {
+      for (const dir of (env.PATH ?? "").split(":")) {
+        if (path.isAbsolute(dir)) places.push(path.join(dir, name));
+      }
+    }
+    for (const place of places) {
+      if (yield* isFile(place)) return place;
+    }
+    return null;
+  });
+
+  /** Whether the session file comes to say what `done` asks for by `until`. */
+  const sessionComesTo = Effect.fnUntraced(function* (
+    done: (read: SessionRead) => boolean,
+    until: number,
+  ) {
+    while (!done(yield* sessionFileNow)) {
+      if ((yield* Clock.currentTimeMillis) >= until) return false;
+      yield* Effect.sleep(SCRIBE_COMMAND_POLL);
+    }
+    return true;
+  });
+
+  // One command to Scribe at a time: a second press waits, then finds what the first did.
+  const commands = yield* Semaphore.make(1);
+
+  /** Sends Scribe's app a command; a second launch hands it to the app already running. */
+  const command = Effect.fnUntraced(function* (
+    args: ReadonlyArray<string>,
+    done: (read: SessionRead) => boolean,
+  ) {
+    const exe = yield* appPath;
+    if (exe === null) return "no_scribe" as const;
+    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(SCRIBE_COMMAND_WAIT);
+    if (!(yield* app.launch(exe, args))) return "did_not_start" as const;
+    return (yield* sessionComesTo(done, until)) ? ("done" as const) : ("did_not_start" as const);
+  });
+
+  const record = Effect.fn("ScribeMeetings.record")(function* (input: ScribeRecordInput) {
+    return yield* commands.withPermits(1)(
+      Effect.gen(function* () {
+        const before = yield* sessionFileNow;
+        if (recordsIn(before)) return { status: "already_recording" as const };
+        const was = before._tag === "Read" ? before.state : null;
+        // A session left saying it records by a Scribe that crashed has to change to count.
+        const result = yield* command(
+          input.inPerson === true ? ["--record", "--in-person"] : ["--record"],
+          (now) =>
+            now._tag === "Read" &&
+            recordsIn(now) &&
+            (was?.active !== true ||
+              now.state.started !== was.started ||
+              now.state.pid !== was.pid),
+        );
+        return { status: result === "done" ? ("recording" as const) : result };
+      }),
+    );
+  });
+
+  const stopRecording = commands
+    .withPermits(1)(
+      Effect.gen(function* () {
+        if (!recordsIn(yield* sessionFileNow)) return { status: "not_recording" as const };
+        const result = yield* command(["--stop"], (now) => now._tag === "Read" && !recordsIn(now));
+        return { status: result === "done" ? ("stopped" as const) : result };
+      }),
+    )
+    .pipe(Effect.withSpan("ScribeMeetings.stopRecording"));
+
+  return ScribeMeetings.of({
+    list,
+    read,
+    context,
+    transcript,
+    session,
+    sessionChanges,
+    record,
+    stopRecording,
+  });
 });
 
-export const layer = Layer.effect(ScribeMeetings, make(SCRIBE_READ_TIMEOUT));
+export const layer = Layer.effect(ScribeMeetings, make(SCRIBE_READ_TIMEOUT, nodeScribeApp));
 
-/** `layer` whose reads wait this long, for tests whose clock jumps while a read is under way. */
-export const layerWithReadTimeout = (readTimeout: Duration.Duration) =>
-  Layer.effect(ScribeMeetings, make(readTimeout));
+/**
+ * `layer` whose reads wait this long, for tests whose clock jumps while a read is under way, and
+ * that start Scribe's app through `app`.
+ */
+export const layerWithReadTimeout = (readTimeout: Duration.Duration, app = nodeScribeApp) =>
+  Layer.effect(ScribeMeetings, make(readTimeout, app));

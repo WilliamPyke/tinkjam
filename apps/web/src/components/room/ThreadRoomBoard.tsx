@@ -110,7 +110,7 @@ function useOwnerRoom(threadRef: ScopedThreadRef | null) {
   const changeBoard = useAtomCommand(serverEnvironment.changeGuestBoard, "change the board");
   // A server from before artifact views and copies, the larger card sizes or the longer texts
   // refuses them, and the card stays as it was; the board says so for a size, a text, and a page
-  // past the older cap.
+  // past the older cap. Live notes' word on the meeting is silent: an older server refuses it.
   const changeBoardQuietly = useAtomCommand(serverEnvironment.changeGuestBoard, {
     reportFailure: false,
     reportDefect: false,
@@ -120,6 +120,7 @@ function useOwnerRoom(threadRef: ScopedThreadRef | null) {
       ? (change: RoomBoardChange) =>
           (change.type === "artifact.copy" ||
             change.type === "artifact.view" ||
+            change.type === "board.meeting.live" ||
             boardChangeOutgrowsOlderHosts(change) !== null ||
             boardChangeOutgrowsOlderPageCap(kept?.board ?? null, change)
             ? changeBoardQuietly

@@ -6561,6 +6561,10 @@ export function RoomBoard({
             boardKey: viewKey ?? shareId ?? title,
             board: shown,
             viewer,
+            viewerName:
+              viewer === null
+                ? people.ownerName
+                : people.guests.find((guest) => guest.id === viewer)?.name,
             older: cloud === undefined,
             cardsLeft: maxCards - usage.cards,
             // Live notes' own cards, as this person's, kept out of their undo.

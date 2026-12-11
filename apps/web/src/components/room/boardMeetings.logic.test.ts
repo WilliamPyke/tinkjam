@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BOARD_CALL_WAIT_MS,
+  BOARD_MEETING_LIVE_EVERY_MS,
+  BOARD_MEETING_LIVE_FRESH_MS,
   BOARD_NOTE_TAKER_MS,
   type BoardCallWatch,
   type BoardMeetingLinkView,
@@ -13,6 +15,7 @@ import {
   boardMeetingBadge,
   boardMeetingBlocked,
   boardMeetingLine,
+  boardMeetingLiveToSend,
   boardMeetingsOrder,
   boardScribeComputerLine,
   boardSectionMeetingOf,
@@ -248,6 +251,7 @@ describe("linking a meeting to the board", () => {
       kind: "other",
       name: "Sam",
       title: "Pricing",
+      acting: false,
     });
     const face = { color: "var(--person-2)" };
     expect(boardMeetingBadge({ ...sams, face }, [], now)).toMatchObject({ kind: "other", face });
@@ -274,6 +278,73 @@ describe("linking a meeting to the board", () => {
       recording: false,
       notes: false,
       acting: false,
+    });
+  });
+
+  it("believes the note-taker's page while it lately said live notes run, and their old link otherwise", () => {
+    const live = (notes: boolean, acting: boolean, at = now) => ({
+      ...sams,
+      live: { at, notes, acting },
+    });
+    expect(boardMeetingBadge(live(true, true), [], now)).toEqual({
+      kind: "other",
+      name: "Sam",
+      title: "Pricing",
+      acting: true,
+    });
+    expect(boardMeetingBadge(live(true, false), [], now)).toMatchObject({ acting: false });
+    // Lately linked, but Sam's page says live notes do not run, or said nothing for a while.
+    expect(boardMeetingBadge(live(false, false), [call], now)).toEqual({
+      kind: "recording",
+      title: "Pricing sync",
+    });
+    const quiet = live(true, true, now - BOARD_MEETING_LIVE_FRESH_MS);
+    expect(boardMeetingBadge(quiet, [], now)).toEqual({ kind: "none" });
+    expect(boardMeetingBadge(live(true, true, now - 1000), [], now)).toMatchObject({
+      kind: "other",
+    });
+    // Either way, the viewer may link their own call.
+    const prompt = (link: BoardMeetingLinkView) =>
+      boardLinkPrompt({ recording: call, link, asked: NONE, auto: false, now }).kind;
+    expect(prompt(live(false, false))).toBe("ask");
+    expect(prompt(quiet)).toBe("ask");
+    expect(prompt(live(true, false))).toBe("none");
+  });
+
+  it("says on the board each change in live notes, and each minute while they run", () => {
+    const send = (input: Partial<Parameters<typeof boardMeetingLiveToSend>[0]>) =>
+      boardMeetingLiveToSend({
+        board: undefined,
+        sent: null,
+        live: { notes: true, acting: false },
+        now,
+        ...input,
+      });
+    const running = { notes: true, acting: false };
+    const off = { notes: false, acting: false };
+    const sent = (at: number, refused = false) => ({ ...running, at, refused });
+    expect(send({})).toEqual(running);
+    // A page just opened says again that they run, and says nothing when the board has it.
+    expect(send({ board: running })).toEqual(running);
+    expect(send({ board: off, live: off })).toBeNull();
+    // Linked with nothing said yet: that they do not run, so nobody reads the link as notes.
+    expect(send({ live: off })).toEqual(off);
+    // Once said, not again within the minute, then again while they run.
+    expect(send({ board: running, sent: sent(now - 1) })).toBeNull();
+    expect(send({ board: running, sent: sent(now - BOARD_MEETING_LIVE_EVERY_MS) })).toEqual(
+      running,
+    );
+    // Stopped: said at once, and not again while the board has it.
+    expect(send({ board: running, sent: sent(now - 1), live: off })).toEqual(off);
+    const offSent = { ...off, at: now - BOARD_MEETING_LIVE_EVERY_MS, refused: false };
+    expect(send({ board: off, sent: offSent, live: off })).toBeNull();
+    expect(send({ board: running, sent: offSent, live: off })).toEqual(off);
+    // An older keeper refused it: not again until something changes.
+    const refused = sent(now - BOARD_MEETING_LIVE_EVERY_MS * 10, true);
+    expect(send({ sent: refused })).toBeNull();
+    expect(send({ sent: refused, live: { notes: true, acting: true } })).toEqual({
+      notes: true,
+      acting: true,
     });
   });
 

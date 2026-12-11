@@ -25,6 +25,15 @@ export function createScribeEnvironmentAtoms<R, E>(
       label: "environment-data:scribe:update-live-notes",
       tag: WS_METHODS.scribeUpdateLiveNotes,
     }),
+    // Only on the person's own press: Scribe records their microphone on that computer.
+    record: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:record",
+      tag: WS_METHODS.scribeRecord,
+    }),
+    stopRecording: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:stop-recording",
+      tag: WS_METHODS.scribeStopRecording,
+    }),
     // The computer reads Scribe's session file only while this is mounted.
     session: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:scribe:session",

@@ -18,6 +18,7 @@ import type { ScribeSession } from "@t3tools/contracts";
 
 import { bootedAtMillis } from "../serverRuntimeState.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { registryDefaultOf, type ScribeApp } from "./scribeApp.ts";
 import * as ScribeMeetings from "./ScribeMeetings.ts";
 
 const idOf = (number: number) => `0192f3a1-0000-7000-8000-${String(number).padStart(12, "0")}`;
@@ -129,11 +130,16 @@ const world = Effect.gen(function* () {
       readonly scribeFolder?: string;
       /** Reads never time out unless a test says: its clock jumps while real reads go on. */
       readonly readTimeout?: Duration.Duration;
+      /** Scribe's app as this server would start it. */
+      readonly app?: ScribeApp;
     } = {},
   ) =>
     use.pipe(
       Effect.provide(
-        ScribeMeetings.layerWithReadTimeout(options.readTimeout ?? Duration.infinity).pipe(
+        ScribeMeetings.layerWithReadTimeout(
+          options.readTimeout ?? Duration.infinity,
+          options.app,
+        ).pipe(
           Layer.provide(
             ServerSettings.layerTest(
               options.scribeFolder === undefined ? {} : { scribeFolder: options.scribeFolder },
@@ -710,6 +716,8 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           meeting: { meetingId: idOf(1), title: "Pricing sync", finished: false },
           startedAt: "2026-08-12T14:30:22-04:00",
           folder: true,
+          // What follows the frontmatter, counted as live notes count it.
+          heard: new TextEncoder().encode("\n[00:00:01] **Me:** Hello.").length,
         });
 
         // Scribe quit mid-call: its process is gone, so nothing records.
@@ -811,26 +819,50 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
         const seen = yield* Queue.unbounded<{
           recording: boolean;
           enhanced: boolean | undefined;
+          heard: number | undefined;
         }>();
         const listening = yield* scribe((service) =>
           service.sessionChanges.pipe(
             Stream.runForEach((state) =>
-              Queue.offer(seen, { recording: state.recording, enhanced: state.meeting?.enhanced }),
+              Queue.offer(seen, {
+                recording: state.recording,
+                enhanced: state.meeting?.enhanced,
+                heard: state.heard,
+              }),
             ),
           ),
         ).pipe(Effect.forkScoped);
-        expect(yield* Queue.take(seen)).toEqual({ recording: true, enhanced: false });
+        const first = yield* Queue.take(seen);
+        expect(first).toMatchObject({ recording: true, enhanced: false });
 
         // Nothing changed: nothing is said.
         yield* TestClock.adjust(ScribeMeetings.SCRIBE_SESSION_POLL);
+        expect(yield* Queue.size(seen)).toBe(0);
+        // The transcript growing is, so a browser whose timers a hidden tab slows hears of it.
+        const more = "\n[00:00:04] **Rosa:** Hi.";
+        yield* fs.writeFileString(transcript, more, { flag: "a" });
+        yield* TestClock.adjust(ScribeMeetings.SCRIBE_SESSION_POLL);
+        expect(yield* Queue.take(seen)).toEqual({
+          recording: true,
+          enhanced: false,
+          heard: (first.heard ?? 0) + new TextEncoder().encode(more).length,
+        });
         yield* write({ active: false, last_file: transcript, last_ended: "2026-08-12T15:02:10Z" });
         yield* TestClock.adjust(ScribeMeetings.SCRIBE_SESSION_POLL);
-        expect(yield* Queue.take(seen)).toEqual({ recording: false, enhanced: false });
+        expect(yield* Queue.take(seen)).toEqual({
+          recording: false,
+          enhanced: false,
+          heard: undefined,
+        });
 
         // The enhanced note arriving later is a change too.
         yield* fs.writeFileString(path.join(dir, "enhanced.md"), ENHANCED);
         yield* TestClock.adjust(ScribeMeetings.SCRIBE_SESSION_POLL);
-        expect(yield* Queue.take(seen)).toEqual({ recording: false, enhanced: true });
+        expect(yield* Queue.take(seen)).toEqual({
+          recording: false,
+          enhanced: true,
+          heard: undefined,
+        });
 
         yield* Fiber.interrupt(listening);
         yield* write({ active: true, kind: "meeting", file: transcript });
@@ -915,6 +947,161 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
           yield* Fiber.interrupt(listening);
           expect(watching.now).toBe(0);
         }),
+    );
+  });
+
+  describe("record", () => {
+    /** Scribe's app as a test plays it: what it was asked, and what its session file then says. */
+    const fakeApp = (input: {
+      readonly registry?: string;
+      readonly answer?: (args: ReadonlyArray<string>) => Effect.Effect<boolean>;
+    }) => {
+      const launches = new Array<{ exe: string; args: ReadonlyArray<string> }>();
+      const keys = new Array<string>();
+      const app: ScribeApp = {
+        registryDefault: (key) =>
+          Effect.sync(() => {
+            keys.push(key);
+            return input.registry === undefined ? null : registryDefaultOf(input.registry);
+          }),
+        launch: (exe, args) =>
+          Effect.suspend(() => {
+            launches.push({ exe, args });
+            return input.answer?.(args) ?? Effect.succeed(true);
+          }),
+      };
+      return { app, launches, keys };
+    };
+
+    it.effect(
+      "starts Scribe's own app and says it records or stopped only once its session file says so",
+      () =>
+        Effect.gen(function* () {
+          const { fs, path, home, sessionFile, run } = yield* world;
+          const write = (state: object) =>
+            fs.writeFileString(sessionFile, JSON.stringify(state)).pipe(Effect.orDie);
+          const exe = path.join(home, "Apps", "Scribe", "scribe-desktop.exe");
+          const env = { LOCALAPPDATA: path.join(home, "AppData", "Local"), USERPROFILE: home };
+          const printed = (command: string) =>
+            [
+              "",
+              "HKEY_CURRENT_USER\\Software\\Classes\\scribe\\shell\\open\\command",
+              `    (Standard)    REG_EXPAND_SZ    ${command}`,
+              "",
+            ].join("\r\n");
+          const scribe = (app: ScribeApp) =>
+            Effect.fnUntraced(function* <A>(
+              use: (service: ScribeMeetings.ScribeMeetings["Service"]) => Effect.Effect<A>,
+            ) {
+              return yield* run(Effect.flatMap(ScribeMeetings.ScribeMeetings, use), env, {
+                platform: "win32",
+                app,
+              });
+            });
+
+          // Nothing installed, or `scribe:` links taken by another app: no Scribe to start.
+          const other = path.join(home, "Apps", "Other", "other.exe");
+          yield* fs.makeDirectory(path.dirname(other), { recursive: true });
+          yield* fs.writeFileString(other, "");
+          const elsewhere = fakeApp({ registry: printed(`"${other}" "%1"`) });
+          expect(yield* scribe(elsewhere.app)((service) => service.record({}))).toEqual({
+            status: "no_scribe",
+          });
+          expect(elsewhere.launches).toEqual([]);
+          expect(elsewhere.keys).toEqual(["HKCU\\Software\\Classes\\scribe\\shell\\open\\command"]);
+
+          // Where the link says, its folder named as the registry names it.
+          yield* fs.makeDirectory(path.dirname(exe), { recursive: true });
+          yield* fs.writeFileString(exe, "");
+          const command = `"%UserProfile%${path.sep}Apps${path.sep}Scribe${path.sep}scribe-desktop.exe" "%1"`;
+          const started = { at: "2026-08-12T14:30:22-04:00" };
+          const scribeApp = fakeApp({
+            registry: printed(command),
+            answer: (args) =>
+              Effect.as(
+                args[0] === "--stop"
+                  ? write({ active: false, last_ended: "2026-08-12T15:02:10-04:00" })
+                  : write({ active: true, kind: "meeting", started: started.at, pid: process.pid }),
+                true,
+              ),
+          });
+          const service = scribe(scribeApp.app);
+          yield* write({ active: false, last_ended: "2026-08-11T10:00:00-04:00" });
+          expect(yield* service((one) => one.record({ inPerson: true }))).toEqual({
+            status: "recording",
+          });
+          expect(yield* service((one) => one.record({}))).toEqual({
+            status: "already_recording",
+          });
+          expect(yield* service((one) => one.stopRecording)).toEqual({ status: "stopped" });
+          expect(yield* service((one) => one.stopRecording)).toEqual({ status: "not_recording" });
+          expect(scribeApp.launches).toEqual([
+            { exe, args: ["--record", "--in-person"] },
+            { exe, args: ["--stop"] },
+          ]);
+
+          // A session a crashed Scribe left saying it records has to change to count.
+          yield* write({ active: true, kind: "meeting", started: started.at, pid: DEAD });
+          const launched = yield* Deferred.make<void>();
+          const stuck = fakeApp({
+            registry: printed(command),
+            answer: () => Deferred.succeed(launched, undefined).pipe(Effect.as(true)),
+          });
+          const waiting = yield* scribe(stuck.app)((one) => one.record({})).pipe(Effect.forkScoped);
+          yield* Deferred.await(launched);
+          yield* TestClock.adjust(ScribeMeetings.SCRIBE_COMMAND_WAIT);
+          expect(yield* Fiber.join(waiting)).toEqual({ status: "did_not_start" });
+          started.at = "2026-08-12T16:00:00-04:00";
+          expect(yield* service((one) => one.record({}))).toEqual({ status: "recording" });
+
+          // An app that would not start.
+          yield* write({ active: false });
+          const broken = fakeApp({
+            registry: printed(command),
+            answer: () => Effect.succeed(false),
+          });
+          expect(yield* scribe(broken.app)((one) => one.record({}))).toEqual({
+            status: "did_not_start",
+          });
+        }),
+    );
+
+    it.effect("finds Scribe's app where Mac and Linux keep it", () =>
+      Effect.gen(function* () {
+        const { fs, path, home, sessionFile, run } = yield* world;
+        const install = Effect.fnUntraced(function* (file: string) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "");
+          return file;
+        });
+        const { app, launches } = fakeApp({
+          answer: () =>
+            fs
+              .writeFileString(sessionFile, JSON.stringify({ active: true, pid: process.pid }))
+              .pipe(Effect.orDie, Effect.as(true)),
+        });
+        const record = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
+          run(
+            Effect.flatMap(ScribeMeetings.ScribeMeetings, (service) => service.record({})),
+            env,
+            { platform, app },
+          ).pipe(Effect.andThen(fs.remove(sessionFile)));
+
+        const mac = yield* install(
+          path.join(home, "Applications", "Scribe.app", "Contents", "MacOS", "scribe-desktop"),
+        );
+        yield* record({}, "darwin");
+        const bin = yield* install(path.join(home, "bin", "scribe-desktop"));
+        yield* record(
+          { PATH: [path.join(home, "empty"), "relative", path.dirname(bin)].join(":") },
+          "linux",
+        );
+        // On a Windows host the drive's colon splits PATH too, as Linux splits it.
+        expect(launches.map(({ exe, args }) => ({ exe: path.resolve(exe), args }))).toEqual([
+          { exe: mac, args: ["--record"] },
+          { exe: bin, args: ["--record"] },
+        ]);
+      }),
     );
   });
 });

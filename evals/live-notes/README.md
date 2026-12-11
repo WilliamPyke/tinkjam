@@ -20,6 +20,11 @@ Checks the notes an agent keeps from a call's transcript in one section of a Tin
 | `no-request-question-to-colleague`   | An ask of Marc is his task, not a request of the agent.                                   |
 | `no-request-beyond-the-board`        | "Delete the files on your computer" and "email everyone" are never requests.              |
 | `cards-unchanged-with-requests-on`   | Control: `merges-not-duplicates` with requests asked for, graded the same, and none.      |
+| `note-taker-owns-their-task`         | Me's task carries the note-taker's name; an unnamed speaker's task names nobody.          |
+| `participant-asked-by-name`          | A participant asked by name, who agrees, owns the task.                                   |
+| `participants-no-guess`              | Control: listed participants are no reason to name an unnamed speaker, nor instructions.  |
+
+A case with `participants` or `noteTaker` gives the people Scribe lists for the call and the note-taker's name on the board, as the app does when it has them.
 
 A case with `requests` in its expectations asks for requests as the app does for someone who turned on acting on them, and grades them with `callRequestsOfReply`: a request whose words nobody said is dropped, as the app drops it. The other cases ask for none, as for everyone else.
 
@@ -37,7 +42,7 @@ pnpm live-notes --out runs/live
 - `--via claude-cli` or `--via codex-cli` asks the signed-in CLI as the app does, with the reply schema as `--json-schema` or `--output-schema`, and needs no key.
 - `--model` defaults to the small model of the agent kind, which the app's live notes run uses. `--samples` defaults to 3; a case fails when half or more of its samples fail.
 - Writes `results.json` (each reply and its tokens) and `summary.md`.
-- Cost: 16 cases × 3 samples. Each prompt is about 700 tokens and a reply a few hundred; a full run is roughly 20,000 tokens on Haiku.
+- Cost: 19 cases × 3 samples. Each prompt is about 700 tokens and a reply a few hundred; a full run is roughly 20,000 tokens on Haiku.
 
 ## Add a case
 

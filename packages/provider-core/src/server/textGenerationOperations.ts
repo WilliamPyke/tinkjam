@@ -104,6 +104,8 @@ export const liveNotesFromRunner = (name: string, run: Runner) =>
         transcript: input.transcript,
         final: input.final,
         ...(input.requests === true ? { requests: true } : {}),
+        ...(input.participants === undefined ? {} : { participants: input.participants }),
+        ...(input.noteTaker === undefined ? {} : { noteTaker: input.noteTaker }),
       }),
     });
   });
