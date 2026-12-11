@@ -38,13 +38,11 @@ import { BoardOutline, BoardOutlineToggle, useExpandedBoards } from "./BoardOutl
 // Kept short: the section sits above the thread list, which keeps the rest of the height.
 const RECENT_BOARDS = 3;
 
-/** A small caps label over a group of rows, with an optional action at its end. */
+/** A quiet label over a group of rows, with an optional action at its end. */
 export function SidebarLabel({ children, action }: { children: string; action?: ReactNode }) {
   return (
     <div className="flex h-7 items-center justify-between ps-2.5 pe-1 pt-3 pb-1.5">
-      <p className="text-2xs font-semibold tracking-caps text-sidebar-muted-foreground uppercase">
-        {children}
-      </p>
+      <p className="text-xs font-medium text-sidebar-muted-foreground">{children}</p>
       {action}
     </div>
   );
@@ -140,7 +138,9 @@ export function BoardsSection({ canStart }: { readonly canStart: boolean }) {
       </SidebarMenu>
       {workspaces === null ? null : (
         <>
-          <SidebarLabel action={<NewWorkspaceButton />}>Workspaces</SidebarLabel>
+          <SidebarLabel action={workspaces.length === 0 ? undefined : <NewWorkspaceButton />}>
+            Workspaces
+          </SidebarLabel>
           <SidebarMenu data-sidebar-workspaces>
             {workspaces.map((workspace) => (
               <SidebarMenuItem key={workspace.id}>

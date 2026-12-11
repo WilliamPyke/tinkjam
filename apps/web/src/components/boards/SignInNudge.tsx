@@ -1,4 +1,4 @@
-import { CloudIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 
@@ -45,11 +45,10 @@ export function SignInNudge({ cloudBoards }: { readonly cloudBoards: boolean }) 
 function SignInOffer({ onDismiss }: { readonly onDismiss: () => void }) {
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   return (
-    <Alert variant="info" data-sign-in-nudge>
-      <CloudIcon />
+    <Alert data-sign-in-nudge>
       <AlertTitle>Keep your boards on every device</AlertTitle>
       <AlertDescription>
-        Your boards are saved in this browser. Sign in to open them anywhere, and never lose them.
+        Your boards are saved in this browser only. Sign in to open them anywhere.
       </AlertDescription>
       <AlertAction>
         <Button size="sm" onClick={openAuthPrompt} data-sign-in-nudge-sign-in>

@@ -353,8 +353,8 @@ function AnimationOrder({
               data-drag-row="step"
               data-slide-step={position + 1}
               className={cn(
-                "relative rounded-md border border-border bg-background",
-                cueDrag.drag !== null && cueDrag.drag.at === position && "border-primary",
+                "relative rounded-md",
+                cueDrag.drag !== null && cueDrag.drag.at === position && "bg-accent",
                 steps.drag?.from === position && "opacity-60",
               )}
             >
@@ -373,7 +373,7 @@ function AnimationOrder({
                 />
               ) : null}
               <div
-                className="flex h-7 cursor-grab touch-none items-center gap-1.5 border-b border-border px-1.5 text-xs font-medium text-muted-foreground active:cursor-grabbing"
+                className="flex h-7 cursor-grab touch-none items-center gap-1.5 px-1.5 text-xs font-medium text-muted-foreground active:cursor-grabbing"
                 onPointerDown={(event) => steps.begin(event, position)}
               >
                 <GripVerticalIcon aria-hidden className="size-3.5" />

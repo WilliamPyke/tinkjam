@@ -2,7 +2,7 @@ import type { SyncInstall, SyncOs } from "~/syncDownloads";
 
 /** What Tinkjam Sync needs on a computer, said before anyone is asked to install it. */
 export const SYNC_NEEDS_AGENT =
-  "Tinkjam Sync connects Claude Code or Codex on your computer to your boards. You need one of them installed and signed in first.";
+  "Needs Claude Code or Codex installed and signed in on your computer.";
 
 export interface SyncStepCopy {
   readonly text: string;

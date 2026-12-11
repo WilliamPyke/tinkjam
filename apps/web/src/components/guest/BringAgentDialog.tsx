@@ -267,9 +267,8 @@ export function BringAgentDialog({
         <DialogHeader>
           <DialogTitle>Bring your agent to this board</DialogTitle>
           <DialogDescription>
-            Your agent runs on your own computer, under your own Claude, Codex or other AI account,
-            and connects to this board through Tinkjam Sync. Only you can start it. Everyone on the
-            board sees what it makes.
+            It runs on your computer, under your own AI account. Only you can start it. Everyone on
+            the board sees what it makes.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -542,8 +541,7 @@ export function ConnectComputerRoutes({
         {os === null ? (
           <div className="flex flex-col gap-3 text-sm" data-sync-other-device>
             <p>
-              Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC,
-              sign in, and connect it from there. Your boards will be waiting.
+              Agents run on a Mac or PC, not a phone or tablet. Open Tinkjam there to connect it.
             </p>
             <CopyAppLink />
           </div>
@@ -570,10 +568,9 @@ export function ConnectComputerRoutes({
         )}
       </section>
       <p className="text-xs text-muted-foreground">
-        Tinkjam Sync lets your boards use the agents on {os === null ? "your" : "this"} computer,
-        such as Claude Code or Codex, under your own account, with the access they already have on
-        it. Nothing anyone else writes reaches your agent unless you press Send. To stop it, quit it
-        from its menu.
+        Your agent keeps the access it already has on {os === null ? "your" : "this"} computer.
+        Nothing anyone else writes reaches your agent until you press Send. To stop Tinkjam Sync,
+        quit it from its menu.
       </p>
       {withAccount ? null : (
         <div>

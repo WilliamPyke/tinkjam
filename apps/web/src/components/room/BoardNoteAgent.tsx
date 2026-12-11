@@ -52,7 +52,7 @@ export function NoteAgentChip({
           : `${boxName} finished with it${finished === null ? "" : ` · ${finished.toLowerCase()}`}`;
   return (
     <div
-      className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1"
+      className="flex min-w-0 items-center justify-end gap-1"
       role="status"
       data-note-agent={state}
     >
@@ -80,17 +80,17 @@ export function NoteAgentChip({
           <TooltipTrigger
             render={
               <Button
-                size="micro"
+                size="icon-xs"
                 variant="ghost-muted"
+                aria-label="Not fixed, send again"
                 onPointerDown={stopPointer}
                 onClick={onResend}
               />
             }
           >
             <RotateCcwIcon />
-            Not fixed, send again
           </TooltipTrigger>
-          <TooltipPopup side="top">Goes with the next prompt someone sends</TooltipPopup>
+          <TooltipPopup side="top">Not fixed, send again with the next prompt</TooltipPopup>
         </Tooltip>
       ) : null}
     </div>

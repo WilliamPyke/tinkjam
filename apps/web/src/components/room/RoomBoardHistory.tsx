@@ -14,9 +14,12 @@ export function BoardHistoryButtons({
   onUndo,
   onRedo,
   side = "bottom",
+  size = "icon-sm",
 }: {
   /** Where their names show: beside the board's tool rail, below the Plan's header. */
   readonly side?: "bottom" | "right" | "top";
+  /** The board's rail matches its tools; the Plan's header is denser. */
+  readonly size?: "icon" | "icon-sm";
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly onUndo: () => void;
@@ -42,9 +45,10 @@ export function BoardHistoryButtons({
   return buttons.map(({ label, shortcut, icon, enabled, run }) => (
     <Tooltip key={label}>
       <TooltipTrigger
+        delay={200}
         render={
           <Button
-            size="icon-sm"
+            size={size}
             variant="ghost-strong"
             aria-label={label}
             aria-keyshortcuts={

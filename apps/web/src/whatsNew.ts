@@ -15,6 +15,10 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-12-11",
     title: "A cleaner board, and steadier meetings",
     items: [
+      "Task cards show priority and due dates as plain words, with colour only for urgent or overdue; a done task goes grey. In progress is a half-filled circle.",
+      "Labels no longer spill out of notes an agent worked on, an agent box's first line is no longer cut in half, and line labels sit on the line as plain text.",
+      "Tool tips give each tool's key. The separate Fit button is gone: Fit board is in the zoom menu, and the board title renames on click without a pencil.",
+      "Boards drops the Recently opened row that repeated the grid. Settings, Account, My tasks and What's new lose their boxes, capitals and badges, and wording across Tinkjam is shorter.",
       "Fewer boxes and outlines: buttons on agent boxes, the Plan, Share, Suggestions, Agents, Meetings and the slide editor stay plain until you point at them, and the lines between rows are gone.",
       "Selecting cards shows three actions, with the rest under More. A page's toolbar shows when you point at it, and Showing where to start steps aside while you select.",
       "A board's header stays on one row on smaller screens.",

@@ -173,7 +173,7 @@ function GetSyncScreen({
           <ComputerCard name="Your computer" line="Tinkjam Sync not found yet" />
           <ArtConnector tone="waiting" />
           <AgentCard agent={null} chip="Not connected" faded>
-            Your agent will show up here, as a box on the board.
+            Shows on your boards as an agent box.
           </AgentCard>
         </BrandArtPanel>
       }
@@ -182,10 +182,7 @@ function GetSyncScreen({
       <p className="mt-3 text-base text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
       {os === null ? (
         <div className="mt-7 flex flex-col gap-3 text-base" data-sync-other-device>
-          <p>
-            Agents run on a computer, not on a phone or tablet. Open Tinkjam on your Mac or PC, sign
-            in, and connect it from there.
-          </p>
+          <p>Agents run on a Mac or PC, not a phone or tablet. Open Tinkjam there to connect it.</p>
           <CopyAppLink />
         </div>
       ) : (
@@ -200,7 +197,7 @@ function GetSyncScreen({
             {!withAccount ? (
               <div>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   render={<Link to="/settings/connections" onClick={flow.onSkip} />}
                 >
                   Add my computer
@@ -209,7 +206,7 @@ function GetSyncScreen({
             ) : !signedIn ? (
               <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
                 Sign in here with the same account, so your boards find your computer.
-                <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+                <Button size="sm" variant="ghost" onClick={openAuthPrompt}>
                   Sign in
                 </Button>
               </p>
@@ -300,7 +297,7 @@ function ConnectedScreen({
               name={artAgentFor(firstReady.driver)?.name ?? firstReady.name}
               chip="Ready"
             >
-              Send me something from any board and I'll start.
+              Ready on your boards.
             </AgentCard>
           )}
         </BrandArtPanel>

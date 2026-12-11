@@ -45,12 +45,12 @@ export interface BoardLinePress {
   readonly ctrlKey: boolean;
 }
 
-// The box a label is drawn in, around the line's middle; the pill inside is as wide as its words.
+// The box a label is drawn in, around the line's middle; the label inside is as wide as its words.
 const LABEL_BOX = { width: 360, height: 40 };
 // How far a curve's middle moves with its control points, which sway together.
 const SWAY_AT_MIDDLE = 0.75;
 const LABEL_CLASS =
-  "max-w-full truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-sm leading-5 text-foreground shadow-xs";
+  "max-w-full truncate rounded-sm bg-board-canvas px-1.5 py-0.5 text-sm leading-5 text-foreground";
 
 /** A line's end where someone, this person too, is dragging its card now, or where it is stored. */
 const liveEnd = (box: BoardBox, live: BoardLiveDrag | undefined): BoardBox =>
@@ -173,7 +173,7 @@ interface BoardEdgeLineProps {
   readonly onSelect: (id: string, press: BoardLinePress) => void;
   /** A double-click on it or its label writes its label. Stable too. */
   readonly onEditLabel?: ((id: string) => void) | undefined;
-  /** A few words drawn on a pill at its middle. */
+  /** A few words drawn at its middle. */
   readonly label?: string | undefined;
   /** Set while it is selected: a press on either end's handle moves that end. Stable too. */
   readonly onGrabEnd?:

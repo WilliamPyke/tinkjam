@@ -345,10 +345,6 @@ export function sortHomeBoards(
   );
 }
 
-/** Past this many boards, the home leads with the few most recently opened. */
-export const HOME_RECENT_AFTER = 8;
-export const HOME_RECENT_COUNT = 4;
-
 /** A paint each board keeps, so boards are told apart at a glance: its workspace's, or its own. */
 export function boardPaint(
   board: Pick<HomeBoard, "key"> & {

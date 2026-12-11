@@ -312,9 +312,11 @@ export function SelectionBar({
           <SelectionMenu actions={actions.slice(LABELLED_ACTIONS)} docked={false} />
           {removable === 0 ? (
             kept === 0 ? null : (
-              <span className="px-1.5 whitespace-nowrap text-muted-foreground" data-selection-kept>
-                {keptReason}
-              </span>
+              <WhyNot reason={keptReason}>
+                <Button size="icon-sm" variant="ghost-muted" aria-label="Delete" disabled>
+                  <Trash2Icon />
+                </Button>
+              </WhyNot>
             )
           ) : (
             <Tooltip>

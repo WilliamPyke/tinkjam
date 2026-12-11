@@ -753,8 +753,8 @@ export function BoardPlan({
     return (
       <PlanFrame toolbar={toolbar}>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 scrollbar-gutter-both @3xl/board:px-7 @3xl/board:pb-6">
-          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-board-hairline bg-card shadow-xs">
-            <div className="flex items-center gap-2 border-b border-board-hairline bg-muted/60 px-4 py-2 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-card">
+            <div className="flex items-center gap-2 px-4 py-2 text-xs text-muted-foreground">
               <span className="min-w-0 flex-1">Task</span>
               <span className="hidden w-28 sm:block">For</span>
               <span className="w-20">Priority</span>
@@ -779,8 +779,7 @@ export function BoardPlan({
             {rows.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
                 <p className="text-sm text-muted-foreground">No task matches these filters.</p>
-                <Button size="sm" variant="outline" onClick={() => setFilter(NO_PLAN_FILTER)}>
-                  <XIcon />
+                <Button size="sm" variant="ghost" onClick={() => setFilter(NO_PLAN_FILTER)}>
                   Clear filters
                 </Button>
               </div>
@@ -1192,7 +1191,7 @@ const DropLine = () => <div aria-hidden className="mx-1 h-0.5 shrink-0 rounded-f
 
 const STATUS_TONE: Readonly<Record<RoomTaskStatus, string>> = {
   todo: "border-muted-foreground/60",
-  doing: "border-primary border-e-transparent",
+  doing: "border-primary bg-linear-to-r from-primary from-50% to-transparent to-50%",
   done: "border-success bg-success",
 };
 
@@ -1567,7 +1566,9 @@ function PlanListRow({
           task.priority === undefined ? "hidden sm:flex sm:w-20" : "flex w-auto sm:w-20",
         )}
       >
-        {task.priority === undefined ? null : <TaskPriorityMark priority={task.priority} />}
+        {task.priority === undefined ? null : (
+          <TaskPriorityMark priority={task.priority} done={done} />
+        )}
       </span>
       <span className="hidden w-28 sm:flex">
         {task.due === undefined ? null : <TaskDueChip due={task.due} today={today} done={done} />}
@@ -1654,8 +1655,8 @@ function PlanCardBody({
   return (
     <div
       className={cn(
-        "relative flex flex-col gap-2 rounded-xl border border-board-hairline bg-card p-3.5 text-card-foreground shadow-xs",
-        lifted && "shadow-board ring-2 ring-primary/40",
+        "relative flex flex-col gap-2 rounded-xl bg-card p-3.5 text-card-foreground shadow-xs dark:border dark:border-board-hairline",
+        lifted && "shadow-board",
         picked && "ring-2 ring-primary",
       )}
     >
@@ -1663,7 +1664,7 @@ function PlanCardBody({
       {task.run === undefined || done ? null : <BoxStateEdge boxId={task.run.boxId} />}
       {task.priority === undefined ? null : (
         <div className="flex min-w-0 pe-6">
-          <TaskPriorityMark priority={task.priority} />
+          <TaskPriorityMark priority={task.priority} done={done} />
         </div>
       )}
       <p
@@ -1942,18 +1943,18 @@ function PlanTaskDialog({
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             {actions.onDelete === undefined ? null : (
               <span className="me-auto">
-                <Button variant="destructive-outline" onClick={then(actions.onDelete)}>
+                <Button variant="ghost-destructive" onClick={then(actions.onDelete)}>
                   <Trash2Icon />
                   Delete
                 </Button>
               </span>
             )}
-            <Button variant="outline" onClick={then(actions.onShow)}>
+            <Button variant="ghost" onClick={then(actions.onShow)}>
               <LocateFixedIcon />
               Show on board
             </Button>
             {actions.onTake === undefined ? null : (
-              <Button variant="outline" onClick={then(actions.onTake)}>
+              <Button variant="ghost" onClick={then(actions.onTake)}>
                 <BotIcon />
                 Take it to my agent
               </Button>

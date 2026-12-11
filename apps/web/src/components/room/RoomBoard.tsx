@@ -85,10 +85,10 @@ import {
   PlayIcon,
   PlusIcon,
   PresentationIcon,
-  ScanIcon,
   SplineIcon,
   SquareDashedIcon,
   SquareIcon,
+  StickyNoteIcon,
   ThumbsUpIcon,
   Trash2Icon,
   TypeIcon,
@@ -397,12 +397,7 @@ import { type ReadRoomCodePatch, RoomCodeWindow } from "./RoomBoardCode";
 import { PullRequestStateIcon, RoomPullRequestWindow } from "./RoomBoardPullRequest";
 import { CommentPin, CommentThreadPanel } from "./RoomBoardComments";
 import { useCommentUnread } from "./roomCommentSeen";
-import {
-  NoteColorPicker,
-  noteColorClassName,
-  paintSwatchClassName,
-  useLastNoteColor,
-} from "./RoomNoteColor";
+import { NoteColorPicker, noteColorClassName, useLastNoteColor } from "./RoomNoteColor";
 import {
   BoardContextMenu,
   type CardAction,
@@ -830,8 +825,7 @@ const altShortcutHere = (target: EventTarget | null) =>
   boardAltShortcutAllowed(boardKeyFocus(target), isMacPlatform(navigator.platform));
 // About what three clamped lines of a quote hold on a note of the default width.
 const QUOTE_CLAMP_LENGTH = 90;
-const BOARD_CODE_WINDOW_HINT =
-  "Adds a code window beside this agent box. Everyone on the board will see the files its agent changed and their diffs, updated after each reply.";
+const BOARD_CODE_WINDOW_HINT = "Shows everyone the files its agent changes.";
 
 /**
  * What a line does: carries a card into a box's next prompt (`context`), every prompt (`pinned`),
@@ -1035,7 +1029,7 @@ const BoardToolDivider = () => (
   <span
     aria-hidden
     className={cn(
-      "my-1 h-px w-5.5 shrink-0 bg-board-hairline @max-xl/board:mx-1 @max-xl/board:my-0 @max-xl/board:h-5 @max-xl/board:w-px @max-md/board:hidden",
+      "my-1 h-px w-5.5 shrink-0 @max-xl/board:mx-1 @max-xl/board:my-0 @max-xl/board:h-5 @max-xl/board:w-px @max-md/board:hidden",
       useToolsAlongBottom() && "mx-1 my-0 h-5 w-px",
     )}
   />
@@ -6601,10 +6595,10 @@ export function RoomBoard({
       label: "Attach my agent",
       hint:
         viewer === null
-          ? "Adds an agent box beside this page. What you prompt it runs on your agent, and its replies rewrite the page for everyone."
+          ? "Its replies rewrite this page for everyone."
           : holds.room
-            ? "Adds an agent box of yours beside this page. What you prompt it runs on your own agent, on your computer, or asks the owner's agent when yours is not connected. Its replies rewrite the page for everyone."
-            : "Adds an agent box of yours beside this page. What you prompt it runs on your own agent, on your computer. Its replies rewrite the page for everyone.",
+            ? "Its replies rewrite this page; the owner's agent answers when yours is not connected."
+            : "Runs on your computer, and its replies rewrite this page for everyone.",
       run: bringAgent ?? (() => addBeside(noteRef(note.id), "thread", "to")),
     };
   };
@@ -7700,7 +7694,7 @@ export function RoomBoard({
     return [
       ...(box === undefined ? [] : boxMenuActions(box)),
       ...(ref === cardRef(ROOM_BOARD_THREAD_CARD)
-        ? [{ label: "Open conversation", run: onOpenThread }]
+        ? [{ label: "Open chat", run: onOpenThread }]
         : []),
       ...(guest === undefined ? [] : followAction(guest)),
       ...(workingOn === undefined || workedOn === null
@@ -8189,7 +8183,7 @@ export function RoomBoard({
               run: () => addBeside(from, "pull-request", "from", pullRequest),
             },
           ]),
-      ...(conversation === undefined ? [] : [{ label: "Open conversation", run: conversation }]),
+      ...(conversation === undefined ? [] : [{ label: "Open chat", run: conversation }]),
       ...(inCode === undefined ? [] : [{ label: "Open in Chats", run: inCode }]),
     ];
   };
@@ -8328,7 +8322,7 @@ export function RoomBoard({
                 onClick={actions.conversation}
               >
                 <MessagesSquareIcon />
-                Open conversation
+                Open chat
               </Button>
             )}
             {actions.inCode === undefined ? null : (
@@ -8368,7 +8362,7 @@ export function RoomBoard({
                 {viewer === null ? "Waiting for your approval" : "Waiting for the owner's approval"}
               </p>
               <Button size="xs" onPointerDown={stopPointer} onClick={onOpenThread}>
-                Open conversation
+                Open chat
               </Button>
             </div>
           ) : undefined,
@@ -8698,10 +8692,7 @@ export function RoomBoard({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
             {own ? null : (
-              <p className="text-xs text-muted-foreground">
-                This is what the board shows everyone about this agent. Only {entry.whose} can send
-                it work.
-              </p>
+              <p className="text-xs text-muted-foreground">Only {entry.whose} can send it work.</p>
             )}
             {box.id === ROOM_BOARD_ROOM_BOX ? (
               <ThreadMessages messages={messages} />
@@ -9323,7 +9314,7 @@ export function RoomBoard({
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-first-view>
                 Showing where to start
                 <Button size="xs" variant="ghost" onClick={() => thenBoard(fitAll)}>
-                  Fit all
+                  Fit board
                 </Button>
               </BoardFloat>
             )}
@@ -9367,7 +9358,7 @@ export function RoomBoard({
                 Following {personName(following.person)}
                 <Button
                   size="xs"
-                  variant="outline"
+                  variant="ghost"
                   onClick={() => thenBoard(() => setFollowing(null))}
                 >
                   Stop following
@@ -9393,7 +9384,7 @@ export function RoomBoard({
             {/* Tighter on the narrowest phones, so the last tool stays inside it. */}
             <BoardFloat
               className={cn(
-                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto rounded-2xl p-1.5 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
+                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto p-1.5 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
                 toolsAlongBottom || linkDraft !== null
                   ? BOARD_TOUCH_ROW
                   : BOARD_TOUCH_COLUMN_OR_ROW,
@@ -9408,25 +9399,19 @@ export function RoomBoard({
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Note"
-                      hint="Sticky note: click the board to place it"
+                      hint="Note (N)"
                       variant={armedTool === "note" ? "default" : "ghost"}
                       aria-pressed={armedTool === "note"}
                       disabled={cannotAdd !== null}
                       onClick={(event) => pickCardTool("note", event)}
                     >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-4 rounded-sm ring-1 ring-foreground/15",
-                          paintSwatchClassName(noteColor ?? undefined),
-                        )}
-                      />
+                      <StickyNoteIcon />
                     </BoardTool>
                   </WhyNot>
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Task"
-                      hint="Task: a to-do anyone can tick off or assign"
+                      hint="Task (T)"
                       variant={armedTool === "task" ? "default" : "ghost"}
                       aria-pressed={armedTool === "task"}
                       disabled={cannotAdd !== null}
@@ -9440,7 +9425,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAdd}>
                         <BoardTool
                           label="Section"
-                          hint="Section: click to place or drag to draw"
+                          hint="Section (S)"
                           variant={armedTool === "section" ? "default" : "ghost"}
                           aria-pressed={armedTool === "section"}
                           disabled={cannotAdd !== null}
@@ -9465,7 +9450,7 @@ export function RoomBoard({
                       <WhyNot reason={cannotAdd}>
                         <BoardTool
                           label="Text"
-                          hint="Text: words with no card behind them"
+                          hint="Text (Shift+T)"
                           variant={armedTool === "text" ? "default" : "ghost"}
                           aria-pressed={armedTool === "text"}
                           disabled={cannotAdd !== null}
@@ -9480,7 +9465,6 @@ export function RoomBoard({
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Link"
-                        hint="Link: a card for a web address"
                         disabled={cannotAdd !== null}
                         onClick={startLinkDraft}
                       >
@@ -9493,7 +9477,7 @@ export function RoomBoard({
                     <WhyNot reason={cannotAddThread}>
                       <BoardTool
                         label="Agent box"
-                        hint="Agent box: write to your agent here, and everyone sees its replies"
+                        hint="Agent box: everyone sees its replies"
                         disabled={cannotAddThread !== null}
                         onClick={
                           bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
@@ -9507,11 +9491,16 @@ export function RoomBoard({
                       <WhyNot reason={cannotAddThread}>
                         <Tooltip>
                           <TooltipTrigger
+                            delay={200}
                             render={
                               <MenuTrigger
                                 disabled={cannotAddThread !== null}
                                 render={
-                                  <Button size="icon" variant="ghost" aria-label="Agent box" />
+                                  <Button
+                                    size="icon"
+                                    variant="ghost-strong"
+                                    aria-label="Agent box"
+                                  />
                                 }
                               />
                             }
@@ -9520,7 +9509,7 @@ export function RoomBoard({
                             <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
                           </TooltipTrigger>
                           <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
-                            Agent box: write to your agent here, and everyone sees its replies
+                            Agent box: everyone sees its replies
                           </TooltipPopup>
                         </Tooltip>
                       </WhyNot>
@@ -9632,7 +9621,7 @@ export function RoomBoard({
                   <WhyNot reason={cannotAddLine}>
                     <BoardTool
                       label="Line"
-                      hint="Draw a line: click a card, then another. Or drag from the dot on any side of a card."
+                      hint="Line (L): click a card, then another"
                       variant={lineTool ? "default" : "ghost"}
                       aria-pressed={lineTool}
                       disabled={cannotAddLine !== null}
@@ -9645,7 +9634,6 @@ export function RoomBoard({
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
                         label="Comment"
-                        hint="Comment: a pin where people talk about something"
                         variant={placingComment ? "default" : "ghost"}
                         aria-pressed={placingComment}
                         disabled={cannotAdd !== null}
@@ -9801,6 +9789,7 @@ export function RoomBoard({
               )}
               <BoardToolDivider />
               <BoardHistoryButtons
+                size="icon"
                 side={toolsAlongBottom ? "top" : "right"}
                 canUndo={
                   canEdit &&
@@ -9853,10 +9842,7 @@ export function RoomBoard({
             ) : null}
             <BoardFloat
               data-board-chrome="bottom"
-              className={cn(
-                "h-9 gap-0.5 rounded-full px-1 pointer-coarse:[&_button]:w-10",
-                BOARD_TOUCH_ROW,
-              )}
+              className={cn("h-9 gap-0.5 px-1 pointer-coarse:[&_button]:w-10", BOARD_TOUCH_ROW)}
             >
               <Button
                 size="icon-xs"
@@ -9908,22 +9894,7 @@ export function RoomBoard({
               >
                 <PlusIcon />
               </Button>
-              <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-board-hairline" />
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label="Fit"
-                      onClick={() => thenBoard(fitAll)}
-                    />
-                  }
-                >
-                  <ScanIcon />
-                </TooltipTrigger>
-                <TooltipPopup side="top">Fit everything in view</TooltipPopup>
-              </Tooltip>
+              <span aria-hidden className="mx-1 h-4 w-px shrink-0" />
               {/* The selection docked along a narrow board's bottom takes the minimap's place. */}
               {dockedSelection ? null : (
                 <Tooltip>
@@ -9991,7 +9962,7 @@ export function RoomBoard({
             // A note's text field scrolls itself, so until it is written in a finger's drag on it
             // would be the browser's. A resting finger never selects text or opens the browser's
             // callout; a card it picked up lifts a little.
-            "[&_[data-board-rest]:not(:focus)]:touch-none data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg [&_[data-board-lifted]]:outline-2 [&_[data-board-lifted]]:-outline-offset-2 [&_[data-board-lifted]]:outline-primary/60",
+            "[&_[data-board-rest]:not(:focus)]:touch-none data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg",
             following !== null && "transition-[background-position,background-size] duration-200",
             // Laid out still under the Plan, so Show on board finds each card where it is.
             planShown && "absolute inset-x-0 top-14 bottom-0 invisible",
@@ -10605,9 +10576,9 @@ export function RoomBoard({
                     />
                     {!hasProgress && needsApproval ? null : (
                       <div>
-                        <Button size="micro" variant="outline" onClick={onOpenThread}>
+                        <Button size="micro" variant="ghost-muted" onClick={onOpenThread}>
                           <MessagesSquareIcon />
-                          Open conversation
+                          Open chat
                         </Button>
                       </div>
                     )}
@@ -11947,8 +11918,7 @@ function LineLegend() {
         <div className="flex flex-col gap-1.5 text-2xs text-muted-foreground">
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-primary")} />
-            Into an agent box, or into a page its agent rewrites: the card goes to the agent with
-            the next message. From a section, every card in it goes.
+            Into an agent box or page: goes with the next message. From a section, all its cards go.
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-t-3 border-primary")} />
@@ -11956,12 +11926,11 @@ function LineLegend() {
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-dashed border-muted-foreground")} />
-            Sent: the agent has the card. It goes again once the card changes.
+            Sent: goes again when the card changes.
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-person-2")} />
-            From an agent box to a page, in its owner's colour: the agent's answers rewrite the
-            page. To a code window: the window shows the files the agent changed.
+            From an agent box: its replies rewrite the page, or fill the code window.
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-muted-foreground/70")} />
@@ -12025,7 +11994,7 @@ function LinkHandle({
       )}
       onPointerDown={(event) => link.onStart(from, event)}
     >
-      <span className="size-3 rounded-full border-2 border-primary bg-background shadow-board transition-transform group-hover/link:scale-150 group-hover/link:bg-primary" />
+      <span className="size-3 rounded-full border-2 border-primary bg-background transition-transform group-hover/link:scale-150 group-hover/link:bg-primary" />
     </button>
   );
 }
@@ -12155,7 +12124,7 @@ function TypingMark({
   });
   return (
     <span
-      className="pointer-events-none absolute -top-6 left-0 z-10 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground shadow-board"
+      className="pointer-events-none absolute -top-6 left-0 z-10 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground"
       data-board-typing
     >
       {dots.map((one) => (
@@ -12687,13 +12656,9 @@ function BoardNote({
             <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           ) : note.kind === "link" ? (
             <LinkIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-          ) : artifact ? (
-            <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : thread ? (
+          ) : artifact ? null : thread ? (
             <PersonDot color={boardCursorColor(people.guests, note.guestId)} className="size-2" />
-          ) : code ? (
-            <CodeXmlIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : pullRequest ? (
+          ) : code ? null : pullRequest ? (
             <PullRequestStateIcon note={note} />
           ) : note.pinnedTo !== undefined ? (
             <MessageSquareTextIcon aria-hidden className="size-3 shrink-0 opacity-60" />
@@ -12975,15 +12940,17 @@ function BoardNote({
         )}
         {note.kind === "task" &&
         (note.priority !== undefined || note.due !== undefined || note.assignee !== undefined) ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1 px-3 pb-2">
-            {note.priority === undefined ? null : (
-              <TaskPriorityMark priority={note.priority} paper />
-            )}
-            {note.due === undefined ? null : (
-              <TaskDueChip due={note.due} today={today} done={note.done === true} paper />
-            )}
+          <div className="flex min-w-0 items-center gap-1 px-3 pb-2">
+            <span className="flex min-w-0 flex-wrap items-center gap-1">
+              {note.priority === undefined ? null : (
+                <TaskPriorityMark priority={note.priority} done={note.done === true} paper />
+              )}
+              {note.due === undefined ? null : (
+                <TaskDueChip due={note.due} today={today} done={note.done === true} paper />
+              )}
+            </span>
             {note.assignee === undefined ? null : (
-              <span className="ms-auto">
+              <span className="ms-auto shrink-0">
                 <TaskAssigneeDot
                   assignee={note.assignee}
                   name={boardPersonName(people, note.assignee.guestId)}
@@ -12998,7 +12965,7 @@ function BoardNote({
           <div className="flex items-center gap-2 px-2 pb-2">
             <Button
               size="micro"
-              variant="outline"
+              variant="ghost-muted"
               onPointerDown={stopPointer}
               onClick={() => note.pinnedTo !== undefined && onOpenReply(note.pinnedTo)}
             >
@@ -13007,13 +12974,18 @@ function BoardNote({
             {voteChip}
           </div>
         )}
+        {/* A task's footer names no one: under its assignee, a name reads as who does it. An
+            agent's face stays, as it says the task came from an agent. The row keeps a task as
+            tall as the board places it. */}
         {paper && note.pinnedTo === undefined ? (
           <div className="mt-auto flex min-h-8.5 shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-2.5">
-            {agentFace ?? (
-              <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
-                {author}
-              </p>
-            )}
+            {note.kind === "task"
+              ? (agentFace ?? null)
+              : (agentFace ?? (
+                  <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
+                    {author}
+                  </p>
+                ))}
             {voteChip}
             {agentStatus}
           </div>
@@ -13111,7 +13083,7 @@ function BoardNote({
         {box === undefined ? null : (
           <>
             <BoardScrollTail
-              className={cn("px-3 pb-2", size === undefined ? "max-h-80" : "flex-1")}
+              className={cn("px-3 pt-2 pb-2", size === undefined ? "max-h-80" : "flex-1")}
             >
               {box.body}
             </BoardScrollTail>
@@ -13428,7 +13400,11 @@ function BoardCard({
         {color === undefined ? null : <PersonDot color={color} className="size-2" />}
         <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
         {action}
-        <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
+        {boardCardKindTone(kind) === "neutral" ? (
+          <span className="shrink-0 text-xs text-muted-foreground">{kind}</span>
+        ) : (
+          <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
+        )}
       </header>
       <BoardScrollTail
         className={cn("p-3", size !== undefined ? "flex-1" : steady ? "h-80" : "max-h-80")}

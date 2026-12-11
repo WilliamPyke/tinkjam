@@ -189,7 +189,6 @@ export function CloudBoardSharing({
       toastManager.add({
         type: "success",
         title: "Invite link copied",
-        description: "Send it to a teammate. It brings them onto this board.",
       });
     },
     onError: () =>

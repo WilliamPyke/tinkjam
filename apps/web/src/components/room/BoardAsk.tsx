@@ -395,7 +395,7 @@ export function AgentWorkMark({ name, color }: { readonly name: string; readonly
       className="pointer-events-none absolute -inset-1 z-10 animate-board-agent-work rounded-[inherit] border-2 motion-reduce:animate-none"
       style={{ borderColor: color }}
     >
-      <span className="absolute -top-6 left-0 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground shadow-board">
+      <span className="absolute -top-6 left-0 flex max-w-48 items-center gap-1 rounded-sm border border-board-hairline bg-card px-1.5 py-0.5 text-2xs font-medium text-card-foreground">
         <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span className="truncate">{name}</span>
       </span>

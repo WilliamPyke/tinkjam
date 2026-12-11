@@ -3,12 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { WHATS_NEW, type WhatsNewEntry, useWhatsNewSeen } from "~/whatsNew";
 
-import { Badge } from "./ui/badge";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
-
-// The day the newest entries shipped: each of them is marked New.
-const LATEST_DAY = WHATS_NEW[0]?.date ?? "";
 
 function formatDay(date: string): string {
   // A date with no time parses as local midnight, so the day never shifts with the time zone.
@@ -56,22 +52,17 @@ export function WhatsNewPage() {
           <ol className="flex flex-col gap-6">
             {byDay(WHATS_NEW).map((day) => (
               <li key={day.date} className="flex flex-col gap-1">
-                <h2 className="text-2xs font-semibold tracking-widest text-muted-foreground uppercase">
+                <h2 className="text-xs font-medium text-muted-foreground">
                   <time dateTime={day.date}>{formatDay(day.date)}</time>
                 </h2>
                 <ul className="flex flex-col">
                   {day.entries.map((entry) => (
-                    <li key={entry.title} className="border-b">
+                    <li key={entry.title}>
                       <details className="group">
                         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
                           <h3 className="min-w-0 flex-1 text-ui-md font-medium text-pretty">
                             {entry.title}
                           </h3>
-                          {entry.date === LATEST_DAY ? (
-                            <Badge variant="accent" size="status">
-                              New
-                            </Badge>
-                          ) : null}
                           <ChevronDownIcon
                             aria-hidden
                             className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"

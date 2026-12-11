@@ -5,15 +5,7 @@ import {
   type CloudWorkspaceMember,
   type RoomBoardNoteColor,
 } from "@t3tools/contracts";
-import {
-  CheckIcon,
-  CopyIcon,
-  EllipsisIcon,
-  LogOutIcon,
-  PlusIcon,
-  Trash2Icon,
-  UsersIcon,
-} from "lucide-react";
+import { CheckIcon, CopyIcon, EllipsisIcon, LogOutIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { sharedNameIds } from "~/guest/boardAccount.logic";
@@ -37,7 +29,7 @@ import { AccountPicture } from "../AccountPicture";
 import { BOARD_PERSON_COLORS } from "../room/roomBoard.logic";
 import { paintSwatchClassName } from "../room/RoomNoteColor";
 import { AvatarStack } from "../ui/avatar";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import {
   Dialog,
   DialogDescription,
@@ -91,10 +83,14 @@ export function CreateWorkspaceButton() {
   const [creating, setCreating] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setCreating(true)} data-new-workspace>
-        <UsersIcon />
+      <InlineButton
+        tone="accent"
+        touchTarget="padded"
+        onClick={() => setCreating(true)}
+        data-new-workspace
+      >
         Create a team workspace
-      </Button>
+      </InlineButton>
       {creating ? <NewWorkspaceDialog onClose={() => setCreating(false)} /> : null}
     </>
   );

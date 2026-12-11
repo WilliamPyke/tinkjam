@@ -39,7 +39,7 @@ export function BoardThreadPicker({
         <DialogHeader>
           <DialogTitle>Add one of your chats</DialogTitle>
           <DialogDescription>
-            The room will see this chat's prompts and replies from now on.
+            Everyone on the board sees its messages from now on.
           </DialogDescription>
         </DialogHeader>
         <ThreadPicker

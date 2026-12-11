@@ -294,13 +294,10 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           onClick={() => void router.navigate({ to: "/" }).then(() => router.invalidate())}
         >
           Go to your boards
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-          Reload the page
         </Button>
       </div>
 
@@ -310,11 +307,9 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <div className="mt-2">
           <CopyErrorButton report={report} />
         </div>
-        <div className="mt-3 overflow-hidden rounded-lg border border-border/70 bg-background/55">
-          <pre className="max-h-64 overflow-auto bg-background/80 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
-            {report}
-          </pre>
-        </div>
+        <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-muted px-3 py-2 text-xs whitespace-pre-wrap">
+          {report}
+        </pre>
       </details>
     </StandalonePage>
   );
@@ -324,7 +319,7 @@ function CopyErrorButton({ report }: { report: string }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "error-report" });
 
   return (
-    <Button size="sm" variant="outline" onClick={() => copyToClipboard(report)}>
+    <Button size="sm" variant="ghost" onClick={() => copyToClipboard(report)}>
       <MorphIcon className={cn(isCopied && "text-success")} icon={isCopied ? Check : Copy} />
       {isCopied ? "Copied" : "Copy error"}
     </Button>

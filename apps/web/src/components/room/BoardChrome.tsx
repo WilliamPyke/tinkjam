@@ -148,7 +148,8 @@ export function BoardScrollTail({ className, children }: ComponentProps<"div">) 
         ref={scroller}
         data-board-scroll
         className={cn(
-          "flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain",
+          // Text scrolled under the top edge fades out there instead of showing a sliced line.
+          "flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_0.5rem)]",
           className,
         )}
         // `column-reverse` counts scrollTop down from 0 at the bottom.

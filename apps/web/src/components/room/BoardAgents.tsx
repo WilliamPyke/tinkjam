@@ -246,18 +246,21 @@ function StatusChip({
   readonly offlineOwn?: "away" | "absent" | undefined;
   readonly sender: string;
 }) {
-  const chip = (
-    <BoardChip
-      tone={STATUS_TONES[status.kind]}
-      dashed={status.kind === "idle" || status.kind === "offline"}
-    >
-      {status.kind === "working" && run !== undefined && run.startedAt !== "" ? (
-        <WorkingFor run={run} />
-      ) : (
-        boardAgentStatusLabel(status, undefined, 0)
-      )}
-    </BoardChip>
-  );
+  // Idle and offline are plain words: nothing is happening there to point at.
+  const chip =
+    status.kind === "idle" || status.kind === "offline" ? (
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {boardAgentStatusLabel(status, undefined, 0)}
+      </span>
+    ) : (
+      <BoardChip tone={STATUS_TONES[status.kind]}>
+        {status.kind === "working" && run !== undefined && run.startedAt !== "" ? (
+          <WorkingFor run={run} />
+        ) : (
+          boardAgentStatusLabel(status, undefined, 0)
+        )}
+      </BoardChip>
+    );
   if (status.kind !== "ended" && status.kind !== "offline" && status.kind !== "unsent") {
     return chip;
   }

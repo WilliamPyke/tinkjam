@@ -165,15 +165,15 @@ export function MyTasks({
           >
             {myTasksByBoard(tasks).map((board) => (
               <section key={board.shareId} className="flex flex-col">
-                <h3 className="truncate px-1 pb-1.5 text-2xs font-semibold tracking-caps text-quiet uppercase">
+                <h3 className="truncate px-2 pb-1 text-xs font-medium text-muted-foreground">
                   {board.title}
                 </h3>
-                <ul className="flex flex-col gap-2">
+                <ul className="flex flex-col">
                   {board.tasks.map((task) => (
                     <li key={task.noteId}>
                       <button
                         type="button"
-                        className="flex w-full flex-col gap-2 rounded-xl border border-rule bg-raised px-3.5 py-3 text-start shadow-rest outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="flex w-full flex-col gap-2 rounded-lg px-2 py-2.5 text-start outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         onClick={() => void openTask(task)}
                         data-my-task
                       >

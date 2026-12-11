@@ -49,7 +49,7 @@ export function BoardsWelcome() {
   const alone = useFirstRunFocusOffered();
   return (
     <BoardBackdrop
-      className="relative flex min-h-full flex-1 flex-col px-4 pt-20 pb-8 motion-safe:animate-page-fade sm:pt-16 sm:pb-10"
+      className="relative flex min-h-full flex-1 flex-col px-4 pt-20 pb-8 sm:pt-16 sm:pb-10"
       data-boards-welcome
     >
       {/* Alone on the page, the welcome carries the name the sidebar otherwise shows. */}
@@ -193,9 +193,7 @@ function StartBoardForm({
                   aria-pressed={selected}
                   className={cn(
                     "relative flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border bg-raised text-start outline-none transition-[border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    selected
-                      ? "border-primary ring-1 ring-primary"
-                      : "border-rule hover:border-quiet/60",
+                    selected ? "border-primary" : "border-rule hover:border-quiet/60",
                   )}
                   data-welcome-template={choice.id}
                   onClick={() => change({ templateId: choice.id })}

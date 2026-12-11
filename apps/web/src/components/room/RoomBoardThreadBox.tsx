@@ -272,9 +272,7 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
       data-box-state={state}
       className={cn(
         "pointer-events-none absolute -inset-px z-0 rounded-[inherit] border",
-        state === "working"
-          ? "border-primary ring-3 ring-primary/15"
-          : "border-warning ring-3 ring-warning/20",
+        state === "working" ? "border-primary" : "border-warning",
       )}
     />
   );
@@ -545,7 +543,7 @@ export function BoxApproval({
   const open =
     onOpen === undefined ? null : (
       <Button size="micro" variant="ghost-muted" onPointerDown={stopPointer} onClick={onOpen}>
-        Open conversation
+        Open chat
       </Button>
     );
   if (approval === undefined) {
@@ -554,7 +552,7 @@ export function BoxApproval({
       // The agent waits on something only its conversation can answer, such as a link it asks for.
       return (
         <div className="flex flex-wrap items-center gap-1 text-2xs text-warning-foreground">
-          <span>Open the conversation to answer it.</span>
+          <span>Open the chat to answer.</span>
           {open}
         </div>
       );
@@ -576,14 +574,12 @@ export function BoxApproval({
           {question.question}
         </p>
         {answer === undefined ? (
-          <p className="text-2xs text-muted-foreground">
-            Answer it in the conversation, from the board.
-          </p>
+          <p className="text-2xs text-muted-foreground">Open the chat to answer.</p>
         ) : (
           <div>
             <Button size="micro" variant="outline" onClick={answer}>
               <MessagesSquareIcon />
-              Answer in the conversation
+              Answer in chat
             </Button>
           </div>
         )}
@@ -606,9 +602,7 @@ export function BoxApproval({
         {approval.detail || APPROVAL_FALLBACK[approval.requestKind]}
       </p>
       {approval.responseCapability === "live" ? null : (
-        <p className="text-2xs text-warning-foreground">
-          The agent stopped. Open the conversation to go on.
-        </p>
+        <p className="text-2xs text-warning-foreground">Stopped. Open the chat to answer.</p>
       )}
       <div className="flex flex-wrap items-center gap-1">
         <ComposerPendingApprovalActions

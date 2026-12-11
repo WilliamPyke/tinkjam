@@ -114,8 +114,8 @@ export function PresentQuestionsHost({
               <li
                 key={question.id}
                 className={cn(
-                  "flex flex-col gap-1.5 rounded-lg p-2 ring-1",
-                  shown ? "ring-primary" : "ring-white/15",
+                  "flex flex-col gap-1.5 rounded-lg p-2",
+                  shown ? "bg-primary/25" : "bg-white/5",
                   question.answered === true && "opacity-60",
                 )}
               >
@@ -258,10 +258,7 @@ export function PresentQuestionsAsk({
               const upvoted = upvoting.get(question.id) ?? told;
               const votes = question.votes + (upvoted === told ? 0 : upvoted ? 1 : -1);
               return (
-                <li
-                  key={question.id}
-                  className="flex items-start gap-2 rounded-lg p-2 ring-1 ring-white/15"
-                >
+                <li key={question.id} className="flex items-start gap-2 rounded-lg p-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm break-words">{question.text}</p>
                     <p className="text-xs text-white/60">

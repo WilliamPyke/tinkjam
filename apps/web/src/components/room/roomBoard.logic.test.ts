@@ -4255,10 +4255,10 @@ describe("selecting several cards", () => {
       said: "Comment threads, agent boxes, code windows and pull request windows are not copied.",
     },
     {
-      name: "the room's cards",
+      name: "cards for people and agents",
       kinds: [undefined],
       cards: 2,
-      said: "The room's cards are not copied.",
+      said: "Cards for people and agents are not copied.",
     },
   ] as const)("says on copying a selection $name", ({ kinds, cards, said }) => {
     const notes = kinds.map((kind, index) => ({

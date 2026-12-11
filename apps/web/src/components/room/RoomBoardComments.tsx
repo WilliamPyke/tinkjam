@@ -108,7 +108,7 @@ function AgentAnswering({ noteId }: { readonly noteId: string }) {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute -right-1.5 -bottom-1.5 grid size-4 place-items-center rounded-full border border-board-hairline bg-card text-card-foreground shadow-paint"
+      className="pointer-events-none absolute -right-1.5 -bottom-1.5 grid size-4 place-items-center rounded-full border border-board-hairline bg-card text-card-foreground"
     >
       <BotIcon className="size-2.5" />
     </span>
@@ -220,7 +220,7 @@ export function CommentPin({
       {replies === 0 ? null : (
         <span
           aria-hidden
-          className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full border border-board-hairline bg-card px-1 text-3xs leading-none font-medium text-muted-foreground shadow-paint tabular-nums"
+          className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full border border-board-hairline bg-card px-1 text-3xs leading-none font-medium text-muted-foreground tabular-nums"
         >
           {replies}
         </span>

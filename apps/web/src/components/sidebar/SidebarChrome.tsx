@@ -366,7 +366,6 @@ function SidebarConnectComputer() {
   const { isMobile, setOpenMobile } = useSidebar();
   const navigate = useNavigate();
   const hasComputer = useHasComputer();
-  const beforeFirstBoard = useBeforeFirstBoard();
   const computer = useOwnComputer();
   const shellMode = useShellMode();
   const closeMobile = () => {
@@ -416,7 +415,6 @@ function SidebarConnectComputer() {
           closeMobile();
           openConnectComputer();
         }}
-        marked={!beforeFirstBoard}
         data-sidebar-connect-computer
       />
     </SidebarMenu>

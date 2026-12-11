@@ -123,7 +123,7 @@ export function SimpleSettingsPage() {
           </div>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 pb-safe sm:px-6 md:py-9 lg:px-10">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 py-5 pb-safe sm:px-6 md:py-9 lg:px-10">
             <div className={shown("appearance")}>
               <AppearanceSection />
             </div>
@@ -163,7 +163,7 @@ function Card({
     <section
       id={sectionDomId(id)}
       aria-labelledby={`${sectionDomId(id)}-title`}
-      className="flex scroll-mt-6 flex-col gap-5 rounded-dialog border bg-raised p-5 text-card-foreground sm:p-6"
+      className="flex scroll-mt-6 flex-col gap-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
@@ -514,12 +514,6 @@ function ComputersSection() {
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-3"
                 data-computer={computer.status}
               >
-                <span
-                  aria-hidden
-                  className="grid size-9 shrink-0 place-items-center rounded-lg bg-panel text-muted-foreground"
-                >
-                  <LaptopIcon className="size-4.5" />
-                </span>
                 <span className="min-w-40 flex-1">
                   <span className="block text-sm font-semibold wrap-anywhere">{computer.name}</span>
                   <span className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
@@ -550,7 +544,7 @@ function ComputersSection() {
                   {thisComputer ? null : (
                     <Button
                       size="sm"
-                      variant="destructive-outline"
+                      variant="ghost-destructive"
                       disabled={removing !== null}
                       onClick={() => void remove(computer)}
                       aria-label={`Remove ${computer.name}`}
@@ -611,7 +605,7 @@ function AccountSection() {
           </span>
         </span>
         {signedIn ? (
-          <Button size="sm" variant="outline" render={<Link to="/account" />}>
+          <Button size="sm" variant="ghost" render={<Link to="/account" />}>
             Your account
           </Button>
         ) : (
@@ -650,7 +644,7 @@ function AdvancedSection() {
       </label>
       <Link
         to="/settings/general"
-        className="-mx-2 -mb-2 flex min-h-12 items-center gap-2 rounded-lg border-t px-2 pt-3 pb-2 text-sm font-semibold outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="-mx-2 flex min-h-12 items-center gap-2 rounded-lg border-t px-2 pt-3 pb-2 text-sm font-semibold outline-none hover:text-accent-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         data-advanced-settings
       >
         <span className="flex flex-1 flex-col">

@@ -56,8 +56,6 @@ import { SignInNudge } from "./SignInNudge";
 import { BoardThumbnail } from "./BoardThumbnail";
 import {
   HOME_BOARD_SORTS,
-  HOME_RECENT_AFTER,
-  HOME_RECENT_COUNT,
   type HomeBoard,
   type HomeBoardSort,
   boardPaint,
@@ -144,10 +142,6 @@ export function BoardsHome() {
   const searching = query.trim() !== "";
   const inScope = boardsInScope(all, scope);
   const shown = sortHomeBoards(searching ? listHomeBoards({ ...sources, query }) : inScope, sort);
-  const recent =
-    !searching && inScope.length > HOME_RECENT_AFTER
-      ? sortHomeBoards(inScope, "recent").slice(0, HOME_RECENT_COUNT)
-      : [];
   const showWorkspace = searching || scope === "all";
   const [welcomed, setWelcomed] = useState(false);
   // The home is only drawn at "/": any other address is a page still loading.
@@ -377,14 +371,6 @@ export function BoardsHome() {
               </ul>
             )}
           </section>
-          {recent.length > 0 ? (
-            <section className="flex flex-col gap-3" aria-label="Recent" data-boards-recent>
-              <h2 className="text-ui-md font-semibold text-foreground">Recently opened</h2>
-              <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @lg:gap-4.5 @3xl:grid-cols-3 @5xl:grid-cols-4">
-                {recent.map(tile)}
-              </ul>
-            </section>
-          ) : null}
           {searching ? null : <ViewedBoards />}
           {searching ? null : <RecentlyDeleted boards={trashed} nowMs={nowMs} />}
         </div>
@@ -611,7 +597,7 @@ function BoardTile({
           : {})}
         className="flex h-full flex-row items-center gap-3 overflow-hidden rounded-tile border border-rule bg-raised p-2 outline-none transition-shadow hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @lg:flex-col @lg:items-stretch @lg:gap-0 @lg:p-0"
       >
-        <div className="w-21 shrink-0 overflow-hidden rounded-lg border border-rule @lg:w-auto @lg:rounded-none @lg:border-0 @lg:border-b">
+        <div className="w-21 shrink-0 overflow-hidden rounded-lg @lg:w-auto @lg:rounded-none @lg:border-b @lg:border-rule">
           <BoardThumbnail
             shapes={shapes}
             scaled={board.kind !== "own" && board.kind !== "team"}
