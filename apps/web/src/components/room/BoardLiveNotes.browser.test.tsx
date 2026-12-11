@@ -83,11 +83,13 @@ function Board({
   follow = null,
   box,
   start = [],
+  viewerName,
 }: {
   readonly session: ScribeSession | null;
   readonly follow?: { readonly meetingId: string; readonly title: string } | null;
   readonly box?: ReturnType<typeof callBox>;
   readonly start?: ReadonlyArray<RoomBoardNote>;
+  readonly viewerName?: string;
 }) {
   const [notes, setNotes] = useState<ReadonlyArray<RoomBoardNote>>(() => [
     { id: "theirs", text: "Ada's private plan", x: 3000, y: 3000 },
@@ -133,6 +135,7 @@ function Board({
       boardKey: "board",
       board: { notes },
       viewer: null,
+      viewerName,
       older: false,
       cardsLeft: 100,
       write: ({ puts, removes, section }) =>
@@ -474,4 +477,38 @@ it("waits out a pause in Scribe, goes on when the call records again, then makes
   await vi.waitFor(() => expect(mocks.asked.at(-1)).toMatchObject({ final: true }));
   await vi.waitFor(() => expect(kept().run.stopped).toBe("ended"));
   expect(document.querySelector("[data-live-notes]")).toBeNull();
+});
+
+it("names the note-taker, and looks again once Scribe hears more or the tab comes back", async () => {
+  setup((input) => ({
+    status: "updated",
+    next: input.from + 100,
+    notes: [{ kind: "point", text: "Price stays" }],
+  }));
+  // A fixed clock: only what Scribe hears, or the tab showing, makes it look before the timer.
+  let now = 1_000_000_000_000;
+  using _now = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const name = `Bea ${"M".repeat(100)}`;
+  await using screen = await render(
+    <Board session={{ ...recording, heard: 0 }} follow={linked} viewerName={name} />,
+  );
+  await vi.waitFor(() => expect(mocks.asked).toHaveLength(1));
+  expect(mocks.asked[0]).toMatchObject({ from: 0, noteTaker: name.slice(0, 80) });
+
+  // Scribe heard more, but too soon after the last update: it waits.
+  await screen.rerender(
+    <Board session={{ ...recording, heard: 150 }} follow={linked} viewerName={name} />,
+  );
+  expect(mocks.asked).toHaveLength(1);
+  now += 15_000;
+  await screen.rerender(
+    <Board session={{ ...recording, heard: 200 }} follow={linked} viewerName={name} />,
+  );
+  await vi.waitFor(() => expect(mocks.asked).toHaveLength(2));
+  expect(mocks.asked[1]).toMatchObject({ from: 100 });
+
+  now += 15_000;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(mocks.asked).toHaveLength(3));
+  expect(mocks.asked[2]).toMatchObject({ from: 200 });
 });

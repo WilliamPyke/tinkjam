@@ -142,6 +142,10 @@ export interface LiveNotesGenerationInput {
   final: boolean;
   /** Also find requests for the board made in the call. */
   requests?: boolean;
+  /** Who was in the call, as the person's Scribe lists them. */
+  participants?: ReadonlyArray<string>;
+  /** The note-taker's own name on the board. */
+  noteTaker?: string;
   modelSelection: ModelSelection;
 }
 

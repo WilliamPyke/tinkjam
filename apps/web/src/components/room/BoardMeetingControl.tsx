@@ -27,19 +27,23 @@ function meetingWords(badge: BoardMeetingBadge): {
       };
     case "other":
       return {
-        icon:
-          badge.face === undefined ? (
-            <UserRoundIcon aria-hidden />
-          ) : (
-            <PersonFace
-              name={badge.name}
-              color={badge.face.color}
-              imageUrl={badge.face.imageUrl}
-              className="size-4 text-3xs"
-            />
-          ),
+        icon: (
+          <>
+            {badge.face === undefined ? (
+              <UserRoundIcon aria-hidden />
+            ) : (
+              <PersonFace
+                name={badge.name}
+                color={badge.face.color}
+                imageUrl={badge.face.imageUrl}
+                className="size-4 text-3xs"
+              />
+            )}
+            {badge.acting ? <MessageSquareQuoteIcon aria-hidden /> : null}
+          </>
+        ),
         label: `${badge.name} is taking notes`,
-        said: `${badge.name} is taking notes from ${quoted(badge.title)}`,
+        said: `${badge.name} is taking notes from ${quoted(badge.title)}${badge.acting ? " · Acting on requests" : ""}`,
       };
     case "mine":
       if (badge.notes) {

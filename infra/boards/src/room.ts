@@ -657,11 +657,11 @@ export function changeBoard(
         : roomFailure("rejected", applied.failure),
     );
   }
-  return Result.succeed(
-    applied.success === (room.board ?? EMPTY_ROOM_BOARD)
-      ? room
-      : { ...room, board: applied.success, updatedAt: now },
-  );
+  if (applied.success === (room.board ?? EMPTY_ROOM_BOARD)) return Result.succeed(room);
+  // A note-taker's page says how notes go every minute; nobody changed the board by it.
+  if (change.type === "board.meeting.live")
+    return Result.succeed({ ...room, board: applied.success });
+  return Result.succeed({ ...room, board: applied.success, updatedAt: now });
 }
 
 /**
@@ -702,6 +702,8 @@ function boardChangeSlot(change: RoomBoardChange): string | null {
       return `pin:${change.edgeId}`;
     case "artifact.write":
       return `page:${change.noteId}`;
+    case "board.meeting.live":
+      return "meeting-live";
     default:
       return null;
   }

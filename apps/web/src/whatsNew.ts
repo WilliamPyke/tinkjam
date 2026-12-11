@@ -13,6 +13,16 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-11",
+    title: "Record with Scribe from the board, and notes that know who's who",
+    items: [
+      "Record with Scribe, in Meetings, starts Scribe recording on your computer after you confirm, and Stop recording ends it. Tell the people in the call that you're recording. Needs the newest Tinkjam Sync.",
+      "Live notes know the names of the people in the call and your own, so tasks say who will do them when the call says so. They still never guess. Needs the newest Tinkjam Sync.",
+      "Everyone on the board sees whether live notes are running right now, not just who linked the call, and whether the note-taker's agent acts on requests made in the call. Notes that stopped no longer block someone else from linking their call.",
+      "Live notes keep up while the board is in a background tab, as during a video call. Needs the newest Tinkjam Sync.",
+    ],
+  },
+  {
+    date: "2026-12-11",
     title: "Calmer meetings, and a board that fits your phone",
     items: [
       "A pause in Scribe no longer ends a call's live notes: they wait 30 seconds, and carry on if the same call records again. The last minutes of a long call are read before its notes are done, and if they stop early, they say so.",

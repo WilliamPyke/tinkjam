@@ -28,7 +28,7 @@ const meeting: ScribeMeeting = {
   title: "Pricing sync",
   date: "2026-08-12",
   started: "",
-  participants: [],
+  participants: ["Rosa Diaz", "Marc Olsen"],
   enhanced: false,
   finished: false,
 };
@@ -131,7 +131,12 @@ const world = (
     Layer.provide(NodeServices.layer),
   );
   const update = (
-    input: { readonly from?: number; readonly final?: boolean; readonly requests?: boolean } = {},
+    input: {
+      readonly from?: number;
+      readonly final?: boolean;
+      readonly requests?: boolean;
+      readonly noteTaker?: string;
+    } = {},
   ) =>
     Effect.flatMap(ScribeLiveNotes.ScribeLiveNotes, (service) =>
       service.update({
@@ -141,6 +146,7 @@ const world = (
         final: input.final ?? false,
         notes: given,
         ...(input.requests === undefined ? {} : { requests: input.requests }),
+        ...(input.noteTaker === undefined ? {} : { noteTaker: input.noteTaker }),
       }),
     );
   return { calls, reads, state, layer, update };
@@ -151,13 +157,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { calls, reads, layer, update } = world();
-      const result = yield* update().pipe(Effect.provide(layer));
+      const result = yield* update({ noteTaker: "  Ada  " }).pipe(Effect.provide(layer));
       assert.deepEqual(reads, [{ from: 100, toEnd: false }]);
       assert.lengthOf(calls, 1);
       const run = calls[0];
       assert.deepEqual(run?.notes, given);
       assert.equal(run?.transcript, SAID);
       assert.equal(run?.title, "Pricing sync");
+      // Who may own a task: the people Scribe lists for the call, and who `Me` is.
+      assert.deepEqual(run?.participants, ["Rosa Diaz", "Marc Olsen"]);
+      assert.equal(run?.noteTaker, "Ada");
       assert.isFalse(run?.final);
       // The agent kind's small model, on the person's own agent, in a folder with nothing in it.
       assert.deepEqual(run?.modelSelection, {

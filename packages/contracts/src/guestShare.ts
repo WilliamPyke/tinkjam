@@ -1693,6 +1693,17 @@ export const RoomBoardAgentChangeRequest = Schema.Struct({
 });
 export type RoomBoardAgentChangeRequest = typeof RoomBoardAgentChangeRequest.Type;
 
+/** What the note-taker's page last said of their notes. Only `board.meeting.live` sets it. */
+export const RoomBoardMeetingLive = Schema.Struct({
+  /** When the board's keeper took it, by its own clock: a stale one means the page is gone. */
+  at: IsoDateTime,
+  /** Live notes are running on a call that is recording now. */
+  notes: Schema.Boolean,
+  /** Their agent acts on requests made in the call. */
+  acting: Schema.Boolean,
+});
+export type RoomBoardMeetingLive = typeof RoomBoardMeetingLive.Type;
+
 /**
  * The meeting a board takes notes from: one person's recording in their own Scribe, which only
  * they can read. Everyone else sees who takes the notes. Another person's Scribe names the same
@@ -1705,6 +1716,8 @@ export const RoomBoardMeeting = Schema.Struct({
   guestId: Schema.optional(GuestId),
   /** When it was linked. */
   at: IsoDateTime,
+  /** Absent until the note-taker's page says, after each link, and from an older keeper. */
+  live: Schema.optional(RoomBoardMeetingLive),
 });
 export type RoomBoardMeeting = typeof RoomBoardMeeting.Type;
 
@@ -2008,6 +2021,18 @@ export const RoomBoardChange = Schema.Union([
         title: RoomBoardMeeting.fields.title,
       }),
     ),
+  }),
+  /**
+   * The note-taker's page saying whether live notes run and their agent acts on requests: only
+   * from the meeting's note-taker, stamped with the keeper's own time. No meeting: nothing. A
+   * keeper that predates it refuses it as not valid.
+   */
+  Schema.Struct({
+    type: Schema.Literal("board.meeting.live"),
+    live: Schema.Struct({
+      notes: RoomBoardMeetingLive.fields.notes,
+      acting: RoomBoardMeetingLive.fields.acting,
+    }),
   }),
 ]);
 export type RoomBoardChange = typeof RoomBoardChange.Type;

@@ -144,6 +144,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * on the person's agent with board tools only.
    */
   scribeCallRequests: Schema.optionalKey(Schema.Boolean),
+  /** Serves scribe.record and scribe.stopRecording: the person starts and stops Scribe from here. */
+  scribeRecord: Schema.optionalKey(Schema.Boolean),
   /**
    * Its Scribe session says at once when a call starts or ends or Scribe's folder changes, says
    * whether that folder is here, and never says a call records once Scribe stopped.

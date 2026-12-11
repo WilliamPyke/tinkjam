@@ -202,8 +202,21 @@ export const BoardOwnMeetingLink = Schema.NullOr(
   Schema.Struct({ meetingId: Schema.String, title: Schema.String }),
 );
 
-/** How long after someone linked a call the board says they take notes from it. */
+/**
+ * How long after someone linked a call the board says they take notes from it, where their page
+ * or the board's keeper predates saying whether live notes run.
+ */
 export const BOARD_NOTE_TAKER_MS = 3 * 60 * 60_000;
+/** How long the note-taker's page is believed after it last said live notes run. */
+export const BOARD_MEETING_LIVE_FRESH_MS = 3 * 60_000;
+/** How often the note-taker's page says again that live notes run. */
+export const BOARD_MEETING_LIVE_EVERY_MS = 60_000;
+
+/** Whether live notes run, and the note-taker's agent acts on requests made in the call. */
+export interface BoardMeetingLiveState {
+  readonly notes: boolean;
+  readonly acting: boolean;
+}
 
 /** The meeting linked to the board, as this viewer sees it. */
 export interface BoardMeetingLinkView extends BoardPromptMeeting {
@@ -215,6 +228,8 @@ export interface BoardMeetingLinkView extends BoardPromptMeeting {
   readonly at: number | null;
   /** The note-taker's face, where the board knows it. */
   readonly face?: BoardMeetingFace | undefined;
+  /** What the note-taker's page last said, by the board's keeper's clock; absent from older ones. */
+  readonly live?: (BoardMeetingLiveState & { readonly at: number }) | undefined;
 }
 
 export interface BoardMeetingFace {
@@ -222,12 +237,20 @@ export interface BoardMeetingFace {
   readonly imageUrl?: string | undefined;
 }
 
-/** Someone else linked a call lately: they take the notes, and nobody is asked to link theirs. */
-const takenByOther = (
+/**
+ * Someone else takes the notes, and nobody is asked to link their call: their page lately said
+ * live notes run, or, where it never says, they linked a call lately.
+ */
+export const boardMeetingTakenByOther = (
   link: BoardMeetingLinkView | null,
   now: number,
-): link is BoardMeetingLinkView =>
-  link !== null && !link.mine && link.at !== null && now - link.at < BOARD_NOTE_TAKER_MS;
+): link is BoardMeetingLinkView => {
+  if (link === null || link.mine) return false;
+  if (link.live !== undefined) {
+    return link.live.notes && now - link.live.at < BOARD_MEETING_LIVE_FRESH_MS;
+  }
+  return link.at !== null && now - link.at < BOARD_NOTE_TAKER_MS;
+};
 
 /** What the board's header says of its meeting. */
 export type BoardMeetingBadge =
@@ -245,6 +268,8 @@ export type BoardMeetingBadge =
       readonly name: string;
       readonly title: string;
       readonly face?: BoardMeetingFace | undefined;
+      /** Their agent acts on requests made in the call: words said in it may change the board. */
+      readonly acting: boolean;
     }
   | { readonly kind: "recording"; readonly title: string }
   | { readonly kind: "none" };
@@ -270,13 +295,45 @@ export function boardMeetingBadge(
       acting: notes && live.acting,
     };
   }
-  if (takenByOther(link, now)) {
+  if (boardMeetingTakenByOther(link, now)) {
+    const acting = link.live?.acting === true;
     return link.face === undefined
-      ? { kind: "other", name: link.name, title: link.title }
-      : { kind: "other", name: link.name, title: link.title, face: link.face };
+      ? { kind: "other", name: link.name, title: link.title, acting }
+      : { kind: "other", name: link.name, title: link.title, face: link.face, acting };
   }
   const first = recordings[0];
   return first === undefined ? { kind: "none" } : { kind: "recording", title: first.title };
+}
+
+/** What the note-taker's page last sent of its live notes, by its own clock. */
+export interface BoardMeetingLiveSent extends BoardMeetingLiveState {
+  readonly at: number;
+  /** The board's keeper did not take it: an older one, or the viewer no longer takes notes. */
+  readonly refused: boolean;
+}
+
+/**
+ * What the note-taker's page says of its live notes now, or null for nothing: each change, once,
+ * and while they run, again each minute so a page that closed soon reads as gone. One the board's
+ * keeper refused is not said again until it changes.
+ */
+export function boardMeetingLiveToSend(input: {
+  /** What the board holds, absent until a page said, or from an older keeper. */
+  readonly board: BoardMeetingLiveState | undefined;
+  readonly sent: BoardMeetingLiveSent | null;
+  readonly live: BoardMeetingLiveState;
+  readonly now: number;
+}): BoardMeetingLiveState | null {
+  const { board, sent, live } = input;
+  const same = (a: BoardMeetingLiveState) => a.notes === live.notes && a.acting === live.acting;
+  const said = { notes: live.notes, acting: live.acting };
+  if (sent !== null && same(sent)) {
+    if (sent.refused || input.now - sent.at < BOARD_MEETING_LIVE_EVERY_MS) return null;
+    return live.notes || board === undefined || !same(board) ? said : null;
+  }
+  // A page just opened says nothing the board already says, but that live notes run.
+  if (sent === null && board !== undefined && same(board) && !live.notes) return null;
+  return said;
 }
 
 /**
@@ -296,7 +353,7 @@ export function boardLinkPrompt(input: {
   const { recording, link } = input;
   if (recording === null || recording.meetingId === "") return { kind: "none" };
   if (link?.mine === true && link.meetingId === recording.meetingId) return { kind: "none" };
-  if (takenByOther(link, input.now) || input.asked.has(recording.meetingId)) {
+  if (boardMeetingTakenByOther(link, input.now) || input.asked.has(recording.meetingId)) {
     return { kind: "none" };
   }
   return { kind: input.auto ? "link" : "ask", meeting: recording };

@@ -58,6 +58,12 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("lets only an operating client start or stop a recording in the person's Scribe", () => {
+    for (const method of [WS_METHODS.scribeRecord, WS_METHODS.scribeStopRecording]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverPrepareTriage)).toBe(
       AuthOrchestrationOperateScope,

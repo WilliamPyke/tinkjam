@@ -78,6 +78,12 @@ export const ScribeSession = Schema.Struct({
    * it can be read again. Absent from an earlier Tinkjam Sync.
    */
   folderVersion: Schema.optional(NonNegativeInt),
+  /**
+   * While a call records: how many bytes of transcript follow its frontmatter, the same count as
+   * live notes' `from` and `next`. Grows as people talk. Absent when it cannot be read, and from
+   * an earlier Tinkjam Sync.
+   */
+  heard: Schema.optional(NonNegativeInt),
 });
 export type ScribeSession = typeof ScribeSession.Type;
 
@@ -154,6 +160,11 @@ export const ScribeLiveNotesInput = Schema.Struct({
    * capabilities include `scribeCallRequests`, for a person who turned it on for the board.
    */
   requests: Schema.optional(Schema.Boolean),
+  /**
+   * The note-taker's own name on the board, so live notes know who `Me` in the transcript is.
+   * Ignored by an earlier Tinkjam Sync.
+   */
+  noteTaker: Schema.optional(Bounded(80)),
 });
 export type ScribeLiveNotesInput = typeof ScribeLiveNotesInput.Type;
 
@@ -183,3 +194,30 @@ export const ScribeLiveNotesResult = Schema.Struct({
   ),
 });
 export type ScribeLiveNotesResult = typeof ScribeLiveNotesResult.Type;
+
+export const ScribeRecordInput = Schema.Struct({
+  /** A call in the room, recorded from the microphone alone, rather than a call on this computer. */
+  inPerson: Schema.optional(Schema.Boolean),
+});
+export type ScribeRecordInput = typeof ScribeRecordInput.Type;
+
+export const ScribeStopRecordingInput = Schema.Struct({});
+export type ScribeStopRecordingInput = typeof ScribeStopRecordingInput.Type;
+
+/**
+ * What asking Scribe to start or stop recording came to, as its session file then said.
+ * `recording` and `stopped`: it did. `no_scribe`: Scribe's app is not on this computer.
+ * `did_not_start`: Scribe did not do it in time. `already_recording` and `not_recording`: there
+ * was nothing to do.
+ */
+export const ScribeRecordResult = Schema.Struct({
+  status: Schema.Literals([
+    "recording",
+    "stopped",
+    "no_scribe",
+    "did_not_start",
+    "already_recording",
+    "not_recording",
+  ]),
+});
+export type ScribeRecordResult = typeof ScribeRecordResult.Type;

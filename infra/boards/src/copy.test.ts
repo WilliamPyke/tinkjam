@@ -158,6 +158,14 @@ const board: RoomBoard = {
   ],
   agentTurns: [{ id: "turn-3", boxId: "box", guestId: sam, at: NOW, cards: [] }],
   start: "goals",
+  // Someone's call and how its notes go are theirs; a copy has neither.
+  meeting: {
+    meetingId: "call-1",
+    title: "Pricing sync",
+    guestId: sam,
+    at: NOW,
+    live: { at: NOW, notes: true, acting: true },
+  },
 };
 
 function sample(): CloudRoom {

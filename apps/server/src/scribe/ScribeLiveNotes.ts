@@ -136,6 +136,7 @@ const make = Effect.gen(function* () {
       // An empty folder: the run is given the transcript and the cards, and nothing of this computer's.
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tinkjam-live-notes-" });
       const requests = input.requests === true && agent.findsRequests;
+      const noteTaker = input.noteTaker?.trim() ?? "";
       const reply = yield* agent.generate({
         cwd,
         title: part.meeting.title,
@@ -144,6 +145,8 @@ const make = Effect.gen(function* () {
         // A long call's backlog comes in parts: only the one that reaches the end is the last.
         final: input.final && part.atEnd,
         ...(requests ? { requests: true } : {}),
+        participants: part.meeting.participants,
+        ...(noteTaker === "" ? {} : { noteTaker }),
         modelSelection: agent.modelSelection,
       });
       const notes = liveNotesOfReply(reply, new Set(input.notes.map((note) => note.id)));

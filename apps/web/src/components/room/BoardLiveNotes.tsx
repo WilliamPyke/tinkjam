@@ -60,8 +60,10 @@ import {
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
+  liveNotesHeardMore,
   liveNotesKept,
   liveNotesNext,
+  liveNotesNoteTaker,
   liveNotesOutgoing,
   liveNotesRecording,
   liveNotesResumed,
@@ -82,6 +84,8 @@ export interface BoardLiveNotesHost {
   readonly boardKey: string;
   readonly board: Pick<RoomBoard, "notes">;
   readonly viewer: GuestId | null;
+  /** The person's own name on the board, as people see it: who `Me` in the transcript is. */
+  readonly viewerName?: string | undefined;
   /** The board's keeper may run an earlier Tinkjam, which takes shorter text and smaller sections. */
   readonly older: boolean;
   readonly cardsLeft: number;
@@ -416,6 +420,7 @@ export function useBoardLiveNotes(input: {
     commit(asked);
     // Only the words live notes wrote, of cards still theirs: never another card of the board.
     const { notes, cardOf } = liveNotesOutgoing(asked, ready.host.board);
+    const noteTaker = liveNotesNoteTaker(ready.host.viewerName);
     void updateLiveNotes({
       environmentId: ready.computerId,
       input: {
@@ -425,6 +430,7 @@ export function useBoardLiveNotes(input: {
         final: step.final,
         notes: [...notes],
         ...(acting ? { requests: true } : {}),
+        ...(noteTaker === undefined ? {} : { noteTaker }),
       },
     }).then((result) => answer(asked, cardOf, result));
   });
@@ -571,11 +577,22 @@ export function useBoardLiveNotes(input: {
     stored.run?.startedAt,
     stored.run?.stopped,
     stored.run?.askedAt,
+    // Scribe heard more: the session says so every few seconds, even to a hidden tab.
+    liveNotesHeardMore(stored.run, session?.heard) ? session?.heard : null,
   ].join(":");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scribe on the person's computer says when a call starts or ends, and storage when they stop or resume one; each is acted on at once
   useEffect(() => {
     if (lookNow.startsWith("true:")) tick();
   }, [lookNow, tick]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hidden tab's timer slows down; the tab coming back looks at once
+  useEffect(() => {
+    if (!looking) return;
+    const look = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [looking, tick]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the board stops live notes in this tab: an answer that comes back after is dropped
   useEffect(() => {
     open.current = true;

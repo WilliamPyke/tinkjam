@@ -106,6 +106,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scribeReadMeeting]: AuthFilesystemReadScope,
   // Starts a run on this environment's agent that reads a transcript and has no tools.
   [WS_METHODS.scribeUpdateLiveNotes]: AuthOrchestrationOperateScope,
+  // Starts or stops a recording in the person's own Scribe on that computer.
+  [WS_METHODS.scribeRecord]: AuthOrchestrationOperateScope,
+  [WS_METHODS.scribeStopRecording]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.

@@ -261,6 +261,8 @@ describe("command permissions", () => {
     WS_METHODS.sharedThreadLinkBox,
     WS_METHODS.sharedThreadFindRoom,
     WS_METHODS.ownSuggestionsObserve,
+    WS_METHODS.scribeRecord,
+    WS_METHODS.scribeStopRecording,
   ])("uses the target grant for both availability and execution of %s", (method) =>
     Effect.scoped(
       Effect.gen(function* () {

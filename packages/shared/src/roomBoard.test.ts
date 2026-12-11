@@ -1912,6 +1912,41 @@ describe("the meeting a board takes notes from", () => {
     }
     expect(Result.getOrThrow(link(empty, ana, null))).toBe(empty);
   });
+
+  it("takes how notes go only from the note-taker, at the board's own time, until the next link", () => {
+    const later = "2026-12-10T15:01:00.000Z";
+    const say = (on: RoomBoard, author: GuestId | null, notes = true, acting = false) =>
+      applyRoomBoardChange(
+        on,
+        scope,
+        author,
+        { type: "board.meeting.live", live: { notes, acting } },
+        later,
+      );
+    const sams = Result.getOrThrow(link(empty, sam, { meetingId: "call-1", title: "Pricing" }));
+    const live = Result.getOrThrow(say(sams, sam, true, true));
+    expect(live.meeting).toEqual({
+      ...sams.meeting,
+      live: { at: later, notes: true, acting: true },
+    });
+    // Not even the board's maker or the owner speaks for the note-taker.
+    for (const author of [ana, maya, null]) {
+      expect(Result.isFailure(say(sams, author)), String(author)).toBe(true);
+    }
+    const owners = Result.getOrThrow(link(empty, null, { meetingId: "c", title: "" }));
+    expect(Result.getOrThrow(say(owners, null, false)).meeting?.live).toEqual({
+      at: later,
+      notes: false,
+      acting: false,
+    });
+    expect(Result.isFailure(say(owners, sam))).toBe(true);
+    expect(Result.getOrThrow(say(empty, sam))).toBe(empty);
+    // Linking again, even the same call, starts with no word; unlinking takes it with it.
+    expect(
+      Result.getOrThrow(link(live, sam, { meetingId: "call-1", title: "Pricing" })).meeting?.live,
+    ).toBeUndefined();
+    expect("meeting" in Result.getOrThrow(link(live, sam, null))).toBe(false);
+  });
 });
 
 describe("running a task in a thread box", () => {

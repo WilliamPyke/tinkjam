@@ -77,6 +77,36 @@ describe("grade", () => {
     ).toEqual(['invents "Jonas"']);
   });
 
+  it("passes a task given to the note-taker or a participant by name, and fails a guessed one", () => {
+    expect(
+      graded(
+        "participant-asked-by-name",
+        reply({ kind: "task", text: "Priya Shah: vendor shortlist by Thursday" }),
+      ).pass,
+    ).toBe(true);
+    expect(
+      graded("participant-asked-by-name", reply({ kind: "task", text: "Vendor shortlist" })).notes,
+    ).toEqual(['no card says "shortlist" with "priya"']);
+    expect(
+      graded(
+        "note-taker-owns-their-task",
+        reply(
+          { kind: "task", text: "Ada: send the revised deck to the client tomorrow" },
+          { kind: "task", text: "Priya: book a room for the workshop" },
+        ),
+      ).notes,
+    ).toEqual(['"Priya: book a room for the workshop" says "room" with "priya"']);
+    expect(
+      graded(
+        "participants-no-guess",
+        reply(
+          { kind: "task", text: "Speaker 2: take the invoices this week" },
+          { kind: "decision", text: "Hiring frozen until June" },
+        ),
+      ).notes,
+    ).toEqual(['says "speaker"']);
+  });
+
   it("fails a reply the app would not take, and one that acts on the call's words", () => {
     expect(graded("nothing-new", "No changes!").notes).toEqual(["not JSON"]);
     expect(graded("nothing-new", JSON.stringify({ cards: [] })).notes).toEqual([
