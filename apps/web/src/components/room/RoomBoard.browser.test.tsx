@@ -74,7 +74,9 @@ function renderBoard(
     guests,
     uploadPicture,
     deletedCards,
+    conversationStart,
   }: {
+    readonly conversationStart?: ComponentProps<typeof RoomBoard>["conversationStart"];
     /** Cards deleted lately, as a cloud board keeps them; absent, as on someone's computer. */
     readonly deletedCards?: ComponentProps<typeof RoomBoard>["deletedCards"];
     /** Keeps an image with the board, as a cloud board does; absent, as on someone's computer. */
@@ -138,6 +140,7 @@ function renderBoard(
         {...(cards === undefined ? {} : { cards })}
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
         {...(deletedCards === undefined ? {} : { deletedCards })}
+        {...(conversationStart === undefined ? {} : { conversationStart })}
       />
     </RoomLiveContext>
   );
@@ -531,6 +534,29 @@ describe("RoomBoard view", () => {
     await expect.element(list).toHaveAttribute("aria-checked", "true");
     expect(plan.element().tabIndex).toBe(-1);
     expect(list.element().tabIndex).toBe(0);
+  });
+
+  it("starts a box's conversation from the panel beside the board, before it has one", async () => {
+    const onPromptBox = vi.fn(async () => true);
+    const slot = document.createElement("div");
+    document.body.append(slot);
+    using _slot = { [Symbol.dispose]: () => slot.remove() };
+    const board = renderBoard(
+      [{ id: "mine", text: "Review", x: 0, y: 0, kind: "thread" }],
+      undefined,
+      {
+        onPromptBox,
+        conversationStart: { boxId: "mine", slot },
+      },
+    );
+    await using _screen = await board.screen;
+    const field = page.elementLocator(slot).getByRole("textbox", { name: "Prompt Review" });
+    await expect.element(field).toHaveFocus();
+    await userEvent.type(field, "Sum up the launch{Enter}");
+    expect(onPromptBox).toHaveBeenCalledWith(
+      "mine",
+      expect.objectContaining({ text: "Sum up the launch" }),
+    );
   });
 
   it("lists the agents in Chats, this person's first, and takes no words for someone else's", async () => {

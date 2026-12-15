@@ -595,6 +595,8 @@ function GuestThreadSession({
   const [panelOpen, setPanelOpen] = useState(true);
   // One of this person's own thread boxes, whose conversation shows beside the board instead.
   const [sideBox, setSideBox] = useState<string | null>(null);
+  // Where the box's prompt box shows in the panel while it has no conversation yet.
+  const [startSlot, setStartSlot] = useState<HTMLDivElement | null>(null);
   // Read here too: Code shows a conversation itself, so none is open beside the board meanwhile.
   const [boardView, pickBoardView] = useBoardViewMode(undefined, undefined);
   const [live] = useState(() => createRoomLiveStore(boardLiveKept(share.shareId)));
@@ -1310,9 +1312,13 @@ function GuestThreadSession({
     sideBox === null ||
     boardView === "code" ||
     (sideRef === undefined && machine === undefined) ? null : sideRef === undefined ? (
-      <BoardChatPanelNote title={sideTitle} onClose={closeSide}>
+      <BoardChatPanelNote
+        title={sideTitle}
+        onClose={closeSide}
+        startIn={stranded === null ? setStartSlot : undefined}
+      >
         {stranded === null
-          ? "No messages yet. Write in its box on the board."
+          ? "No messages yet."
           : `This conversation is on ${stranded}, which is not connected. Open Tinkjam Sync there to see it.`}
       </BoardChatPanelNote>
     ) : (
@@ -1561,6 +1567,14 @@ function GuestThreadSession({
                 view.shareId,
               )}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              conversationStart={
+                sidePanel === null ||
+                sideBox === null ||
+                sideRef !== undefined ||
+                startSlot === null
+                  ? null
+                  : { boxId: sideBox, slot: startSlot }
+              }
               conversationOpen={
                 sideBox === null || sideRef === undefined
                   ? null

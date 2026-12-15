@@ -115,7 +115,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import {
   canRestoreRoomArtifact,
@@ -1521,6 +1521,7 @@ export function RoomBoard({
   renderBoxApproval,
   boxThreadKey,
   conversationOpen = null,
+  conversationStart = null,
   renderConversation,
   askInComments = false,
   readCodePatch,
@@ -1701,6 +1702,11 @@ export function RoomBoard({
     readonly draft: () => string;
     readonly clearDraft: () => void;
   } | null;
+  /**
+   * The panel beside the board, open on one of the viewer's own boxes that has no conversation
+   * yet: the box's prompt box is shown there too, so the first message can be written in the panel.
+   */
+  readonly conversationStart?: { readonly boxId: string; readonly slot: HTMLElement } | null;
   /**
    * The conversation of one of the viewer's own boxes, for the Code view: the chat this client has
    * of it, or null where it has none. Never asked for a box that is someone else's.
@@ -8291,56 +8297,66 @@ export function RoomBoard({
       ? messages.some((message) => message.author === null)
       : (shown.notes.find((note) => note.id === boxId)?.thread?.turns.length ?? 0) > 0) ||
     (shown.agentTurns ?? []).some((turn) => turn.boxId === boxId);
+  /** The prompt box of a thread box, for the person it belongs to. */
+  const boxPrompt = (box: BoardThreadBox, autoFocus = false) => {
+    const context = contexts.get(box.id);
+    return onPromptBox === undefined ||
+      context === undefined ||
+      !canPromptBoardBox(box, viewer) ? undefined : (
+      <BoardPromptBox
+        autoFocus={autoFocus}
+        cards={context.cards}
+        artifact={
+          context.artifact === null
+            ? null
+            : { id: context.artifact.id, title: artifactName(context.artifact) }
+        }
+        artifacts={context.artifacts.map((artifact) => ({
+          id: artifact.id,
+          title: artifactName(artifact),
+          updatedAt: artifact.artifact?.updatedAt,
+        }))}
+        onPickArtifact={(artifactId) => {
+          setReplyCards((current) => keepReplyCards({ ...current, [box.id]: artifactId }));
+          // Code shows the artifact the replies go into.
+          pickCodeArtifact(box.id, artifactId);
+        }}
+        label={box.title === "" ? "Prompt this agent box" : `Prompt ${box.title}`}
+        placeholder={box.guestId === undefined ? "Ask your agent" : guestBoxPlaceholder}
+        model={renderBoxModel?.(box.id)}
+        meetings={boardMeetings.open === undefined ? undefined : boxMeetings[box.id]}
+        onRemoveMeeting={(meetingId) =>
+          setBoxMeetings((current) => ({
+            ...current,
+            [box.id]: (current[box.id] ?? []).filter((one) => one.meetingId !== meetingId),
+          }))
+        }
+        onPrompt={(prompt) => {
+          rememberBoardAskTarget(askKey, box.id);
+          return onPromptBox(box.id, prompt).then((sent) => {
+            // Gone with the prompt: the next one starts without it.
+            if (sent && (prompt.meetings?.length ?? 0) > 0) {
+              setBoxMeetings(({ [box.id]: _sent, ...rest }) => rest);
+            }
+            return sent;
+          });
+        }}
+        onPin={canEdit && onChange !== undefined ? pinPromptCard : undefined}
+        summary={boardNotesSummary(connectedNotes([box.id]))}
+        draft={bringIn.draftFor(box.id)}
+      />
+    );
+  };
+  const startBox =
+    conversationStart === null
+      ? undefined
+      : threadBoxes.find((box) => box.id === conversationStart.boxId);
   /** What a thread box shows below its title, and its prompt box for the person it belongs to. */
   const boxParts = (box: BoardThreadBox, tail: ReactNode, fallback?: ReactNode) => {
-    const context = contexts.get(box.id);
-    const own = canPromptBoardBox(box, viewer);
     const actions = boxActions(box);
     const work = shown.agentTurns?.findLast((turn) => turn.boxId === box.id);
-    const prompt =
-      onPromptBox === undefined || context === undefined || !own ? undefined : (
-        <BoardPromptBox
-          cards={context.cards}
-          artifact={
-            context.artifact === null
-              ? null
-              : { id: context.artifact.id, title: artifactName(context.artifact) }
-          }
-          artifacts={context.artifacts.map((artifact) => ({
-            id: artifact.id,
-            title: artifactName(artifact),
-            updatedAt: artifact.artifact?.updatedAt,
-          }))}
-          onPickArtifact={(artifactId) => {
-            setReplyCards((current) => keepReplyCards({ ...current, [box.id]: artifactId }));
-            // Code shows the artifact the replies go into.
-            pickCodeArtifact(box.id, artifactId);
-          }}
-          label={box.title === "" ? "Prompt this agent box" : `Prompt ${box.title}`}
-          placeholder={box.guestId === undefined ? "Ask your agent" : guestBoxPlaceholder}
-          model={renderBoxModel?.(box.id)}
-          meetings={boardMeetings.open === undefined ? undefined : boxMeetings[box.id]}
-          onRemoveMeeting={(meetingId) =>
-            setBoxMeetings((current) => ({
-              ...current,
-              [box.id]: (current[box.id] ?? []).filter((one) => one.meetingId !== meetingId),
-            }))
-          }
-          onPrompt={(prompt) => {
-            rememberBoardAskTarget(askKey, box.id);
-            return onPromptBox(box.id, prompt).then((sent) => {
-              // Gone with the prompt: the next one starts without it.
-              if (sent && (prompt.meetings?.length ?? 0) > 0) {
-                setBoxMeetings(({ [box.id]: _sent, ...rest }) => rest);
-              }
-              return sent;
-            });
-          }}
-          onPin={canEdit && onChange !== undefined ? pinPromptCard : undefined}
-          summary={boardNotesSummary(connectedNotes([box.id]))}
-          draft={bringIn.draftFor(box.id)}
-        />
-      );
+    const own = canPromptBoardBox(box, viewer);
+    const prompt = boxPrompt(box);
     const body = (
       <>
         {tail}
@@ -11906,6 +11922,9 @@ export function RoomBoard({
             onClose={() => setSlideEditor(null)}
           />
         )}
+        {startBox === undefined || conversationStart === null
+          ? null
+          : createPortal(boxPrompt(startBox, true), conversationStart.slot)}
         {presenting === null || presentedDeck === undefined ? null : (
           <LiveSlidePresent
             link={livePresent}

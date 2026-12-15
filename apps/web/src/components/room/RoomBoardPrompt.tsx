@@ -94,7 +94,10 @@ export function BoardPromptBox({
   onPickArtifact,
   meetings: attachedMeetings = NO_MEETINGS,
   onRemoveMeeting,
+  autoFocus = false,
 }: {
+  /** Takes focus when it appears: the panel beside the board opens on it. */
+  readonly autoFocus?: boolean | undefined;
   /** Meetings from the sender's own Scribe that go with the next prompt, until removed. */
   readonly meetings?: ReadonlyArray<BoardPromptMeeting> | undefined;
   readonly onRemoveMeeting?: ((meetingId: string) => void) | undefined;
@@ -427,6 +430,7 @@ export function BoardPromptBox({
           aria-label={label}
           placeholder={placeholder}
           value={text}
+          autoFocus={autoFocus}
           data-box-prompt
           className="field-sizing-content max-h-32 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-ui-sm leading-snug outline-none placeholder:text-faint"
           // Read-only rather than disabled while it sends, so the box keeps focus.
