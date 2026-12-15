@@ -550,6 +550,8 @@ export function ThreadRoomBoard({
       ? ROOM_BOARD_ROOM_BOX
       : chat;
   const panelRef = panelChat === chat ? chatRef : threadRef;
+  // Where the box's prompt box shows in the panel while it has no conversation yet.
+  const [startSlot, setStartSlot] = useState<HTMLDivElement | null>(null);
   const boxGone =
     structure !== null && chat !== null && chat !== ROOM_BOARD_ROOM_BOX && chatBox === undefined;
   const showRoomChat = useStableCallback(() => onChat(ROOM_BOARD_ROOM_BOX));
@@ -661,6 +663,11 @@ export function ThreadRoomBoard({
               resolvingRequests={requests.busyIds}
               ownerWritingArtifactId={writingArtifactId}
               needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+              conversationStart={
+                panelChat === null || view === "code" || panelRef !== null || startSlot === null
+                  ? null
+                  : { boxId: panelChat, slot: startSlot }
+              }
               conversationOpen={
                 panelChat === null || panelRef === null
                   ? null
@@ -700,8 +707,8 @@ export function ThreadRoomBoard({
           }
           panel={
             panelChat === null || view === "code" ? null : panelRef === null ? (
-              <BoardChatPanelNote title={panelTitle} onClose={closePanel}>
-                No messages yet. Write in its box on the board.
+              <BoardChatPanelNote title={panelTitle} onClose={closePanel} startIn={setStartSlot}>
+                No messages yet.
               </BoardChatPanelNote>
             ) : (
               <BoardChatPanel

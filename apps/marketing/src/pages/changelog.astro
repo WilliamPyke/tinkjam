@@ -1,6 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec15 = [
+  {
+    title: "Talk to an agent box from the side panel",
+    text: "Clicking an agent box opens its conversation beside the board, ready to type in, even before you've sent it anything. Your first message starts the conversation there.",
+  },
+];
+
 const dec11 = [
   {
     title: "Record with Scribe from the board",
@@ -987,6 +994,18 @@ const entries = [
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>15 December</h2>
+      <ul class="changelog__list">
+        {
+          dec15.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>11 December</h2>
       <ul class="changelog__list">

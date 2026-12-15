@@ -126,15 +126,20 @@ export function BoardChatPanel({
   );
 }
 
-/** The panel beside the board when it has no conversation to show, saying why. */
+/**
+ * The panel beside the board when it has no conversation to show, saying why. With `startIn`, the
+ * board puts the box's prompt box at its foot, where the first message starts the conversation.
+ */
 export function BoardChatPanelNote({
   title,
   onClose,
   children,
+  startIn,
 }: {
   readonly title: string;
   readonly onClose: () => void;
   readonly children: ReactNode;
+  readonly startIn?: ((slot: HTMLDivElement | null) => void) | undefined;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -145,7 +150,8 @@ export function BoardChatPanelNote({
           <XIcon />
         </Button>
       </div>
-      <p className="p-4 text-sm text-muted-foreground">{children}</p>
+      <p className="flex-1 p-4 text-sm text-muted-foreground">{children}</p>
+      {startIn === undefined ? null : <div ref={startIn} className="p-3" data-panel-start />}
     </div>
   );
 }

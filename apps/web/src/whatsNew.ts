@@ -12,6 +12,13 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-15",
+    title: "Talk to an agent box from the side panel",
+    items: [
+      "Clicking an agent box opens its conversation beside the board, ready to type in, even before you've sent it anything. Your first message starts the conversation there.",
+    ],
+  },
+  {
     date: "2026-12-11",
     title: "Record with Scribe from the board, and notes that know who's who",
     items: [
