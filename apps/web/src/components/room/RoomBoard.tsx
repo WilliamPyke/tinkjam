@@ -4178,7 +4178,7 @@ export function RoomBoard({
     null;
   // Pans once, and only when the rect is not already in view whole: a card just added as little
   // as it takes, anything else shown to the middle of what the header and toolbar leave in sight.
-  const reveal = (rect: BoardRect, added = false) => {
+  const reveal = (rect: BoardRect, added = false, band = BOARD_TOOLBAR_BAND) => {
     const surface = boardAreaOf(surfaceRef.current);
     if (surface === null) return;
     const cover = chromeCoverOf(surfaceRef.current);
@@ -4189,7 +4189,7 @@ export function RoomBoard({
       const shifted = { ...view, x: view.x - left };
       const next = panToShowAdded(shifted, rect, {
         width: surface.width - left,
-        height: Math.max(surface.height / 2, surface.height - BOARD_TOOLBAR_BAND),
+        height: Math.max(surface.height / 2, surface.height - band),
       });
       if (next === shifted) return;
       setFollowing(null);
@@ -9271,30 +9271,42 @@ export function RoomBoard({
       onDelete: deleteSelection,
       onNudge: nudge,
       onColor: (noteIds, color) => {
-        for (const note of shown.notes) {
-          if (
+        const notes = shown.notes.filter(
+          (note) =>
             noteIds.includes(note.id) &&
             note.kind === undefined &&
             note.pinnedTo === undefined &&
             note.section !== true &&
-            note.textStyle === undefined
-          ) {
-            changeNote(note, (current) => ({ ...current, color }));
-          }
-        }
+            note.textStyle === undefined,
+        );
+        for (const note of notes) changeNote(note, (current) => ({ ...current, color }));
+        return notes.length;
       },
       onTasks: canMakeTasks
         ? (noteIds, mine) => {
             const assignee = viewer === null ? {} : { guestId: viewer };
-            for (const note of shown.notes) {
-              if (noteIds.includes(note.id) && boardNoteCanBeTask(note)) {
-                changeNote(note, (current) =>
-                  mine ? { ...boardNoteAsTask(current), assignee } : boardNoteAsTask(current),
-                );
-              }
+            const notes = shown.notes.filter(
+              (note) => noteIds.includes(note.id) && boardNoteCanBeTask(note),
+            );
+            for (const note of notes) {
+              changeNote(note, (current) =>
+                mine ? { ...boardNoteAsTask(current), assignee } : boardNoteAsTask(current),
+              );
             }
+            return notes.length;
           }
         : undefined,
+      // The strip sits over the bottom of the board: what it points at is shown above it.
+      onReveal: (rect) => {
+        const area = boardAreaOf(surfaceRef.current);
+        const strip = surfaceRef.current?.parentElement?.querySelector("[data-board-voice]");
+        const under =
+          area === null || strip == null
+            ? 0
+            : area.top + area.height - strip.getBoundingClientRect().top;
+        reveal(rect, true, Math.max(BOARD_TOOLBAR_BAND, under));
+      },
+      boxWorking: (boxId) => liveStore.box(boxId) !== undefined,
       onPresent: (id) => {
         const deck =
           id === undefined

@@ -170,6 +170,9 @@ const ADD =
 const ADD_SHORT = /^(note|task|to-?do)\s*[:,]\s*(.+)$/i;
 const SECTION =
   /^(?:(?:add|make|create|start)(?: me)? (?:a |another )?(?:new )?|new )section\b[\s:,.–—-]*(?:(?:called|named|titled|for|about)\b\s*[:,]?\s*)?(.*)$/i;
+// A section asked for with cards in it: the model's, which makes both.
+const SECTION_FILLED =
+  /\b(?:with|containing|holding|and)\b.*\b(?:notes?|tasks?|cards?|stick(?:y|ies))\b|:/i;
 const ASK = /^(?:ask|tell) (?:my |the )?(?:big |main )?agent\b\s*[:,-]?\s*(?:to |that )?(.+)$/i;
 
 /** A note or task being dictated: its kind and the words so far, or null when it is something else. */
@@ -341,7 +344,7 @@ export function voiceCommand(text: string, context: VoiceGrammarContext): VoiceC
   const section = SECTION.exec(led);
   if (section !== null) {
     const name = (section[1] ?? "").trim();
-    return SECOND_ASK.test(name) || TASK_LIKE.test(name)
+    return SECOND_ASK.test(name) || TASK_LIKE.test(name) || SECTION_FILLED.test(name)
       ? null
       : { type: "section", name: sentence(name) };
   }

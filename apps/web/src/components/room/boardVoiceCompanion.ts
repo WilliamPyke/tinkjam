@@ -1,6 +1,6 @@
 import type { BoardPoint } from "./roomBoard.logic";
 
-const GLIDE_MS = 320;
+const GLIDE_MS = 200;
 const FADE_MS = 200;
 /** How long the pointer stays where it last worked before it fades. */
 const LINGER_MS = 2_500;
@@ -37,6 +37,12 @@ export function createVoiceCompanion(): VoiceCompanion {
 
   const itemOf = (ref: string) =>
     plane?.querySelector<HTMLElement>(`[data-board-item="${CSS.escape(ref)}"]`) ?? null;
+
+  const over = (element: HTMLElement, point: BoardPoint) =>
+    point.x >= element.offsetLeft &&
+    point.x <= element.offsetLeft + element.offsetWidth &&
+    point.y >= element.offsetTop &&
+    point.y <= element.offsetTop + element.offsetHeight;
 
   const place = (point: BoardPoint, glide: boolean) => {
     if (pointer === null) return;
@@ -94,6 +100,11 @@ export function createVoiceCompanion(): VoiceCompanion {
     delete pointer.dataset.voiceCompanion;
   };
 
+  const rest = () => {
+    if (linger !== null) clearTimeout(linger);
+    linger = setTimeout(hide, LINGER_MS);
+  };
+
   return {
     attach: (nextPlane, nextPointer) => {
       plane = nextPlane;
@@ -112,12 +123,19 @@ export function createVoiceCompanion(): VoiceCompanion {
     landed: (refs) => {
       const until = Date.now() + LANDED_WAIT_MS;
       const waiting = new Set(refs);
+      const first = refs[0];
       const look = () => {
         for (const ref of waiting) {
           const element = itemOf(ref);
           if (element === null) continue;
           waiting.delete(ref);
           if (!document.hidden) ring(element);
+          // It was sent to a section, or to where a card was: it ends on what landed.
+          if (ref === first && at !== null && !over(element, at)) {
+            const resting = linger !== null;
+            flyTo({ x: element.offsetLeft, y: element.offsetTop });
+            if (resting) rest();
+          }
         }
         if (waiting.size === 0 || Date.now() >= until) return;
         const check = setTimeout(() => {
@@ -128,10 +146,7 @@ export function createVoiceCompanion(): VoiceCompanion {
       };
       look();
     },
-    rest: () => {
-      if (linger !== null) clearTimeout(linger);
-      linger = setTimeout(hide, LINGER_MS);
-    },
+    rest,
     hide,
   };
 }

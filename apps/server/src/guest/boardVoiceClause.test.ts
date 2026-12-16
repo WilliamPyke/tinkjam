@@ -10,10 +10,12 @@ import {
 } from "@t3tools/contracts";
 import { ProviderTextSessionError } from "@t3tools/provider-core/server/errors";
 import { boardVoiceNames } from "@t3tools/shared/boardVoice";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   type BoardVoiceClauseDeps,
@@ -39,6 +41,7 @@ const memoryOf = (): BoardVoiceMemory => ({
   told: undefined,
   last: [],
   pending: new Map(),
+  made: new Map(),
 });
 
 const sayOf = (board: ReadonlyArray<BoardVoiceCard>, over: Partial<BoardVoiceSayInput> = {}) =>
@@ -161,7 +164,7 @@ it.effect("says where each card will land, adds it there, then says it is done",
       clauseId: "k",
       turnId: "voice:1",
       changed: 3,
-      ms: { firstLine: 0, firstChange: 0, total: 0 },
+      ms: { firstText: 0, firstLine: 0, firstChange: 0, total: 0 },
     });
     assert.deepStrictEqual(memory.last, ["new1", "new2", "new3"]);
     assert.deepStrictEqual([...memory.pending.keys()], ["new1", "new2", "new3"]);
@@ -188,7 +191,7 @@ it.effect("acts on a line before the rest of the answer is written", () =>
       turnId: "voice:1",
       changed: 1,
       stopped: true,
-      ms: { firstLine: 0, firstChange: 0, total: 0 },
+      ms: { firstText: 0, firstLine: 0, firstChange: 0, total: 0 },
     });
   }),
 );
@@ -221,7 +224,7 @@ it.effect("drops lines about cards the model made up or the person's page does n
       type: "end",
       clauseId: "k",
       changed: 0,
-      ms: { firstLine: 0, total: 0 },
+      ms: { firstText: 0, firstLine: 0, total: 0 },
     });
   }),
 );
@@ -344,6 +347,26 @@ it.effect("gives the model the board once, and a card it added before the page s
   }),
 );
 
+it.effect("tells the model once that a card it made was taken back before it said more", () =>
+  Effect.gen(function* () {
+    const memory = memoryOf();
+    const mine = [card("mine", { text: "Mine" })];
+    const first = world({ chunks: lines({ a: "note", t: "Pricing" }) });
+    yield* runBoardVoiceClause(sayOf(mine), memory, first.deps);
+    // Still on its way to the page, for all this computer knows.
+    const soon = world({ chunks: lines({ a: "ok" }) });
+    yield* runBoardVoiceClause(sayOf(mine), memory, soon.deps);
+    assert.notInclude(soon.messages[0], "TAKEN BACK");
+    const later = world({ chunks: lines({ a: "ok" }) });
+    const after = { ...later.deps, now: Effect.succeed(10_000) };
+    yield* runBoardVoiceClause(sayOf(mine), memory, after);
+    assert.include(later.messages[0], 'TAKEN BACK: "Pricing"\n');
+    assert.notInclude(later.messages[0], "LAST:");
+    yield* runBoardVoiceClause(sayOf(mine), memory, after);
+    assert.notInclude(later.messages[1], "TAKEN BACK");
+  }),
+);
+
 it.effect("renames a section through the board's own rename, and says cards by their words", () =>
   Effect.gen(function* () {
     const memory = memoryOf();
@@ -371,6 +394,102 @@ it.effect("renames a section through the board's own rename, and says cards by t
     assert.deepStrictEqual(
       events.flatMap((event) => (event.type === "handoff" ? [event.prompt] : [])),
       ['Make a deck about "Open questions" and "Pricing", not c77'],
+    );
+  }),
+);
+
+it.effect("says where a long line will act while it is still being written, and only once", () =>
+  Effect.gen(function* () {
+    const aimed = yield* Deferred.make<void>();
+    const rest = yield* Deferred.make<void>();
+    const memory = memoryOf();
+    const name = memory.names.name("mine");
+    const { deps, log, events } = world({
+      chunks: [],
+      reply: () =>
+        Stream.concat(
+          Stream.make(`{"a":"edit","id":"${name}","t":"A long sum`),
+          Stream.fromEffect(Deferred.await(rest).pipe(Effect.as('mary"}\n{"a":"note","t":"x"}\n'))),
+        ),
+      onEvent: (event) =>
+        event.type === "target" ? Deferred.succeed(aimed, undefined) : Effect.void,
+    });
+    const fiber = yield* Effect.forkChild(runBoardVoiceClause(sayOf([card("mine")]), memory, deps));
+    yield* Deferred.await(aimed);
+    assert.deepStrictEqual(events, [{ type: "target", clauseId: "k", change: "edit", id: "mine" }]);
+    yield* Deferred.succeed(rest, undefined);
+    yield* Fiber.join(fiber);
+    assert.deepStrictEqual(log, ["target", "post", "done", "target", "post", "done", "end"]);
+  }),
+);
+
+it.effect("gives the pointer its head start: a change waits until that long after its target", () =>
+  Effect.gen(function* () {
+    const aimed = yield* Deferred.make<void>();
+    const { deps, log } = world({
+      chunks: lines({ a: "note", t: "Pricing" }),
+      onEvent: (event) =>
+        event.type === "target" ? Deferred.succeed(aimed, undefined) : Effect.void,
+    });
+    const fiber = yield* Effect.forkChild(
+      runBoardVoiceClause(sayOf([]), memoryOf(), {
+        ...deps,
+        now: Clock.currentTimeMillis,
+        leadMs: 140,
+      }),
+    );
+    yield* Deferred.await(aimed);
+    yield* TestClock.adjust(139);
+    assert.deepStrictEqual(log, ["target"]);
+    yield* TestClock.adjust(1);
+    yield* Fiber.join(fiber);
+    assert.deepStrictEqual(log, ["target", "post", "done", "end"]);
+  }),
+);
+
+it.effect("starts a new row at the edge of what the person sees, and keeps off a section", () =>
+  Effect.gen(function* () {
+    const { deps, posts, events } = world({
+      chunks: lines({ a: "note", t: "One" }, { a: "note", t: "Two" }, { a: "note", t: "Three" }),
+    });
+    const section = card("risks", { kind: "section", x: 700, y: 0, w: 400, h: 400 });
+    // A page too narrow to go on past the section, and one wide enough, where that is a long way.
+    for (const w of [1_000, 3_000]) {
+      posts.length = 0;
+      yield* runBoardVoiceClause(
+        sayOf([section], { view: { x: 0, y: 0, w, h: 900 }, pointer: { x: 250, y: 225 } }),
+        memoryOf(),
+        deps,
+      );
+      // The third would sit on the section: it goes under the first instead.
+      assert.deepStrictEqual(
+        posts.map((post) => ("at" in post ? post.at : undefined)),
+        [
+          { x: 250, y: 225 },
+          { x: 466, y: 225 },
+          { x: 250, y: 393 },
+        ],
+      );
+    }
+    // Zoomed in with a section filling the page: beside it, not a long way down past the rest.
+    const page = { x: 100, y: 100, w: 600, h: 400 };
+    const filling = card("big", { kind: "section", x: 0, y: 0, w: 800, h: 600 });
+    const below = card("below", { kind: "section", x: 0, y: 700, w: 800, h: 1_000 });
+    events.length = 0;
+    yield* runBoardVoiceClause(sayOf([filling, below], { view: page }), memoryOf(), {
+      ...deps,
+      reply: () => Stream.fromIterable(lines({ a: "sec", t: "Days" })),
+    });
+    assert.deepInclude(events[0], { type: "target", change: "section", x: 824, y: 200 });
+    // Pointing into the section is asking for it there.
+    posts.length = 0;
+    yield* runBoardVoiceClause(sayOf([section], { pointer: { x: 760, y: 60 } }), memoryOf(), {
+      ...deps,
+      reply: () => Stream.fromIterable(lines({ a: "note", t: "Inside" })),
+    });
+    assert.deepStrictEqual(
+      posts.map((post) => ("at" in post ? post.at : undefined)),
+      [{ x: 760, y: 60 }],
     );
   }),
 );

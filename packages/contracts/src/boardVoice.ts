@@ -193,6 +193,8 @@ export const BoardVoiceEvent = Schema.Union([
     stopped: Schema.optional(Schema.Literal(true)),
     /** Milliseconds from the clause arriving here. */
     ms: Schema.Struct({
+      /** The model's first characters. */
+      firstText: Schema.optional(Schema.Number),
       /** The model's first complete line. */
       firstLine: Schema.optional(Schema.Number),
       /** The first board change landed. */

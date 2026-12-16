@@ -132,6 +132,8 @@ const ROWS: ReadonlyArray<readonly [string, VoiceCommand | null, typeof ON_BOARD
   ["add a note with the key points", null],
   ["add a task for each person", null],
   ["new section called risks and move these into it", null],
+  ["make a section called days with two notes: monday, tuesday", null],
+  ["new section called risks with three cards", null],
   ["zoom in and select all", null],
   ["select all and delete them", null],
   ["delete that and undo", null],

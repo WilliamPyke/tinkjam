@@ -7,6 +7,7 @@ import {
   voiceHeard,
   voiceLoud,
   voicePending,
+  voiceSounding,
   voiceTick,
   voiceWaiting,
 } from "./boardVoiceClauses.logic";
@@ -64,42 +65,136 @@ describe("voice clauses", () => {
         "words with no sentence end go after the pause, not before",
         [
           [100, "loud"],
-          [200, "heard", "make three notes", "about pricing"],
-          [400, "heard", "make three notes", "about pricing"],
-          [700, "tick"],
-          [820, "tick"],
+          [300, "loud"],
+          [500, "heard", "make three notes", "about pricing"],
+          [900, "tick"],
+          [1000, "tick"],
+          [1160, "tick"],
         ],
-        [[820, "make three notes about pricing", "pause"]],
+        [[1160, "make three notes about pricing", "pause"]],
       ],
       [
-        "a voice still heard holds the clause though the words stopped changing",
+        "a voice heard again holds the clause until its words come",
         [
           [100, "heard", "", "add a section"],
           [600, "loud"],
-          [800, "tick"],
-          [900, "heard", "", "add a section"],
-          [1300, "tick"],
+          [800, "loud"],
+          [1100, "tick"],
+          [1200, "heard", "", "add a section here"],
+          [1500, "tick"],
+          [1860, "tick"],
         ],
-        [[1300, "add a section", "pause"]],
+        [[1860, "add a section here", "pause"]],
       ],
       [
-        "the text has to catch up with the voice, or a long while pass",
+        "or until a long while passed: it may have been a cough",
         [
           [100, "heard", "", "tidy"],
           [500, "loud"],
           [1200, "tick"],
-          [2000, "tick"],
+          [1700, "tick"],
         ],
-        [[2000, "tidy", "pause"]],
+        [[1700, "tidy", "pause"]],
       ],
       [
-        "an exact view command goes early",
+        "words that arrive just as the voice stops are not kept waiting",
         [
-          [100, "heard", "", "zoom in"],
-          [200, "tick", "zoom in"],
-          [360, "tick", "zoom in"],
+          [100, "loud"],
+          [400, "loud"],
+          [700, "loud"],
+          [950, "heard", "connect", ""],
+          [1000, "loud"],
+          [1100, "heard", "connect these", ""],
+          [1600, "tick"],
+          [1700, "tick"],
         ],
-        [[360, "zoom in", "eager"]],
+        [[1700, "connect these", "pause"]],
+      ],
+      [
+        "a command is not run on its first word when the next comes late",
+        [
+          [100, "loud"],
+          [257, "heard", "Next", ""],
+          [600, "tick", "Next"],
+          [627, "heard", "Next slide", ""],
+          [800, "tick", "Next"],
+          [1150, "tick", "Next"],
+        ],
+        [[1150, "Next slide", "pause"]],
+      ],
+      [
+        "a pause as long as a comma's does not split what is said",
+        [
+          [100, "loud"],
+          [300, "heard", "turn these into tasks", ""],
+          [700, "tick"],
+          [750, "loud"],
+          [1000, "loud"],
+          [1200, "loud"],
+          [1300, "tick"],
+          [1700, "heard", "turn these into tasks and give them to me", ""],
+          [1960, "tick"],
+          [2360, "tick"],
+        ],
+        [[2360, "turn these into tasks and give them to me", "pause"]],
+      ],
+      [
+        "a word that arrives in two steps is not cut in half",
+        [
+          [100, "loud"],
+          [300, "heard", "zoom to", ""],
+          [650, "heard", "zoom to pr", ""],
+          [810, "tick"],
+          [830, "heard", "zoom to pricing", ""],
+          [1100, "tick"],
+          [1250, "tick"],
+        ],
+        [[1250, "zoom to pricing", "pause"]],
+      ],
+      [
+        "before the steps are timed, the words wait longer",
+        [
+          [5000, "loud"],
+          [5300, "heard", "undo", ""],
+          [5800, "tick"],
+          [5960, "tick"],
+        ],
+        [[5960, "undo", "pause"]],
+      ],
+      [
+        "where speech-to-text takes slow steps, the wait follows them",
+        [
+          [600, "heard", "make", ""],
+          [900, "loud"],
+          [1200, "heard", "make a deck", ""],
+          [1700, "tick"],
+          [1800, "heard", "make a deck about this", ""],
+          [2300, "tick"],
+          [2600, "tick"],
+        ],
+        [[2600, "make a deck about this", "pause"]],
+      ],
+      [
+        "in a room that never falls quiet, an exact view command goes sooner",
+        [
+          [100, "heard", "", "fit everything"],
+          [900, "loud"],
+          [950, "tick", "fit everything"],
+          [1000, "loud"],
+          [1050, "tick", "fit everything"],
+        ],
+        [[1050, "fit everything", "eager"]],
+      ],
+      [
+        "in a room that never falls quiet, words that stood still go anyway",
+        [
+          [100, "heard", "", "fit everything"],
+          [1900, "loud"],
+          [2000, "tick"],
+          [2100, "loud"],
+          [2150, "tick"],
+        ],
+        [[2150, "fit everything", "pause"]],
       ],
       [
         "what went is not said again when more words follow",
@@ -153,6 +248,17 @@ describe("voice clauses", () => {
       settled: "Then add a",
       tentative: "note about",
     });
+  });
+});
+
+describe("voiceSounding", () => {
+  it.each([
+    ["a rising level is a voice", 0.3, 0.2, true],
+    ["a level that dips a little is still a voice", 0.29, 0.3, true],
+    ["the meter falling after the sound stopped is not", 0.24, 0.3, false],
+    ["nor is a level under the floor", 0.05, 0.01, false],
+  ] as const)("%s", (_name, level, previous, sounding) => {
+    expect(voiceSounding(level, previous)).toBe(sounding);
   });
 });
 

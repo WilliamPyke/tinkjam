@@ -770,6 +770,7 @@ const make = Effect.gen(function* () {
           ...(hint ? { language: hint } : {}),
           ...(translateToEnglish ? { task: "translate", targetLanguage: "en" } : {}),
           ...(vocabulary ? { vocabulary } : {}),
+          ...(options.speechLowLatency && streamModel.supportsStreaming ? { live: true } : {}),
         },
         options.speechSilenceFiltering,
         vadPath,

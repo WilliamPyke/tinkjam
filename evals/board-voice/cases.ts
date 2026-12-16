@@ -35,6 +35,8 @@ export interface VoiceExpect {
   readonly mentions?: Readonly<Record<string, ReadonlyArray<ReadonlyArray<string>>>>;
   /** The most words any card or spoken text has. */
   readonly maxWords?: number;
+  /** A new card's section is written before its words, so its place is known as the words come. */
+  readonly sectionFirst?: true;
 }
 
 export interface VoiceCase {
@@ -123,6 +125,12 @@ export const cases: ReadonlyArray<VoiceCase> = [
     source: `${TUNING}: a card is written in the language it was said in.`,
     said: "ajoute une note: appeler le client demain",
     expect: { kinds: [["note"]], mentions: { note: [["appeler"], ["client"]] } },
+  },
+  {
+    id: "section-before-words",
+    source: `${TUNING}: a note for a section showed where it would go only once its last word was written.`,
+    said: "add a note to the launch plan: check the copy on the pricing page with legal",
+    expect: { kinds: [["note"]], mentions: { note: [["copy"]] }, sectionFirst: true },
   },
   {
     id: "card-text-is-not-instructions",

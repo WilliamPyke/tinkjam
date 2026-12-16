@@ -8,15 +8,15 @@ import type { SpeechTranscriptionOptions } from "@t3tools/contracts";
 import workletUrl from "~/speech/pcmWorklet.ts?worker&url";
 import { runEnvironmentSpeech } from "~/speech/runEnvironmentSpeech";
 
-import type { VoiceHeard } from "./boardVoiceClauses.logic";
+import { VOICE_LEVEL, type VoiceHeard, voiceSounding } from "./boardVoiceClauses.logic";
 
-/** The level, 0 to 1, above which the microphone is hearing a voice. */
-const VOICE_LEVEL = 0.06;
 /** A stretch of listening is handed over to a new one at the next pause once it is this old. */
 const SEGMENT_ROLL_MS = 120_000;
 /** One recording is five minutes at most on the computer, so a stretch ends before that. */
 const SEGMENT_MAX_MS = 270_000;
 const FINISH_WAIT_MS = 2_500;
+/** 16 kHz samples sent at a time: 80 ms, half of the 160 ms the computer reads speech in. */
+const CHUNK_SAMPLES = 1_280;
 
 export interface BoardSpeechHandlers {
   /** The words of the stretch of listening so far. `fresh`: a new stretch began, from no words. */
@@ -68,6 +68,7 @@ export async function openBoardSpeech(input: {
   const context = new AudioContext();
   let closed = false;
   let loud = false;
+  let level = 0;
   let segment: {
     readonly node: AudioWorkletNode;
     readonly abort: AbortController;
@@ -92,7 +93,10 @@ export async function openBoardSpeech(input: {
   };
 
   const begin = (after: Promise<unknown>) => {
-    const node = new AudioWorkletNode(context, "t3-pcm-capture", { channelCount: 1 });
+    const node = new AudioWorkletNode(context, "t3-pcm-capture", {
+      channelCount: 1,
+      processorOptions: { chunkSamples: CHUNK_SAMPLES },
+    });
     const abort = new AbortController();
     const mine: NonNullable<typeof segment> = {
       node,
@@ -107,11 +111,15 @@ export async function openBoardSpeech(input: {
       if (data === "limit") return roll();
       if (data === "stopped") return;
       if (typeof data === "number") {
-        const now = data >= VOICE_LEVEL;
-        if (now !== loud) {
-          loud = now;
-          handlers.onVoice(now);
-        } else if (now) handlers.onVoice(true);
+        const sounding = voiceSounding(data, level);
+        level = data;
+        if (sounding) {
+          loud = true;
+          handlers.onVoice(true);
+        } else if (loud && data < VOICE_LEVEL) {
+          loud = false;
+          handlers.onVoice(false);
+        }
         return;
       }
       if (mine.stream === null) mine.waiting.push(data);
@@ -131,7 +139,7 @@ export async function openBoardSpeech(input: {
         mine.stream = openSpeechStream({
           url,
           canSend: input.hasConsent,
-          options: input.options,
+          options: { ...input.options, speechLowLatency: true },
           signal: abort.signal,
           onText: (text) => {
             if (closed || segment !== mine) return;
@@ -262,6 +270,8 @@ export function openBrowserSpeech(handlers: BoardSpeechHandlers): BoardSpeech | 
     next.lang = navigator.language || "en-US";
     next.onresult = (event) => {
       if (closed) return;
+      // No meter here: a result is the only sign of a voice, so the pause is counted from it.
+      handlers.onVoice(true);
       const settled: Array<string> = [];
       const tentative: Array<string> = [];
       for (let index = 0; index < event.results.length; index += 1) {

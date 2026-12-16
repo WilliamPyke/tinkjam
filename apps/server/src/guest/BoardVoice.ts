@@ -38,6 +38,8 @@ import * as SharedRoomLink from "./SharedRoomLink.ts";
 
 /** A session nobody has spoken to for this long closes, and its model process with it. */
 const IDLE_MS = 5 * 60_000;
+/** The head start the page's pointer gets on each change: about one glide of it. */
+const TARGET_LEAD_MS = 140;
 /** Clauses one model conversation takes before a fresh one replaces it, so it stays quick. */
 const CONVERSATION_MAX_CLAUSES = 40;
 
@@ -134,7 +136,13 @@ const make = Effect.gen(function* () {
     return {
       scope,
       ready,
-      memory: { names: boardVoiceNames(), told: undefined, last: [], pending: new Map() },
+      memory: {
+        names: boardVoiceNames(),
+        told: undefined,
+        last: [],
+        pending: new Map(),
+        made: new Map(),
+      },
       clauses: 0,
     } satisfies Conversation;
   });
@@ -236,6 +244,7 @@ const make = Effect.gen(function* () {
       emit,
       now: Clock.currentTimeMillis,
       turnId,
+      leadMs: TARGET_LEAD_MS,
     });
     if (conversation.clauses >= CONVERSATION_MAX_CLAUSES && session.conversation === conversation) {
       session.conversation = yield* converse(session.scope, session.open);

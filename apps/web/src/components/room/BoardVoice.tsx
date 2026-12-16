@@ -127,7 +127,9 @@ export function useBoardVoice({
   const [store] = useState(() =>
     createBoardVoice({ host: () => latest().host, env: () => latest().env }),
   );
-  const snapshot = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  // Only what the board itself shows: each word and each step re-renders the strip alone.
+  const on = useSyncExternalStore(store.subscribe, () => store.snapshot().on);
+  const needsConsent = useSyncExternalStore(store.subscribe, () => store.snapshot().needsConsent);
   const offered = access !== undefined;
   const usable = offered && shown;
 
@@ -137,7 +139,7 @@ export function useBoardVoice({
   useEffect(() => {
     if (!usable) store.off();
   }, [usable, store]);
-  const waitsForConsent = snapshot.on && snapshot.needsConsent && consented;
+  const waitsForConsent = on && needsConsent && consented;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the microphone once the person has allowed their voice to go to their computer, which is kept in local storage
   useEffect(() => {
     if (waitsForConsent) store.listen();
@@ -173,13 +175,12 @@ export function useBoardVoice({
 
   return {
     offered,
-    on: snapshot.on,
+    on,
     toggle: store.toggle,
     store,
     strip:
-      usable && snapshot.on ? (
+      usable && on ? (
         <BoardVoiceStrip
-          snapshot={snapshot}
           store={store}
           computerName={env.computerName}
           onAllow={
@@ -200,18 +201,17 @@ const STATUS: Readonly<Record<BoardVoiceSnapshot["listening"], string>> = {
 };
 
 function BoardVoiceStrip({
-  snapshot,
   store,
   computerName,
   onAllow,
   onBoard,
 }: {
-  readonly snapshot: BoardVoiceSnapshot;
   readonly store: BoardVoiceStore;
   readonly computerName: string | null;
   readonly onAllow: (() => void) | undefined;
   readonly onBoard: () => void;
 }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const [draft, setDraft] = useState("");
   const listening = snapshot.listening === "on";
   const heard = snapshot.heard.settled !== "" || snapshot.heard.tentative !== "";
@@ -220,7 +220,7 @@ function BoardVoiceStrip({
   return (
     <div
       data-board-voice
-      className="pointer-events-none absolute inset-x-0 bottom-32 z-30 flex flex-col items-center gap-2 px-4 @xl/board:bottom-16"
+      className="pointer-events-none absolute inset-x-0 bottom-32 z-40 flex flex-col items-center gap-2 px-4 @5xl/board:bottom-16"
     >
       {timingsAsked() ? <VoiceTimings timings={snapshot.timings} /> : null}
       <BoardFloat
@@ -361,7 +361,7 @@ function BoardVoiceStrip({
             type="button"
             size="sm"
             variant="outline"
-            disabled={!working && snapshot.model !== "slow"}
+            disabled={!working && snapshot.model !== "slow" && !snapshot.handed}
             onClick={store.stop}
           >
             <SquareIcon />
@@ -427,7 +427,7 @@ function VoiceTimings({ timings }: { readonly timings: ReadonlyArray<VoiceTiming
             <th>target</th>
             <th>done</th>
             <th>end</th>
-            <th>computer: line / change / total</th>
+            <th>computer: text / line / change / total</th>
           </tr>
         </thead>
         <tbody>
@@ -443,7 +443,7 @@ function VoiceTimings({ timings }: { readonly timings: ReadonlyArray<VoiceTiming
               <td>
                 {timing.computer === undefined
                   ? "–"
-                  : `${ms(timing.computer.firstLine)} / ${ms(timing.computer.firstChange)} / ${ms(timing.computer.total)}`}
+                  : `${ms(timing.computer.firstText)} / ${ms(timing.computer.firstLine)} / ${ms(timing.computer.firstChange)} / ${ms(timing.computer.total)}`}
               </td>
             </tr>
           ))}

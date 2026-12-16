@@ -10,6 +10,41 @@ On iPhone and Android, voice input transcribes on the device by default. To opt 
 to a named environment on that phone, open **Settings → Voice → Transcribe on**. See
 [Voice input on mobile](./composer.md#voice-input-on-mobile).
 
+## Talk to the board
+
+On a board you can say what you want instead of clicking. Press the microphone in
+the left rail, or **M**, and talk. You do not hold anything down: the microphone
+stays on until you press it again, and a strip at the bottom of the board shows
+your words as they are heard.
+
+The first time, the strip asks to send your voice to your own computer, which
+turns it into text and does not keep it. If your computer has no speech model yet,
+the strip offers to download one. You can also type in the strip and press Enter;
+that does the same as saying it.
+
+- **Simple commands happen about a second after you stop speaking**, with no
+  agent: "zoom in", "fit everything",
+  "select all", "undo", "next slide", "connect these", "delete that", "new section
+  called risks", "zoom to pricing". "Add a note: pricing is too high" puts the note
+  down straight away and keeps writing into it until you pause.
+- **Everything else goes to your own agent**, on your own computer, which changes
+  the board for you: "make three notes for pricing, onboarding and churn, and put
+  them in a section called risks", "turn these into tasks and give them to me",
+  "summarise this section in one note". Bigger work, like "make a deck about
+  this", is passed to your agent box as a prompt, and the strip says so.
+- **"This", "these" and "that"** mean what you have selected, or else the card
+  under your pointer. "Here" means where your pointer is.
+
+Pause for a moment when you have finished a request; that is how the board knows
+you are done. To correct yourself, just say it: "no, make that green".
+
+**To stop**, press **Stop** in the strip, press **Esc**, or say "stop". **Undo**
+in the strip takes back what your last sentence did. Press the microphone again
+to switch it off. It also switches off when you leave the board.
+
+Only your own microphone is heard, and only your own agent acts on it. Nothing
+anyone else says or writes starts your agent.
+
 ## Choose where audio goes
 
 On web and desktop, you choose where transcription runs.

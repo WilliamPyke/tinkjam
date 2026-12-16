@@ -13,8 +13,10 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-16",
-    title: "Three ways to install Tinkjam Sync",
+    title: "Talk to the board, and three ways to install Tinkjam Sync",
     items: [
+      "Talk to the board: tap the microphone on a board, or press M, and talk. Simple things happen at once, with no agent: add a note, new section called risks, connect these, zoom to pricing, undo. Anything else goes to a fast agent on your own computer, which usually starts within a second or two, and a pointer shows where it is about to work. This, these and here mean what you have selected or are pointing at. You can type in the same strip. Stop ends it at once and Undo takes back the last sentence.",
+      "The microphone stays on until you tap it again. Your voice goes only to your own computer, and only your own agent hears it. The first time, your computer downloads a speech model (about 730 MB). Needs the newest Tinkjam Sync and a Claude agent; with Codex, what you say goes to your agent box as a prompt.",
       "Connect a computer and tinkjam.com/download now show three ways to install Tinkjam Sync, side by side: download the app, paste one command into a terminal, or give a ready-made prompt to Claude Code, Codex or another coding agent, which installs it for you. A Mac has the command and the prompt. The command checks what it downloads before installing it. On Linux it is new.",
     ],
   },

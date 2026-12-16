@@ -194,9 +194,10 @@ it.effect("sends the chosen language in the spelling the loaded model advertises
       const stream = yield* speech.startStream({
         ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
         speechLanguage: "fr",
+        speechLowLatency: true,
       });
       expect(native.begin).toHaveBeenLastCalledWith(
-        { timestamps: "none", language: "fr-FR" },
+        { timestamps: "none", language: "fr-FR", live: true },
         true,
         "test.gguf",
       );

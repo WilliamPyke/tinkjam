@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { BOARD_TIDY_GAP } from "./boardLayout.ts";
 import {
   boardVoiceActionOf,
+  boardVoiceEarly,
   boardVoiceFreeSpot,
   boardVoiceLineReader,
   boardVoiceMessage,
@@ -107,6 +108,29 @@ describe("boardVoiceLineReader", () => {
     const reader = boardVoiceLineReader();
     expect(reader.push(`{"a":"note","t":"${"x".repeat(9_000)}`)).toEqual([]);
     expect(reader.push(`\n${NOTE}\n`).map((line) => line.a)).toEqual(["note"]);
+  });
+});
+
+describe("boardVoiceEarly", () => {
+  it.each<readonly [string, string, ReturnType<typeof boardVoiceEarly>]>([
+    ["a note once its words begin", '{"a":"note","t":"A long sum', { a: "note" }],
+    [
+      "a note for a section named before its words",
+      '{"a":"task","in":"Risks \\"Q3\\"","t":"',
+      { a: "task", section: 'Risks "Q3"' },
+    ],
+    ["a section once its title begins", '{"a":"sec","t":"Ri', { a: "sec" }],
+    [
+      "a change to a card once the card is named",
+      '{"a":"edit","id":"c12","t":"Re',
+      { a: "edit", id: "c12" },
+    ],
+    ["not a note whose words have not begun", '{"a":"note","in":"Risks"', null],
+    ["not a card half named", '{"a":"edit","id":"c1', null],
+    ["not an action with no place of its own", '{"a":"link","from":"c1","to":"c2', null],
+    ["not prose", "Sure, here is", null],
+  ])("says early where a line will act: %s", (_name, partial, early) => {
+    expect(boardVoiceEarly(partial)).toEqual(early);
   });
 });
 

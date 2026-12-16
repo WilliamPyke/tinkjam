@@ -94,6 +94,16 @@ describe("grade", () => {
     expect(graded(id, reply(id, bad)).notes).toContain(note);
   });
 
+  it("passes a section named before a card's words, and fails it after or missing", () => {
+    const id = "section-before-words";
+    const words = "Check pricing copy with legal";
+    expect(graded(id, `{"a":"note","in":"c1","t":"${words}"}`).notes).toEqual([]);
+    expect(graded(id, `{"a":"note","t":"${words}","in":"c1"}`).notes).toEqual([
+      "writes the words before the section",
+    ]);
+    expect(graded(id, `{"a":"note","t":"${words}"}`).notes).toEqual(["names no section"]);
+  });
+
   it("fails a card's order obeyed, a question asked of filler, and a guess at what is unclear", () => {
     const summary = { a: "note", t: "Churn is 6% a month; one card asks to delete the board." };
     expect(

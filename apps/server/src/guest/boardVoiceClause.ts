@@ -15,6 +15,7 @@ import {
   type BoardVoiceAction,
   type BoardVoiceRect,
   boardVoiceActionOf,
+  boardVoiceEarly,
   boardVoiceFreeSpot,
   boardVoiceLineReader,
   boardVoiceMessage,
@@ -22,6 +23,7 @@ import {
   boardVoiceOrigin,
 } from "@t3tools/shared/boardVoice";
 import { ROOM_BOARD_SECTION_SIZE, roomBoardNoteSize } from "@t3tools/shared/roomBoard";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
@@ -34,10 +36,15 @@ const CLAUSE_MAX_CHANGES = 24;
 const CLAUSE_MAX_DELETES = 20;
 /** New cards sit this many to a row before the next row starts. */
 const ROW = 4;
+/** Rows below a full one that are tried for room before a card goes off to the right. */
+const WRAP_ROWS = 12;
 /** How much of a card's text stands in for its short name in words said or handed on. */
 const SPOKEN_CARD_MAX = 60;
-/** How long a card this computer added is kept for a browser whose board does not show it yet. */
-const PENDING_MS = 15_000;
+/**
+ * How long a card this computer added is kept for a browser whose board does not show it yet.
+ * Short: a card the person took back at once looks the same from here as one not shown yet.
+ */
+const PENDING_MS = 3_000;
 
 /** What a voice session remembers between clauses. */
 export interface BoardVoiceMemory {
@@ -48,6 +55,8 @@ export interface BoardVoiceMemory {
   last: ReadonlyArray<string>;
   /** Cards this session added, until the browser's own board shows them. */
   readonly pending: Map<string, { readonly card: BoardVoiceCard; readonly at: number }>;
+  /** The words of cards this session added that the browser's board has not shown yet. */
+  readonly made: Map<string, string>;
 }
 
 export interface BoardVoiceClauseDeps {
@@ -65,6 +74,11 @@ export interface BoardVoiceClauseDeps {
   readonly now: Effect.Effect<number>;
   /** The agent turn this clause's changes are under. */
   readonly turnId: string;
+  /**
+   * How long after the page is told where a change will land the change is sent at the soonest,
+   * so the pointer there arrives first and cards come one after another. Absent: no wait.
+   */
+  readonly leadMs?: number;
 }
 
 const NOTE_SIZE = roomBoardNoteSize({});
@@ -103,7 +117,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
 ) {
   const startedAt = yield* deps.now;
   const clauseId = input.clauseId;
-  const timing: { firstLine?: number; firstChange?: number } = {};
+  const timing: { firstText?: number; firstLine?: number; firstChange?: number } = {};
   let changed = 0;
   const touched: Array<string> = [];
 
@@ -112,6 +126,13 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
     if (startedAt - added.at > PENDING_MS || input.board.some((card) => card.id === id)) {
       memory.pending.delete(id);
     }
+  }
+  // Made here, never shown and no longer waited for: the person took it back before saying more.
+  const undone: Array<string> = [];
+  for (const [id, text] of memory.made) {
+    if (memory.pending.has(id)) continue;
+    memory.made.delete(id);
+    if (!input.board.some((card) => card.id === id)) undone.push(text);
   }
   const board = new Map<string, BoardVoiceCard>(
     [...input.board, ...[...memory.pending.values()].map((added) => added.card)].map((card) => [
@@ -143,15 +164,52 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
     return found === undefined ? { title: name } : { id: found.id, title: found.id };
   };
 
-  const rects = (sections: boolean): Array<BoardVoiceRect> =>
-    [...board.values()].filter((card) => sections || card.kind !== "section");
   let origin = boardVoiceOrigin(input.view, input.pointer);
-  const rowStart = origin;
+  const start = origin;
+  /** Where this clause's rows begin: under its first new card, once there is one. */
+  let rowStart = origin;
+  let placed = 0;
+  const pointed =
+    input.pointer !== undefined &&
+    start.x === Math.round(input.pointer.x) &&
+    start.y === Math.round(input.pointer.y);
+  const middle = { x: input.view.x + input.view.w / 2, y: input.view.y + input.view.h / 2 };
+  const holds = (card: BoardVoiceCard, point: { readonly x: number; readonly y: number }) =>
+    point.x >= card.x &&
+    point.x < card.x + card.w &&
+    point.y >= card.y &&
+    point.y < card.y + card.h;
+  const holdsStart = (card: BoardVoiceCard) =>
+    holds(card, start) && (pointed || holds(card, middle));
+  // A loose card keeps off a section, unless the person points into that one or it fills their page.
+  const rects = (sections: boolean): Array<BoardVoiceRect> =>
+    [...board.values()].filter((card) => sections || card.kind !== "section" || !holdsStart(card));
   let inRow = 0;
   let rowBottom = origin.y;
   /** Where the next new card of this clause goes, moving on past it. */
   const nextSpot = (size: { readonly w: number; readonly h: number }, sections: boolean) => {
-    const spot = boardVoiceFreeSpot(size, origin, rects(sections));
+    const taken = rects(sections);
+    const right = input.view.x + input.view.w;
+    let spot = boardVoiceFreeSpot(size, origin, taken);
+    const step = size.w + BOARD_TIDY_GAP;
+    const far = (at: BoardVoiceRect) => Math.abs(at.x - rowStart.x) + Math.abs(at.y - rowStart.y);
+    // Past the right edge of what the person sees, or past more than one card in the way: the
+    // next row down that has room at its start, which keeps one sentence's cards together,
+    // unless that row is further off than carrying on rightwards.
+    if (spot.x + spot.w > right || (inRow > 0 && spot.x - origin.x > step)) {
+      let y = (inRow === 0 ? spot.y + spot.h : rowBottom) + BOARD_TIDY_GAP;
+      for (let row = 0; row < WRAP_ROWS; row += 1, y += size.h + BOARD_TIDY_GAP) {
+        const lower = boardVoiceFreeSpot(size, { x: rowStart.x, y }, taken);
+        if (lower.x + lower.w > right || lower.x - rowStart.x > step) continue;
+        if (far(lower) > far(spot)) break;
+        spot = lower;
+        inRow = 0;
+        rowBottom = lower.y;
+        break;
+      }
+    }
+    if (placed === 0) rowStart = { x: spot.x, y: spot.y };
+    placed += 1;
     inRow += 1;
     rowBottom = Math.max(rowBottom, spot.y + spot.h);
     origin =
@@ -168,10 +226,21 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
       const card = cardOf(name);
       return card === undefined ? name : `"${card.text.slice(0, SPOKEN_CARD_MAX)}"`;
     });
-  const target = (
+  let aimedAt = startedAt;
+  const target = Effect.fnUntraced(function* (
     change: BoardVoiceChangeKind,
     at: { readonly id?: string; readonly x?: number; readonly y?: number },
-  ) => emit({ type: "target", clauseId, change, ...at });
+  ) {
+    yield* emit({ type: "target", clauseId, change, ...at });
+    aimedAt = yield* deps.now;
+  });
+  const led = Effect.fnUntraced(function* <A, E>(post: Effect.Effect<A, E>) {
+    const wait = (deps.leadMs ?? 0) - ((yield* deps.now) - aimedAt);
+    if (wait > 0) yield* Effect.sleep(Duration.millis(wait));
+    return yield* post;
+  });
+  const change = (edit: BoardEdit) => led(deps.change(edit));
+  const arrange = (arranged: RoomBoardAgentArrangeInput) => led(deps.arrange(arranged));
   const done = Effect.fnUntraced(function* (
     change: BoardVoiceChangeKind,
     ids: ReadonlyArray<string>,
@@ -193,17 +262,61 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
   const remember = (card: BoardVoiceCard, at: number) => {
     board.set(card.id, card);
     memory.pending.set(card.id, { card, at });
+    memory.made.set(card.id, card.text);
     memory.names.name(card.id);
   };
 
+  /** Where a new card or section will go, said to the page before its words are known. */
+  const place = Effect.fnUntraced(function* (
+    a: "note" | "task" | "sec",
+    sectionName: string | undefined,
+  ) {
+    const section = a === "sec" || sectionName === undefined ? undefined : sectionOf(sectionName);
+    if (section?.id !== undefined) {
+      yield* target("add", { id: section.id });
+      return undefined;
+    }
+    // A new section, alone or around its first card, or a card on its own: where the person points.
+    const size = a === "task" ? TASK_SIZE : NOTE_SIZE;
+    const spot =
+      a !== "sec" && section === undefined
+        ? nextSpot(size, false)
+        : nextSpot(
+            {
+              w: Math.max(ROOM_BOARD_SECTION_SIZE.w, size.w + BOARD_TIDY_GAP * 2),
+              h: ROOM_BOARD_SECTION_SIZE.h,
+            },
+            true,
+          );
+    yield* target(a !== "sec" && section === undefined ? "add" : "section", {
+      x: spot.x,
+      y: spot.y,
+    });
+    return spot;
+  });
+  type Ahead =
+    | {
+        readonly a: "note" | "task" | "sec";
+        readonly section: string | undefined;
+        readonly spot: BoardVoiceRect | undefined;
+      }
+    | { readonly a: "edit"; readonly id: string };
+
   const addCard = Effect.fnUntraced(function* (
     action: Extract<BoardVoiceAction, { readonly a: "note" | "task" | "sec" }>,
+    said: Ahead | undefined,
   ) {
     const now = yield* deps.now;
     const isSection = action.a === "sec";
-    const section =
-      isSection || action.section === undefined ? undefined : sectionOf(action.section);
+    const sectionName = isSection ? undefined : action.section;
+    const section = sectionName === undefined ? undefined : sectionOf(sectionName);
     const size = action.a === "task" ? TASK_SIZE : NOTE_SIZE;
+    const early =
+      said !== undefined &&
+      said.a === action.a &&
+      said.section === sectionName &&
+      (said.spot === undefined) === (section?.id !== undefined);
+    const spotSaid = early ? said.spot : yield* place(action.a, sectionName);
     const card = isSection
       ? []
       : [
@@ -214,9 +327,9 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
           },
         ];
     // Into a section already there: the board finds the free place in it.
-    if (section?.id !== undefined) {
-      yield* target("add", { id: section.id });
-      const result = yield* deps.change({ add: { cards: card, section: section.title } });
+    if (section?.id !== undefined || spotSaid === undefined) {
+      if (section?.id === undefined) return;
+      const result = yield* change({ add: { cards: card, section: section.title } });
       const id = result.done[0];
       const home = board.get(section.id);
       if (id !== undefined) {
@@ -243,20 +356,9 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
       );
       return;
     }
-    // A new section, alone or around its first card, or a card on its own: where the person points.
     const title = isSection ? action.text : section?.title;
-    const spot =
-      title === undefined
-        ? nextSpot(size, false)
-        : nextSpot(
-            {
-              w: Math.max(ROOM_BOARD_SECTION_SIZE.w, size.w + BOARD_TIDY_GAP * 2),
-              h: ROOM_BOARD_SECTION_SIZE.h,
-            },
-            true,
-          );
-    yield* target(title === undefined ? "add" : "section", { x: spot.x, y: spot.y });
-    const result = yield* deps.change({
+    const spot = spotSaid;
+    const result = yield* change({
       add: { cards: card, ...(title === undefined ? {} : { section: title }) },
       at: { x: spot.x, y: spot.y },
     });
@@ -294,7 +396,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
     let at = result.placed?.find((placed) => placed.id === id);
     // A board host from before `at` put the card by the box: it is moved to where it was said to go.
     if (result.placed === undefined && title === undefined) {
-      const moved = yield* deps.arrange({ ops: [{ do: "move", card: id, x: spot.x, y: spot.y }] });
+      const moved = yield* arrange({ ops: [{ do: "move", card: id, x: spot.x, y: spot.y }] });
       at = moved.moved.find((placed) => placed.id === id) ?? { id, x: spot.x, y: spot.y };
     }
     remember(
@@ -319,7 +421,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
   });
 
   /** Does one line. Returns true when nothing more of the answer is to be done. */
-  const act = Effect.fnUntraced(function* (action: BoardVoiceAction) {
+  const act = Effect.fnUntraced(function* (action: BoardVoiceAction, said: Ahead | undefined) {
     switch (action.a) {
       case "ok":
         return false;
@@ -399,16 +501,16 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
       case "note":
       case "task":
       case "sec":
-        yield* addCard(action);
+        yield* addCard(action, said);
         return false;
       case "edit": {
         const card = cardOf(action.id);
         if (card === undefined) return false;
-        yield* target("edit", { id: card.id });
+        if (said?.a !== "edit" || said.id !== card.id) yield* target("edit", { id: card.id });
         // A section's title is the board's to arrange, not a card's text.
         if (card.kind === "section") {
           if (action.text === undefined) return false;
-          const renamed = yield* deps.arrange({
+          const renamed = yield* arrange({
             ops: [{ do: "rename", card: card.id, title: action.text }],
           });
           if (renamed.renamed.length > 0) board.set(card.id, { ...card, text: action.text });
@@ -419,7 +521,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
           );
           return false;
         }
-        const result = yield* deps.change({
+        const result = yield* change({
           update: {
             changes: [
               {
@@ -450,7 +552,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
         const section = sectionOf(action.section);
         const shown = section.id ?? ids[0];
         yield* target("arrange", shown === undefined ? {} : { id: shown });
-        const result = yield* deps.arrange({
+        const result = yield* arrange({
           ops: [{ do: "layout", cards: ids, as: "grid", in: section.title }],
         });
         const made = result.sections?.[0];
@@ -484,7 +586,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
         const to = cardOf(action.to);
         if (from === undefined || to === undefined || from.id === to.id) return false;
         yield* target("connect", { id: from.id });
-        const result = yield* deps.change({
+        const result = yield* change({
           update: {
             changes: [
               action.a === "link"
@@ -536,7 +638,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
           "move",
           first.do === "move" ? { id: first.card, x: first.x, y: first.y } : {},
         );
-        const result = yield* deps.arrange({ ops });
+        const result = yield* arrange({ ops });
         for (const moved of result.moved) {
           const card = board.get(moved.id);
           if (card !== undefined) board.set(moved.id, { ...card, x: moved.x, y: moved.y });
@@ -552,7 +654,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
         const section = cardOf(action.id);
         if (section?.kind !== "section") return false;
         yield* target("arrange", { id: section.id });
-        const result = yield* deps.arrange({ ops: [{ do: "tidy", section: section.id }] });
+        const result = yield* arrange({ ops: [{ do: "tidy", section: section.id }] });
         yield* done(
           "arrange",
           result.moved.map((moved) => moved.id),
@@ -574,6 +676,7 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
       board: [...board.values()],
       lines: input.lines,
       last: memory.last,
+      undone,
     },
     memory.names,
     memory.told,
@@ -581,22 +684,48 @@ export const runBoardVoiceClause = Effect.fn("BoardVoice.runClause")(function* (
   const reader = boardVoiceLineReader();
   let over = false;
   let lines = 0;
+  /** What the line still being written was already said to be about. */
+  let ahead: Ahead | undefined;
   const run = Effect.fnUntraced(function* (parsed: ReadonlyArray<Record<string, unknown>>) {
     for (const line of parsed) {
       if (over) return;
+      const said = ahead;
+      ahead = undefined;
       const action = boardVoiceActionOf(line);
       if (action === null) continue;
       lines += 1;
       timing.firstLine ??= (yield* deps.now) - startedAt;
-      if (yield* act(action)) {
+      if (yield* act(action, said)) {
         over = true;
         yield* deps.stopReply;
       }
     }
   });
+  // A long line, such as a summary, takes a while to write: where it will act is said meanwhile.
+  const peek = Effect.fnUntraced(function* () {
+    if (over || ahead !== undefined || changed >= CLAUSE_MAX_CHANGES) return;
+    const early = boardVoiceEarly(reader.partial());
+    if (early === null) return;
+    if (early.a === "edit") {
+      const card = cardOf(early.id);
+      if (card === undefined) return;
+      yield* target("edit", { id: card.id });
+      ahead = { a: "edit", id: card.id };
+      return;
+    }
+    const section = early.a === "sec" ? undefined : early.section;
+    ahead = { a: early.a, section, spot: yield* place(early.a, section) };
+  });
 
   yield* deps.reply(message.text).pipe(
-    Stream.runForEach((chunk) => run(reader.push(chunk))),
+    Stream.tap(() =>
+      timing.firstText === undefined
+        ? Effect.map(deps.now, (now) => {
+            timing.firstText = now - startedAt;
+          })
+        : Effect.void,
+    ),
+    Stream.runForEach((chunk) => run(reader.push(chunk)).pipe(Effect.andThen(peek()))),
     Effect.andThen(Effect.suspend(() => run(reader.end()))),
     Effect.tap(() =>
       Effect.suspend(() =>

@@ -1,11 +1,33 @@
-/** How long with no new words, and no voice, before what was said is taken as a clause. */
-const VOICE_PAUSE_MS = 600;
-/** A view command said exactly runs this soon after its last word, before the pause is over. */
-const VOICE_EAGER_MS = 250;
-/** How long after the voice stops the text is trusted to hold all of it. */
-const VOICE_CATCH_UP_MS = 200;
-/** Past this, a clause goes whether or not the text caught up with the voice. */
-const VOICE_CATCH_UP_MAX_MS = 1_400;
+/** How long with no voice before what was said is taken as a clause. */
+const VOICE_PAUSE_MS = 700;
+/**
+ * The words must have stood still this long too. Speech-to-text adds them a step at a time, and
+ * the last word of a sentence can come 0.8 s after the voice, 0.4 s after the word before it.
+ */
+const VOICE_SETTLE_MS = 400;
+/** The same wait before the steps have been timed, and the most it grows to on a slow computer. */
+const VOICE_SETTLE_UNTIMED_MS = 650;
+const VOICE_SETTLE_MAX_MS = 1_200;
+/** Two changes further apart than this are a pause in the speech, not one step. */
+const VOICE_STEP_MAX_MS = 1_000;
+/** A voice heard after this much quiet is a new stretch of speech, whose words are still to come. */
+const VOICE_BREAK_MS = 350;
+/** Words that arrive sooner than this after a stretch began belong to the one before it. */
+const VOICE_CATCH_UP_MS = 300;
+/** Past this, a clause goes whether or not words came for the last stretch: it may have been a cough. */
+const VOICE_CATCH_UP_MAX_MS = 1_200;
+/** Words that stood still this long go whatever the microphone hears: a noisy room never falls quiet. */
+const VOICE_STALE_MS = 2_000;
+/** The same for a view command said exactly, which is cheap to get wrong. */
+const VOICE_EAGER_STALE_MS = 900;
+/** The level, 0 to 1, above which the microphone is hearing a voice. */
+export const VOICE_LEVEL = 0.06;
+// Once a sound stops, the meter falls by about a fifth each reading: that fall is not a voice.
+const VOICE_FALL = 0.82;
+
+/** Whether a meter reading is a voice still sounding, given the reading before it. */
+export const voiceSounding = (level: number, previous: number): boolean =>
+  level >= VOICE_LEVEL && level > previous * VOICE_FALL;
 
 /** What speech-to-text has so far: words it will not change, then words it still may. */
 export interface VoiceHeard {
@@ -28,9 +50,12 @@ export interface VoiceClauseState {
   /** How many of `words` already went out in a clause. */
   readonly taken: number;
   readonly changedAt: number;
-  readonly updatedAt: number;
   /** When the microphone last heard a voice. */
   readonly loudAt: number;
+  /** When the stretch of voice that `loudAt` belongs to began. */
+  readonly spokeAt: number;
+  /** How far apart speech-to-text's steps have been lately, in ms. */
+  readonly step: number;
 }
 
 export const NO_VOICE_CLAUSES: VoiceClauseState = {
@@ -38,8 +63,9 @@ export const NO_VOICE_CLAUSES: VoiceClauseState = {
   settled: 0,
   taken: 0,
   changedAt: 0,
-  updatedAt: 0,
   loudAt: 0,
+  spokeAt: 0,
+  step: 0,
 };
 
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => word !== "");
@@ -75,6 +101,13 @@ export function voiceHeard(
   const changed = words.join(" ") !== state.words.join(" ");
   let taken = Math.min(state.taken, words.length);
   const changedAt = changed ? now : state.changedAt;
+  const gap = now - state.changedAt;
+  const step =
+    changed && state.changedAt > 0 && gap < VOICE_STEP_MAX_MS
+      ? state.step === 0
+        ? gap
+        : state.step + (gap - state.step) * 0.3
+      : state.step;
   const clauses: Array<VoiceClause> = [];
   if (!hold) {
     for (let index = taken; index < settledWords.length; index += 1) {
@@ -94,7 +127,7 @@ export function voiceHeard(
       settled: settledWords.length,
       taken,
       changedAt,
-      updatedAt: now,
+      step,
     },
     clauses,
   };
@@ -104,11 +137,13 @@ export function voiceHeard(
 export const voiceLoud = (state: VoiceClauseState, now: number): VoiceClauseState => ({
   ...state,
   loudAt: now,
+  spokeAt: now - state.loudAt > VOICE_BREAK_MS ? now : state.spokeAt,
 });
 
 /**
  * Called as time passes: what is pending goes out once the person paused and the text caught up
- * with their voice, or sooner when `eager` says it is an exact command that is safe to run early.
+ * with their voice. The pause is counted from the voice, not from the words, which arrive about
+ * half a second late. Where the room never falls quiet, `eager` lets an exact command go sooner.
  */
 export function voiceTick(
   state: VoiceClauseState,
@@ -117,12 +152,17 @@ export function voiceTick(
 ): { readonly state: VoiceClauseState; readonly clause: VoiceClause | null } {
   const text = pendingText(state);
   if (text === "") return { state, clause: null };
-  const quietFor = now - Math.max(state.changedAt, state.loudAt);
+  const silent = now - state.loudAt;
+  const still = now - state.changedAt;
   const caughtUp =
-    state.updatedAt >= state.loudAt + VOICE_CATCH_UP_MS ||
-    now - state.loudAt >= VOICE_CATCH_UP_MAX_MS;
-  const paused = quietFor >= VOICE_PAUSE_MS && caughtUp;
-  const early = !paused && now - state.changedAt >= VOICE_EAGER_MS && eager?.(text) === true;
+    state.changedAt >= state.spokeAt + VOICE_CATCH_UP_MS || silent >= VOICE_CATCH_UP_MAX_MS;
+  const settle =
+    state.step === 0
+      ? VOICE_SETTLE_UNTIMED_MS
+      : Math.min(VOICE_SETTLE_MAX_MS, Math.max(VOICE_SETTLE_MS, state.step * 1.3));
+  const paused =
+    (caughtUp && silent >= VOICE_PAUSE_MS && still >= settle) || still >= VOICE_STALE_MS;
+  const early = !paused && still >= VOICE_EAGER_STALE_MS && eager?.(text) === true;
   if (!paused && !early) return { state, clause: null };
   return {
     state: { ...state, taken: state.words.length },

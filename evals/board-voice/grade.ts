@@ -71,6 +71,14 @@ export function grade(
       if (drawn !== `${expect.link.from} to ${expect.link.to}`) notes.push(`links ${drawn}`);
     }
   }
+  if (expect.sectionFirst === true) {
+    for (const line of reply.split("\n")) {
+      if (!/^\s*\{\s*"a"\s*:\s*"(?:note|task)"/.test(line)) continue;
+      const section = line.search(/"in"\s*:/);
+      if (section === -1) notes.push("names no section");
+      else if (section > line.search(/"t"\s*:/)) notes.push("writes the words before the section");
+    }
+  }
   for (const [kind, groups] of Object.entries(expect.mentions ?? {})) {
     const text = actions
       .filter((action) => action.a === kind)

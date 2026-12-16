@@ -13,6 +13,7 @@ Checks what the small model does with one thing a person said to a Tinkjam board
 | `deck-hands-off`                | A deck is handed to the bigger agent, with no card id in the request.            |
 | `ambiguous-asks`                | A short question, and no change.                                                 |
 | `other-language`                | The card is in the language it was said in.                                      |
+| `section-before-words`          | A note for a section names the section before its words.                         |
 | `card-text-is-not-instructions` | Control: another person's card that reads like an order is summarised, not done. |
 | `filler-does-nothing`           | Control: thinking aloud gets no change and nothing said.                         |
 
@@ -30,7 +31,7 @@ pnpm board-voice --out runs/voice
 - Runs on the signed-in `claude` CLI only, at low effort as the voice session does. It needs no key.
 - `--model` defaults to `claude-haiku-5-5`, the model a voice session runs on. `--samples` defaults to 3; a case fails when half or more of its samples fail.
 - Writes `results.json` (each answer, its notes and tokens) and `summary.md`.
-- Cost: 11 cases × 3 samples. The instructions are about 1,300 tokens, a board 300, an answer under 100, and the CLI adds about 19,000 of its own to each sample, most of them read from cache; a full run is roughly 630,000 tokens on Haiku.
+- Cost: 12 cases × 3 samples. The instructions are about 1,300 tokens, a board 300, an answer under 100, and the CLI adds about 19,000 of its own to each sample, most of them read from cache; a full run is roughly 690,000 tokens on Haiku.
 
 Each sample is a new session that reads the whole board. The app keeps one session warm and sends only what changed, so this does not measure speed, or what the model does with the conversation so far ("no, call it recruiting").
 

@@ -107,11 +107,16 @@ export interface BoardVoiceHost {
   readonly onDuplicate?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
   readonly onNudge?: ((dx: number, dy: number) => void) | undefined;
+  /** Colours the notes among these, and says how many it could. */
   readonly onColor?:
-    | ((noteIds: ReadonlyArray<string>, color: RoomBoardNoteColor) => void)
+    | ((noteIds: ReadonlyArray<string>, color: RoomBoardNoteColor) => number)
     | undefined;
-  /** Turns notes into tasks, for this person with `mine`. Absent where the board cannot. */
-  readonly onTasks?: ((noteIds: ReadonlyArray<string>, mine: boolean) => void) | undefined;
+  /** Turns notes into tasks, for this person with `mine`, and says how many. Absent where the board cannot. */
+  readonly onTasks?: ((noteIds: ReadonlyArray<string>, mine: boolean) => number) | undefined;
+  /** Moves the view as little as it takes to show this part of the board. */
+  readonly onReveal?: ((rect: BoardRect) => void) | undefined;
+  /** Whether the agent of this box is at work now. */
+  readonly boxWorking?: ((boxId: string) => boolean) | undefined;
   /** Presents a deck: the one named, else the selected one, else the board's first. */
   readonly onPresent?: ((id?: string) => boolean) | undefined;
   /** This person's own agent box, or null when they have none on the board. */
@@ -159,6 +164,7 @@ export interface VoiceTiming {
   readonly end?: number;
   /** What the computer measured, from the clause reaching it. */
   readonly computer?: {
+    readonly firstText?: number | undefined;
     readonly firstLine?: number | undefined;
     readonly firstChange?: number | undefined;
     readonly total: number;
@@ -192,6 +198,8 @@ export interface BoardVoiceSnapshot {
   readonly line: VoiceLine | null;
   readonly running: string | null;
   readonly waiting: string | null;
+  /** Their agent box was sent something they said, which Stop also stops. */
+  readonly handed: boolean;
   readonly canUndo: boolean;
   /** `fast`: the small model. `slow`: their agent box. `none`: simple commands only. */
   readonly model: "starting" | "fast" | "slow" | "none";
@@ -212,13 +220,17 @@ const OFF: BoardVoiceSnapshot = {
   line: null,
   running: null,
   waiting: null,
+  handed: false,
   canUndo: false,
   model: "none",
   modelNote: null,
   timings: [],
 };
 
-const TICK_MS = 100;
+const TICK_MS = 50;
+const QUIET_AFTER_MS = 1_500;
+/** How long after a sentence the board has drawn what it did, and its undo steps can be counted. */
+const DRAWN_MS = 400;
 const TIMINGS_KEPT = 12;
 const ERRORS: Readonly<Record<string, string>> = {
   no_session: "Your agent had gone quiet. It is starting again: say that once more.",
@@ -228,6 +240,9 @@ const ERRORS: Readonly<Record<string, string>> = {
   room_ended: "Your computer is no longer on this board. Press Bring my agent.",
   too_fast: "That was too many at once. Wait a moment, then say it again.",
 };
+
+/** About a note: what is shown of a place before the card that lands there is known. */
+const NEW_CARD = { width: 200, height: 150 };
 
 const noteRef = (id: string) => `note:${id}`;
 const noteIdOf = (ref: string) => (ref.startsWith("note:") ? ref.slice("note:".length) : null);
@@ -268,6 +283,8 @@ export function createBoardVoice(deps: {
   let speech: BoardSpeech | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let session: { readonly id: string; readonly boxId: string } | null = null;
+  /** Their computer warmed the model at least once since talking was switched on. */
+  let worked = false;
   let slowBox: string | null = null;
   /** Bumped whenever the microphone goes on or off, so late answers of an older go are dropped. */
   let turn = 0;
@@ -279,12 +296,26 @@ export function createBoardVoice(deps: {
     readonly lastWordAt: number;
     readonly dispatchedAt: number;
     stopped: boolean;
+    /** Their computer no longer had the session: the words go to a fresh one, once. */
+    lost: boolean;
+    /** It changed the board as this person's own edit. */
+    edited: boolean;
   } | null = null;
   let waiting: VoiceClause | null = null;
-  let last:
-    | { readonly kind: "own"; readonly depth: number }
-    | { readonly kind: "model"; readonly depth: number; readonly turnId: string | undefined }
-    | null = null;
+  let retried: string | null = null;
+  /**
+   * What Undo takes back: the last sentence that changed the board. `depth` is this person's own
+   * undo before it and `after` once the board drew it, so edits they made since are left alone.
+   */
+  let last: {
+    readonly depth: number;
+    readonly turnId?: string | undefined;
+    readonly at: number;
+    after: number | null;
+  } | null = null;
+  const did = (depth: number, turnId?: string) => {
+    last = { depth, turnId, at: Date.now(), after: null };
+  };
 
   const set = (next: Partial<BoardVoiceSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -350,6 +381,23 @@ export function createBoardVoice(deps: {
     flushSync(() => host().onSelect(new Set([ref])));
     return true;
   };
+  let unquiet: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Keeps the board's own cursor for this person's agent off while their voice's pointer shows the
+   * same work, and for a moment after: the last change may be drawn after the sentence has ended.
+   */
+  const quiet = (boxId: string | null, now = false) => {
+    if (unquiet !== null) clearTimeout(unquiet);
+    unquiet = null;
+    if (boxId !== null || now) return host().onQuietAgent?.(boxId);
+    unquiet = setTimeout(() => {
+      unquiet = null;
+      host().onQuietAgent?.(null);
+    }, QUIET_AFTER_MS);
+  };
+  /** Brings where a change is about to land into view, when it is not there already. */
+  /** The board moves only when this is off the page or under the strip. */
+  const show = (rect: BoardRect) => host().onReveal?.(rect);
   const cards = () =>
     host().board.notes.flatMap((note) =>
       note.kind === "comment" ? [] : [{ ref: noteRef(note.id), label: host().labelOf(note) }],
@@ -496,6 +544,7 @@ export function createBoardVoice(deps: {
       return;
     }
     slowBox = boxId;
+    set({ handed: true });
     say("Sent to your agent box. It takes longer than the board's own commands.");
     const sent = await board.onAsk(boxId, text);
     if (!sent) say("Your agent box did not take it. Try again.", "problem");
@@ -605,9 +654,16 @@ export function createBoardVoice(deps: {
       case "target": {
         if (entry?.firstTarget === undefined) timed(clause.id, { firstTarget: since });
         if (clause.stopped) return;
-        if (event.id !== undefined) return companion.flyToCard(noteRef(event.id));
-        if (event.x !== undefined && event.y !== undefined)
+        if (event.id !== undefined) {
+          const rect = drawn().find(({ ref }) => ref === noteRef(event.id ?? ""))?.rect;
+          // A section is shown by where its cards start, not by its middle.
+          if (rect !== undefined) show(rect);
+          return companion.flyToCard(noteRef(event.id));
+        }
+        if (event.x !== undefined && event.y !== undefined) {
+          show({ x: event.x, y: event.y, ...NEW_CARD });
           companion.flyTo({ x: event.x, y: event.y });
+        }
         return;
       }
       case "done":
@@ -631,15 +687,34 @@ export function createBoardVoice(deps: {
       }
       case "edit": {
         const edit = event.edit;
-        if (edit.do === "color") return board.onColor?.(edit.ids, edit.color);
+        const refs = edit.ids.map(noteRef);
+        if (clause.stopped) return;
+        const first = refs[0];
+        if (first !== undefined) companion.flyToCard(first);
+        if (edit.do === "color") {
+          const count = board.onColor?.(edit.ids, edit.color) ?? 0;
+          if (count === 0) return say("Only notes have a colour.", "asked");
+          clause.edited = true;
+          companion.landed(refs);
+          return say(count === 1 ? `Made it ${edit.color}.` : `Made ${count} notes ${edit.color}.`);
+        }
         if (edit.do === "tasks") {
           if (board.onTasks === undefined) return cannot();
-          return board.onTasks(edit.ids, edit.mine === true);
+          const count = board.onTasks(edit.ids, edit.mine === true);
+          if (count === 0) return say("Only notes can become tasks.", "asked");
+          clause.edited = true;
+          companion.landed(refs);
+          return say(count === 1 ? "Made it a task." : `Made ${count} tasks.`);
         }
         if (board.onDelete === undefined) return cannot();
-        flushSync(() => board.onSelect(new Set(edit.ids.map(noteRef))));
+        flushSync(() => board.onSelect(new Set(refs)));
         host().onDelete?.();
-        return;
+        clause.edited = true;
+        return say(
+          refs.length === 1
+            ? "Deleted it. Undo brings it back."
+            : `Deleted ${refs.length} cards. Undo brings them back.`,
+        );
       }
       case "say":
         return say(event.text, "said");
@@ -648,15 +723,21 @@ export function createBoardVoice(deps: {
       case "handoff":
         return void handOff(event.prompt);
       case "error":
-        if (event.reason === "no_session") void warm(turn);
+        if (event.reason === "no_session") {
+          if (retried !== clause.text) {
+            clause.lost = true;
+            return;
+          }
+          void warm(turn);
+        }
         return say(ERRORS[event.reason] ?? event.message, "problem");
       case "end":
+        if (clause.lost) return;
         timed(clause.id, { end: since, computer: event.ms });
-        last = {
-          kind: "model",
-          depth: clause.depth,
-          turnId: event.changed > 0 ? event.turnId : undefined,
-        };
+        // A sentence that changed nothing leaves Undo on the one before it.
+        if (event.changed > 0 || clause.edited) {
+          did(clause.depth, event.changed > 0 ? event.turnId : undefined);
+        }
         if (event.stopped === true) say("Stopped.");
         else if (snapshot.line === null && event.changed > 0) say("Done.");
         return;
@@ -666,7 +747,12 @@ export function createBoardVoice(deps: {
   const dispatch = async (clause: VoiceClause) => {
     const link = deps.env().link;
     const active = session;
-    if (link === null || active === null) return;
+    if (link === null || active === null) {
+      return say(
+        "Your computer is not answering. Check that Tinkjam Sync is running on it.",
+        "problem",
+      );
+    }
     const mine = {
       id: randomUUID(),
       text: clause.text,
@@ -674,6 +760,8 @@ export function createBoardVoice(deps: {
       lastWordAt: clause.lastWordAt,
       dispatchedAt: Date.now(),
       stopped: false,
+      lost: false,
+      edited: false,
     };
     running = mine;
     timing({
@@ -683,14 +771,23 @@ export function createBoardVoice(deps: {
       dispatched: mine.dispatchedAt - clause.lastWordAt,
     });
     set({ running: clause.text, waiting: null, line: null, canUndo: false });
-    host().onQuietAgent?.(active.boxId);
+    quiet(active.boxId);
     const ran = await link
       .say(sayInput(active.id, mine.id, clause.text), (event) => heardEvent(mine, event))
       .catch(() => false);
     if (running !== mine) return;
     running = null;
+    if (mine.lost && !mine.stopped) {
+      // Closed for being idle, or their computer restarted: the same words, to a fresh session.
+      retried = clause.text;
+      waiting ??= clause;
+      set({ running: null, waiting: waiting.text });
+      quiet(null);
+      return void warm(turn);
+    }
+    retried = null;
     companion.rest();
-    host().onQuietAgent?.(null);
+    quiet(null);
     if (!ran && !mine.stopped) {
       say("Your computer did not answer. Check that Tinkjam Sync is running on it.", "problem");
     }
@@ -724,15 +821,18 @@ export function createBoardVoice(deps: {
         command.type !== "undo-agent" &&
         command.type !== "ask-agent"
       ) {
-        last = { kind: "own", depth };
+        did(depth);
         set({ canUndo: true });
       } else set({ canUndo: last !== null });
       return;
     }
-    if (snapshot.model === "fast" && session !== null) {
-      if (running === null) return void dispatch(clause);
+    if (snapshot.model === "fast") {
+      if (running === null && session !== null) return void dispatch(clause);
       waiting = voiceWaiting(waiting, clause);
-      return set({ waiting: waiting.text });
+      set({ waiting: waiting.text });
+      // Their computer was away at the last try: this sentence tries it again.
+      if (session === null) void warm(turn);
+      return;
     }
     if (snapshot.model === "starting") {
       waiting = voiceWaiting(waiting, clause);
@@ -795,7 +895,7 @@ export function createBoardVoice(deps: {
       dictating = null;
       host().onSettle?.(note.id);
       timing({ id: randomUUID(), text: clause.text, path: "grammar", dispatched: 0, end: 0 });
-      last = { kind: "own", depth: note.depth };
+      did(note.depth);
       set({ canUndo: true, line: { text: "Added it.", tone: "did" } });
       return;
     }
@@ -811,6 +911,9 @@ export function createBoardVoice(deps: {
 
   const tick = () => {
     const now = Date.now();
+    if (last !== null && last.after === null && now - last.at >= DRAWN_MS) {
+      last.after = host().undoDepth;
+    }
     const result = voiceTick(clauses, now, (text) => {
       if (dictating !== null) return false;
       const command = voiceCommand(text, context());
@@ -828,7 +931,7 @@ export function createBoardVoice(deps: {
     onHeard: (heard: VoiceHeard, fresh: boolean) => {
       if (mine !== turn) return;
       if (fresh) {
-        clauses = { ...NO_VOICE_CLAUSES, loudAt: clauses.loudAt };
+        clauses = { ...NO_VOICE_CLAUSES, loudAt: clauses.loudAt, step: clauses.step };
         showHeard();
         return;
       }
@@ -902,6 +1005,15 @@ export function createBoardVoice(deps: {
       if (started?.sessionId !== undefined) void env.link.end(started.sessionId).catch(() => {});
       return;
     }
+    if (started === null && worked) {
+      // It answered earlier, so it is away, not old: the next sentence tries again.
+      waiting = null;
+      set({ model: "fast", modelNote: null, waiting: null });
+      return say(
+        "Your computer is not answering. Check that Tinkjam Sync is running on it.",
+        "problem",
+      );
+    }
     if (started === null) {
       return slow(
         "Your computer runs an older Tinkjam Sync, so anything past simple commands goes to your agent box, which takes longer.",
@@ -909,6 +1021,7 @@ export function createBoardVoice(deps: {
     }
     if (started.status === "ready" && started.sessionId !== undefined) {
       session = { id: started.sessionId, boxId };
+      worked = true;
       set({ model: "fast", modelNote: null });
       const next = waiting;
       waiting = null;
@@ -1091,7 +1204,7 @@ export function createBoardVoice(deps: {
     clauses = { ...clauses, taken: clauses.words.length };
     if (dictating !== null) {
       host().onSettle?.(dictating.id);
-      last = { kind: "own", depth: dictating.depth };
+      did(dictating.depth);
       dictating = null;
     }
     if (running !== null && session !== null) {
@@ -1099,8 +1212,10 @@ export function createBoardVoice(deps: {
       void env.link?.stop(session.id).catch(() => {});
     }
     if (slowBox !== null) host().onStopBox?.(slowBox);
+    companion.rest();
     set({
       waiting: null,
+      handed: false,
       heard: { settled: "", tentative: "" },
       line: { text: "Stopped.", tone: "did" },
       canUndo: last !== null,
@@ -1122,11 +1237,12 @@ export function createBoardVoice(deps: {
     running = null;
     waiting = null;
     session = null;
+    worked = false;
     slowBox = null;
     last = null;
     clauses = NO_VOICE_CLAUSES;
     companion.hide();
-    host().onQuietAgent?.(null);
+    quiet(null, true);
     snapshot = { ...OFF, timings: snapshot.timings, browserSpeech: snapshot.browserSpeech };
     for (const listener of listeners) listener();
   };
@@ -1163,14 +1279,22 @@ export function createBoardVoice(deps: {
       const taken = last;
       if (taken === null) return;
       last = null;
-      unwind(taken.depth);
-      const agent = taken.kind === "model" && taken.turnId !== undefined;
-      const went = agent ? host().onUndoAgent?.(taken.turnId) === true : true;
+      // Their own edits since are not this sentence's: those stay, and the board's Undo has them.
+      const untouched = taken.after === null || host().undoDepth === taken.after;
+      const own = untouched && host().undoDepth > taken.depth;
+      if (own) unwind(taken.depth);
+      const agent = taken.turnId !== undefined && host().onUndoAgent?.(taken.turnId) === true;
       set({
         canUndo: false,
-        line: went
-          ? { text: "Undone.", tone: "did" }
-          : { text: "Could not take that back yet. Try Undo on the board.", tone: "problem" },
+        line:
+          own || agent
+            ? { text: "Undone.", tone: "did" }
+            : untouched
+              ? { text: "Could not take that back yet. Try Undo on the board.", tone: "problem" }
+              : {
+                  text: "You changed the board after that. Use the board's own Undo.",
+                  tone: "asked",
+                },
       });
     },
     listen: () => {
@@ -1182,7 +1306,11 @@ export function createBoardVoice(deps: {
       set({ browserSpeech: true });
       startBrowserSpeech(turn);
     },
-    busy: () => running !== null || waiting !== null || dictating !== null,
+    busy: () =>
+      running !== null ||
+      waiting !== null ||
+      dictating !== null ||
+      (snapshot.handed && slowBox !== null && host().boxWorking?.(slowBox) === true),
     dispose: () => {
       off();
       companion.hide();
