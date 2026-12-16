@@ -13,8 +13,9 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
     date: "2026-12-15",
-    title: "Talk to an agent box from the side panel",
+    title: "Tinkjam's own sign-in, and agent boxes you can talk to from the side panel",
     items: [
+      "Sign-in now runs on Tinkjam's own accounts, at accounts.tinkjam.com. You sign in once more, with the same email, Google or GitHub, and your boards and teams are where you left them. Tinkjam Sync may ask you to sign in again too; computers already connected stay connected.",
       "Clicking an agent box opens its conversation beside the board, ready to type in, even before you've sent it anything. Your first message starts the conversation there.",
     ],
   },
