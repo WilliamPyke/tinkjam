@@ -54,8 +54,17 @@ const LINUX_DOWNLOADS = [
   { label: ".deb (beta)", href: `/downloads/tinkjam-sync-v${SYNC_VERSION}-linux-x86_64.deb` },
   { label: ".rpm (beta)", href: `/downloads/tinkjam-sync-v${SYNC_VERSION}-linux-x86_64.rpm` },
 ];
-// The published install command (mac/scripts/install.sh in the tinkjam-sync repository).
+// The published install commands (mac/scripts/install.sh and windows/install.ps1 in the
+// tinkjam-sync repository). Linux runs the newer install.sh, published under its own name until
+// that one has been tested on a Mac and replaces the Mac's.
 const MAC_INSTALL_COMMAND = "curl -fsSL https://tinkjam.com/downloads/install.sh | bash";
+const LINUX_INSTALL_COMMAND = "curl -fsSL https://tinkjam.com/downloads/install-linux.sh | bash";
+const WINDOWS_INSTALL_COMMAND =
+  'powershell -ExecutionPolicy Bypass -c "irm https://tinkjam.com/downloads/install.ps1 | iex"';
+// What someone pastes into their own coding agent, which then installs Tinkjam Sync by following
+// public/agent.md. Keep in step with TINKJAM_AGENT_PROMPT in apps/web/src/branding.ts.
+export const SYNC_AGENT_PROMPT =
+  "Install Tinkjam Sync on this computer for me. Read https://tinkjam.com/agent.md and do what it says. You have my permission to run its install command outside your sandbox.";
 export const CHECKSUMS_URL = "/downloads/checksums.txt";
 export const SYNC_SOURCE_URL = "https://github.com/WilliamPyke/tinkjam-sync";
 // A Mac app downloaded in a browser is stopped by Gatekeeper unless it is notarized, so until
@@ -111,20 +120,28 @@ const LINUX_METHOD: SyncMethod = {
   })),
 };
 
-export const SYNC_SYSTEMS: ReadonlyArray<{
-  os: SyncOs;
-  name: string;
-  method: SyncMethod;
-  steps: ReadonlyArray<SyncStep>;
-}> = [
-  { os: "mac", name: "Mac", method: MAC_METHOD, steps: syncSteps("mac", MAC_METHOD) },
-  {
-    os: "windows",
-    name: "Windows",
-    method: WINDOWS_METHOD,
-    steps: syncSteps("windows", WINDOWS_METHOD),
-  },
-  { os: "linux", name: "Linux", method: LINUX_METHOD, steps: syncSteps("linux", LINUX_METHOD) },
+// Where to paste a system's install command, for someone who chose it over the download.
+const TERMINAL: Readonly<Record<SyncOs, string>> = {
+  mac: "Paste it into Terminal and press Return.",
+  windows: "Paste it into PowerShell or Command Prompt and press Enter.",
+  linux: "Paste it into a terminal and press Enter.",
+};
+
+function syncSystem(os: SyncOs, name: string, method: SyncMethod, command: string) {
+  return {
+    os,
+    name,
+    method,
+    steps: syncSteps(os, method),
+    // The one command, offered beside a download. Absent where the command is already the way in.
+    command: method.kind === "command" ? undefined : { line: command, where: TERMINAL[os] },
+  };
+}
+
+export const SYNC_SYSTEMS = [
+  syncSystem("mac", "Mac", MAC_METHOD, MAC_INSTALL_COMMAND),
+  syncSystem("windows", "Windows", WINDOWS_METHOD, WINDOWS_INSTALL_COMMAND),
+  syncSystem("linux", "Linux", LINUX_METHOD, LINUX_INSTALL_COMMAND),
 ];
 
 // Tinkjam is a fork of T3 Code, which is MIT licensed; the legal page credits it.

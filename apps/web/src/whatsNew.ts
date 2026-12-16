@@ -12,6 +12,13 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-16",
+    title: "Three ways to install Tinkjam Sync",
+    items: [
+      "Beside the download, Connect a computer and tinkjam.com/download now offer one command to paste into a terminal, on Mac, Windows and Linux, and a ready-made prompt to give Claude Code, Codex or another coding agent, which then installs Tinkjam Sync for you. The command checks what it downloads before installing it. On Linux it is new.",
+    ],
+  },
+  {
     date: "2026-12-15",
     title: "Tinkjam's own sign-in, and agent boxes you can talk to from the side panel",
     items: [

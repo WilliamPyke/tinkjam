@@ -1,6 +1,12 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } from "../lib/site";
+import {
+  CHECKSUMS_PUBLISHED,
+  CHECKSUMS_URL,
+  SYNC_AGENT_PROMPT,
+  SYNC_SOURCE_URL,
+  SYNC_SYSTEMS,
+} from "../lib/site";
 ---
 
 <Layout
@@ -56,6 +62,39 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
                 </li>
               ))}
             </ol>
+            <div class="sync__ways">
+              <h3 class="sync__ways-title">Other ways to install</h3>
+              {system.command === undefined ? null : (
+                <div class="sync__way">
+                  <p>
+                    <b>With one command.</b> {system.command.where} It downloads Tinkjam Sync,
+                    checks it and opens it.
+                  </p>
+                  <div class="sync__command">
+                    <code class="sync__line" tabindex="0">
+                      {system.command.line}
+                    </code>
+                    <button type="button" class="btn btn--dark" data-copy hidden>
+                      Copy command
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div class="sync__way">
+                <p>
+                  <b>Ask your agent.</b> Paste this into Claude Code, Codex or another coding agent
+                  on this computer, and it installs Tinkjam Sync for you.
+                </p>
+                <div class="sync__command">
+                  <p class="sync__line sync__line--text" tabindex="0">
+                    {SYNC_AGENT_PROMPT}
+                  </p>
+                  <button type="button" class="btn btn--dark" data-copy hidden>
+                    Copy prompt
+                  </button>
+                </div>
+              </div>
+            </div>
           </section>
         ))
       }
@@ -113,6 +152,7 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
       });
       root.querySelectorAll("[data-copy]").forEach(function (button) {
         var line = button.parentNode.querySelector(".sync__line");
+        var label = button.textContent;
         var timer;
         button.hidden = false;
         button.addEventListener("click", function () {
@@ -120,7 +160,7 @@ import { CHECKSUMS_PUBLISHED, CHECKSUMS_URL, SYNC_SOURCE_URL, SYNC_SYSTEMS } fro
             button.textContent = "Copied";
             clearTimeout(timer);
             timer = setTimeout(function () {
-              button.textContent = "Copy install command";
+              button.textContent = label;
             }, 1800);
           };
           var select = function () {

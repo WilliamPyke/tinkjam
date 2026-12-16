@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { TINKJAM_AGENT_PROMPT } from "~/branding";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { environmentCatalog } from "~/connection/catalog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -24,7 +23,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { SYNC_INSTALLS, detectSyncOs, type SyncOs } from "~/syncDownloads";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { SyncInstallAction } from "../connect/GetSync";
+import { CopyLabel, SyncInstallAction, SyncOtherWays } from "../connect/GetSync";
 import { SYNC_NEEDS_AGENT, syncStepCopy } from "../connect/syncSteps";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
@@ -38,7 +37,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { type BringAgentComputer, agentsChecked, bringAgentSetup } from "./bringAgent.logic";
@@ -563,7 +561,7 @@ export function ConnectComputerRoutes({
                 </Step>
               ) : null}
             </ol>
-            <AgentRoute />
+            <SyncOtherWays os={os} />
           </>
         )}
       </section>
@@ -600,70 +598,6 @@ function CommandLine({ os }: { readonly os: SyncOs }) {
 const StepNote = ({ children }: { readonly children: ReactNode }) => (
   <span className="mt-1 block text-xs text-muted-foreground">{children}</span>
 );
-
-/** Two labels in one cell, so the button is as wide copied as not. */
-function CopyLabel({ copied, children }: { readonly copied: boolean; readonly children: string }) {
-  return (
-    <span className="grid">
-      <span className={cn("col-start-1 row-start-1", copied && "invisible")}>{children}</span>
-      <span className={cn("col-start-1 row-start-1", !copied && "invisible")}>Copied</span>
-    </span>
-  );
-}
-
-/**
- * The other way to install: the person's coding agent does it. The request is written for that
- * agent, so it is copied whole and only shown to whoever asks to read it.
- */
-function AgentRoute() {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    timeout: 2000,
-    target: "command",
-    onError: () =>
-      toastManager.add({
-        type: "error",
-        title: "Could not copy the instructions",
-        description:
-          "Your browser did not allow it. Press Read it, then select the instructions and copy them yourself.",
-      }),
-  });
-  return (
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border pt-3"
-      data-sync-agent-route
-    >
-      <p className="min-w-48 flex-1 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">Rather have your coding agent do it?</span>{" "}
-        Copy ready-made instructions and paste them into Claude Code, Codex or another coding agent
-        on this computer.
-      </p>
-      <Popover>
-        <PopoverTrigger render={<Button size="sm" variant="ghost" />}>Read it</PopoverTrigger>
-        <PopoverPopup side="top" align="end" width="md">
-          <div className="flex flex-col gap-2">
-            <PopoverTitle>What the instructions say</PopoverTitle>
-            <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs wrap-anywhere select-all">
-              {TINKJAM_AGENT_PROMPT}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              It is written for your agent, not for you. Its last sentence is your permission for
-              the agent to run the installer.
-            </p>
-          </div>
-        </PopoverPopup>
-      </Popover>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => copyToClipboard(TINKJAM_AGENT_PROMPT, undefined)}
-        data-sync-agent-copy
-      >
-        {isCopied ? <CheckIcon /> : <CopyIcon />}
-        <CopyLabel copied={isCopied}>Copy instructions</CopyLabel>
-      </Button>
-    </div>
-  );
-}
 
 /**
  * For someone reading on a phone: Tinkjam's own address, to open on their computer. Never a board

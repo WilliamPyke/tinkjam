@@ -18,6 +18,8 @@ export type SyncInstall =
   /** One line pasted into a terminal, for where a downloaded file would not open. */
   | { readonly method: "command"; readonly command: string };
 
+const MAC_COMMAND = "curl -fsSL https://tinkjam.com/downloads/install.sh | bash";
+
 export const SYNC_OS_NAMES: Readonly<Record<SyncOs, string>> = {
   mac: "Mac",
   windows: "Windows",
@@ -27,7 +29,7 @@ export const SYNC_OS_NAMES: Readonly<Record<SyncOs, string>> = {
 export const SYNC_INSTALLS: Readonly<Record<SyncOs, SyncInstall>> = {
   // Signed ad hoc, so macOS stops a copy downloaded in a browser; a download made by curl is
   // not checked.
-  mac: { method: "command", command: "curl -fsSL https://tinkjam.com/downloads/install.sh | bash" },
+  mac: { method: "command", command: MAC_COMMAND },
   windows: {
     method: "file",
     files: [{ kind: "Installer", href: `${DOWNLOADS}/TinkjamSyncSetup.exe` }],
@@ -43,6 +45,15 @@ export const SYNC_INSTALLS: Readonly<Record<SyncOs, SyncInstall>> = {
       { kind: ".rpm (beta)", href: `${DOWNLOADS}/tinkjam-sync-v${LINUX_VERSION}-linux-x86_64.rpm` },
     ],
   },
+};
+
+/** The one line that installs Tinkjam Sync from a terminal, whatever else the OS offers. */
+export const SYNC_COMMANDS: Readonly<Record<SyncOs, string>> = {
+  mac: MAC_COMMAND,
+  windows:
+    'powershell -ExecutionPolicy Bypass -c "irm https://tinkjam.com/downloads/install.ps1 | iex"',
+  // The newer install.sh under its own name, until it replaces the Mac's.
+  linux: "curl -fsSL https://tinkjam.com/downloads/install-linux.sh | bash",
 };
 
 export const SYNC_OSES: ReadonlyArray<SyncOs> = ["mac", "windows", "linux"];

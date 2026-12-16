@@ -1,11 +1,19 @@
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 
+import { TINKJAM_AGENT_PROMPT } from "~/branding";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
-import { SYNC_INSTALLS, SYNC_OS_NAMES, SYNC_OSES, type SyncOs } from "~/syncDownloads";
+import {
+  SYNC_COMMANDS,
+  SYNC_INSTALLS,
+  SYNC_OS_NAMES,
+  SYNC_OSES,
+  type SyncOs,
+} from "~/syncDownloads";
 
 import { splitLinkClassName } from "../brand/SplitScreen";
 import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { syncStepCopy } from "./syncSteps";
 
@@ -150,5 +158,126 @@ export function WaitingForSync() {
       />
       Waiting for Tinkjam Sync on this computer
     </p>
+  );
+}
+
+/** Two labels in one cell, so the button is as wide copied as not. */
+export function CopyLabel({
+  copied,
+  children,
+}: {
+  readonly copied: boolean;
+  readonly children: string;
+}) {
+  return (
+    <span className="grid">
+      <span className={cn("col-start-1 row-start-1", copied && "invisible")}>{children}</span>
+      <span className={cn("col-start-1 row-start-1", !copied && "invisible")}>Copied</span>
+    </span>
+  );
+}
+
+/**
+ * The other way to install: the person's coding agent does it. The request is written for that
+ * agent, so it is copied whole and only shown to whoever asks to read it.
+ */
+function AgentRoute() {
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    timeout: 2000,
+    target: "command",
+    onError: () =>
+      toastManager.add({
+        type: "error",
+        title: "Could not copy the instructions",
+        description:
+          "Your browser did not allow it. Press Read it, then select the instructions and copy them yourself.",
+      }),
+  });
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border py-3"
+      data-sync-agent-route
+    >
+      <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Rather have your coding agent do it?</span>{" "}
+        Copy ready-made instructions and paste them into Claude Code, Codex or another coding agent
+        on this computer.
+      </p>
+      <Popover>
+        <PopoverTrigger render={<Button size="sm" variant="ghost" />}>Read it</PopoverTrigger>
+        <PopoverPopup side="top" align="end" width="md">
+          <div className="flex flex-col gap-2">
+            <PopoverTitle>What the instructions say</PopoverTitle>
+            <p className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs wrap-anywhere select-all">
+              {TINKJAM_AGENT_PROMPT}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              It is written for your agent, not for you. Its last sentence is your permission for
+              the agent to run the installer.
+            </p>
+          </div>
+        </PopoverPopup>
+      </Popover>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => copyToClipboard(TINKJAM_AGENT_PROMPT, undefined)}
+        data-sync-agent-copy
+      >
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
+        <CopyLabel copied={isCopied}>Copy instructions</CopyLabel>
+      </Button>
+    </div>
+  );
+}
+
+/** The terminal's way in, beside a download: one line that installs Tinkjam Sync and opens it. */
+function CommandRoute({ os }: { readonly os: SyncOs }) {
+  const command = SYNC_COMMANDS[os];
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    timeout: 2000,
+    target: "command",
+    onError: () =>
+      toastManager.add({
+        type: "error",
+        title: "Could not copy the install command",
+        description: "Your browser did not allow it. Select the command and copy it yourself.",
+      }),
+  });
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border py-3"
+      data-sync-command-route
+    >
+      <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Rather use a terminal?</span> One command
+        installs Tinkjam Sync and opens it.
+        <code className="mt-1.5 block font-mono wrap-anywhere select-all" data-sync-command>
+          {command}
+        </code>
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => copyToClipboard(command, undefined)}
+        data-sync-command-copy
+      >
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
+        <CopyLabel copied={isCopied}>Copy command</CopyLabel>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The ways to install besides the main button: one command in a terminal, where the button is a
+ * download, and the person's own coding agent doing it.
+ */
+export function SyncOtherWays({ os }: { readonly os: SyncOs }) {
+  return (
+    <div className="flex flex-col" data-sync-other-ways>
+      {SYNC_INSTALLS[os].method === "file" ? <CommandRoute os={os} /> : null}
+      <AgentRoute />
+    </div>
   );
 }
