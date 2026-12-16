@@ -3,7 +3,9 @@ import Layout from "../layouts/Layout.astro";
 import {
   CHECKSUMS_PUBLISHED,
   CHECKSUMS_URL,
+  SYNC_AGENT_HINT,
   SYNC_AGENT_PROMPT,
+  SYNC_APPROVAL,
   SYNC_SOURCE_URL,
   SYNC_SYSTEMS,
 } from "../lib/site";
@@ -36,68 +38,50 @@ import {
         SYNC_SYSTEMS.map((system) => (
           <section class="sync" data-os={system.os} aria-label={system.name}>
             <h2 class="sync__name">{system.name}</h2>
-            {system.method.kind === "files" ? (
-              <div class="sync__files">
-                {system.method.files.map((file, index) => (
-                  <a class:list={index === 0 ? "btn btn--lg" : "sync__more"} href={file.href}>
-                    {file.label}
-                  </a>
-                ))}
-              </div>
-            ) : (
-              <div class="sync__command">
-                <button type="button" class="btn btn--lg" data-copy aria-live="polite" hidden>
-                  Copy install command
-                </button>
-                <code class="sync__line" tabindex="0">
-                  {system.method.command}
-                </code>
-              </div>
-            )}
-            <ol class="sync__steps">
-              {system.steps.map((step) => (
-                <li>
-                  {step.text}
-                  {step.note === undefined ? null : <span class="sync__note">{step.note}</span>}
-                </li>
-              ))}
-            </ol>
-            <div class="sync__ways">
-              <h3 class="sync__ways-title">Other ways to install</h3>
-              {system.command === undefined ? null : (
-                <div class="sync__way">
-                  <p>
-                    <b>With one command.</b> {system.command.where} It downloads Tinkjam Sync,
-                    checks it and opens it.
-                  </p>
-                  <div class="sync__command">
-                    <code class="sync__line" tabindex="0">
-                      {system.command.line}
-                    </code>
-                    <button type="button" class="btn btn--dark" data-copy hidden>
-                      Copy command
-                    </button>
+            <ul class="sync__ways">
+              {system.files.length === 0 ? null : (
+                <li class="sync__way">
+                  <h3>Download the app</h3>
+                  <p>{system.downloadHint}</p>
+                  <div class="sync__files">
+                    {system.files.map((file, index) => (
+                      <a class:list={index === 0 ? "btn" : "sync__more"} href={file.href}>
+                        {file.label}
+                      </a>
+                    ))}
                   </div>
-                </div>
+                </li>
               )}
-              <div class="sync__way">
-                <p>
-                  <b>Ask your agent.</b> Paste this into Claude Code, Codex or another coding agent
-                  on this computer, and it installs Tinkjam Sync for you.
-                </p>
-                <div class="sync__command">
+              <li class="sync__way">
+                <h3>Run one command</h3>
+                <p>{system.commandHint}</p>
+                <div class="sync__copy">
+                  <code class="sync__line" tabindex="0">
+                    {system.command}
+                  </code>
+                  <button type="button" class="btn" data-copy aria-live="polite" hidden>
+                    Copy
+                  </button>
+                </div>
+              </li>
+              <li class="sync__way">
+                <h3>Ask your coding agent</h3>
+                <p>{SYNC_AGENT_HINT}</p>
+                <div class="sync__copy">
                   <p class="sync__line sync__line--text" tabindex="0">
                     {SYNC_AGENT_PROMPT}
                   </p>
-                  <button type="button" class="btn btn--dark" data-copy hidden>
-                    Copy prompt
+                  <button type="button" class="btn" data-copy aria-live="polite" hidden>
+                    Copy
                   </button>
                 </div>
-              </div>
-            </div>
+              </li>
+            </ul>
           </section>
         ))
       }
+
+      <p class="sync__after">{SYNC_APPROVAL}</p>
 
       {
         CHECKSUMS_PUBLISHED ? (
@@ -115,7 +99,7 @@ import {
     </article>
   </div>
   <script is:inline>
-    // Runs before paint. Without it every system is listed in full and each command is selectable.
+    // Runs before paint. Without it every system is listed in full and each text is selectable.
     (function () {
       var root = document.querySelector("[data-download]");
       var ua = navigator.userAgent;

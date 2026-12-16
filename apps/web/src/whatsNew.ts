@@ -15,7 +15,7 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
     date: "2026-12-16",
     title: "Three ways to install Tinkjam Sync",
     items: [
-      "Beside the download, Connect a computer and tinkjam.com/download now offer one command to paste into a terminal, on Mac, Windows and Linux, and a ready-made prompt to give Claude Code, Codex or another coding agent, which then installs Tinkjam Sync for you. The command checks what it downloads before installing it. On Linux it is new.",
+      "Connect a computer and tinkjam.com/download now show three ways to install Tinkjam Sync, side by side: download the app, paste one command into a terminal, or give a ready-made prompt to Claude Code, Codex or another coding agent, which installs it for you. A Mac has the command and the prompt. The command checks what it downloads before installing it. On Linux it is new.",
     ],
   },
   {

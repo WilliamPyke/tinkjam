@@ -8,7 +8,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { environmentCatalog } from "~/connection/catalog";
@@ -20,11 +20,11 @@ import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useProjectClone } from "~/state/projectClones";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { SYNC_INSTALLS, detectSyncOs, type SyncOs } from "~/syncDownloads";
+import { detectSyncOs, type SyncOs } from "~/syncDownloads";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { CopyLabel, SyncInstallAction, SyncOtherWays } from "../connect/GetSync";
-import { SYNC_NEEDS_AGENT, syncStepCopy } from "../connect/syncSteps";
+import { CopyLabel, SyncWays } from "../connect/GetSync";
+import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -531,7 +531,6 @@ export function ConnectComputerRoutes({
 }) {
   const [os, setOs] = useState<SyncOs | null>(detectSyncOs);
   const signIn = withAccount && !signedIn;
-  const steps = os === null ? [] : syncStepCopy(os, SYNC_INSTALLS[os]);
   return (
     <div className="flex flex-col gap-3" data-bring-agent-steps>
       <section className="flex flex-col gap-3 rounded-2xl border border-border bg-panel p-4">
@@ -546,22 +545,12 @@ export function ConnectComputerRoutes({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
-            <SyncInstallAction os={os} onChoose={setOs} size="default" />
-            <ol className="flex flex-col gap-2.5 text-sm">
-              {steps.map((step, index) => (
-                <Step number={index + 1} key={step.text}>
-                  {step.text}
-                  {step.note === undefined ? null : <StepNote>{step.note}</StepNote>}
-                  {index === 0 ? <CommandLine os={os} /> : null}
-                </Step>
-              ))}
-              {signIn ? (
-                <Step number={steps.length + 1}>
-                  <SignInHere />
-                </Step>
-              ) : null}
-            </ol>
-            <SyncOtherWays os={os} />
+            <SyncWays os={os} onChoose={setOs} />
+            {signIn ? (
+              <p className="text-sm">
+                <SignInHere />
+              </p>
+            ) : null}
           </>
         )}
       </section>
@@ -580,24 +569,6 @@ export function ConnectComputerRoutes({
     </div>
   );
 }
-
-/** An OS's install command, whole and selectable; the button above copies it. */
-function CommandLine({ os }: { readonly os: SyncOs }) {
-  const install = SYNC_INSTALLS[os];
-  if (install.method !== "command") return null;
-  return (
-    <code
-      className="mt-1.5 block rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-sm wrap-anywhere select-all"
-      data-sync-command
-    >
-      {install.command}
-    </code>
-  );
-}
-
-const StepNote = ({ children }: { readonly children: ReactNode }) => (
-  <span className="mt-1 block text-xs text-muted-foreground">{children}</span>
-);
 
 /**
  * For someone reading on a phone: Tinkjam's own address, to open on their computer. Never a board
@@ -664,19 +635,5 @@ function SignInHere() {
         Sign in
       </Button>
     </span>
-  );
-}
-
-function Step({ number, children }: { readonly number: number; readonly children: ReactNode }) {
-  return (
-    <li className="flex gap-2.5">
-      <span
-        aria-hidden
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold"
-      >
-        {number}
-      </span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </li>
   );
 }

@@ -68,80 +68,64 @@ export const SYNC_AGENT_PROMPT =
 export const CHECKSUMS_URL = "/downloads/checksums.txt";
 export const SYNC_SOURCE_URL = "https://github.com/WilliamPyke/tinkjam-sync";
 // A Mac app downloaded in a browser is stopped by Gatekeeper unless it is notarized, so until
-// then Mac installs by command. Set each flag once its files are in dist/downloads/.
+// then a Mac has no download. Set each flag once its files are in dist/downloads/.
 const MAC_NOTARIZED: boolean = false;
 export const CHECKSUMS_PUBLISHED: boolean = true;
 
-type SyncMethod =
-  | { kind: "files"; files: ReadonlyArray<{ label: string; href: string }> }
-  | { kind: "command"; command: string };
-
 type SyncOs = "mac" | "windows" | "linux";
-type SyncStep = { text: string; note?: string };
+type SyncFile = { label: string; href: string };
 
-const APPROVAL_STEP: SyncStep = {
-  text: "Your browser opens by itself. Sign in if it asks, then press Approve this computer.",
+// The words below are the app's, in apps/web/src/components/connect/syncSteps.ts. Keep them in
+// step, so the site and the app say the same things.
+export const SYNC_APPROVAL =
+  "Whichever you choose, your browser then opens by itself. Sign in if it asks, then press Approve this computer.";
+export const SYNC_AGENT_HINT =
+  "Paste this into Claude Code, Codex or another coding agent on this computer. It installs Tinkjam Sync for you.";
+const DOWNLOAD_HINT: Readonly<Record<SyncOs, string>> = {
+  mac: "Open the file when it has downloaded.",
+  windows:
+    "Open the file when it has downloaded. Windows does not recognise Tinkjam Sync yet: if it says it protected your PC, choose More info, then Run anyway.",
+  linux: "Open the AppImage, or install the .deb or .rpm and open Tinkjam Sync.",
 };
-const COMMAND_STEP: Readonly<Record<SyncOs, SyncStep>> = {
-  mac: {
-    text: "Open Terminal, paste the install command and press Return",
-    note: "Press Command and Space, type Terminal, press Return.",
-  },
-  windows: { text: "Paste it into a terminal and press Enter" },
-  linux: { text: "Open a terminal, paste the install command and press Enter" },
-};
-const FILE_STEP: Readonly<Record<SyncOs, SyncStep>> = {
-  mac: { text: "Download Tinkjam Sync and open the file" },
-  windows: {
-    text: "Download Tinkjam Sync and open the file",
-    note: "Windows does not recognise Tinkjam Sync yet, so it may say Windows protected your PC. Choose More info, then Run anyway.",
-  },
-  linux: {
-    text: "Download Tinkjam Sync. Open the AppImage, or install the package and open Tinkjam Sync.",
-  },
-};
-
-function syncSteps(os: SyncOs, method: SyncMethod): ReadonlyArray<SyncStep> {
-  return [method.kind === "command" ? COMMAND_STEP[os] : FILE_STEP[os], APPROVAL_STEP];
-}
-
-const MAC_METHOD: SyncMethod = MAC_NOTARIZED
-  ? { kind: "files", files: [{ label: "Download for Mac", href: MAC_DMG_DOWNLOAD }] }
-  : { kind: "command", command: MAC_INSTALL_COMMAND };
-const WINDOWS_METHOD: SyncMethod = {
-  kind: "files",
-  files: [{ label: "Download for Windows", href: WINDOWS_DOWNLOAD }],
-};
-const LINUX_METHOD: SyncMethod = {
-  kind: "files",
-  files: LINUX_DOWNLOADS.map((file) => ({
-    label: `Download for Linux: ${file.label}`,
-    href: file.href,
-  })),
-};
-
-// Where to paste a system's install command, for someone who chose it over the download.
-const TERMINAL: Readonly<Record<SyncOs, string>> = {
-  mac: "Paste it into Terminal and press Return.",
+const COMMAND_HINT: Readonly<Record<SyncOs, string>> = {
+  mac: "Open Terminal (press Command and Space, type Terminal), paste it and press Return.",
   windows: "Paste it into PowerShell or Command Prompt and press Enter.",
   linux: "Paste it into a terminal and press Enter.",
 };
 
-function syncSystem(os: SyncOs, name: string, method: SyncMethod, command: string) {
+// The first file is the download button, the rest are links beside it. No files, no download.
+function syncSystem(os: SyncOs, name: string, files: ReadonlyArray<SyncFile>, command: string) {
   return {
     os,
     name,
-    method,
-    steps: syncSteps(os, method),
-    // The one command, offered beside a download. Absent where the command is already the way in.
-    command: method.kind === "command" ? undefined : { line: command, where: TERMINAL[os] },
+    files,
+    downloadHint: DOWNLOAD_HINT[os],
+    command,
+    commandHint: COMMAND_HINT[os],
   };
 }
 
 export const SYNC_SYSTEMS = [
-  syncSystem("mac", "Mac", MAC_METHOD, MAC_INSTALL_COMMAND),
-  syncSystem("windows", "Windows", WINDOWS_METHOD, WINDOWS_INSTALL_COMMAND),
-  syncSystem("linux", "Linux", LINUX_METHOD, LINUX_INSTALL_COMMAND),
+  syncSystem(
+    "mac",
+    "Mac",
+    MAC_NOTARIZED ? [{ label: "Download for Mac", href: MAC_DMG_DOWNLOAD }] : [],
+    MAC_INSTALL_COMMAND,
+  ),
+  syncSystem(
+    "windows",
+    "Windows",
+    [{ label: "Download for Windows", href: WINDOWS_DOWNLOAD }],
+    WINDOWS_INSTALL_COMMAND,
+  ),
+  syncSystem(
+    "linux",
+    "Linux",
+    LINUX_DOWNLOADS.map((file, index) =>
+      index === 0 ? { label: "Download for Linux", href: file.href } : file,
+    ),
+    LINUX_INSTALL_COMMAND,
+  ),
 ];
 
 // Tinkjam is a fork of T3 Code, which is MIT licensed; the legal page credits it.

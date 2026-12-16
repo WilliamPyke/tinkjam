@@ -1,37 +1,27 @@
-import type { SyncInstall, SyncOs } from "~/syncDownloads";
+import type { SyncOs } from "~/syncDownloads";
 
 /** What Tinkjam Sync needs on a computer, said before anyone is asked to install it. */
 export const SYNC_NEEDS_AGENT =
   "Needs Claude Code or Codex installed and signed in on your computer.";
 
-export interface SyncStepCopy {
-  readonly text: string;
-  readonly note?: string;
-}
+/** What happens after any of the ways to install, said once under them. */
+export const SYNC_APPROVAL =
+  "Whichever you choose, your browser then opens by itself. Sign in if it asks, then press Approve this computer.";
 
-const APPROVAL_STEP =
-  "Your browser opens by itself. Sign in if it asks, then press Approve this computer.";
-
-const COMMAND_STEP: Readonly<Record<SyncOs, SyncStepCopy>> = {
-  mac: {
-    text: "Open Terminal, paste the install command and press Return",
-    note: "Press Command and Space, type Terminal, press Return.",
-  },
-  windows: { text: "Paste it into a terminal and press Enter" },
-  linux: { text: "Open a terminal, paste the install command and press Enter" },
+/** What to do with the downloaded file. */
+export const SYNC_DOWNLOAD_HINT: Readonly<Record<SyncOs, string>> = {
+  mac: "Open the file when it has downloaded.",
+  windows:
+    "Open the file when it has downloaded. Windows does not recognise Tinkjam Sync yet: if it says it protected your PC, choose More info, then Run anyway.",
+  linux: "Open the AppImage, or install the .deb or .rpm and open Tinkjam Sync.",
 };
 
-const FILE_STEP: Readonly<Record<SyncOs, SyncStepCopy>> = {
-  mac: { text: "Download Tinkjam Sync and open the file" },
-  windows: {
-    text: "Download Tinkjam Sync and open the file",
-    note: "Windows does not recognise Tinkjam Sync yet, so it says it protected your PC. Choose More info, then Run anyway.",
-  },
-  linux: {
-    text: "Download Tinkjam Sync. Open the AppImage, or install the package and open Tinkjam Sync.",
-  },
+/** Where the install command goes. */
+export const SYNC_COMMAND_HINT: Readonly<Record<SyncOs, string>> = {
+  mac: "Open Terminal (press Command and Space, type Terminal), paste it and press Return.",
+  windows: "Paste it into PowerShell or Command Prompt and press Enter.",
+  linux: "Paste it into a terminal and press Enter.",
 };
 
-export function syncStepCopy(os: SyncOs, install: SyncInstall): ReadonlyArray<SyncStepCopy> {
-  return [install.method === "command" ? COMMAND_STEP[os] : FILE_STEP[os], { text: APPROVAL_STEP }];
-}
+export const SYNC_AGENT_HINT =
+  "Paste this into Claude Code, Codex or another coding agent on this computer. It installs Tinkjam Sync for you.";

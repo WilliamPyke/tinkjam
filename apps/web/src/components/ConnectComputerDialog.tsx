@@ -19,7 +19,7 @@ import { artAgentFor, type ArtAgent } from "./brand/agentArt";
 import { ArtCard, ArtConnector, BrandArtPanel, LaptopGlyph } from "./brand/BrandArtPanel";
 import { Copyright, SplitHeading, SplitScreen, splitLinkClassName } from "./brand/SplitScreen";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
-import { SyncInstallAction, SyncOtherWays, SyncSteps, WaitingForSync } from "./connect/GetSync";
+import { SyncWays, WaitingForSync } from "./connect/GetSync";
 import { SYNC_NEEDS_AGENT } from "./connect/syncSteps";
 import {
   type AgentState,
@@ -188,14 +188,7 @@ function GetSyncScreen({
       ) : (
         <>
           <div className="mt-7">
-            <SyncInstallAction os={os} onChoose={setOs} />
-          </div>
-          <div className="mt-9">
-            <SyncSteps os={os} />
-            {/* Over the steps' own bottom rule, so the two read as one line. */}
-            <div className="-mt-px">
-              <SyncOtherWays os={os} />
-            </div>
+            <SyncWays os={os} onChoose={setOs} />
           </div>
           <div className="mt-6 flex flex-col gap-3">
             {!withAccount ? (
