@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 const base = {
-  matchesDefault: true,
+  shownElsewhere: true,
   collapsed: false,
   measuredHiddenBlockCount: 0,
 };
 
 describe("resolveComposerControlsOwnership", () => {
-  it("hides the chip at the default and lets the model picker answer composer.mode", () => {
+  it("hides the chip where the new-thread strip names it and lets the model picker answer composer.mode", () => {
     const result = resolveComposerControlsOwnership(base);
     expect(result).toMatchObject({
       accessDisplay: "hidden",
@@ -19,8 +19,8 @@ describe("resolveComposerControlsOwnership", () => {
     });
   });
 
-  it("shows a labelled chip that owns composer.mode when the mode differs", () => {
-    const result = resolveComposerControlsOwnership({ ...base, matchesDefault: false });
+  it("shows a labelled chip that owns composer.mode everywhere else", () => {
+    const result = resolveComposerControlsOwnership({ ...base, shownElsewhere: false });
     expect(result).toMatchObject({
       accessDisplay: "label",
       showModeBlock: true,
@@ -31,7 +31,7 @@ describe("resolveComposerControlsOwnership", () => {
   it("gives an overflowed chip's Permissions to the overflow menu", () => {
     const result = resolveComposerControlsOwnership({
       ...base,
-      matchesDefault: false,
+      shownElsewhere: false,
       measuredHiddenBlockCount: 1,
     });
     expect(result.hiddenBlockIds).toEqual(["mode"]);
@@ -39,10 +39,10 @@ describe("resolveComposerControlsOwnership", () => {
     expect(result.pickerOwnsModeShortcut).toBe(false);
   });
 
-  it("shows the non-default chip as an icon in the compacted row", () => {
+  it("shows the chip as an icon in the compacted row", () => {
     const result = resolveComposerControlsOwnership({
       ...base,
-      matchesDefault: false,
+      shownElsewhere: false,
       collapsed: true,
     });
     expect(result.accessDisplay).toBe("icon");

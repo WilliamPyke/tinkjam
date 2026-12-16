@@ -62,6 +62,8 @@ export class T3ChatAccounts extends Context.Service<
     readonly available: boolean;
     readonly createLinkUrl: (input: {
       readonly userId: string;
+      /** The Clerk user the email is read from; the link is for `userId`, the account id. */
+      readonly clerkUserId: string;
     }) => Effect.Effect<string, T3ChatNotConfigured | ClerkUserLookupFailed>;
     readonly getLink: (input: {
       readonly userId: string;
@@ -114,14 +116,14 @@ export const make = Effect.gen(function* () {
   });
 
   const lookupClerkPrimaryEmail = Effect.fn("relay.t3chat.lookup_clerk_primary_email")(function* (
-    userId: string,
+    clerkUserId: string,
   ) {
     return yield* Effect.tryPromise({
       try: async () => {
         const user = await createClerkClient({
           secretKey: Redacted.value(config.clerkSecretKey),
           publishableKey: config.clerkPublishableKey,
-        }).users.getUser(userId);
+        }).users.getUser(clerkUserId);
         const email = user.primaryEmailAddress?.emailAddress;
         if (!email) throw new Error("Clerk user has no primary email address.");
         return email;
@@ -139,7 +141,7 @@ export const make = Effect.gen(function* () {
     available: settings !== undefined,
     createLinkUrl: Effect.fn("relay.t3chat.create_link_url")(function* (input) {
       const { baseUrl, linkSecret } = yield* requireSettings;
-      const email = yield* lookupClerkPrimaryEmail(input.userId);
+      const email = yield* lookupClerkPrimaryEmail(input.clerkUserId);
       const now = yield* DateTime.now;
       const token = signLinkToken(Redacted.value(linkSecret), {
         sub: input.userId,

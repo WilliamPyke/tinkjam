@@ -7,7 +7,7 @@ import {
   AuthAccessReadScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
-  requiredScopesForServerSettingsPatch,
+  requiredScopesForSettingsUpdate,
   requiredScopesForProjectMutation,
   ProjectMutation,
   AuthSettingsWriteScope,
@@ -62,6 +62,15 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
+  [WS_METHODS.guestShareSubscribePresence]: AuthOrchestrationReadScope,
+  // While it is open, the thread's agent may be asked for suggestions.
+  [WS_METHODS.ownSuggestionsWatch]: AuthOrchestrationOperateScope,
+  [WS_METHODS.guestShareSubscribeRoomAgents]: AuthOrchestrationReadScope,
+  [WS_METHODS.guestShareSubscribeRoomCursors]: AuthOrchestrationReadScope,
+  // A file's diff of a thread, as getFullThreadDiff reads one.
+  [WS_METHODS.guestShareCodePatch]: AuthOrchestrationReadScope,
+  [WS_METHODS.guestShareBoardSummaries]: AuthOrchestrationReadScope,
+  [WS_METHODS.sharedThreadBoxPatch]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -159,6 +168,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
   [WS_METHODS.filesystemGetMetadata]: AuthFilesystemReadScope,
+  // The person's meetings in Scribe are files of theirs on this computer.
+  [WS_METHODS.scribeListMeetings]: AuthFilesystemReadScope,
+  [WS_METHODS.scribeReadMeeting]: AuthFilesystemReadScope,
+  [WS_METHODS.subscribeScribeSession]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,
   [WS_METHODS.agentSessionsImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,
@@ -241,15 +254,6 @@ const SettingsUpdate = Schema.Struct({
 // Middleware receives the payload already decoded, so it is checked against the decoded shape.
 const decodeSettingsUpdate = Schema.decodeUnknownSync(Schema.toType(SettingsUpdate));
 
-const requiredScopesForSettingsUpdate = (payload: unknown) => {
-  const input = decodeSettingsUpdate(payload);
-  const scopes = requiredScopesForServerSettingsPatch(input.patch);
-  if (input.providerInstanceMutation === undefined) return scopes;
-  return Object.values(input.patch).every((value) => value === undefined)
-    ? [AuthProvidersManageScope]
-    : [...new Set([...scopes, AuthProvidersManageScope])];
-};
-
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 
@@ -270,7 +274,9 @@ const requiredScopesForRpcCall = (
         : AuthOrchestrationReadScope,
     ];
   }
-  if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  if (method === WS_METHODS.serverUpdateSettings) {
+    return requiredScopesForSettingsUpdate(decodeSettingsUpdate(payload));
+  }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));
   }

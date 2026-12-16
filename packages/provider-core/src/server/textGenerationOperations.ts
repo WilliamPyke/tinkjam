@@ -5,12 +5,18 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type {
+  LiveNotesGenerationInput,
+  ProviderTextGeneration,
+  SuggestionsGenerationInput,
+} from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildLiveNotesPrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildSuggestionsPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -70,6 +76,39 @@ export const decodeJsonReply = <S extends Schema.Top>(
     ),
   );
 };
+
+/**
+ * `generateSuggestions` for a runner that starts its run with every tool off. Not part of
+ * `fromRunner`: a driver gets it only once its run is known to be unable to change anything.
+ */
+export const suggestionsFromRunner = (name: string, run: Runner) =>
+  Effect.fn(`${name}.generateSuggestions`)(function* (input: SuggestionsGenerationInput) {
+    return yield* run({
+      operation: "generateSuggestions",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildSuggestionsPrompt({ items: input.items, handled: input.handled }),
+    });
+  });
+
+/** `generateLiveNotes` for a runner that starts its run with every tool off, as above. */
+export const liveNotesFromRunner = (name: string, run: Runner) =>
+  Effect.fn(`${name}.generateLiveNotes`)(function* (input: LiveNotesGenerationInput) {
+    return yield* run({
+      operation: "generateLiveNotes",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildLiveNotesPrompt({
+        title: input.title,
+        notes: input.notes,
+        transcript: input.transcript,
+        final: input.final,
+        ...(input.requests === true ? { requests: true } : {}),
+        ...(input.participants === undefined ? {} : { participants: input.participants }),
+        ...(input.noteTaker === undefined ? {} : { noteTaker: input.noteTaker }),
+      }),
+    });
+  });
 
 export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
   const generateCommitMessage: ProviderTextGeneration["generateCommitMessage"] = Effect.fn(

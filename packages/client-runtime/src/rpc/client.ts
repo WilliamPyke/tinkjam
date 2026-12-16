@@ -55,6 +55,10 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion
+  | typeof WS_METHODS.guestShareSubscribePresence
+  | typeof WS_METHODS.ownSuggestionsWatch
+  | typeof WS_METHODS.guestShareSubscribeRoomAgents
+  | typeof WS_METHODS.guestShareSubscribeRoomCursors
   | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeServerConfig
@@ -72,6 +76,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeVcsBranch
   | typeof WS_METHODS.subscribeWorktreeSetup
   | typeof WS_METHODS.subscribeProjectClones
+  | typeof WS_METHODS.subscribeScribeSession
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve;
 

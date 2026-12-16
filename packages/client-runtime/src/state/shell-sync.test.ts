@@ -1153,6 +1153,7 @@ describe("environment shell cold start", () => {
 
   const makeColdStart = Effect.fn("test.makeColdStartShell")(function* (
     origin: Persistence.ShellCacheOrigin | undefined,
+    serverBuild?: string,
   ) {
     yield* TestClock.setTime(NOW);
     const subscriptions = yield* Queue.unbounded<{
@@ -1174,7 +1175,18 @@ describe("environment shell cold start", () => {
           }),
         ),
     } as unknown as WsRpcProtocolClient;
-    const activeSession = yield* SubscriptionRef.make(Option.some(session(client)));
+    const activeSession = yield* SubscriptionRef.make(
+      Option.some({
+        ...session(client),
+        initialConfig: Effect.succeed({
+          shellResumeCompletionMarker: true,
+          environment: {
+            serverVersion: "1.0.0",
+            ...(serverBuild === undefined ? {} : { serverBuild }),
+          },
+        } as never),
+      }),
+    );
     const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
       target: TARGET,
       state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
@@ -1258,9 +1270,22 @@ describe("environment shell cold start", () => {
       origin: { ...RECENT_ORIGIN, snapshotAt: NOW - 12 * HOUR },
       resumes: false,
     },
-  ])("starts from a cache with $label (resumes: $resumes)", ({ origin, resumes }) =>
+    // Tinkjam Sync releases share one server version and tell themselves apart by build.
+    {
+      label: "the same release's build",
+      origin: { ...RECENT_ORIGIN, serverVersion: "1.0.0+2" },
+      serverBuild: "1.0.0+2",
+      resumes: true,
+    },
+    {
+      label: "an earlier release's build",
+      origin: { ...RECENT_ORIGIN, serverVersion: "1.0.0+1" },
+      serverBuild: "1.0.0+2",
+      resumes: false,
+    },
+  ])("starts from a cache with $label (resumes: $resumes)", ({ origin, serverBuild, resumes }) =>
     Effect.gen(function* () {
-      const h = yield* makeColdStart(origin);
+      const h = yield* makeColdStart(origin, serverBuild);
       const first = yield* Queue.take(h.subscriptions);
       const sequence = resumes ? CACHED_SEQUENCE : HTTP_SEQUENCE;
       expect(first.input).toMatchObject({ afterSequence: sequence });
@@ -1278,7 +1303,7 @@ describe("environment shell cold start", () => {
         yield* TestClock.adjust("500 millis");
         expect(yield* Queue.take(h.saved)).toMatchObject({
           snapshot: { snapshotSequence: HTTP_SEQUENCE },
-          origin: { ...CURRENT_ORIGIN, snapshotAt: NOW },
+          origin: { ...CURRENT_ORIGIN, serverVersion: serverBuild ?? "1.0.0", snapshotAt: NOW },
         });
       }
     }),

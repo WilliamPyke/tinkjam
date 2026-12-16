@@ -6,7 +6,10 @@ import {
   planCloudAccountStep,
 } from "./cloudAccountService.ts";
 
-type Emit = (user: { readonly id: string } | null | undefined) => void;
+type Emit = (
+  user: { readonly id: string } | null | undefined,
+  claims?: { readonly aid?: unknown },
+) => void;
 
 function makeSource() {
   let listener: Parameters<CloudAccountSource["addListener"]>[0] | null = null;
@@ -18,7 +21,8 @@ function makeSource() {
       };
     },
   };
-  const emit: Emit = (user) => listener?.({ user });
+  const emit: Emit = (user, claims) =>
+    listener?.({ user, session: claims ? { lastActiveToken: { jwt: { claims } } } : null });
   return { source, emit, isSubscribed: () => listener !== null };
 }
 
@@ -111,6 +115,10 @@ describe("createCloudAccountService", () => {
     expect(service.getState()).toEqual({ _tag: "Activating", accountId: "a" });
     await activation;
 
+    expect(service.getState()).toEqual({ _tag: "Active", accountId: "a" });
+    // The same account signed in on the production instance names its earlier id as `aid`.
+    emit({ id: "user_prod_a" }, { aid: "a" });
+    emit({ id: "a" }, { aid: "" });
     expect(service.getState()).toEqual({ _tag: "Active", accountId: "a" });
     expect(log).toEqual(["prepare:a", "activate:a:false"]);
   });

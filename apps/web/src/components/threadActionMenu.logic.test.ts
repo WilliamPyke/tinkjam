@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  simpleThreadActionMenuItems,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -73,5 +77,28 @@ describe("buildThreadActionMenuItems", () => {
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
+  });
+});
+
+describe("simpleThreadActionMenuItems", () => {
+  it("names a chat and leaves out the workbench's items", () => {
+    const items = simpleThreadActionMenuItems(
+      buildThreadActionMenuItems({
+        ...baseState,
+        branch: "main",
+        canFind: true,
+        canTurnIntoProject: true,
+      }),
+    );
+    const labels = items.flatMap((item) => [
+      item.label,
+      ...(item.children ?? []).map((child) => child.label),
+    ]);
+    expect(labels.some((label) => /thread|project/i.test(label))).toBe(false);
+    expect(labels).toEqual(expect.arrayContaining(["Find in chat", "Rename chat", "Archive chat"]));
+    const ids = items.map((item) => item.id);
+    for (const id of ["pin", "settle", "snooze", "project-settings", "turn-into-project"]) {
+      expect(ids).not.toContain(id);
+    }
   });
 });

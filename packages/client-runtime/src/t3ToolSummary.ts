@@ -321,6 +321,30 @@ export function summarizeT3ToolCalls(
         quantity(countEntities(entityIds("worktreePath")), "worktree"),
       );
       break;
+    case "room-catch-up":
+      label = phrase("Caught up on", "catch up on", `the shared room ${times}`);
+      break;
+    case "board-read":
+      label = phrase("Read", "read", `the board ${times}`);
+      break;
+    case "board-add":
+      label = phrase("Added to", "add to", `the board ${times}`);
+      break;
+    case "board-update":
+      label = phrase("Changed", "change", `the board ${times}`);
+      break;
+    case "board-arrange":
+      label = phrase("Arranged", "arrange", `the board ${times}`);
+      break;
+    case "board-slides":
+      label = phrase("Wrote slides on", "write slides on", `the board ${times}`);
+      break;
+    case "board-delete-slides":
+      label = phrase("Deleted slides on", "delete slides on", `the board ${times}`);
+      break;
+    case "board-undo":
+      label = phrase("Undid changes on", "undo changes on", `the board ${times}`);
+      break;
     case "worktree-list":
       label = phrase("Listed", "list", `workspace branches ${times}`);
       break;

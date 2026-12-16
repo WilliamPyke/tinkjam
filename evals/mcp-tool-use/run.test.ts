@@ -26,6 +26,7 @@ import {
   normalizeToolName,
   pastedText,
   type SampleRun,
+  searchTools,
   shellOutput,
   namedPathsLine,
   shellRequest,
@@ -673,6 +674,19 @@ it("gives each launched thread its own id, and reading it back shows that thread
     read("11111111-1111-4111-8111-111111111111").thread.title,
     "Fix the flaky reconnect test",
   );
+});
+
+it("finds a deferred tool by a word in its name first, then in its description", () => {
+  const tools = [
+    { name: "EnterPlanMode", description: "Enter plan mode." },
+    { name: "mcp__t3-code__t3_board_add", description: "Add a task to the board's Plan." },
+    { name: "mcp__t3-code__delegate_task", description: "Start a child agent." },
+  ];
+  const names = (query: string) => searchTools(tools, query, 5).map((tool) => tool.name);
+  expect(names("plan")).toEqual(["EnterPlanMode", "mcp__t3-code__t3_board_add"]);
+  expect(names("task")).toEqual(["mcp__t3-code__delegate_task", "mcp__t3-code__t3_board_add"]);
+  expect(names("planner")).toEqual([]);
+  expect(names("select:t3_board_add")).toEqual(["mcp__t3-code__t3_board_add"]);
 });
 
 it("does not record a deferred tool called before it was loaded", () => {

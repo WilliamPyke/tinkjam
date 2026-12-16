@@ -20,6 +20,8 @@ export interface McpCredentialRequest {
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
   readonly subagent?: boolean;
+  /** Only the board's tools answer this credential. */
+  readonly boardOnly?: boolean;
 }
 
 export interface McpIssuedCredential {
@@ -118,6 +120,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
         ]),
         issuedAt,
+        ...(request.boardOnly === true ? { boardOnly: true } : {}),
       };
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);

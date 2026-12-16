@@ -168,11 +168,69 @@ import {
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
+  OwnSuggestionsEvent,
+  OwnSuggestionsObserveInput,
+  OwnSuggestionsWatchInput,
+} from "./ownSuggestions.ts";
+import {
+  GuestPresence,
+  GuestPresenceInput,
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  RoomAgentsEvent,
+  RoomBoardChangeError,
+  RoomBoardChangeInput,
+  RoomCodePatch,
+  RoomCodePatchError,
+  RoomCodePatchInput,
+  RoomPullRequestRefreshInput,
+  RoomCursorInput,
+  RoomCursorsEvent,
+  RoomLiveInput,
 } from "./guestShare.ts";
+import { RoomBoardSummaries, RoomBoardSummariesInput } from "./roomBoardSummary.ts";
+import {
+  SharedThreadJoinError,
+  SharedThreadJoinInput,
+  SharedThreadJoinResult,
+  SharedThreadCatchUpInput,
+  SharedThreadCatchUpResult,
+  SharedThreadLeaveInput,
+  SharedThreadPreview,
+  SharedThreadSource,
+  SharedThreadFindRoomInput,
+  SharedThreadFindRoomResult,
+  SharedThreadBoxPatchInput,
+  SharedThreadLinkBoxInput,
+  SharedThreadPromptBoxInput,
+  SharedThreadPromptCallRequestInput,
+  SharedThreadPromptBoxResult,
+  SharedThreadTakeArtifactInput,
+  SharedThreadTakeArtifactResult,
+  SharedThreadTakeTaskInput,
+  SharedThreadTakeTaskResult,
+} from "./sharedThread.ts";
+import {
+  GuestMessageResolveInput,
+  RoomBoxAddThreadInput,
+  RoomBoxError,
+  RoomBoxPromptInput,
+  RoomBoxPromptResult,
+} from "./roomBox.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
+import {
+  ScribeLiveNotesInput,
+  ScribeLiveNotesResult,
+  ScribeMeetingReadInput,
+  ScribeMeetingReadResult,
+  ScribeMeetingsListResult,
+  ScribeRecordInput,
+  ScribeRecordResult,
+  ScribeSession,
+  ScribeSessionSubscribeInput,
+  ScribeStopRecordingInput,
+} from "./scribe.ts";
 import {
   PullRequestActionInput,
   PullRequestActivity,
@@ -428,6 +486,12 @@ export const WS_METHODS = {
 
   filesystemBrowse: "filesystem.browse",
   filesystemGetMetadata: "filesystem.getMetadata",
+  scribeListMeetings: "scribe.listMeetings",
+  scribeReadMeeting: "scribe.readMeeting",
+  scribeUpdateLiveNotes: "scribe.updateLiveNotes",
+  scribeRecord: "scribe.record",
+  scribeStopRecording: "scribe.stopRecording",
+  subscribeScribeSession: "subscribeScribeSession",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
@@ -556,6 +620,30 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareSubscribePresence: "guestShare.subscribePresence",
+  guestShareChangeBoard: "guestShare.changeBoard",
+  guestShareSubscribeRoomAgents: "guestShare.subscribeRoomAgents",
+  guestShareSubscribeRoomCursors: "guestShare.subscribeRoomCursors",
+  guestShareMoveCursor: "guestShare.moveCursor",
+  guestSharePromptBox: "guestShare.promptBox",
+  guestShareAddBoxThread: "guestShare.addBoxThread",
+  guestShareResolveMessage: "guestShare.resolveMessage",
+  sharedThreadPreview: "sharedThread.preview",
+  sharedThreadJoin: "sharedThread.join",
+  sharedThreadLeave: "sharedThread.leave",
+  sharedThreadCatchUp: "sharedThread.catchUp",
+  sharedThreadTakeTask: "sharedThread.takeTask",
+  sharedThreadTakeArtifact: "sharedThread.takeArtifact",
+  sharedThreadPromptBox: "sharedThread.promptBox",
+  sharedThreadPromptCallRequest: "sharedThread.promptCallRequest",
+  sharedThreadLinkBox: "sharedThread.linkBox",
+  sharedThreadFindRoom: "sharedThread.findRoom",
+  sharedThreadBoxPatch: "sharedThread.boxPatch",
+  guestShareCodePatch: "guestShare.codePatch",
+  guestShareRefreshPullRequest: "guestShare.refreshPullRequest",
+  guestShareBoardSummaries: "guestShare.boardSummaries",
+  ownSuggestionsWatch: "ownSuggestions.watch",
+  ownSuggestionsObserve: "ownSuggestions.observe",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1410,6 +1498,43 @@ const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   error: Schema.Union([FilesystemBrowseError, EnvironmentAuthorizationError]),
 });
 
+const WsScribeListMeetingsRpc = Rpc.make(WS_METHODS.scribeListMeetings, {
+  payload: Schema.Struct({}),
+  success: ScribeMeetingsListResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsScribeReadMeetingRpc = Rpc.make(WS_METHODS.scribeReadMeeting, {
+  payload: ScribeMeetingReadInput,
+  success: ScribeMeetingReadResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsScribeUpdateLiveNotesRpc = Rpc.make(WS_METHODS.scribeUpdateLiveNotes, {
+  payload: ScribeLiveNotesInput,
+  success: ScribeLiveNotesResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsScribeRecordRpc = Rpc.make(WS_METHODS.scribeRecord, {
+  payload: ScribeRecordInput,
+  success: ScribeRecordResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsScribeStopRecordingRpc = Rpc.make(WS_METHODS.scribeStopRecording, {
+  payload: ScribeStopRecordingInput,
+  success: ScribeRecordResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSubscribeScribeSessionRpc = Rpc.make(WS_METHODS.subscribeScribeSession, {
+  payload: ScribeSessionSubscribeInput,
+  success: ScribeSession,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
   payload: AgentSessionScanInput,
   success: AgentSessionScanResult,
@@ -2016,10 +2141,150 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsGuestShareSubscribePresenceRpc = Rpc.make(WS_METHODS.guestShareSubscribePresence, {
+  payload: GuestPresenceInput,
+  success: GuestPresence,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsGuestShareSubscribeRoomAgentsRpc = Rpc.make(WS_METHODS.guestShareSubscribeRoomAgents, {
+  payload: RoomLiveInput,
+  success: RoomAgentsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsGuestShareSubscribeRoomCursorsRpc = Rpc.make(WS_METHODS.guestShareSubscribeRoomCursors, {
+  payload: RoomLiveInput,
+  success: RoomCursorsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsGuestShareMoveCursorRpc = Rpc.make(WS_METHODS.guestShareMoveCursor, {
+  payload: RoomCursorInput,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSharedThreadPreviewRpc = Rpc.make(WS_METHODS.sharedThreadPreview, {
+  payload: SharedThreadSource,
+  success: SharedThreadPreview,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadJoinRpc = Rpc.make(WS_METHODS.sharedThreadJoin, {
+  payload: SharedThreadJoinInput,
+  success: SharedThreadJoinResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadLeaveRpc = Rpc.make(WS_METHODS.sharedThreadLeave, {
+  payload: SharedThreadLeaveInput,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadCatchUpRpc = Rpc.make(WS_METHODS.sharedThreadCatchUp, {
+  payload: SharedThreadCatchUpInput,
+  success: SharedThreadCatchUpResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadTakeTaskRpc = Rpc.make(WS_METHODS.sharedThreadTakeTask, {
+  payload: SharedThreadTakeTaskInput,
+  success: SharedThreadTakeTaskResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSharedThreadTakeArtifactRpc = Rpc.make(WS_METHODS.sharedThreadTakeArtifact, {
+  payload: SharedThreadTakeArtifactInput,
+  success: SharedThreadTakeArtifactResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadPromptBoxRpc = Rpc.make(WS_METHODS.sharedThreadPromptBox, {
+  payload: SharedThreadPromptBoxInput,
+  success: SharedThreadPromptBoxResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadPromptCallRequestRpc = Rpc.make(WS_METHODS.sharedThreadPromptCallRequest, {
+  payload: SharedThreadPromptCallRequestInput,
+  success: SharedThreadPromptBoxResult,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadLinkBoxRpc = Rpc.make(WS_METHODS.sharedThreadLinkBox, {
+  payload: SharedThreadLinkBoxInput,
+  error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadBoxPatchRpc = Rpc.make(WS_METHODS.sharedThreadBoxPatch, {
+  payload: SharedThreadBoxPatchInput,
+  success: RoomCodePatch,
+  error: Schema.Union([RoomCodePatchError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareCodePatchRpc = Rpc.make(WS_METHODS.guestShareCodePatch, {
+  payload: RoomCodePatchInput,
+  success: RoomCodePatch,
+  error: Schema.Union([RoomCodePatchError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareBoardSummariesRpc = Rpc.make(WS_METHODS.guestShareBoardSummaries, {
+  payload: RoomBoardSummariesInput,
+  success: RoomBoardSummaries,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsGuestShareRefreshPullRequestRpc = Rpc.make(WS_METHODS.guestShareRefreshPullRequest, {
+  payload: RoomPullRequestRefreshInput,
+  error: Schema.Union([RoomBoardChangeError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedThreadFindRoomRpc = Rpc.make(WS_METHODS.sharedThreadFindRoom, {
+  payload: SharedThreadFindRoomInput,
+  success: SharedThreadFindRoomResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsOwnSuggestionsWatchRpc = Rpc.make(WS_METHODS.ownSuggestionsWatch, {
+  payload: OwnSuggestionsWatchInput,
+  success: OwnSuggestionsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsOwnSuggestionsObserveRpc = Rpc.make(WS_METHODS.ownSuggestionsObserve, {
+  payload: OwnSuggestionsObserveInput,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareChangeBoardRpc = Rpc.make(WS_METHODS.guestShareChangeBoard, {
+  payload: RoomBoardChangeInput,
+  error: Schema.Union([RoomBoardChangeError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestSharePromptBoxRpc = Rpc.make(WS_METHODS.guestSharePromptBox, {
+  payload: RoomBoxPromptInput,
+  success: RoomBoxPromptResult,
+  error: Schema.Union([RoomBoxError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareAddBoxThreadRpc = Rpc.make(WS_METHODS.guestShareAddBoxThread, {
+  payload: RoomBoxAddThreadInput,
+  error: Schema.Union([RoomBoxError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareResolveMessageRpc = Rpc.make(WS_METHODS.guestShareResolveMessage, {
+  payload: GuestMessageResolveInput,
+  error: Schema.Union([RoomBoxError, EnvironmentAuthorizationError]),
 });
 
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
@@ -2066,6 +2331,30 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   WsGuestShareCreateRpc,
+  WsGuestShareSubscribePresenceRpc,
+  WsGuestShareChangeBoardRpc,
+  WsGuestSharePromptBoxRpc,
+  WsGuestShareAddBoxThreadRpc,
+  WsGuestShareResolveMessageRpc,
+  WsGuestShareSubscribeRoomAgentsRpc,
+  WsGuestShareSubscribeRoomCursorsRpc,
+  WsGuestShareMoveCursorRpc,
+  WsSharedThreadPreviewRpc,
+  WsSharedThreadJoinRpc,
+  WsSharedThreadLeaveRpc,
+  WsSharedThreadCatchUpRpc,
+  WsSharedThreadTakeTaskRpc,
+  WsSharedThreadTakeArtifactRpc,
+  WsSharedThreadPromptBoxRpc,
+  WsSharedThreadPromptCallRequestRpc,
+  WsSharedThreadLinkBoxRpc,
+  WsSharedThreadFindRoomRpc,
+  WsSharedThreadBoxPatchRpc,
+  WsGuestShareCodePatchRpc,
+  WsGuestShareRefreshPullRequestRpc,
+  WsGuestShareBoardSummariesRpc,
+  WsOwnSuggestionsWatchRpc,
+  WsOwnSuggestionsObserveRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -2195,6 +2484,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
+  WsScribeListMeetingsRpc,
+  WsScribeReadMeetingRpc,
+  WsScribeUpdateLiveNotesRpc,
+  WsScribeRecordRpc,
+  WsScribeStopRecordingRpc,
+  WsSubscribeScribeSessionRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

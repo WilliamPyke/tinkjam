@@ -7,6 +7,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { startNewChat } from "../components/sidebar/newChat";
 import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
 import { createNewThreadHandler, resolveDefaultProjectRef } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
@@ -17,6 +18,8 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
+import { isSimpleShell } from "../shellMode";
+import { readGuestOnly, readHasComputer } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
@@ -102,6 +105,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
+  // A browser that only joined guest links has nowhere to start a thread; Simple starts only chats.
+  const unlessGuestOnly =
+    (handler: CommandHandler): CommandHandler =>
+    (event) =>
+      readGuestOnly() || isSimpleShell() ? false : handler(event);
+
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
@@ -112,8 +121,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
 
   return registerCommands(
     {
-      "chat.newLocal": startNewLocal,
-      "chat.newWithoutProject": (event) => {
+      "chat.newLocal": unlessGuestOnly(startNewLocal),
+      "chat.newWithoutProject": unlessGuestOnly((event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
           activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
@@ -121,8 +130,15 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         if (environmentId === null) return;
         claim(event);
         void scratch.startScratchThread(environmentId);
-      },
+      }),
       "chat.new": (event) => {
+        if (readGuestOnly()) return false;
+        if (isSimpleShell()) {
+          if (!readHasComputer()) return false;
+          claim(event);
+          void startNewChat(router, handleNewThread);
+          return;
+        }
         const groups = readProjectGroups();
         if (
           !shouldCreateNewThreadInCurrentProject(
@@ -148,7 +164,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
             stackedThreadToast({
               type: "info",
               title: "Preview is desktop-only",
-              description: "Open T3 Code in the desktop app to use the in-app preview.",
+              description: "Open Tinkjam in the desktop app to use the in-app preview.",
             }),
           );
           return;

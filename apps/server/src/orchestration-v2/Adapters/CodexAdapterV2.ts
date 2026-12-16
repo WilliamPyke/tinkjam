@@ -52,6 +52,7 @@ import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3too
 import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
+import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import type {
   ChatAttachment,
   OrchestrationV2AppThread,
@@ -1402,6 +1403,10 @@ const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 // `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
 const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
 const CODEX_DIRECT_ONLY_T3_TOOL = "t3_thread_wait";
+// From one Code Mode script, every board change lands at once at the end of the run; called one
+// by one, each lands as the agent makes it. Calls arrive as `t3-code-board.<tool>`.
+const CODEX_T3_BOARD_MCP_SERVER = "t3-code-board";
+const CODEX_BOARD_T3_TOOLS = [...T3_MCP_TOOL_NAMES].filter((name) => name.startsWith("t3_board_"));
 
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
@@ -1435,13 +1440,22 @@ function codexThreadRuntimeParams(input: {
         ? {}
         : {
             // Override only T3's servers so launch-argument MCP servers survive.
-            "mcp_servers.t3-code": { ...t3Server, disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL] },
+            "mcp_servers.t3-code": {
+              ...t3Server,
+              disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL, ...CODEX_BOARD_T3_TOOLS],
+            },
             // Code Mode runs a blocking wait as a nested call, and the model keeps working
             // around it. A second, direct-only registration makes it a plain tool call.
             [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
               ...t3Server,
               enabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
               omit_tools_from: ["code_mode", "deferred"],
+            },
+            // Still found through tool search where the model has it, so they cost no context.
+            [`mcp_servers.${CODEX_T3_BOARD_MCP_SERVER}`]: {
+              ...t3Server,
+              enabled_tools: CODEX_BOARD_T3_TOOLS,
+              omit_tools_from: ["code_mode"],
             },
           }),
     },
@@ -1839,7 +1853,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return yield* new ProviderSetupError({
                 instanceId: adapterOptions.instanceId,
                 operation: "runtime",
-                detail: `Codex ${version} does not work with this T3 Code release. Update Codex to ${target}, then retry.`,
+                detail: `Codex ${version} does not work with this version of Tinkjam. Update Codex to ${target}, then retry.`,
               });
             }
             yield* client.notify("initialized", undefined);

@@ -97,6 +97,11 @@ import * as ReviewService from "./review/ReviewService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
+import * as RoomBoardAgent from "./guest/RoomBoardAgent.ts";
+import * as RoomBoxes from "./guest/RoomBoxes.ts";
+import * as SharedRoomLink from "./guest/SharedRoomLink.ts";
+import * as OwnSuggestions from "./suggestions/OwnSuggestions.ts";
+import * as SharedThreadJoin from "./guest/SharedThreadJoin.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -115,6 +120,8 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
+import * as ScribeLiveNotes from "./scribe/ScribeLiveNotes.ts";
+import * as ScribeMeetings from "./scribe/ScribeMeetings.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
@@ -821,6 +828,11 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(GuestShareService.GuestShareService)({}),
+  Layer.mock(SharedThreadJoin.SharedThreadJoin)({}),
+  Layer.mock(SharedRoomLink.SharedRoomLink)({}),
+  Layer.mock(OwnSuggestions.OwnSuggestions)({}),
+  Layer.mock(RoomBoxes.RoomBoxes)({}),
+  Layer.mock(RoomBoardAgent.RoomBoardAgent)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
@@ -838,6 +850,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
+  Layer.mock(ScribeMeetings.ScribeMeetings)({}),
+  Layer.mock(ScribeLiveNotes.ScribeLiveNotes)({}),
   Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
