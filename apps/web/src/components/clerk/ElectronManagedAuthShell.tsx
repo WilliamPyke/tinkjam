@@ -3,6 +3,7 @@ import { ClerkProvider } from "@clerk/electron/react";
 import type { ReactNode } from "react";
 
 import { ManagedRelayAuthProvider } from "../../cloud/managedAuth";
+import { BoardAccountBridge } from "./BoardAccountBridge";
 import { clerkAppearance, clerkLocalization } from "./clerkAppearance";
 import { ClerkHooksProvider } from "./ClerkHooksProvider";
 
@@ -25,6 +26,7 @@ export default function ElectronManagedAuthShell({
       <ManagedRelayAuthProvider>
         <ClerkHooksProvider>{children}</ClerkHooksProvider>
       </ManagedRelayAuthProvider>
+      <BoardAccountBridge />
     </ClerkProvider>
   );
 }

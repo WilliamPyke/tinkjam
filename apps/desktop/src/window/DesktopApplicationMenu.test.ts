@@ -34,7 +34,7 @@ const environmentInput = {
 
 const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   metadata: Effect.die("unexpected metadata read"),
-  name: Effect.succeed("T3 Code"),
+  name: Effect.succeed("Tinkjam"),
   systemLocale: Effect.succeed("en-US"),
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
@@ -277,6 +277,9 @@ describe("DesktopApplicationMenu", () => {
       }
       const reload = viewMenu.submenu.find((item) => item.label === "Reload");
       assert.equal(reload?.accelerator, "CmdOrCtrl+R");
+      // Developer entries sit in a submenu, behind what everyone uses.
+      assert.equal(viewMenu.submenu[0]?.label, "Actual Size");
+      assert.isUndefined(viewMenu.submenu.find((item) => item.label === "Toggle Developer Tools"));
       if (typeof reload?.click !== "function") {
         throw new Error("Expected Reload menu item to have a click handler.");
       }

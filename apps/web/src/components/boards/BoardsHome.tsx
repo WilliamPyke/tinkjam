@@ -48,7 +48,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BoardsWelcome } from "./BoardsWelcome";
-import { FirstRun } from "./FirstRun";
+import { FirstRun, readFirstRunOffered } from "./FirstRun";
 import { ConnectComputerNudge } from "./ConnectComputerNudge";
 import { RecentlyDeleted } from "./RecentlyDeleted";
 import { ViewedBoards } from "./ViewedBoards";
@@ -166,8 +166,11 @@ export function BoardsHome() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app shell, which draws the sidebar around this page, whether the home has boards to list
   useLayoutEffect(() => noteHomeShown(content), [content]);
   const alone = useFirstRunFocusOffered() && content !== "boards";
+  // Read once: the first run marks itself offered as it starts, and must not unmount itself.
+  const [firstRunOffered] = useState(readFirstRunOffered);
   const startFirstBoard = shouldStartFirstBoard({
     fromSignUp: fromSignUp && alone,
+    desktopFirstRun: isElectron && alone && trashed.length === 0 && !firstRunOffered,
     signedIn: account.status === "signed-in",
     accountBoardsRead: account.status === "signed-in" && account.listed && !account.listFailed,
     machinesLoaded: bootstrapped,

@@ -123,7 +123,7 @@ describe("link round trips", () => {
     const path = promptLinkAppPath(link);
     expect(path).toBe("/env-1/mcp%3A1");
     const deepLink = promptLinkDeepLink(path!);
-    expect(deepLink).toBe("t3code://threads/env-1/mcp%3A1");
+    expect(deepLink).toBe("tinkjam://threads/env-1/mcp%3A1");
     expect(promptLinkAppPath(deepLink)).toBe(path);
   });
 
@@ -132,7 +132,7 @@ describe("link round trips", () => {
     const path = promptLinkAppPath(link);
     expect(path).toBe("/join?host=sam.t3.test&token=payload.signature");
     const deepLink = promptLinkDeepLink(path!);
-    expect(deepLink).toBe("t3code://join?host=sam.t3.test&token=payload.signature");
+    expect(deepLink).toBe("tinkjam://join?host=sam.t3.test&token=payload.signature");
     expect(promptLinkAppPath(deepLink)).toBe(path);
     expect(parseJoinLink(new URL(link).search)).toEqual({
       ok: true,
@@ -194,8 +194,8 @@ describe("link round trips", () => {
   });
 
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
-    expect(promptLinkAppPath("t3code://new?prompt=hi")).toBe("/new?prompt=hi");
-    expect(promptLinkAppPath("t3code-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    expect(promptLinkAppPath("tinkjam://new?prompt=hi")).toBe("/new?prompt=hi");
+    expect(promptLinkAppPath("tinkjam-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
     expect(promptLinkAppPath("https://app.trellium.org/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
@@ -216,6 +216,6 @@ describe("link round trips", () => {
     expect(promptLinkAppPath("https://app.trellium.org/threads/env-1")).toBeNull();
     expect(promptLinkAppPath("https://app.trellium.org/settings/general")).toBeNull();
     expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
-    expect(promptLinkAppPath("t3code://app/index.html")).toBeNull();
+    expect(promptLinkAppPath("tinkjam://app/index.html")).toBeNull();
   });
 });

@@ -762,7 +762,7 @@ function ManagedCodexSetup({
                 if (auth?.flowId) expectProviderAuthDelivery(environmentId, auth.flowId);
               }}
             >
-              Use T3 desktop for automatic return
+              Use the Tinkjam app to come back here
             </Button>
           </details>
         ) : null}

@@ -26,7 +26,6 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
-import { pageLinkOrigin } from "../hostedPairing";
 import { appAtomRegistry, subscribeAtomChanges } from "../rpc/atomRegistry";
 import {
   accountRequest,
@@ -36,7 +35,7 @@ import {
   refreshAccountBoards,
   SIGN_IN_UNCONFIRMED,
 } from "./boardAccount";
-import { cloudBoardsHost, cloudBoardsOrigin } from "./cloudBoardsHost";
+import { cloudBoardsHost, cloudBoardsOrigin, sharedLinkOrigin } from "./cloudBoardsHost";
 import { endedShareNoticesAtom, type JoinedGuestShare, rememberGuestShare } from "./guestShares";
 
 /** Which boards the home and sidebar show: every one, the person's own, or one workspace's. */
@@ -482,4 +481,4 @@ export async function joinWorkspace(code: string): Promise<CloudWorkspace | stri
 
 /** The link that invites someone to a workspace. Sent by the person; Tinkjam sends no email. */
 export const workspaceInviteLink = (code: string) =>
-  `${pageLinkOrigin()}${WORKSPACE_JOIN_PATH}#${code}`;
+  `${sharedLinkOrigin()}${WORKSPACE_JOIN_PATH}#${code}`;

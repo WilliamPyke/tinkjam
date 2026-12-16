@@ -13,7 +13,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { environmentCatalog } from "~/connection/catalog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { pageLinkOrigin } from "~/hostedPairing";
+import { isElectron } from "~/env";
+import { sharedLinkOrigin } from "~/guest/cloudBoardsHost";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
@@ -196,7 +197,7 @@ export function BringAgentDialog({
       waitingFor.current = null;
       setPending(null);
       setError({
-        message: `Could not reach ${computer.name}. Check that Tinkjam Sync is running on it.`,
+        message: `Could not reach ${computer.name}. Check that Tinkjam Sync is running on it, or that Tinkjam is open on it.`,
         retry: target,
       });
     }
@@ -216,7 +217,7 @@ export function BringAgentDialog({
     );
     if (result._tag === "Failure" && mine === opening.current) {
       setError({
-        message: `Could not reach ${computer.name}. Check that Tinkjam Sync is running on it.`,
+        message: `Could not reach ${computer.name}. Check that Tinkjam Sync is running on it, or that Tinkjam is open on it.`,
         retry: null,
       });
     }
@@ -534,7 +535,9 @@ export function ConnectComputerRoutes({
   return (
     <div className="flex flex-col gap-3" data-bring-agent-steps>
       <section className="flex flex-col gap-3 rounded-2xl border border-border bg-panel p-4">
-        <h3 className="text-sm font-semibold">Install Tinkjam Sync</h3>
+        <h3 className="text-sm font-semibold">
+          {isElectron ? "Add another computer" : "Install Tinkjam Sync"}
+        </h3>
         {os === null ? (
           <div className="flex flex-col gap-3 text-sm" data-sync-other-device>
             <p>
@@ -585,7 +588,7 @@ export function CopyAppLink() {
         description: "Your browser did not allow it. Copy the address below yourself.",
       }),
   });
-  const address = typeof window === "undefined" ? "" : pageLinkOrigin();
+  const address = typeof window === "undefined" ? "" : sharedLinkOrigin();
   return (
     <div className="flex flex-col gap-1.5" data-sync-app-link>
       <Button onClick={() => copyToClipboard(address, undefined)}>

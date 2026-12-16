@@ -2,11 +2,13 @@ import * as Schema from "effect/Schema";
 import { XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { isElectron } from "~/env";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { useHasComputer } from "~/state/environments";
 
 import { openConnectComputer } from "../ConnectComputerDialog";
 import { SYNC_NEEDS_AGENT } from "../connect/syncSteps";
+import { ThisComputerNotice } from "../connect/ThisComputer";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 
@@ -21,8 +23,15 @@ const readDismissed = () => {
   }
 };
 
-/** On the boards home until a computer is connected: the way to Tinkjam Sync, one click away. */
+/**
+ * On the boards home until a computer is connected: the way to Tinkjam Sync, one click away. The
+ * desktop app is itself the computer, so there it says how that computer stands instead.
+ */
 export function ConnectComputerNudge() {
+  return isElectron ? <ThisComputerNotice /> : <GetSyncNudge />;
+}
+
+function GetSyncNudge() {
   const hasComputer = useHasComputer();
   const [dismissed, setDismissed] = useState(readDismissed);
   if (hasComputer || dismissed) return null;

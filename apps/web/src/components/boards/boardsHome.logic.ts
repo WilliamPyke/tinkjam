@@ -448,8 +448,14 @@ export function homeContent(input: {
 
 export type HomeContent = "boards" | "loading" | "unavailable" | "welcome";
 
+/**
+ * Whether to start a first board without asking. On the web that follows a sign-up by someone
+ * with no computer. The desktop app has no sign-up to follow and always has its own computer,
+ * so there it is an account with nothing in it, once per install.
+ */
 export function shouldStartFirstBoard(input: {
   readonly fromSignUp: boolean;
+  readonly desktopFirstRun: boolean;
   readonly signedIn: boolean;
   readonly accountBoardsRead: boolean;
   readonly machinesLoaded: boolean;
@@ -458,13 +464,12 @@ export function shouldStartFirstBoard(input: {
   readonly hasComputer: boolean;
 }): boolean {
   return (
-    input.fromSignUp &&
     input.signedIn &&
     input.accountBoardsRead &&
     input.machinesLoaded &&
     input.boards === 0 &&
     input.workspaces === 0 &&
-    !input.hasComputer
+    (input.desktopFirstRun || (input.fromSignUp && !input.hasComputer))
   );
 }
 

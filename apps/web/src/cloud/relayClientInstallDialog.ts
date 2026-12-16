@@ -42,6 +42,15 @@ const idleState: RelayClientInstallDialogState = { status: "idle" };
 let state: RelayClientInstallDialogState = idleState;
 let resolveConfirmation: ((confirmed: boolean) => void) | null = null;
 const listeners = new Set<() => void>();
+let quiet = false;
+
+/**
+ * While on, the download linking needs neither asks nor shows this dialog: the caller already
+ * has the person's go-ahead and shows its own progress.
+ */
+export function setRelayClientInstallQuiet(next: boolean): void {
+  quiet = next;
+}
 
 function publish(next: RelayClientInstallDialogState) {
   state = next;
@@ -76,6 +85,7 @@ export function requestRelayClientInstallConfirmation(version: string): Promise<
     );
   }
 
+  if (quiet) return Promise.resolve(true);
   publish({ status: "confirming", version });
   return new Promise<boolean>((resolve) => {
     resolveConfirmation = resolve;
@@ -123,4 +133,5 @@ export function resetRelayClientInstallDialogForTests(): void {
   resolveConfirmation = null;
   publish(idleState);
   listeners.clear();
+  quiet = false;
 }

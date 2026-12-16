@@ -16,14 +16,17 @@ export const HOSTED_APP_CHANNEL =
   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
 export const HOSTED_APP_CHANNEL_LABEL =
   HOSTED_APP_CHANNEL === "nightly" ? "Nightly" : HOSTED_APP_CHANNEL === "latest" ? "Latest" : null;
-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "Tinkjam";
+// Never the name the desktop shell reports: an older shell still says the engine's.
+export const APP_BASE_NAME = "Tinkjam";
 export const APP_STAGE_LABEL =
   injectedDesktopAppBranding?.stageLabel ??
   HOSTED_APP_CHANNEL_LABEL ??
   (import.meta.env.DEV ? "Dev" : "Beta");
+// The desktop app goes by its name alone; only a dev or nightly build says which it is.
 export const APP_DISPLAY_NAME =
-  injectedDesktopAppBranding?.displayName ??
-  formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
+  injectedDesktopAppBranding?.stageLabel === "Beta"
+    ? APP_BASE_NAME
+    : formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 // What someone sends their own coding agent, which then runs Tinkjam Sync for them.
 export const TINKJAM_AGENT_PROMPT =

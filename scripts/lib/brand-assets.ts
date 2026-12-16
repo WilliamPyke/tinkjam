@@ -37,6 +37,20 @@ export const BRAND_ASSET_PATHS = {
   developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
 } as const;
 
+// Tinkjam's desktop app icons. They are copied from the Tinkjam mark, not exported from the Icon Composer projects above.
+export const DESKTOP_ICON_PATHS = {
+  production: {
+    macIconPng: "assets/prod/tinkjam-macos-1024.png",
+    linuxIconPng: "assets/prod/tinkjam-universal-1024.png",
+    windowsIconIco: "assets/prod/tinkjam-windows.ico",
+  },
+  nightly: {
+    macIconPng: "assets/nightly/tinkjam-nightly-macos-1024.png",
+    linuxIconPng: "assets/nightly/tinkjam-nightly-universal-1024.png",
+    windowsIconIco: "assets/nightly/tinkjam-nightly-windows.ico",
+  },
+} as const;
+
 export type WebAssetBrand = "development" | "nightly" | "production";
 
 export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;

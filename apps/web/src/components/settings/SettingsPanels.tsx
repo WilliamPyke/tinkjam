@@ -2092,7 +2092,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
-        {primaryEnvironmentId === null ? null : (
+        {primaryEnvironmentId === null || isElectron ? null : (
           <SettingsRow
             {...searchableSetting("welcome-page")}
             description="See your agents, import projects, and set up your phone."

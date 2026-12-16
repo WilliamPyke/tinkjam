@@ -1,14 +1,14 @@
 /** How much of the app's shell shows: boards only, or the full workbench beside them. */
 export type ShellMode = "simple" | "advanced";
 
-/** Simple on the hosted app; Advanced where the app is served from the person's own machine. */
-function defaultShellMode(hosted: boolean): ShellMode {
-  return hosted ? "simple" : "advanced";
+/** Simple on the hosted app and the desktop app; Advanced in a browser served from the person's own machine. */
+function defaultShellMode(boardsApp: boolean): ShellMode {
+  return boardsApp ? "simple" : "advanced";
 }
 
 /** A choice made on this browser holds; without one, where the app is served decides. */
-export function resolveShellMode(stored: ShellMode | null, hosted: boolean): ShellMode {
-  return stored ?? defaultShellMode(hosted);
+export function resolveShellMode(stored: ShellMode | null, boardsApp: boolean): ShellMode {
+  return stored ?? defaultShellMode(boardsApp);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { guestHostZoneOf, isGuestHostAllowed } from "@t3tools/shared/guestLinks";
 import { ownDomainHosts } from "@t3tools/shared/ownDomains";
 
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { configuredHostedAppUrl, pageLinkOrigin } from "../hostedPairing";
 
 /**
  * The zone this page's cloud board host is in. `VITE_GUEST_HOST_ZONE` names it; without it, it
@@ -83,3 +83,18 @@ export function guestShareOriginOf(input: {
   }
   return `https://${input.host}`;
 }
+
+/**
+ * The origin of a link handed to someone else: this page's, unless it is the desktop app's own
+ * (not http), which opens for nobody else. From there it is the hosted app's.
+ */
+export function sharedLinkOriginOf(input: {
+  readonly page: string;
+  readonly hostedApp: string;
+}): string {
+  if (/^https?:\/\//u.test(input.page) || !URL.canParse(input.hostedApp)) return input.page;
+  return new URL(input.hostedApp).origin;
+}
+
+export const sharedLinkOrigin = (): string =>
+  sharedLinkOriginOf({ page: pageLinkOrigin(), hostedApp: configuredHostedAppUrl() });

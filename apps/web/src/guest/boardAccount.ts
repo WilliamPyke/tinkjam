@@ -17,7 +17,6 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { isElectron } from "../env";
 import { appAtomRegistry, subscribeAtomChanges } from "../rpc/atomRegistry";
 import { boardsToClaim, sharesOfOtherAccounts } from "./boardAccount.logic";
 import { keepBoardGuideFor } from "../components/room/boardGuideState";
@@ -76,11 +75,11 @@ const boardAccountChangingAtom = Atom.make(false).pipe(
 );
 
 /**
- * Whether this build signs people in to keep their cloud boards: a browser build with sign-in and
- * a cloud board host. Without, everything works signed out and no sign-in shows.
+ * Whether this build signs people in to keep their cloud boards: a build with sign-in and a cloud
+ * board host, in a browser or as the desktop app. Without, everything works signed out and no
+ * sign-in shows.
  */
 export const boardAccountsEnabled = () =>
-  !isElectron &&
   Boolean((import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim()) &&
   hasCloudPublicConfig() &&
   cloudBoardsOrigin() !== null;

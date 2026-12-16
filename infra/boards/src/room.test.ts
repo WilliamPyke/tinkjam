@@ -180,6 +180,25 @@ describe("cloud board worker", () => {
     const deployed = await preflight("https://app.tinkjam.com");
     expect(deployed.headers.get("access-control-allow-origin")).toBe("https://app.tinkjam.com");
   });
+
+  it("answers the desktop app's page origins, and no other custom scheme", async () => {
+    const preflight = (origin: string) =>
+      worker.fetch(
+        new Request("https://boards/api/boards", {
+          method: "OPTIONS",
+          headers: { origin },
+        }) as never,
+        {
+          ALLOWED_ORIGINS: "https://app.tinkjam.com,tinkjam://app,tinkjam-dev://app",
+        } as never,
+      );
+    for (const origin of ["tinkjam://app", "tinkjam-dev://app"]) {
+      expect((await preflight(origin)).headers.get("access-control-allow-origin")).toBe(origin);
+    }
+    for (const origin of ["t3code://app", "tinkjam://other", "null"]) {
+      expect((await preflight(origin)).headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
 });
 
 describe("cloud room", () => {

@@ -32,8 +32,6 @@ import { buildGuestLink } from "@t3tools/shared/guestLinks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { isElectron } from "../env";
-import { configuredHostedAppUrl, pageLinkOrigin } from "../hostedPairing";
 import { toastManager } from "../components/ui/toast";
 import {
   SIGN_IN_UNCONFIRMED,
@@ -50,7 +48,12 @@ import {
   rememberSignedOutName,
 } from "./browserIdentity";
 import { cloudPicturesElsewhere, cloudPicturesMoved } from "./cloudBoardPictures.logic";
-import { cloudBoardsHost, cloudBoardsHosts, cloudBoardsOrigin } from "./cloudBoardsHost";
+import {
+  cloudBoardsHost,
+  cloudBoardsHosts,
+  cloudBoardsOrigin,
+  sharedLinkOrigin,
+} from "./cloudBoardsHost";
 import {
   type JoinedGuestShare,
   guestShareEndpointOf,
@@ -453,7 +456,7 @@ export function cloudBoardLink(share: JoinedGuestShare, credential: string): str
   return buildGuestLink({
     host: share.host,
     credential,
-    hostedAppUrl: isElectron ? configuredHostedAppUrl() : pageLinkOrigin(),
+    hostedAppUrl: sharedLinkOrigin(),
   });
 }
 

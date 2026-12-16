@@ -328,6 +328,7 @@ describe("the home's order and what it shows", () => {
   it("starts a board only after a sign-up with no boards, workspaces or computer", () => {
     const ready = {
       fromSignUp: true,
+      desktopFirstRun: false,
       signedIn: true,
       accountBoardsRead: true,
       machinesLoaded: true,
@@ -348,6 +349,11 @@ describe("the home's order and what it shows", () => {
     ]) {
       expect(shouldStartFirstBoard({ ...ready, ...incomplete })).toBe(false);
     }
+    // The desktop app: no sign-up to follow, and its own computer is always there.
+    const desktop = { ...ready, fromSignUp: false, hasComputer: true, desktopFirstRun: true };
+    expect(shouldStartFirstBoard(desktop)).toBe(true);
+    expect(shouldStartFirstBoard({ ...desktop, boards: 1 })).toBe(false);
+    expect(shouldStartFirstBoard({ ...desktop, signedIn: false })).toBe(false);
   });
 
   it("gives the home the window to itself until it has boards, only where that is offered", () => {

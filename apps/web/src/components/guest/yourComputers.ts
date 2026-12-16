@@ -35,10 +35,10 @@ const COMPUTER_STATUS_TEXT: Record<BringAgentComputer["status"], string> = {
   ready: "Online",
   online: "Online",
   connecting: "Connecting…",
-  offline: "Offline. Wake the computer, or open Tinkjam Sync on it.",
+  offline: "Offline. Wake the computer, or open Tinkjam or Tinkjam Sync on it.",
   unchecked: "Could not check. Try again in a moment.",
-  unsupported: "Out of date. Open Tinkjam Sync on it and choose Check for Updates.",
-  gone: "No longer connected. Remove it, or open Tinkjam Sync on it and choose Connect.",
+  unsupported: "Out of date. Update Tinkjam or Tinkjam Sync on it.",
+  gone: "No longer connected. Remove it, or open Tinkjam or Tinkjam Sync on it and connect it again.",
 };
 
 export const COMPUTER_STATUS_DOT: Record<BringAgentComputer["status"], string> = {

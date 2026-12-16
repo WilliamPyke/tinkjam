@@ -23,7 +23,6 @@ export function BoardsAccount({
   /** A toolbar button, or the account row at the foot of the sidebar. */
   readonly presentation?: "button" | "sidebar";
 } = {}) {
-  // The desktop app's sign-in is for Tinkjam Connect; its boards stay on this computer for now.
   if (!boardAccountsEnabled()) return null;
   return <ConfiguredBoardsAccount sidebar={presentation === "sidebar"} />;
 }

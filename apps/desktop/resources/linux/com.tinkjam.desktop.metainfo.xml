@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.tinkjam.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Tinkjam</name>
+  <summary>A shared whiteboard for your team and your agents</summary>
+  <developer id="com.tinkjam">
+    <name>Tinkjam</name>
+  </developer>
+  <description>
+    <p>
+      Tinkjam is a shared whiteboard. Each person brings their own agent, which
+      runs on their own computer and works on the board beside everyone else.
+    </p>
+    <p>
+      This app opens your boards and lets them use this computer.
+    </p>
+  </description>
+  <launchable type="desktop-id">tinkjam.desktop</launchable>
+  <icon type="stock">tinkjam</icon>
+  <provides>
+    <binary>tinkjam</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+  </categories>
+  <url type="homepage">https://tinkjam.com</url>
+</component>

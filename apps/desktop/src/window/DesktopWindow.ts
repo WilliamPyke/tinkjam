@@ -29,6 +29,7 @@ import {
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
+import * as StartAtLogin from "../background/StartAtLogin.ts";
 import { PASSKEY_BRIDGE_ARGUMENT } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
@@ -323,6 +324,8 @@ export const make = Effect.gen(function* () {
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
+  // No window opens by itself after a sign-in launch or once the person closed it; only they reopen it.
+  let stayInBackground = yield* StartAtLogin.launchedInBackground;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
@@ -884,6 +887,7 @@ export const make = Effect.gen(function* () {
 
     window.on("closed", () => {
       if (!backendHasStarted) mainClosedDuringStartup = true;
+      stayInBackground = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
       void runPromise(electronWindow.clearMain(Option.some(window)));
@@ -897,6 +901,7 @@ export const make = Effect.gen(function* () {
     if (Option.isSome(window)) {
       yield* electronWindow.setMain(window.value);
       mainClosedDuringStartup = false;
+      stayInBackground = false;
       yield* logWindowInfo("main window created");
     }
     return window;
@@ -1022,6 +1027,7 @@ export const make = Effect.gen(function* () {
     }),
     activate: Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return;
+      stayInBackground = false;
       const existingWindow = yield* currentMainWindow;
       if (Option.isSome(existingWindow)) {
         yield* revealMain(existingWindow.value);
@@ -1047,7 +1053,7 @@ export const make = Effect.gen(function* () {
       backendHasStarted = true;
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
-      if (!mainClosedDuringStartup) yield* createMainIfBackendReady;
+      if (!mainClosedDuringStartup && !stayInBackground) yield* createMainIfBackendReady;
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
       Effect.withSpan("desktop.window.handleBackendNotReady"),

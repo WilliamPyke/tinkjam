@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { acceptedGuestLinkHost, cloudBoardsOriginOf, guestShareOriginOf } from "./cloudBoardsHost";
+import {
+  acceptedGuestLinkHost,
+  cloudBoardsOriginOf,
+  guestShareOriginOf,
+  sharedLinkOriginOf,
+} from "./cloudBoardsHost";
 
 describe("cloudBoardsOriginOf", () => {
   it("takes the configured origin first, then boards. in the zone, else none", () => {
@@ -68,5 +73,21 @@ describe("guest link hosts", () => {
       "https://sam.tunnel.test",
     );
     expect(guestShareOriginOf({ host: "app.tunnel.test", page, cloudOrigin })).toBe(page.origin);
+  });
+});
+
+describe("sharedLinkOriginOf", () => {
+  const hostedApp = "https://app.tinkjam.com/";
+
+  it("names the hosted app from the desktop app, whose own pages open for nobody else", () => {
+    for (const page of ["tinkjam://app", "tinkjam-dev://app", "null"]) {
+      expect(sharedLinkOriginOf({ page, hostedApp }), page).toBe("https://app.tinkjam.com");
+    }
+  });
+
+  it("keeps a browser page's own origin", () => {
+    for (const page of ["https://app.tinkjam.com", "http://localhost:5733"]) {
+      expect(sharedLinkOriginOf({ page, hostedApp }), page).toBe(page);
+    }
   });
 });

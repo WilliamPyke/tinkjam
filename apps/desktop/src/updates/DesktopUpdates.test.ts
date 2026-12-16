@@ -42,9 +42,76 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("updates only from a feed that is Tinkjam's own", () =>
+    Effect.gen(function* () {
+      const configured = (options: Parameters<typeof makeHarness>[0]) => {
+        const harness = makeHarness({
+          env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+          ...options,
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            yield* TestClock.adjust("10 minutes");
+            return {
+              enabled: (yield* updates.getState).enabled,
+              checks: harness.checkCount(),
+              feedUrls: harness.feedUrls(),
+            };
+          }),
+        ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+      };
+      const github = (owner: string, repo: string, extra = "") =>
+        `owner: ${owner}\nrepo: ${repo}\nprovider: github\n${extra}`;
+      const generic = (url: string) => `provider: generic\nurl: ${url}\n`;
+
+      const own = yield* configured({ appUpdateYml: github("WilliamPyke", "tinkjam") });
+      assert.isTrue(own.enabled);
+      assert.isAbove(own.checks, 0);
+      assert.isTrue(
+        (yield* configured({ appUpdateYml: generic("https://downloads.tinkjam.com/desktop") }))
+          .enabled,
+      );
+
+      const refused = [
+        undefined,
+        github("pingdotgg", "t3code"),
+        github("PingDotGG", "anything"),
+        github("WilliamPyke", "T3Code"),
+        github("WilliamPyke", "t3"),
+        github('"pingdotgg"', "'t3code'"),
+        github("WilliamPyke", "tinkjam", "host: github.example.com\n"),
+        generic("https://github.com/pingdotgg/t3code/releases/latest/download"),
+        generic("https://updates.t3.codes/desktop"),
+        generic("https://downloads.example.com/%743code"),
+        generic("http://downloads.tinkjam.com/desktop"),
+        "provider: s3\nbucket: tinkjam\n",
+      ];
+      for (const appUpdateYml of refused) {
+        const result = yield* configured(appUpdateYml === undefined ? {} : { appUpdateYml });
+        assert.deepEqual(
+          result,
+          { enabled: false, checks: 0, feedUrls: [] },
+          appUpdateYml ?? "no app-update.yml",
+        );
+      }
+
+      const managedToT3 = yield* configured({
+        appUpdateYml: github("WilliamPyke", "tinkjam"),
+        policy: {
+          ...DesktopUpdatePolicy.unmanagedUpdatePolicy,
+          message: "Example Corp manages Tinkjam updates.",
+          feedUrl: "https://github.com/pingdotgg/t3code/releases/latest/download",
+        },
+      });
+      assert.deepEqual(managedToT3, { enabled: false, checks: 0, feedUrls: [] });
+    }),
+  );
+
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
-    const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    const reason = "Updates are turned off by the T3CODE_DISABLE_AUTO_UPDATE setting.";
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -271,10 +338,7 @@ describe("DesktopUpdates", () => {
         );
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "Tinkjam could not check for a new version.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(
@@ -313,7 +377,7 @@ describe("DesktopUpdates", () => {
         const failedState = yield* updates.getState;
         assert.equal(failedState.status, "available");
         assert.equal(failedState.errorContext, "download");
-        assert.equal(failedState.message, "Desktop update download action failed unexpectedly.");
+        assert.equal(failedState.message, "Tinkjam could not download the new version. Try again.");
 
         const changedState = yield* updates.setChannel("nightly");
         assert.equal(changedState.channel, "nightly");
@@ -382,7 +446,7 @@ describe("DesktopUpdates", () => {
         const failedState = yield* updates.getState;
         assert.equal(failedState.status, "downloaded");
         assert.equal(failedState.errorContext, "install");
-        assert.equal(failedState.message, "Desktop update install action failed unexpectedly.");
+        assert.equal(failedState.message, "Tinkjam could not install the new version. Try again.");
 
         const changedState = yield* updates.setChannel("nightly");
         assert.equal(changedState.channel, "nightly");
@@ -966,7 +1030,7 @@ describe("describeUpdateErrorCause", () => {
 });
 
 describe("DesktopUpdates under a managed policy", () => {
-  const message = "Example Corp manages T3 Code updates.";
+  const message = "Example Corp manages Tinkjam updates.";
   const managed = (
     policy: Partial<DesktopUpdatePolicy.UpdatePolicy>,
   ): DesktopUpdatePolicy.UpdatePolicy => ({
@@ -999,7 +1063,7 @@ describe("DesktopUpdates under a managed policy", () => {
     const harness = makeHarness({
       // Any user can set the mock flag; it must not redirect a managed feed.
       env: { T3CODE_DESKTOP_MOCK_UPDATES: "true" },
-      policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
+      policy: managed({ feedUrl: "https://updates.example.com/tinkjam" }),
     });
 
     return Effect.scoped(
@@ -1008,7 +1072,7 @@ describe("DesktopUpdates under a managed policy", () => {
         yield* updates.configure;
         assert.equal((yield* updates.getState).status, "idle");
         assert.deepEqual(harness.feedUrls(), [
-          { provider: "generic", url: "https://updates.example.com/t3code" },
+          { provider: "generic", url: "https://updates.example.com/tinkjam" },
         ]);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
@@ -1032,7 +1096,7 @@ describe("DesktopUpdates under a managed policy", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
       env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
-      policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/t3code" }),
+      policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/tinkjam" }),
     });
 
     return Effect.scoped(
@@ -1050,7 +1114,7 @@ describe("DesktopUpdates under a managed policy", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
       // A managed app ignores the mock feed, so give it a real one.
-      policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/t3code" }),
+      policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/tinkjam" }),
     });
 
     return Effect.scoped(

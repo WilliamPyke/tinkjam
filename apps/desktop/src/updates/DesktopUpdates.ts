@@ -37,6 +37,7 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
+import { updateFeedRefusal, type UpdateFeed } from "./updateFeed.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -65,8 +66,10 @@ interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
   readonly failed: boolean;
 }
 
-const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
-type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
+const CHECK_FAILED_MESSAGE = "Tinkjam could not check for a new version.";
+const DOWNLOAD_FAILED_MESSAGE = "Tinkjam could not download the new version. Try again.";
+const INSTALL_FAILED_MESSAGE = "Tinkjam could not install the new version. Try again.";
+const UPDATE_FAILED_MESSAGE = "Something went wrong while updating Tinkjam.";
 
 const UpdateInfo = Schema.Struct({
   version: Schema.String,
@@ -85,7 +88,6 @@ const DesktopUpdateInstallRecord = Schema.fromJsonString(
 const decodeInstallRecord = Schema.decodeUnknownEffect(DesktopUpdateInstallRecord);
 const encodeInstallRecord = Schema.encodeEffect(DesktopUpdateInstallRecord);
 
-const decodeAppUpdateYmlConfig = Schema.decodeUnknownEffect(AppUpdateYmlConfig);
 const decodeUpdateInfo = Schema.decodeUnknownEffect(UpdateInfo);
 const decodeDownloadProgressInfo = Schema.decodeUnknownEffect(DownloadProgressInfo);
 
@@ -278,7 +280,7 @@ export function describeUpdateErrorCause(cause: unknown): string {
   }
 }
 
-function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYmlConfig>> {
+function parseAppUpdateYml(raw: string): Option.Option<UpdateFeed> {
   const entries: Record<string, string> = {};
   for (const line of raw.split("\n")) {
     const match = line.match(/^(\w+):\s*(.+)$/);
@@ -286,11 +288,7 @@ function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYm
       entries[match[1]] = match[2].trim();
     }
   }
-
-  return decodeAppUpdateYmlConfig(entries).pipe(
-    Effect.map((config) => (config.provider ? Option.some(config) : Option.none())),
-    Effect.orElseSucceed(() => Option.none<AppUpdateYmlConfig>()),
-  );
+  return entries.provider ? Option.some(entries) : Option.none();
 }
 
 function createBaseUpdateState(
@@ -340,19 +338,19 @@ function getAutoUpdateDisabledReason(args: {
   hasUpdateFeedConfig: boolean;
 }): string | null {
   if (args.policy.mode === "off") {
-    return args.policy.message ?? "Updates are turned off on this machine.";
+    return args.policy.message ?? "Updates are turned off on this computer.";
   }
   if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
+    return "This copy of Tinkjam does not update itself.";
   }
   if (args.isDevelopment || !args.isPackaged) {
-    return "Automatic updates are only available in packaged production builds.";
+    return "A development build of Tinkjam does not update itself.";
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return "Updates are turned off by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
+    return "On Linux, Tinkjam updates itself only when installed from the AppImage or the .deb package.";
   }
   return null;
 }
@@ -375,7 +373,15 @@ export const make = Effect.gen(function* () {
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
-  const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
+  // These replace the feed built into app-update.yml, and pass the same check it does.
+  const replacementFeed: UpdateFeed | undefined = mockUpdates
+    ? { provider: "generic", url: `http://localhost:${config.mockUpdateServerPort}` }
+    : policy.feedUrl !== undefined
+      ? { provider: "generic", url: policy.feedUrl }
+      : undefined;
+  const usableFeedRef = yield* Ref.make(
+    replacementFeed !== undefined && updateFeedRefusal(replacementFeed) === null,
+  );
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
@@ -431,15 +437,9 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const readAppUpdateYml = fileSystem.readFileString(environment.appUpdateYmlPath, "utf-8").pipe(
-    Effect.option,
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.succeed(Option.none<AppUpdateYmlConfig>()),
-        onSome: parseAppUpdateYml,
-      }),
-    ),
-  );
+  const readAppUpdateYml = fileSystem
+    .readFileString(environment.appUpdateYmlPath, "utf-8")
+    .pipe(Effect.option, Effect.map(Option.flatMap(parseAppUpdateYml)));
 
   // electron-updater uses this marker to install .deb updates with dpkg.
   const isDebPackage =
@@ -452,15 +452,8 @@ export const make = Effect.gen(function* () {
           )
       : false;
 
-  const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
-    Effect.map(
-      (appUpdateYmlConfig) =>
-        Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
-    ),
-  );
-
   const resolveDisabledReason = Effect.gen(function* () {
-    const hasFeedConfig = yield* hasUpdateFeedConfig;
+    const hasFeedConfig = yield* Ref.get(usableFeedRef);
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         policy,
@@ -480,7 +473,7 @@ export const make = Effect.gen(function* () {
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
     channel === "nightly" && !policy.allowNightly
       ? Option.some(
-          `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
+          `${policy.message ?? "Nightly updates are turned off on this computer."} Switch to the stable channel to keep getting updates.`,
         )
       : Option.none();
 
@@ -567,7 +560,7 @@ export const make = Effect.gen(function* () {
           )(function* (error) {
             const failedAt = yield* currentIsoTimestamp;
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+              reduceDesktopUpdateStateOnCheckFailure(current, CHECK_FAILED_MESSAGE, failedAt),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -611,7 +604,7 @@ export const make = Effect.gen(function* () {
         ElectronUpdaterDownloadUpdateError: Effect.fn("desktop.updates.handleDownloadFailure")(
           function* (error) {
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, error.message),
+              reduceDesktopUpdateStateOnDownloadFailure(current, DOWNLOAD_FAILED_MESSAGE),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -634,7 +627,7 @@ export const make = Effect.gen(function* () {
         const error = new DesktopUpdateUnexpectedActionError({ action: "download", cause });
         return Effect.gen(function* () {
           yield* updateState((current) =>
-            reduceDesktopUpdateStateOnDownloadFailure(current, error.message),
+            reduceDesktopUpdateStateOnDownloadFailure(current, DOWNLOAD_FAILED_MESSAGE),
           );
           yield* logUpdaterError(error.message, {
             errorTag: error._tag,
@@ -722,9 +715,7 @@ export const make = Effect.gen(function* () {
     { discard: true },
   );
 
-  const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
-    message: string,
-  ) {
+  const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* () {
     const ownsRecovery = yield* Ref.modify(activeUpdateActionRef, (activeAction) =>
       Option.isSome(activeAction) && activeAction.value === "install"
         ? ([true, Option.some<UpdateAction>("install-recovery")] as const)
@@ -744,7 +735,9 @@ export const make = Effect.gen(function* () {
         concurrency: "unbounded",
         discard: true,
       }).pipe(Effect.exit);
-      yield* updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message));
+      yield* updateState((current) =>
+        reduceDesktopUpdateStateOnInstallFailure(current, INSTALL_FAILED_MESSAGE),
+      );
       if (Exit.isFailure(restartExit)) {
         yield* logUpdaterError("Desktop update install recovery could not restart every backend.");
       }
@@ -833,7 +826,7 @@ export const make = Effect.gen(function* () {
           Effect.catchTags({
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
-                yield* recoverFailedInstall(error.message);
+                yield* recoverFailedInstall();
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
                   cause: describeUpdateErrorCause(error.cause),
@@ -852,7 +845,7 @@ export const make = Effect.gen(function* () {
                 return yield* Effect.failCause(cause);
               }
               const error = new DesktopUpdateUnexpectedActionError({ action: "install", cause });
-              yield* recoverFailedInstall(error.message);
+              yield* recoverFailedInstall();
               yield* logUpdaterError(error.message, {
                 errorTag: error._tag,
                 cause: describeUpdateErrorCause(error.cause),
@@ -995,7 +988,7 @@ export const make = Effect.gen(function* () {
       cause,
     });
     if (Option.isSome(activeAction) && activeAction.value === "install") {
-      yield* recoverFailedInstall(error.message);
+      yield* recoverFailedInstall();
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
         cause: describeUpdateErrorCause(error.cause),
@@ -1009,7 +1002,7 @@ export const make = Effect.gen(function* () {
       yield* updateState((current) => ({
         ...current,
         status: "error",
-        message: error.message,
+        message: UPDATE_FAILED_MESSAGE,
         checkedAt,
         downloadPercent: null,
         errorContext: current.errorContext,
@@ -1119,8 +1112,15 @@ export const make = Effect.gen(function* () {
         void Effect.runPromiseWith(context)(effect);
       };
 
-      const appUpdateYmlConfig = yield* readAppUpdateYml;
-      yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
+      const feed = replacementFeed ?? Option.getOrUndefined(yield* readAppUpdateYml);
+      const feedRefusal = feed === undefined ? null : updateFeedRefusal(feed);
+      yield* Ref.set(usableFeedRef, feed !== undefined && feedRefusal === null);
+      if (feedRefusal !== null) {
+        yield* logUpdaterWarning("updates are off because the update feed was refused", {
+          provider: feed?.provider,
+          refusal: feedRefusal,
+        });
+      }
 
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
@@ -1131,17 +1131,10 @@ export const make = Effect.gen(function* () {
         });
       }
 
-      if (mockUpdates) {
-        yield* electronUpdater.setFeedURL({
-          provider: "generic",
-          url: `http://localhost:${config.mockUpdateServerPort}`,
-        } as ElectronUpdater.ElectronUpdaterFeedUrl);
-      } else if (policy.feedUrl !== undefined) {
-        // The administrator's mirror replaces the GitHub feed baked into app-update.yml.
-        yield* electronUpdater.setFeedURL({
-          provider: "generic",
-          url: policy.feedUrl,
-        } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      if (replacementFeed !== undefined && feedRefusal === null) {
+        yield* electronUpdater.setFeedURL(
+          replacementFeed as ElectronUpdater.ElectronUpdaterFeedUrl,
+        );
       }
 
       const settings = yield* desktopSettings.get;
@@ -1203,7 +1196,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage: policy.message ?? "Your administrator manages Tinkjam updates.",
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.

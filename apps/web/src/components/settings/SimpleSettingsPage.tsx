@@ -39,6 +39,7 @@ import {
 import { AppRouteModalClose } from "../AppRouteModal";
 import { notifyThemeSaveFailure } from "../CommandPaletteThemeItems";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { ThisComputerSetting } from "../connect/ThisComputer";
 import { openConnectComputer } from "../ConnectComputerDialog";
 import type { BringAgentComputer } from "../guest/bringAgent.logic";
 import { ComputersLoading, ComputersNotLoaded } from "../guest/ComputerRow";
@@ -503,6 +504,7 @@ function ComputersSection() {
         </Button>
       }
     >
+      <ThisComputerSetting />
       {list.computers.length > 0 ? (
         <ul className="-mt-1 flex flex-col">
           {list.computers.map((computer) => {

@@ -9,7 +9,7 @@ import {
 } from "./shellMode.logic";
 
 describe("shell mode", () => {
-  it("defaults to Simple on the hosted app and Advanced where the app is served locally", () => {
+  it("defaults to Simple on the hosted and desktop apps and Advanced in a browser served locally", () => {
     expect(resolveShellMode(null, true)).toBe("simple");
     expect(resolveShellMode(null, false)).toBe("advanced");
   });
@@ -20,7 +20,7 @@ describe("shell mode", () => {
   });
 
   it("remembers the choice across reads, and switches back", () => {
-    // Outside a hosted origin, nothing stored reads as Advanced.
+    // In a browser outside a hosted origin, nothing stored reads as Advanced.
     expect(readShellMode()).toBe("advanced");
     setShellMode("simple");
     expect(readShellMode()).toBe("simple");

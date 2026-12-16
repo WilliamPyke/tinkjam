@@ -631,7 +631,7 @@ async function frameCheckRoute(request: Request, env: Env, url: URL): Promise<Re
     ownHosts: [
       url.hostname,
       ...allowedOrigins(env).flatMap((origin) =>
-        URL.canParse(origin) ? [new URL(origin).hostname] : [],
+        URL.canParse(origin) && /^https?:/.test(origin) ? [new URL(origin).hostname] : [],
       ),
     ],
   });

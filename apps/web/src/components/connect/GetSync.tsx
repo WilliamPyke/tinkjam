@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { TINKJAM_AGENT_PROMPT } from "~/branding";
+import { isElectron } from "~/env";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import {
@@ -15,11 +16,20 @@ import {
 import { splitLinkClassName } from "../brand/SplitScreen";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { SYNC_AGENT_HINT, SYNC_APPROVAL, SYNC_COMMAND_HINT, SYNC_DOWNLOAD_HINT } from "./syncSteps";
+import {
+  SYNC_AGENT_HINT,
+  SYNC_AGENT_HINT_ELSEWHERE,
+  SYNC_APPROVAL,
+  SYNC_COMMAND_HINT,
+  SYNC_DOWNLOAD_HINT,
+  SYNC_FOR_ANOTHER_COMPUTER,
+} from "./syncSteps";
+import { ThisComputerSetting } from "./ThisComputer";
 
 /**
  * The ways to get Tinkjam Sync on the chosen computer, as equals: the download where a browser
  * download opens, one command for a terminal, and a prompt for the person's own coding agent.
+ * In the desktop app they are for another computer: this one is shown first, already in use.
  */
 export function SyncWays({
   os,
@@ -33,6 +43,14 @@ export function SyncWays({
   const [download, ...otherFiles] = files;
   return (
     <div className="flex flex-col gap-3" data-sync-ways>
+      {isElectron ? (
+        <>
+          <ThisComputerSetting />
+          <p className="text-sm text-foreground" data-sync-another-computer>
+            {SYNC_FOR_ANOTHER_COMPUTER}
+          </p>
+        </>
+      ) : null}
       <p className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-sm text-muted-foreground">
         <span>
           For <span className="font-medium text-foreground">{SYNC_OS_NAMES[os]}</span>
@@ -72,7 +90,11 @@ export function SyncWays({
         <Way title="Run one command" hint={SYNC_COMMAND_HINT[os]} way="command">
           <CopyBox text={SYNC_COMMANDS[os]} what="the install command" mono />
         </Way>
-        <Way title="Ask your coding agent" hint={SYNC_AGENT_HINT} way="agent">
+        <Way
+          title="Ask your coding agent"
+          hint={isElectron ? SYNC_AGENT_HINT_ELSEWHERE : SYNC_AGENT_HINT}
+          way="agent"
+        >
           <CopyBox text={TINKJAM_AGENT_PROMPT} what="the prompt" />
         </Way>
       </ul>
@@ -158,7 +180,9 @@ export function WaitingForSync() {
         aria-hidden
         className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-status-pulse"
       />
-      Waiting for Tinkjam Sync on this computer
+      {isElectron
+        ? "Waiting for Tinkjam Sync on the other computer"
+        : "Waiting for Tinkjam Sync on this computer"}
     </p>
   );
 }

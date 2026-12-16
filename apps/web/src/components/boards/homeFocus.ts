@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { isGuestEnvironment } from "@t3tools/client-runtime/environment";
 import { Atom } from "effect/reactivity";
 
+import { isElectron } from "~/env";
 import { cloudBoardsOrigin } from "~/guest/cloudBoardsHost";
 import { accountBoardsAtom, guestSharesAtom, isCloudShare } from "~/guest/guestShares";
 import { useWorkspaces } from "~/guest/workspaces";
@@ -26,9 +27,11 @@ const homeShownAtom = Atom.make<HomeContent | null>(null).pipe(
 
 export const noteHomeShown = (content: HomeContent) => appAtomRegistry.set(homeShownAtom, content);
 
-/** The hosted boards app in Simple: where a first run gets the window to itself. */
+/** The hosted boards app or the desktop app, in Simple: where a first run gets the window to itself. */
 export const useFirstRunFocusOffered = () =>
-  useShellMode() === "simple" && isHostedStaticApp() && cloudBoardsOrigin() !== null;
+  useShellMode() === "simple" &&
+  (isHostedStaticApp() || isElectron) &&
+  cloudBoardsOrigin() !== null;
 
 /**
  * Whether the page on screen is the home before it has boards to list, which shows alone: no

@@ -316,6 +316,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("where accounts are on", () => {
+  it("is on in the desktop app as in a browser, given sign-in and a board host", async () => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
+    vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "relay");
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://relay.example.test");
+    vi.stubEnv("VITE_CLOUD_BOARDS_URL", "https://boards.example.test");
+    for (const page of ["https://app.tinkjam.com/", "tinkjam://app/"]) {
+      vi.resetModules();
+      vi.stubGlobal("window", {
+        ...browserWindow(),
+        location: new URL(page),
+        ...(page.startsWith("tinkjam:") ? { desktopBridge: {} } : {}),
+      });
+      const { boardAccountsEnabled } = await import("./boardAccount");
+      expect(boardAccountsEnabled(), page).toBe(true);
+    }
+    vi.stubEnv("VITE_CLOUD_BOARDS_URL", "not a url");
+    const { boardAccountsEnabled } = await import("./boardAccount");
+    expect(boardAccountsEnabled()).toBe(false);
+  });
+});
+
 describe("board account requests around sign-out", () => {
   const shareId = "1ecbf7b4-8fc3-46f8-8a5c-8a683e311029";
   const copyId = "0d7b78bb-dc2f-4d47-b34f-d9278cf8d872";

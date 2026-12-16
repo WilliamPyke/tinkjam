@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 import { create } from "zustand";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -170,7 +171,10 @@ function GetSyncScreen({
       footer={<Copyright />}
       art={
         <BrandArtPanel headline={{ kind: "bring" }}>
-          <ComputerCard name="Your computer" line="Tinkjam Sync not found yet" />
+          <ComputerCard
+            name="Your computer"
+            line={isElectron ? "Another computer" : "Tinkjam Sync not found yet"}
+          />
           <ArtConnector tone="waiting" />
           <AgentCard agent={null} chip="Not connected" faded>
             Shows on your boards as an agent box.
@@ -178,7 +182,9 @@ function GetSyncScreen({
         </BrandArtPanel>
       }
     >
-      <SplitHeading>Connect your computer</SplitHeading>
+      <SplitHeading>
+        {isElectron ? "Connect another computer" : "Connect your computer"}
+      </SplitHeading>
       <p className="mt-3 text-base text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
       {os === null ? (
         <div className="mt-7 flex flex-col gap-3 text-base" data-sync-other-device>

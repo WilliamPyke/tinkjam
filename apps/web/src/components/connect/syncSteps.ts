@@ -23,5 +23,12 @@ export const SYNC_COMMAND_HINT: Readonly<Record<SyncOs, string>> = {
   linux: "Paste it into a terminal and press Enter.",
 };
 
+/** In the desktop app, which is already this computer's way in. */
+export const SYNC_FOR_ANOTHER_COMPUTER =
+  "To use another computer too, get Tinkjam Sync on that one.";
+
+export const SYNC_AGENT_HINT_ELSEWHERE =
+  "Paste this into Claude Code, Codex or another coding agent on that computer. It installs Tinkjam Sync for you.";
+
 export const SYNC_AGENT_HINT =
   "Paste this into Claude Code, Codex or another coding agent on this computer. It installs Tinkjam Sync for you.";
