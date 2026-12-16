@@ -29,6 +29,7 @@ import {
   type BoardVoiceSnapshot,
   type BoardVoiceStore,
   type VoiceTiming,
+  NO_COMPUTER_NOTE,
   createBoardVoice,
 } from "./boardVoiceSession";
 import { isBoardKey } from "./RoomBoardSelection";
@@ -217,6 +218,11 @@ function BoardVoiceStrip({
   const heard = snapshot.heard.settled !== "" || snapshot.heard.tentative !== "";
   const download = snapshot.download;
   const working = snapshot.running !== null || snapshot.waiting !== null;
+  const canStop = working || snapshot.model === "slow" || snapshot.handed;
+  const note =
+    snapshot.modelNote === NO_COMPUTER_NOTE && snapshot.problem !== null
+      ? null
+      : snapshot.modelNote;
   return (
     <div
       data-board-voice
@@ -227,27 +233,13 @@ function BoardVoiceStrip({
         role="region"
         aria-label="Talk to the board"
         className={cn(
-          "pointer-events-auto w-[min(38rem,100%)] flex-col items-stretch gap-1.5 p-2",
+          "pointer-events-auto w-[min(36rem,100%)] flex-col items-stretch gap-2 p-2",
           listening && "border-primary",
         )}
       >
-        <div className="flex min-h-6 items-start gap-2 px-1 text-sm">
-          <span
-            className={cn(
-              "mt-0.5 flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold",
-              listening ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "size-1.5 rounded-full bg-current",
-                listening && snapshot.speaking && "scale-150",
-              )}
-            />
-            {STATUS[snapshot.listening]}
-          </span>
-          <p aria-live="polite" className="min-w-0 flex-1 py-0.5 leading-5 wrap-anywhere">
+        <div className="flex items-start gap-2 ps-1.5 pt-0.5 text-sm">
+          <span className="sr-only">{STATUS[snapshot.listening]}</span>
+          <p aria-live="polite" className="min-w-0 flex-1 leading-5 wrap-anywhere">
             {heard ? (
               <>
                 <span className="text-foreground">{snapshot.heard.settled}</span>
@@ -272,7 +264,7 @@ function BoardVoiceStrip({
               <span className="text-muted-foreground">{snapshot.problem}</span>
             ) : listening ? (
               <span className="text-muted-foreground">
-                Say what you want, like "add a note" or "zoom in".
+                Listening. Say what you want, like "add a note" or "zoom in".
                 {snapshot.browserSpeech ? " Your browser's maker turns your speech into text." : ""}
               </span>
             ) : (
@@ -299,7 +291,7 @@ function BoardVoiceStrip({
           ) : null}
         </div>
         {snapshot.offerBrowserSpeech && snapshot.listening === "off" ? (
-          <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 ps-1.5 text-xs text-muted-foreground">
             <p className="min-w-0 flex-1">
               Or let this browser listen. Your browser's maker then turns your speech into text.
             </p>
@@ -308,12 +300,12 @@ function BoardVoiceStrip({
             </Button>
           </div>
         ) : null}
-        {working || snapshot.line !== null ? (
-          <div className="flex items-start gap-1.5 px-1 text-sm" data-board-voice-line>
+        {working || snapshot.line !== null || canStop || snapshot.canUndo ? (
+          <div className="flex items-center gap-1.5 ps-1.5 text-sm" data-board-voice-line>
             <CornerDownRightIcon
               aria-hidden
               className={cn(
-                "mt-0.5 size-4 shrink-0",
+                "size-4 shrink-0",
                 snapshot.line?.tone === "problem" ? "text-destructive" : "text-primary",
               )}
             />
@@ -334,6 +326,18 @@ function BoardVoiceStrip({
                 </span>
               ) : null}
             </p>
+            {canStop ? (
+              <Button type="button" size="compact" variant="outline" onClick={store.stop}>
+                <SquareIcon />
+                Stop
+              </Button>
+            ) : null}
+            {snapshot.canUndo ? (
+              <Button type="button" size="compact" variant="outline" onClick={store.undo}>
+                <Undo2Icon />
+                Undo
+              </Button>
+            ) : null}
           </div>
         ) : null}
         <form
@@ -344,10 +348,22 @@ function BoardVoiceStrip({
             setDraft("");
           }}
         >
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-7 shrink-0 items-center justify-center rounded-full transition-transform duration-150 [&_svg]:size-3.5",
+              listening ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+              listening && snapshot.speaking && "scale-115",
+            )}
+          >
+            {snapshot.listening === "off" ? <MicOffIcon /> : <MicIcon />}
+          </span>
           <Input
             size="sm"
             aria-label="Type what you would say"
-            placeholder="Or type it here and press Enter"
+            placeholder={
+              listening ? "Or type it here and press Enter" : "Type what you want and press Enter"
+            }
             autoComplete="off"
             value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)}
@@ -357,26 +373,6 @@ function BoardVoiceStrip({
               onBoard();
             }}
           />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!working && snapshot.model !== "slow" && !snapshot.handed}
-            onClick={store.stop}
-          >
-            <SquareIcon />
-            Stop
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!snapshot.canUndo}
-            onClick={store.undo}
-          >
-            <Undo2Icon />
-            Undo
-          </Button>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -392,16 +388,14 @@ function BoardVoiceStrip({
                 />
               }
             >
-              {listening ? <MicOffIcon /> : <XIcon />}
+              <XIcon />
             </TooltipTrigger>
             <TooltipPopup side="top">
               {listening ? "Turn the microphone off (M)" : "Close (M)"}
             </TooltipPopup>
           </Tooltip>
         </form>
-        {snapshot.modelNote !== null ? (
-          <p className="px-1 text-xs text-muted-foreground">{snapshot.modelNote}</p>
-        ) : null}
+        {note !== null ? <p className="ps-1.5 text-xs text-muted-foreground">{note}</p> : null}
       </BoardFloat>
     </div>
   );

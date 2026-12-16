@@ -227,6 +227,10 @@ const OFF: BoardVoiceSnapshot = {
   timings: [],
 };
 
+/** Left out beside the reason the board cannot listen, which says the same. */
+export const NO_COMPUTER_NOTE =
+  "No computer of yours is connected, so only simple commands work, like add a note or zoom in.";
+
 const TICK_MS = 50;
 const QUIET_AFTER_MS = 1_500;
 /** How long after a sentence the board has drawn what it did, and its undo steps can be counted. */
@@ -969,8 +973,7 @@ export function createBoardVoice(deps: {
     if (!env.computer) {
       return set({
         model: "none",
-        modelNote:
-          "No computer of yours is connected, so only simple commands work, like add a note or zoom in.",
+        modelNote: NO_COMPUTER_NOTE,
       });
     }
     const boxId = ownBox();
@@ -1060,7 +1063,7 @@ export function createBoardVoice(deps: {
             ? null
             : missing === "unsupported"
               ? "Your computer cannot turn speech into text. You can type here instead."
-              : "No computer of yours is connected, so the board cannot listen. You can type here instead.",
+              : "No computer of yours is connected, so the board cannot listen. You can type simple commands here, like add a note or zoom in.",
       });
     }
     if (
