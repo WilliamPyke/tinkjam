@@ -140,6 +140,8 @@ export interface AgentActivityStore {
   readonly setWorking: (boxIds: ReadonlySet<string>) => void;
   /** A box whose agent works outside a turn, as this person's does taking live notes, or null. */
   readonly setAlsoWorking: (boxId: string | null) => void;
+  /** A box whose cursor and step effects this page leaves out: its person's voice shows them. */
+  readonly setQuiet: (boxId: string | null) => void;
   readonly setEnabled: (on: boolean) => void;
   readonly setWho: (who: (boxId: string) => AgentWho | null) => void;
   readonly who: (boxId: string) => AgentWho | null;
@@ -168,6 +170,7 @@ export function createAgentActivityStore(): AgentActivityStore {
   let working: ReadonlySet<string> = new Set();
   let reported: ReadonlySet<string> = working;
   let also: string | null = null;
+  let quiet: string | null = null;
   let who: (boxId: string) => AgentWho | null = () => null;
   let visit: ((boxId: string, x: number, y: number) => void) | null = null;
   let cursors = NO_CURSORS;
@@ -484,7 +487,7 @@ export function createAgentActivityStore(): AgentActivityStore {
     if (!enabled) return;
     let changed = false;
     for (const boxId of next) {
-      if (agents.has(boxId) || who(boxId) === null) continue;
+      if (agents.has(boxId) || who(boxId) === null || boxId === quiet) continue;
       const agent = agentFor(boxId);
       if (agent === null) continue;
       agent.cursor = { ...agent.cursor, resting: true };
@@ -513,7 +516,7 @@ export function createAgentActivityStore(): AgentActivityStore {
       const byBox = new Map<string, Array<AgentStep>>();
       for (const step of steps) byBox.set(step.boxId, [...(byBox.get(step.boxId) ?? []), step]);
       for (const [boxId, boxSteps] of byBox) {
-        if (who(boxId) === null) continue;
+        if (who(boxId) === null || boxId === quiet) continue;
         const known = agents.has(boxId);
         const agent = agentFor(boxId);
         if (agent === null) continue;
@@ -561,6 +564,14 @@ export function createAgentActivityStore(): AgentActivityStore {
       if (boxId === also) return;
       also = boxId;
       applyWorking();
+    },
+    setQuiet: (boxId) => {
+      if (boxId === quiet) return;
+      quiet = boxId;
+      const agent = boxId === null ? undefined : agents.get(boxId);
+      if (agent === undefined) return applyWorking();
+      remove(agent);
+      notify();
     },
     setEnabled: (on) => {
       if (on === enabled) return;

@@ -645,6 +645,8 @@ export function ThreadRoomBoard({
                 boardMeeting: keepsMeeting,
               }}
               stopBox={canPrompt ? stopBox : undefined}
+              // This computer keeps the board and hears them; past simple commands, their box answers.
+              voice={{ computerId: threadRef.environmentId, link: null }}
               resumeBox={canPrompt ? resumeBox : undefined}
               boxChatDeleter={boxChatDeleter}
               boxRunEnd={boxRunEnd}

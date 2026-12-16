@@ -30,6 +30,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcStreamCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -1645,6 +1646,24 @@ export function createServerEnvironmentAtoms<R, E>(
     promptSharedRoomCallRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:shared-thread:prompt-call-request",
       tag: WS_METHODS.sharedThreadPromptCallRequest,
+    }),
+    // Warms the small model of the user's own box of a room, for talking to its board.
+    startBoardVoice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:board-voice:start",
+      tag: WS_METHODS.boardVoiceStart,
+    }),
+    // Acts on one thing the user said to a board; `onEvent` hears each step, the last being `end`.
+    sayToBoardVoice: createEnvironmentRpcStreamCommand(runtime, {
+      label: "environment-data:server:board-voice:say",
+      tag: WS_METHODS.boardVoiceSay,
+    }),
+    stopBoardVoice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:board-voice:stop",
+      tag: WS_METHODS.boardVoiceStop,
+    }),
+    endBoardVoice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:board-voice:end",
+      tag: WS_METHODS.boardVoiceEnd,
     }),
     // Makes one of this machine's threads the thread behind the user's own new box on a room's board.
     linkSharedRoomBox: createEnvironmentRpcCommand(runtime, {

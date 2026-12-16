@@ -14,11 +14,12 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [slide-writing](slide-writing/)     | Whether agents write Tinkjam slides, and change part of a deck, the way the board reads them.        |
 | [own-suggestions](own-suggestions/) | Whether an agent suggests concrete next steps from one person's own notes, and nothing it made up.   |
 | [live-notes](live-notes/)           | Whether an agent keeps a call's notes as tidy cards, merged, without clutter or names it made up.    |
+| [board-voice](board-voice/)         | Whether the small model turns one spoken request into the right board actions, and only those.       |
 
 ## Run an eval
 
 1. Run `vp i` at the repo root.
-2. Put the API keys the eval needs in the repo root `.env`. It is gitignored, and the eval scripts load it. Never print or commit a key. Or run on a subscription instead: `--via claude-cli` or `--via codex-cli` uses the signed-in `claude` or `codex` CLI and needs no key (`own-suggestions`, `slide-writing`, `mcp-tool-use`).
+2. Put the API keys the eval needs in the repo root `.env`. It is gitignored, and the eval scripts load it. Never print or commit a key. Or run on a subscription instead: `--via claude-cli` or `--via codex-cli` uses the signed-in `claude` or `codex` CLI and needs no key (`own-suggestions`, `slide-writing`, `mcp-tool-use`). `board-voice` always runs on the `claude` CLI.
 3. From `evals/`, run `pnpm <eval> --out runs/<name>`. `runs/` is gitignored.
 
 A CLI run (`shared/cli.ts`) starts each CLI in an empty temporary directory with its tools, hooks and MCP servers off. At most `EVAL_CLI_CONCURRENCY` (default 4) run at once, and each starts only while `EVAL_MIN_FREE_MB` (default 3,500) of memory is free. Its results are comparable with other runs on the same CLI, not with API runs.

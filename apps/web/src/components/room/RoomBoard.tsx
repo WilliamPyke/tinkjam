@@ -76,6 +76,7 @@ import {
   ListTodoIcon,
   MapIcon,
   MessageCirclePlusIcon,
+  MicIcon,
   MessageSquareShareIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
@@ -513,6 +514,8 @@ import {
   writeBoardClipEvent,
 } from "./boardClipboard";
 import { useBoardPower } from "./BoardPower";
+import { type BoardVoiceAccess, BoardVoiceCompanionLayer, useBoardVoice } from "./BoardVoice";
+import { boardCardLabel } from "./boardCommands.logic";
 import { useBoardRecentlyDeleted } from "./BoardRecentlyDeleted";
 import { type BoardDeletedCards, cardCount, deletedNotFit } from "./boardRecentlyDeleted.logic";
 import { boardKeyLabel } from "./boardShortcuts";
@@ -1489,7 +1492,10 @@ export function RoomBoard({
   slideHistory,
   deletedCards,
   shapes = false,
+  voice: voiceAccess,
 }: {
+  /** How this person's voice reaches their own computer; absent where talking is not offered. */
+  readonly voice?: BoardVoiceAccess | undefined;
   /**
    * The board keeps shapes and plain text, so its tools offer them. A cloud board always does;
    * one a Sync from before them keeps would keep them as notes.
@@ -4398,7 +4404,7 @@ export function RoomBoard({
   /** Adds a section in view, or round the rects given, as one change of this viewer's. */
   const addSection = (
     around?: ReadonlyArray<BoardRect>,
-    wanted?: BoardPoint & { readonly size?: RoomBoardSize },
+    wanted?: BoardPoint & { readonly size?: RoomBoardSize; readonly text?: string },
   ) => {
     if (!canEdit || full) return null;
     const framed = around === undefined ? null : boardSectionAround(around);
@@ -4407,7 +4413,7 @@ export function RoomBoard({
     const id = randomUUID();
     const value = settleBoardValue({
       id,
-      text: "",
+      text: wanted?.text ?? "",
       x: at.x,
       y: at.y,
       size,
@@ -6551,6 +6557,25 @@ export function RoomBoard({
   };
   const zoomToSelection = () => {
     const rects = [...selection].flatMap((ref) => {
+      const element = drawnItem(ref);
+      return element === null ? [] : [drawnRect(element)];
+    });
+    const area = boardAreaOf(surfaceRef.current);
+    if (area === null || rects.length === 0) return;
+    setFollowing(null);
+    setView(
+      fitBoardOnSurface(
+        rects,
+        area,
+        chromeCoverOf(surfaceRef.current),
+        FIT_MARGIN,
+        ZOOM_TO_SELECTION_MAX,
+      ),
+    );
+  };
+  /** The cards given in the middle of the view, as close as shows them whole. */
+  const frameCards = (refs: ReadonlyArray<string>) => {
+    const rects = refs.flatMap((ref) => {
       const element = drawnItem(ref);
       return element === null ? [] : [drawnRect(element)];
     });
@@ -9180,6 +9205,155 @@ export function RoomBoard({
     // Code shows a conversation itself, so none opens beside it.
     onToggleChat: codeShown ? undefined : onToggleChat,
   });
+  // This person's own boxes, the one their words go to first: never the one for call requests.
+  const voiceBoxes = ownAgentBoxes.filter((box) => box.title !== CALL_REQUESTS_BOX_TITLE);
+  const voiceLastBox = lastBoardAskTarget(askKey);
+  const voice = useBoardVoice({
+    access: viewOnly || cards !== undefined || room === null || !canEdit ? undefined : voiceAccess,
+    shown: !planShown,
+    host: {
+      surfaceRef,
+      board: shown,
+      viewer,
+      selection: selected,
+      presenting: presenting !== null,
+      undoDepth: history.undo.length,
+      labelOf: (note) => boardCardLabel(note, artifactName(note)),
+      pointer: () => (pointerOver.current ? lastPointer.current : null),
+      seen: seenRect,
+      onSelect: setSelection,
+      onShowCard: (ref) => {
+        setSelection(new Set([ref]));
+        lastCard.current = ref;
+        const element = drawnItem(ref);
+        if (element !== null) reveal(drawnRect(element));
+      },
+      onZoomToCard: zoomToCard,
+      onFrame: frameCards,
+      onFit: fitAll,
+      onZoomToSelection: zoomToSelection,
+      onZoomBy: zoomBy,
+      onPanBy: (dx, dy) => {
+        setFollowing(null);
+        glideView((current) => panBoardBy(current, dx, dy));
+      },
+      onSelectAll: selectAll,
+      onUndo: () => travelTold("undo"),
+      onRedo: () => travelTold("redo"),
+      ...(cannotAdd === null
+        ? {
+            onAdd: (kind, text, at) => {
+              const fields = kind === "task" ? ({ kind: "task", text } as const) : { text };
+              return flushSync(() =>
+                newNote(fields, pointedSpot(boardNewNoteSize(fields.kind), at), at !== null),
+              );
+            },
+            onAddSection: (name, at) =>
+              flushSync(() =>
+                addSection(undefined, {
+                  ...(at === null
+                    ? freeSpot(undefined, BOARD_SECTION_SIZE, false)
+                    : pointedSpot(BOARD_SECTION_SIZE, at)),
+                  text: name,
+                }),
+              ),
+            onGroup: groupInSection,
+          }
+        : {}),
+      onWrite: (noteId, text) => {
+        const note = shown.notes.find((candidate) => candidate.id === noteId);
+        if (note !== undefined) writeNote(note, text);
+      },
+      onSettle: (noteId) => leaveNoteText({ kind: "note", id: noteId }),
+      onConnect: cannotAddLine === null ? addEdge : undefined,
+      onTidy: tidySelection,
+      onDuplicate: duplicateSelection,
+      onDelete: deleteSelection,
+      onNudge: nudge,
+      onColor: (noteIds, color) => {
+        for (const note of shown.notes) {
+          if (
+            noteIds.includes(note.id) &&
+            note.kind === undefined &&
+            note.pinnedTo === undefined &&
+            note.section !== true &&
+            note.textStyle === undefined
+          ) {
+            changeNote(note, (current) => ({ ...current, color }));
+          }
+        }
+      },
+      onTasks: canMakeTasks
+        ? (noteIds, mine) => {
+            const assignee = viewer === null ? {} : { guestId: viewer };
+            for (const note of shown.notes) {
+              if (noteIds.includes(note.id) && boardNoteCanBeTask(note)) {
+                changeNote(note, (current) =>
+                  mine ? { ...boardNoteAsTask(current), assignee } : boardNoteAsTask(current),
+                );
+              }
+            }
+          }
+        : undefined,
+      onPresent: (id) => {
+        const deck =
+          id === undefined
+            ? (slideDecks.find(
+                (candidate) =>
+                  (candidate.sectionId !== undefined &&
+                    selected.has(noteRef(candidate.sectionId))) ||
+                  candidate.slides.some((slide) => selected.has(noteRef(slide.id))),
+              ) ?? slideDecks[0])
+            : slideDecks.find(
+                (candidate) =>
+                  candidate.sectionId === id || candidate.slides.some((slide) => slide.id === id),
+              );
+        const first = deck?.slides[0];
+        if (first === undefined) return false;
+        presentSlides(first.id);
+        return true;
+      },
+      ownBox: voiceBoxes.find((box) => box.id === voiceLastBox)?.id ?? voiceBoxes[0]?.id ?? null,
+      ownBoxes: ownAgentBoxes.map((box) => box.id),
+      // Theirs, outside their undo, as the box for requests from the call is.
+      onAddOwnBox: canAddOwnBox
+        ? () => {
+            const boxId = randomUUID();
+            flushSync(() =>
+              withFlag(unrecorded, () =>
+                send(
+                  { kind: "note", id: boxId },
+                  settleBoardValue({
+                    id: boxId,
+                    text: "",
+                    ...freeSpot("thread", boardNewNoteSize("thread"), false),
+                    kind: "thread",
+                    ...(viewer === null ? {} : { guestId: viewer }),
+                  }),
+                  noteRef(boxId),
+                ),
+              ),
+            );
+            return boxId;
+          }
+        : undefined,
+      onAsk:
+        onPromptBox === undefined
+          ? undefined
+          : (boxId, text) => askAgent(boxId, text, { refs: selected, newBoxId: boxId }),
+      onStopBox: (boxId) => void stopBox?.(boxId)?.(),
+      onUndoAgent: (turnId) => {
+        const turns = shown.agentTurns ?? NO_AGENT_TURNS;
+        const own = new Set(ownAgentBoxes.map((box) => box.id));
+        const turn =
+          turnId === undefined
+            ? turns.findLast((candidate) => own.has(candidate.boxId) && candidate.undone !== true)
+            : turns.find((candidate) => candidate.id === turnId);
+        return (turn === undefined ? undefined : agentTurnUndo(turn))?.(true) ?? false;
+      },
+      onQuietAgent: agentActivity.store.setQuiet,
+    },
+  });
 
   return (
     <div className="@container/board flex min-h-0 min-w-0 flex-1 flex-col overflow-clip overscroll-none">
@@ -9192,6 +9366,7 @@ export function RoomBoard({
         data-selection-docked={dockedSelection ? "" : undefined}
       >
         {power.overlay}
+        {voice.strip}
         {recentlyDeleted.panel}
         <Dialog open={templatePickerOpen} onOpenChange={setTemplatePickerOpen}>
           <DialogPopup finalFocus={() => surfaceRef.current}>
@@ -9706,6 +9881,17 @@ export function RoomBoard({
                         <MessageCirclePlusIcon />
                       </BoardTool>
                     </WhyNot>
+                  ) : null}
+                  {voice.offered ? (
+                    <BoardTool
+                      label="Talk to the board"
+                      hint={voice.on ? "Turn the microphone off (M)" : "Talk to the board (M)"}
+                      variant={voice.on ? "default" : "ghost"}
+                      aria-pressed={voice.on}
+                      onClick={() => thenBoard(voice.toggle)}
+                    >
+                      <MicIcon />
+                    </BoardTool>
                   ) : null}
                   {cards === undefined && resolvedComments > 0 ? (
                     // Only while something is resolved; a narrow board keeps it in More.
@@ -11192,6 +11378,9 @@ export function RoomBoard({
                   onGone={follow.onGone}
                   zoom={view.zoom}
                 />
+                {voice.offered ? (
+                  <BoardVoiceCompanionLayer store={voice.store} zoom={view.zoom} />
+                ) : null}
               </div>
             </BoardScaleContext>
           </BoardSelectionContext>

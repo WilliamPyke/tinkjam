@@ -1,0 +1,1191 @@
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import {
+  downloadEnvironmentSpeechModel,
+  getEnvironmentSpeechModels,
+  getEnvironmentSpeechStatus,
+  selectEnvironmentSpeechModel,
+} from "@t3tools/client-runtime/voice-input";
+import {
+  BOARD_VOICE_BOARD_MAX_CARDS,
+  BOARD_VOICE_CARD_TEXT_MAX_LENGTH,
+  BOARD_VOICE_TEXT_MAX_LENGTH,
+  type BoardVoiceCard,
+  type BoardVoiceEvent,
+  type BoardVoiceSayInput,
+  type BoardVoiceStartResult,
+  type GuestId,
+  type RoomBoard,
+  type RoomBoardNote,
+  type RoomBoardNoteColor,
+  type SpeechTranscriptionOptions,
+} from "@t3tools/contracts";
+import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
+import type { RefObject } from "react";
+import { flushSync } from "react-dom";
+
+import { randomUUID } from "~/lib/utils";
+import { preferredSpeechLanguages } from "~/speech/preferredSpeechLanguages";
+import { runEnvironmentSpeech } from "~/speech/runEnvironmentSpeech";
+import { bindAudioGrant } from "~/speech/voiceConsent";
+
+import { boardNextCard, boardReadingOrder } from "./boardCommands.logic";
+import {
+  NO_VOICE_CLAUSES,
+  type VoiceClause,
+  type VoiceClauseState,
+  type VoiceHeard,
+  voiceHeard,
+  voiceLoud,
+  voicePending,
+  voiceTick,
+  voiceWaiting,
+} from "./boardVoiceClauses.logic";
+import { type VoiceCompanion, createVoiceCompanion } from "./boardVoiceCompanion";
+import {
+  type VoiceCommand,
+  voiceCommand,
+  voiceCommandIsViewOnly,
+  voiceDictation,
+} from "./boardVoiceGrammar.logic";
+import {
+  type BoardSpeech,
+  browserSpeechOffered,
+  microphoneProblem,
+  openBoardSpeech,
+  openBrowserSpeech,
+} from "./boardVoiceSpeech";
+import type { BoardPoint, BoardRect } from "./roomBoard.logic";
+
+/** The small model on the person's own computer, as the board reaches it. */
+export interface BoardVoiceLink {
+  /** Warms the model for the person's own agent box. Null: their computer did not answer. */
+  readonly start: (boxId: string) => Promise<BoardVoiceStartResult | null>;
+  /** Sends one clause and hears what it does, in order. Resolves once it ended; false: it never ran. */
+  readonly say: (
+    input: BoardVoiceSayInput,
+    onEvent: (event: BoardVoiceEvent) => void,
+  ) => Promise<boolean>;
+  readonly stop: (sessionId: string) => Promise<void>;
+  readonly end: (sessionId: string) => Promise<void>;
+}
+
+/** What the board lets a voice do: its own functions, as of its last render. */
+export interface BoardVoiceHost {
+  readonly surfaceRef: RefObject<HTMLDivElement | null>;
+  readonly board: RoomBoard;
+  readonly viewer: GuestId | null;
+  readonly selection: ReadonlySet<string>;
+  readonly presenting: boolean;
+  /** How many steps this person's own undo holds. */
+  readonly undoDepth: number;
+  readonly labelOf: (note: RoomBoardNote) => string;
+  /** Where the pointer is on the board, or null while it is off it. */
+  readonly pointer: () => BoardPoint | null;
+  /** The part of the board on screen. */
+  readonly seen: () => BoardRect;
+  readonly onSelect: (refs: ReadonlySet<string>) => void;
+  readonly onShowCard: (ref: string) => void;
+  readonly onZoomToCard: (ref: string) => void;
+  readonly onFrame: (refs: ReadonlyArray<string>) => void;
+  readonly onFit: () => void;
+  readonly onZoomToSelection: () => void;
+  readonly onZoomBy: (factor: number) => void;
+  readonly onPanBy: (dx: number, dy: number) => void;
+  readonly onSelectAll?: (() => void) | undefined;
+  readonly onUndo?: (() => boolean) | undefined;
+  readonly onRedo?: (() => boolean) | undefined;
+  readonly onAdd?:
+    | ((kind: "note" | "task", text: string, at: BoardPoint | null) => string | null)
+    | undefined;
+  /** Writes a note's text as typing does; `onSettle` saves it as leaving the note does. */
+  readonly onWrite?: ((noteId: string, text: string) => void) | undefined;
+  readonly onSettle?: ((noteId: string) => void) | undefined;
+  readonly onAddSection?: ((name: string, at: BoardPoint | null) => string | null) | undefined;
+  readonly onConnect?: ((from: string, to: string) => void) | undefined;
+  readonly onGroup?: (() => void) | undefined;
+  readonly onTidy?: (() => void) | undefined;
+  readonly onDuplicate?: (() => void) | undefined;
+  readonly onDelete?: (() => void) | undefined;
+  readonly onNudge?: ((dx: number, dy: number) => void) | undefined;
+  readonly onColor?:
+    | ((noteIds: ReadonlyArray<string>, color: RoomBoardNoteColor) => void)
+    | undefined;
+  /** Turns notes into tasks, for this person with `mine`. Absent where the board cannot. */
+  readonly onTasks?: ((noteIds: ReadonlyArray<string>, mine: boolean) => void) | undefined;
+  /** Presents a deck: the one named, else the selected one, else the board's first. */
+  readonly onPresent?: ((id?: string) => boolean) | undefined;
+  /** This person's own agent box, or null when they have none on the board. */
+  readonly ownBox: string | null;
+  readonly ownBoxes: ReadonlyArray<string>;
+  readonly onAddOwnBox?: (() => string | null) | undefined;
+  /** Sends a prompt to this person's own agent box. Absent: they cannot. */
+  readonly onAsk?: ((boxId: string, text: string) => Promise<boolean>) | undefined;
+  readonly onStopBox?: ((boxId: string) => void) | undefined;
+  /** Takes back one agent turn by its id, or the newest of this person's agent without one. */
+  readonly onUndoAgent?: ((turnId?: string) => boolean) | undefined;
+  /** Keeps the board's own agent cursor off a box while the voice's pointer shows its work. */
+  readonly onQuietAgent?: ((boxId: string | null) => void) | undefined;
+}
+
+/** What listening needs from the person's own computer. */
+export interface BoardVoiceSpeechOn {
+  readonly prepared: PreparedConnection;
+  /** The person's own choice to send their voice to this computer, which listening is bound to. */
+  readonly grantId: string;
+  readonly options: SpeechTranscriptionOptions;
+  readonly microphoneId: string;
+  readonly language: string;
+}
+
+export interface BoardVoiceEnv {
+  readonly link: BoardVoiceLink | null;
+  /** A computer of this person's is connected to this board. */
+  readonly computer: boolean;
+  readonly computerName: string | null;
+  /** Null with `speechMissing` saying why. */
+  readonly speech: BoardVoiceSpeechOn | null;
+  readonly speechMissing: "computer" | "unsupported" | "consent" | null;
+}
+
+export interface VoiceTiming {
+  readonly id: string;
+  readonly text: string;
+  readonly path: "grammar" | "model" | "agent box";
+  /** Milliseconds from the clause's last word. */
+  readonly dispatched: number;
+  readonly firstEvent?: number;
+  readonly firstTarget?: number;
+  readonly firstDone?: number;
+  readonly end?: number;
+  /** What the computer measured, from the clause reaching it. */
+  readonly computer?: {
+    readonly firstLine?: number | undefined;
+    readonly firstChange?: number | undefined;
+    readonly total: number;
+  };
+}
+
+export interface VoiceLine {
+  readonly text: string;
+  readonly tone: "said" | "asked" | "did" | "problem";
+}
+
+export interface BoardVoiceSnapshot {
+  readonly on: boolean;
+  readonly listening: "off" | "starting" | "on";
+  /** Why it is not listening, in words for the person; typing still works. */
+  readonly problem: string | null;
+  /** They have to allow their voice to go to their computer first. */
+  readonly needsConsent: boolean;
+  /** Their browser's own speech recognition can be chosen instead. */
+  readonly offerBrowserSpeech: boolean;
+  readonly browserSpeech: boolean;
+  /** A speech model their computer needs first. */
+  readonly download: {
+    readonly name: string;
+    readonly megabytes: number;
+    readonly percent: number | null;
+    readonly failed: boolean;
+  } | null;
+  readonly speaking: boolean;
+  readonly heard: VoiceHeard;
+  readonly line: VoiceLine | null;
+  readonly running: string | null;
+  readonly waiting: string | null;
+  readonly canUndo: boolean;
+  /** `fast`: the small model. `slow`: their agent box. `none`: simple commands only. */
+  readonly model: "starting" | "fast" | "slow" | "none";
+  readonly modelNote: string | null;
+  readonly timings: ReadonlyArray<VoiceTiming>;
+}
+
+const OFF: BoardVoiceSnapshot = {
+  on: false,
+  listening: "off",
+  problem: null,
+  needsConsent: false,
+  offerBrowserSpeech: false,
+  browserSpeech: false,
+  download: null,
+  speaking: false,
+  heard: { settled: "", tentative: "" },
+  line: null,
+  running: null,
+  waiting: null,
+  canUndo: false,
+  model: "none",
+  modelNote: null,
+  timings: [],
+};
+
+const TICK_MS = 100;
+const TIMINGS_KEPT = 12;
+const ERRORS: Readonly<Record<string, string>> = {
+  no_session: "Your agent had gone quiet. It is starting again: say that once more.",
+  busy: "Still working on the last thing you said.",
+  model_failed: "Your agent could not work that out. Say it again, or another way.",
+  board_unreachable: "Your computer could not reach the board. Check its connection.",
+  room_ended: "Your computer is no longer on this board. Press Bring my agent.",
+  too_fast: "That was too many at once. Wait a moment, then say it again.",
+};
+
+const noteRef = (id: string) => `note:${id}`;
+const noteIdOf = (ref: string) => (ref.startsWith("note:") ? ref.slice("note:".length) : null);
+
+export interface BoardVoiceStore {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => BoardVoiceSnapshot;
+  readonly companion: VoiceCompanion;
+  readonly toggle: () => void;
+  readonly off: () => void;
+  /** A sentence typed in the strip: the same as saying it. */
+  readonly type: (text: string) => void;
+  readonly stop: () => void;
+  readonly undo: () => void;
+  /** They allowed their voice to go to their computer: tries to listen again. */
+  readonly listen: () => void;
+  readonly download: () => void;
+  readonly chooseBrowserSpeech: () => void;
+  /** Whether Esc has something to stop. */
+  readonly busy: () => boolean;
+  readonly dispose: () => void;
+}
+
+/**
+ * One board's voice: what was heard becomes clauses, a clause the grammar knows runs at once with
+ * the board's own functions, and any other goes to the small model on the person's own computer,
+ * whose answers are run as they arrive. Kept outside React, so words arriving several times a
+ * second render the strip alone.
+ */
+export function createBoardVoice(deps: {
+  readonly host: () => BoardVoiceHost;
+  readonly env: () => BoardVoiceEnv;
+}): BoardVoiceStore {
+  const listeners = new Set<() => void>();
+  const companion = createVoiceCompanion();
+  let snapshot = OFF;
+  let clauses: VoiceClauseState = NO_VOICE_CLAUSES;
+  let speech: BoardSpeech | null = null;
+  let ticker: ReturnType<typeof setInterval> | null = null;
+  let session: { readonly id: string; readonly boxId: string } | null = null;
+  let slowBox: string | null = null;
+  /** Bumped whenever the microphone goes on or off, so late answers of an older go are dropped. */
+  let turn = 0;
+  let dictating: { readonly id: string; text: string; readonly depth: number } | null = null;
+  let running: {
+    readonly id: string;
+    readonly text: string;
+    readonly depth: number;
+    readonly lastWordAt: number;
+    readonly dispatchedAt: number;
+    stopped: boolean;
+  } | null = null;
+  let waiting: VoiceClause | null = null;
+  let last:
+    | { readonly kind: "own"; readonly depth: number }
+    | { readonly kind: "model"; readonly depth: number; readonly turnId: string | undefined }
+    | null = null;
+
+  const set = (next: Partial<BoardVoiceSnapshot>) => {
+    snapshot = { ...snapshot, ...next };
+    for (const listener of listeners) listener();
+  };
+  const say = (text: string, tone: VoiceLine["tone"] = "did") => set({ line: { text, tone } });
+  const host = () => deps.host();
+
+  const timing = (entry: VoiceTiming) =>
+    set({
+      timings: [...snapshot.timings.filter((one) => one.id !== entry.id), entry].slice(
+        -TIMINGS_KEPT,
+      ),
+    });
+  const timed = (id: string, change: Partial<VoiceTiming>) => {
+    const entry = snapshot.timings.find((one) => one.id === id);
+    if (entry !== undefined) timing({ ...entry, ...change });
+  };
+
+  const drawn = (): ReadonlyArray<{
+    readonly ref: string;
+    readonly rect: BoardRect;
+    readonly element: HTMLElement;
+  }> =>
+    [...(host().surfaceRef.current?.querySelectorAll<HTMLElement>("[data-board-item]") ?? [])].map(
+      (element) => ({
+        ref: element.dataset.boardItem ?? "",
+        element,
+        rect: {
+          x: element.offsetLeft,
+          y: element.offsetTop,
+          width: element.offsetWidth,
+          height: element.offsetHeight,
+        },
+      }),
+    );
+  const within = (rect: BoardRect, point: BoardPoint) =>
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.height;
+  /** The card under the pointer: a card over a section before the section. */
+  const pointed = (): string | null => {
+    const at = host().pointer();
+    if (at === null) return null;
+    const under = drawn().filter(
+      ({ rect, element }) => within(rect, at) && !element.hasAttribute("data-board-pin"),
+    );
+    return (
+      under.findLast(({ element }) => !element.hasAttribute("data-board-section"))?.ref ??
+      under.at(-1)?.ref ??
+      null
+    );
+  };
+  /** Makes "this", "these" and "that" the selection: what is selected, else the card pointed at. */
+  const aim = (): boolean => {
+    if (host().selection.size > 0) return true;
+    const ref = pointed();
+    if (ref === null) {
+      say("Select a card first, or point at one.", "asked");
+      return false;
+    }
+    flushSync(() => host().onSelect(new Set([ref])));
+    return true;
+  };
+  const cards = () =>
+    host().board.notes.flatMap((note) =>
+      note.kind === "comment" ? [] : [{ ref: noteRef(note.id), label: host().labelOf(note) }],
+    );
+  const context = () => ({ cards: cards(), presenting: host().presenting });
+  const cannot = () => say("You cannot change this board.", "problem");
+
+  const pressKey = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+  /** Runs a command with the board's own functions and says what it did, or why it did not. */
+  const run = (command: VoiceCommand): void => {
+    const board = host();
+    switch (command.type) {
+      case "stop":
+        return stop();
+      case "zoom":
+        board.onZoomBy(command.factor);
+        return say(command.factor > 1 ? "Zoomed in." : "Zoomed out.");
+      case "fit":
+        board.onFit();
+        return say("Showing everything.");
+      case "pan":
+        return board.onPanBy(command.dx, command.dy);
+      case "zoom-to": {
+        const note = board.board.notes.find((one) => noteRef(one.id) === command.ref);
+        flushSync(() => board.onSelect(new Set([command.ref])));
+        host().onFrame([command.ref]);
+        return say(note === undefined ? "Here it is." : `Showing ${board.labelOf(note)}.`);
+      }
+      case "zoom-selection":
+        if (!aim()) return;
+        host().onZoomToSelection();
+        return say("Zoomed to it.");
+      case "select-all":
+        if (board.onSelectAll === undefined) return cannot();
+        board.onSelectAll();
+        return say("Selected everything.");
+      case "clear-selection":
+        board.onSelect(new Set());
+        return say("Nothing is selected.");
+      case "step": {
+        const order = boardReadingOrder(
+          drawn().filter(
+            ({ element }) =>
+              !element.hasAttribute("data-board-pin") &&
+              !element.hasAttribute("data-board-section"),
+          ),
+        ).map(({ ref }) => ref);
+        const next = boardNextCard(order, board.selection, command.direction);
+        if (next === null) return say("There are no cards yet.", "asked");
+        return board.onShowCard(next);
+      }
+      case "undo":
+        last = null;
+        if (board.onUndo === undefined) return cannot();
+        return say(board.onUndo() ? "Undone." : "Nothing to undo.");
+      case "redo":
+        last = null;
+        if (board.onRedo === undefined) return cannot();
+        return say(board.onRedo() ? "Done again." : "Nothing to redo.");
+      case "undo-agent":
+        last = null;
+        if (board.onUndoAgent === undefined) return cannot();
+        return say(
+          board.onUndoAgent()
+            ? "Took back what your agent did."
+            : "Your agent has done nothing to take back.",
+        );
+      case "add": {
+        if (board.onAdd === undefined) return cannot();
+        const id = board.onAdd(command.kind, command.text, board.pointer());
+        if (id === null) return say("The board is full. Delete some cards first.", "problem");
+        return say(command.kind === "task" ? "Added a task." : "Added a note.");
+      }
+      case "section": {
+        if (board.onAddSection === undefined) return cannot();
+        const id = board.onAddSection(command.name, board.pointer());
+        if (id === null) return say("The board is full. Delete some cards first.", "problem");
+        return say(command.name === "" ? "Added a section." : `Added the section ${command.name}.`);
+      }
+      case "connect": {
+        if (board.onConnect === undefined) return cannot();
+        const refs = [...board.selection].filter((ref) => !ref.startsWith("line:"));
+        const under = pointed();
+        const ends =
+          refs.length === 1 && under !== null && under !== refs[0] ? [...refs, under] : refs;
+        if (ends.length < 2) return say("Select two or more cards to connect.", "asked");
+        // One after the other, each drawn from the board the line before left.
+        for (let index = 0; index + 1 < ends.length; index += 1) {
+          const from = ends[index];
+          const to = ends[index + 1];
+          if (from !== undefined && to !== undefined) flushSync(() => host().onConnect?.(from, to));
+        }
+        return say(ends.length === 2 ? "Connected them." : `Connected ${ends.length} cards.`);
+      }
+      case "group":
+        if (board.onGroup === undefined) return cannot();
+        if (!aim()) return;
+        host().onGroup?.();
+        return say("Put them in a section.");
+      case "tidy":
+        if (board.onTidy === undefined) return cannot();
+        if (!aim()) return;
+        host().onTidy?.();
+        return say("Tidied.");
+      case "duplicate":
+        if (board.onDuplicate === undefined) return cannot();
+        if (!aim()) return;
+        host().onDuplicate?.();
+        return say("Duplicated.");
+      case "delete":
+        if (board.onDelete === undefined) return cannot();
+        if (!aim()) return;
+        host().onDelete?.();
+        return say("Deleted. Say undo to bring it back.");
+      case "move":
+        if (board.onNudge === undefined) return cannot();
+        if (!aim()) return;
+        return host().onNudge?.(command.dx, command.dy);
+      case "present":
+        if (board.onPresent?.() !== true) say("There are no slides to present.", "asked");
+        return;
+      case "slide":
+        if (!board.presenting) return say("No slides are being presented.", "asked");
+        pressKey(command.direction === 1 ? "ArrowRight" : "ArrowLeft");
+        return;
+      case "ask-agent":
+        return void handOff(command.text);
+    }
+  };
+
+  const ownBox = (): string | null => {
+    const board = host();
+    return board.ownBox ?? board.onAddOwnBox?.() ?? null;
+  };
+
+  /** Sends words to the person's own agent box, as their own prompt. */
+  const handOff = async (text: string) => {
+    const board = host();
+    const boxId = slowBox ?? session?.boxId ?? ownBox();
+    if (board.onAsk === undefined || boxId === null) {
+      say("That needs your agent. Bring your agent to this board first.", "problem");
+      return;
+    }
+    slowBox = boxId;
+    say("Sent to your agent box. It takes longer than the board's own commands.");
+    const sent = await board.onAsk(boxId, text);
+    if (!sent) say("Your agent box did not take it. Try again.", "problem");
+  };
+
+  const sayInput = (sessionId: string, clauseId: string, text: string): BoardVoiceSayInput => {
+    const board = host();
+    const seen = board.seen();
+    const rects = new Map(drawn().map(({ ref, rect }) => [ref, rect]));
+    const sections = board.board.notes.flatMap((note) => {
+      const rect = rects.get(noteRef(note.id));
+      return note.section === true && rect !== undefined ? [{ id: note.id, rect }] : [];
+    });
+    const own = new Set(board.ownBoxes);
+    const middle = { x: seen.x + seen.width / 2, y: seen.y + seen.height / 2 };
+    const all = board.board.notes.flatMap(
+      (note): Array<BoardVoiceCard & { readonly far: number }> => {
+        const rect = rects.get(noteRef(note.id));
+        if (rect === undefined || note.kind === "comment" || note.id.length > 64) return [];
+        const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        const section =
+          note.section === true
+            ? undefined
+            : sections.find((one) => within(one.rect, centre) && one.id.length <= 64)?.id;
+        const mine = (note.guestId ?? null) === board.viewer;
+        const kind =
+          note.section === true
+            ? "section"
+            : (note.kind ??
+              (note.shape !== undefined
+                ? "shape"
+                : note.textStyle !== undefined
+                  ? "text"
+                  : "note"));
+        const status =
+          note.kind !== "task" ? undefined : note.done === true ? "done" : (note.status ?? "todo");
+        return [
+          {
+            id: note.id,
+            kind,
+            text: (note.kind === "artifact" ? board.labelOf(note) : note.text).slice(
+              0,
+              BOARD_VOICE_CARD_TEXT_MAX_LENGTH,
+            ),
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+            ...(section === undefined ? {} : { section }),
+            // An agent box's own words are its agent's; anything else here is whoever wrote the card.
+            by: note.kind === "thread" && own.has(note.id) ? "agent" : mine ? "me" : "other",
+            ...(note.color === undefined ? {} : { color: note.color }),
+            ...(status === undefined ? {} : { status }),
+            far: Math.hypot(centre.x - middle.x, centre.y - middle.y),
+          },
+        ];
+      },
+    );
+    const kept = all
+      .toSorted((left, right) => left.far - right.far)
+      .slice(0, BOARD_VOICE_BOARD_MAX_CARDS)
+      .map(({ far: _far, ...card }) => card);
+    const ids = new Set(kept.map((card) => card.id));
+    const at = board.pointer();
+    const under = at === null ? null : noteIdOf(pointed() ?? "");
+    return {
+      sessionId,
+      clauseId,
+      text: text.slice(0, BOARD_VOICE_TEXT_MAX_LENGTH),
+      selected: [...board.selection]
+        .flatMap((ref) => noteIdOf(ref) ?? [])
+        .filter((id) => ids.has(id))
+        .slice(0, 60),
+      ...(at === null
+        ? {}
+        : {
+            pointer: {
+              x: Math.round(at.x),
+              y: Math.round(at.y),
+              ...(under !== null && ids.has(under) ? { card: under } : {}),
+            },
+          }),
+      view: {
+        x: Math.round(seen.x),
+        y: Math.round(seen.y),
+        w: Math.round(seen.width),
+        h: Math.round(seen.height),
+      },
+      board: kept,
+      lines: (board.board.edges ?? [])
+        .flatMap((edge) => {
+          const from = noteIdOf(edge.from);
+          const to = noteIdOf(edge.to);
+          return from !== null && to !== null && ids.has(from) && ids.has(to) ? [{ from, to }] : [];
+        })
+        .slice(0, 300),
+    };
+  };
+
+  const heardEvent = (clause: NonNullable<typeof running>, event: BoardVoiceEvent) => {
+    if (running !== clause || event.clauseId !== clause.id) return;
+    const since = Date.now() - clause.lastWordAt;
+    const entry = snapshot.timings.find((one) => one.id === clause.id);
+    if (entry?.firstEvent === undefined) timed(clause.id, { firstEvent: since });
+    const board = host();
+    switch (event.type) {
+      case "target": {
+        if (entry?.firstTarget === undefined) timed(clause.id, { firstTarget: since });
+        if (clause.stopped) return;
+        if (event.id !== undefined) return companion.flyToCard(noteRef(event.id));
+        if (event.x !== undefined && event.y !== undefined)
+          companion.flyTo({ x: event.x, y: event.y });
+        return;
+      }
+      case "done":
+        if (entry?.firstDone === undefined) timed(clause.id, { firstDone: since });
+        companion.landed(event.ids.map(noteRef));
+        if (event.refused !== undefined && event.refused.length > 0) {
+          say(event.refused[0] ?? "The board did not take that.", "problem");
+        }
+        return;
+      case "view": {
+        const view = event.view;
+        if (view.do === "fit") return board.onFit();
+        if (view.do === "zoom") return board.onFrame(view.ids.map(noteRef));
+        if (view.do === "select") return board.onSelect(new Set(view.ids.map(noteRef)));
+        if (view.do === "present") {
+          if (board.onPresent?.(view.id) !== true) say("There are no slides to present.", "asked");
+          return;
+        }
+        if (board.presenting) pressKey(view.do === "next" ? "ArrowRight" : "ArrowLeft");
+        return;
+      }
+      case "edit": {
+        const edit = event.edit;
+        if (edit.do === "color") return board.onColor?.(edit.ids, edit.color);
+        if (edit.do === "tasks") {
+          if (board.onTasks === undefined) return cannot();
+          return board.onTasks(edit.ids, edit.mine === true);
+        }
+        if (board.onDelete === undefined) return cannot();
+        flushSync(() => board.onSelect(new Set(edit.ids.map(noteRef))));
+        host().onDelete?.();
+        return;
+      }
+      case "say":
+        return say(event.text, "said");
+      case "ask":
+        return say(event.text, "asked");
+      case "handoff":
+        return void handOff(event.prompt);
+      case "error":
+        if (event.reason === "no_session") void warm(turn);
+        return say(ERRORS[event.reason] ?? event.message, "problem");
+      case "end":
+        timed(clause.id, { end: since, computer: event.ms });
+        last = {
+          kind: "model",
+          depth: clause.depth,
+          turnId: event.changed > 0 ? event.turnId : undefined,
+        };
+        if (event.stopped === true) say("Stopped.");
+        else if (snapshot.line === null && event.changed > 0) say("Done.");
+        return;
+    }
+  };
+
+  const dispatch = async (clause: VoiceClause) => {
+    const link = deps.env().link;
+    const active = session;
+    if (link === null || active === null) return;
+    const mine = {
+      id: randomUUID(),
+      text: clause.text,
+      depth: host().undoDepth,
+      lastWordAt: clause.lastWordAt,
+      dispatchedAt: Date.now(),
+      stopped: false,
+    };
+    running = mine;
+    timing({
+      id: mine.id,
+      text: clause.text,
+      path: "model",
+      dispatched: mine.dispatchedAt - clause.lastWordAt,
+    });
+    set({ running: clause.text, waiting: null, line: null, canUndo: false });
+    host().onQuietAgent?.(active.boxId);
+    const ran = await link
+      .say(sayInput(active.id, mine.id, clause.text), (event) => heardEvent(mine, event))
+      .catch(() => false);
+    if (running !== mine) return;
+    running = null;
+    companion.rest();
+    host().onQuietAgent?.(null);
+    if (!ran && !mine.stopped) {
+      say("Your computer did not answer. Check that Tinkjam Sync is running on it.", "problem");
+    }
+    const next = waiting;
+    waiting = null;
+    set({ running: null, waiting: null, canUndo: last !== null });
+    if (next !== null) void dispatch(next);
+  };
+
+  /** One clause: the grammar first, then the model, then the person's agent box. */
+  const take = (clause: VoiceClause) => {
+    const text = clause.text.trim();
+    if (text === "") return;
+    const command = voiceCommand(text, context());
+    if (command !== null) {
+      const depth = host().undoDepth;
+      const id = randomUUID();
+      set({ line: null });
+      run(command);
+      timing({
+        id,
+        text,
+        path: "grammar",
+        dispatched: Date.now() - clause.lastWordAt,
+        end: Date.now() - clause.lastWordAt,
+      });
+      if (
+        !voiceCommandIsViewOnly(command) &&
+        command.type !== "undo" &&
+        command.type !== "redo" &&
+        command.type !== "undo-agent" &&
+        command.type !== "ask-agent"
+      ) {
+        last = { kind: "own", depth };
+        set({ canUndo: true });
+      } else set({ canUndo: last !== null });
+      return;
+    }
+    if (snapshot.model === "fast" && session !== null) {
+      if (running === null) return void dispatch(clause);
+      waiting = voiceWaiting(waiting, clause);
+      return set({ waiting: waiting.text });
+    }
+    if (snapshot.model === "starting") {
+      waiting = voiceWaiting(waiting, clause);
+      return set({ waiting: waiting.text });
+    }
+    if (snapshot.model === "slow") {
+      timing({
+        id: randomUUID(),
+        text,
+        path: "agent box",
+        dispatched: Date.now() - clause.lastWordAt,
+      });
+      return void handOff(text);
+    }
+    say("I can only do simple things here, like add a note or zoom in.", "problem");
+  };
+
+  /** A note being dictated: the words go into it as they come, until the person pauses. */
+  const dictate = () => {
+    const pending = voicePending(clauses);
+    const words = `${pending.settled} ${pending.tentative}`.trim();
+    const board = host();
+    const saying = voiceDictation(words);
+    if (dictating === null) {
+      if (saying === null || board.onAdd === undefined || board.onWrite === undefined) return;
+      const depth = board.undoDepth;
+      const id = board.onAdd(saying.kind, saying.text, board.pointer());
+      if (id === null) return;
+      dictating = { id, text: saying.text, depth };
+      set({
+        line: { text: saying.kind === "task" ? "Writing a task." : "Writing a note.", tone: "did" },
+      });
+      return;
+    }
+    if (saying === null) {
+      // It turned out to ask for more than its own words: the note goes, and the model takes it.
+      const note = dictating;
+      dictating = null;
+      board.onSettle?.(note.id);
+      unwind(note.depth);
+      return;
+    }
+    if (saying.text !== dictating.text) {
+      dictating.text = saying.text;
+      board.onWrite?.(dictating.id, saying.text);
+    }
+  };
+
+  const unwind = (depth: number) => {
+    for (let step = 0; step < 6 && host().undoDepth > depth; step += 1) {
+      const before = host().undoDepth;
+      flushSync(() => host().onUndo?.());
+      if (host().undoDepth >= before) break;
+    }
+  };
+
+  const emitted = (clause: VoiceClause) => {
+    if (dictating !== null) {
+      const note = dictating;
+      dictating = null;
+      host().onSettle?.(note.id);
+      timing({ id: randomUUID(), text: clause.text, path: "grammar", dispatched: 0, end: 0 });
+      last = { kind: "own", depth: note.depth };
+      set({ canUndo: true, line: { text: "Added it.", tone: "did" } });
+      return;
+    }
+    take(clause);
+  };
+
+  const showHeard = () => {
+    const heard = voicePending(clauses);
+    if (heard.settled !== snapshot.heard.settled || heard.tentative !== snapshot.heard.tentative) {
+      set({ heard });
+    }
+  };
+
+  const tick = () => {
+    const now = Date.now();
+    const result = voiceTick(clauses, now, (text) => {
+      if (dictating !== null) return false;
+      const command = voiceCommand(text, context());
+      return command !== null && voiceCommandIsViewOnly(command);
+    });
+    clauses = result.state;
+    if (result.clause !== null) {
+      emitted(result.clause);
+      showHeard();
+      speech?.rest();
+    }
+  };
+
+  const handlers = (mine: number) => ({
+    onHeard: (heard: VoiceHeard, fresh: boolean) => {
+      if (mine !== turn) return;
+      if (fresh) {
+        clauses = { ...NO_VOICE_CLAUSES, loudAt: clauses.loudAt };
+        showHeard();
+        return;
+      }
+      const ahead = `${heard.settled} ${heard.tentative}`
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(clauses.taken)
+        .join(" ");
+      const hold = dictating !== null || voiceDictation(ahead) !== null;
+      const result = voiceHeard(clauses, heard, Date.now(), hold);
+      clauses = result.state;
+      for (const clause of result.clauses) emitted(clause);
+      dictate();
+      showHeard();
+    },
+    onVoice: (loud: boolean) => {
+      if (mine !== turn) return;
+      if (loud) clauses = voiceLoud(clauses, Date.now());
+      if (loud !== snapshot.speaking) set({ speaking: loud });
+    },
+    onEnded: (problem: string) => {
+      if (mine !== turn) return;
+      speech = null;
+      set({ listening: "off", problem, speaking: false, offerBrowserSpeech: offerBrowser() });
+    },
+  });
+
+  const offerBrowser = () => browserSpeechOffered() && !snapshot.browserSpeech;
+
+  /** Warms the small model for this person's own agent box, or finds the slower way. */
+  const warm = async (mine: number) => {
+    const env = deps.env();
+    const board = host();
+    session = null;
+    if (!env.computer) {
+      return set({
+        model: "none",
+        modelNote:
+          "No computer of yours is connected, so only simple commands work, like add a note or zoom in.",
+      });
+    }
+    const boxId = ownBox();
+    if (boxId === null) {
+      return set({
+        model: "none",
+        modelNote:
+          "Your agent is not on this board, so only simple commands work. Bring your agent to say more.",
+      });
+    }
+    const slow = (note: string) => {
+      slowBox = boxId;
+      set(
+        board.onAsk === undefined
+          ? {
+              model: "none",
+              modelNote: "Only simple commands work here, like add a note or zoom in.",
+            }
+          : { model: "slow", modelNote: note },
+      );
+      const next = waiting;
+      waiting = null;
+      set({ waiting: null });
+      if (next !== null) take(next);
+    };
+    if (env.link === null) {
+      return slow("Anything past simple commands goes to your agent box, which takes longer.");
+    }
+    set({ model: "starting", modelNote: null });
+    const started = await env.link.start(boxId).catch(() => null);
+    if (mine !== turn) {
+      if (started?.sessionId !== undefined) void env.link.end(started.sessionId).catch(() => {});
+      return;
+    }
+    if (started === null) {
+      return slow(
+        "Your computer runs an older Tinkjam Sync, so anything past simple commands goes to your agent box, which takes longer.",
+      );
+    }
+    if (started.status === "ready" && started.sessionId !== undefined) {
+      session = { id: started.sessionId, boxId };
+      set({ model: "fast", modelNote: null });
+      const next = waiting;
+      waiting = null;
+      if (next !== null) void dispatch(next);
+      return;
+    }
+    if (started.status === "not_here") {
+      return set({
+        model: "none",
+        modelNote:
+          "Your computer is not on this board, so only simple commands work. Press Bring my agent.",
+      });
+    }
+    slow(
+      started.reason === "signed_out"
+        ? "Your agent is signed out on your computer, so only simple commands are quick. The rest goes to your agent box."
+        : "Your agent has no fast model here, so anything past simple commands goes to your agent box, which takes longer.",
+    );
+  };
+
+  const megabytes = (bytes: number) => Math.max(1, Math.round(bytes / 1_000_000));
+
+  /** Starts listening, or says plainly what is missing. Typing works either way. */
+  const listen = async (mine: number) => {
+    const env = deps.env();
+    if (speech !== null || mine !== turn) return;
+    if (snapshot.browserSpeech) return startBrowserSpeech(mine);
+    if (env.speech === null) {
+      const missing = env.speechMissing;
+      return set({
+        listening: "off",
+        needsConsent: missing === "consent",
+        offerBrowserSpeech: missing !== "consent" && offerBrowser(),
+        problem:
+          missing === "consent"
+            ? null
+            : missing === "unsupported"
+              ? "Your computer cannot turn speech into text. You can type here instead."
+              : "No computer of yours is connected, so the board cannot listen. You can type here instead.",
+      });
+    }
+    if (
+      typeof navigator === "undefined" ||
+      navigator.mediaDevices?.getUserMedia === undefined ||
+      typeof AudioWorkletNode === "undefined"
+    ) {
+      return set({
+        listening: "off",
+        problem: "This browser cannot use a microphone here. You can type instead.",
+      });
+    }
+    set({ listening: "starting", problem: null, needsConsent: false, offerBrowserSpeech: false });
+    const { prepared } = env.speech;
+    try {
+      const status = await runEnvironmentSpeech(getEnvironmentSpeechStatus(prepared));
+      if (mine !== turn) return;
+      if (!status.supported) {
+        return set({
+          listening: "off",
+          problem: "Your computer cannot turn speech into text. You can type here instead.",
+          offerBrowserSpeech: offerBrowser(),
+        });
+      }
+      if (status.state === "missing-model") {
+        const catalog = await runEnvironmentSpeech(getEnvironmentSpeechModels(prepared));
+        if (mine !== turn) return;
+        const choice = chooseSetupSpeechModel(catalog.models, {
+          selectedModelId: status.modelId,
+          intent: env.speech.language,
+          preferred: preferredSpeechLanguages(),
+        });
+        return set({
+          listening: "off",
+          offerBrowserSpeech: offerBrowser(),
+          download:
+            choice === null || choice === undefined
+              ? null
+              : {
+                  name: choice.model.name,
+                  megabytes: megabytes(choice.model.size),
+                  percent: null,
+                  failed: false,
+                },
+          problem:
+            choice === null || choice === undefined
+              ? "Your computer has no speech model for your language. You can type here instead."
+              : null,
+        });
+      }
+      speech = await openBoardSpeech({
+        prepared,
+        hasConsent: bindAudioGrant(env.speech.grantId),
+        options: env.speech.options,
+        microphoneId: env.speech.microphoneId,
+        handlers: handlers(mine),
+      });
+      if (mine !== turn) {
+        speech.close();
+        speech = null;
+        return;
+      }
+      set({ listening: "on", problem: null, download: null });
+    } catch (error) {
+      if (mine !== turn) return;
+      set({
+        listening: "off",
+        offerBrowserSpeech: offerBrowser(),
+        problem:
+          error instanceof DOMException
+            ? microphoneProblem(error)
+            : "Your computer did not answer. Check that Tinkjam Sync is running on it. You can type here instead.",
+      });
+    }
+  };
+
+  const startBrowserSpeech = (mine: number) => {
+    const opened = openBrowserSpeech(handlers(mine));
+    if (opened === null) {
+      return set({ listening: "off", problem: "This browser cannot turn speech into text." });
+    }
+    speech = opened;
+    set({
+      listening: "on",
+      problem: null,
+      needsConsent: false,
+      offerBrowserSpeech: false,
+      download: null,
+    });
+  };
+
+  const download = async () => {
+    const env = deps.env();
+    const mine = turn;
+    const wanted = snapshot.download;
+    if (env.speech === null || wanted === null || wanted.percent !== null) return;
+    const { prepared } = env.speech;
+    set({ download: { ...wanted, percent: 0, failed: false } });
+    let modelId: string | null = null;
+    const poll = setInterval(() => {
+      void runEnvironmentSpeech(getEnvironmentSpeechModels(prepared))
+        .then(({ models }) => {
+          const model = models.find((one) => one.name === wanted.name);
+          if (mine !== turn || model === undefined || snapshot.download === null) return;
+          const percent = Math.min(
+            99,
+            Math.round(((model.downloaded ?? 0) / Math.max(1, model.size)) * 100),
+          );
+          if (snapshot.download.percent !== null && percent > snapshot.download.percent) {
+            set({ download: { ...snapshot.download, percent } });
+          }
+        })
+        .catch(() => {});
+    }, 1_000);
+    try {
+      const catalog = await runEnvironmentSpeech(getEnvironmentSpeechModels(prepared));
+      modelId = catalog.models.find((one) => one.name === wanted.name)?.id ?? null;
+      if (modelId === null) throw new Error("model");
+      const { models } = await runEnvironmentSpeech(
+        downloadEnvironmentSpeechModel(prepared, modelId),
+      );
+      if (!models.some((one) => one.id === modelId && one.state === "installed"))
+        throw new Error("model");
+      const status = await runEnvironmentSpeech(getEnvironmentSpeechStatus(prepared));
+      if (status.supported && status.modelId !== modelId) {
+        await runEnvironmentSpeech(selectEnvironmentSpeechModel(prepared, modelId));
+      }
+      clearInterval(poll);
+      if (mine !== turn) return;
+      set({ download: null });
+      void listen(mine);
+    } catch {
+      clearInterval(poll);
+      if (mine === turn) set({ download: { ...wanted, percent: null, failed: true } });
+    }
+  };
+
+  const stop = () => {
+    const env = deps.env();
+    waiting = null;
+    clauses = { ...clauses, taken: clauses.words.length };
+    if (dictating !== null) {
+      host().onSettle?.(dictating.id);
+      last = { kind: "own", depth: dictating.depth };
+      dictating = null;
+    }
+    if (running !== null && session !== null) {
+      running.stopped = true;
+      void env.link?.stop(session.id).catch(() => {});
+    }
+    if (slowBox !== null) host().onStopBox?.(slowBox);
+    set({
+      waiting: null,
+      heard: { settled: "", tentative: "" },
+      line: { text: "Stopped.", tone: "did" },
+      canUndo: last !== null,
+    });
+  };
+
+  const off = () => {
+    if (!snapshot.on) return;
+    turn += 1;
+    const env = deps.env();
+    if (ticker !== null) clearInterval(ticker);
+    ticker = null;
+    speech?.close();
+    speech = null;
+    if (dictating !== null) host().onSettle?.(dictating.id);
+    dictating = null;
+    if (running !== null && session !== null) void env.link?.stop(session.id).catch(() => {});
+    if (session !== null) void env.link?.end(session.id).catch(() => {});
+    running = null;
+    waiting = null;
+    session = null;
+    slowBox = null;
+    last = null;
+    clauses = NO_VOICE_CLAUSES;
+    companion.hide();
+    host().onQuietAgent?.(null);
+    snapshot = { ...OFF, timings: snapshot.timings, browserSpeech: snapshot.browserSpeech };
+    for (const listener of listeners) listener();
+  };
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    snapshot: () => snapshot,
+    companion,
+    toggle: () => {
+      if (snapshot.on) return off();
+      turn += 1;
+      const mine = turn;
+      set({
+        ...OFF,
+        on: true,
+        timings: snapshot.timings,
+        browserSpeech: snapshot.browserSpeech,
+        model: "starting",
+      });
+      ticker = setInterval(tick, TICK_MS);
+      void warm(mine);
+      void listen(mine);
+    },
+    off,
+    type: (text) => {
+      if (!snapshot.on || text.trim() === "") return;
+      take({ text: text.trim(), reason: "typed", lastWordAt: Date.now() });
+    },
+    stop,
+    undo: () => {
+      const taken = last;
+      if (taken === null) return;
+      last = null;
+      unwind(taken.depth);
+      const agent = taken.kind === "model" && taken.turnId !== undefined;
+      const went = agent ? host().onUndoAgent?.(taken.turnId) === true : true;
+      set({
+        canUndo: false,
+        line: went
+          ? { text: "Undone.", tone: "did" }
+          : { text: "Could not take that back yet. Try Undo on the board.", tone: "problem" },
+      });
+    },
+    listen: () => {
+      if (snapshot.on && speech === null) void listen(turn);
+    },
+    download: () => void download(),
+    chooseBrowserSpeech: () => {
+      if (!snapshot.on || speech !== null) return;
+      set({ browserSpeech: true });
+      startBrowserSpeech(turn);
+    },
+    busy: () => running !== null || waiting !== null || dictating !== null,
+    dispose: () => {
+      off();
+      companion.hide();
+    },
+  };
+}

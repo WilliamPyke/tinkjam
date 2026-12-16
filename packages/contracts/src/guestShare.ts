@@ -1667,6 +1667,10 @@ export const RoomBoardAgentResult = Schema.Struct({
   ),
   /** What the board did not take, and why. */
   refused: Schema.Array(Schema.Struct({ card: Schema.String, reason: Schema.String })),
+  /** Where an add told `at` put each card and section it made. */
+  placed: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, x: Schema.Number, y: Schema.Number })),
+  ),
 });
 export type RoomBoardAgentResult = typeof RoomBoardAgentResult.Type;
 
@@ -1679,7 +1683,15 @@ export const RoomBoardAgentChangeRequest = Schema.Struct({
   turnId: Schema.optional(RoomBoardAgentTurn.fields.id),
   model: Schema.optional(RoomBoxModelName),
   change: Schema.Union([
-    Schema.Struct({ add: RoomBoardAgentAddInput }),
+    Schema.Struct({
+      add: RoomBoardAgentAddInput,
+      /**
+       * Where the cards go, or the section the add makes: the first free place rightwards from
+       * here. No board tool sets it; a person talking to their board points there. A host from
+       * before it puts them by the box and answers without `placed`.
+       */
+      at: Schema.optional(Schema.Struct({ x: Schema.Finite, y: Schema.Finite })),
+    }),
     Schema.Struct({ update: RoomBoardAgentUpdateInput }),
     /** A host from before it refuses the request as not valid. */
     Schema.Struct({ arrange: RoomBoardAgentArrangeInput }),

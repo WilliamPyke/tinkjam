@@ -191,6 +191,13 @@ import {
 } from "./guestShare.ts";
 import { RoomBoardSummaries, RoomBoardSummariesInput } from "./roomBoardSummary.ts";
 import {
+  BoardVoiceEvent,
+  BoardVoiceSayInput,
+  BoardVoiceSessionInput,
+  BoardVoiceStartInput,
+  BoardVoiceStartResult,
+} from "./boardVoice.ts";
+import {
   SharedThreadJoinError,
   SharedThreadJoinInput,
   SharedThreadJoinResult,
@@ -636,6 +643,10 @@ export const WS_METHODS = {
   sharedThreadTakeArtifact: "sharedThread.takeArtifact",
   sharedThreadPromptBox: "sharedThread.promptBox",
   sharedThreadPromptCallRequest: "sharedThread.promptCallRequest",
+  boardVoiceStart: "boardVoice.start",
+  boardVoiceSay: "boardVoice.say",
+  boardVoiceStop: "boardVoice.stop",
+  boardVoiceEnd: "boardVoice.end",
   sharedThreadLinkBox: "sharedThread.linkBox",
   sharedThreadFindRoom: "sharedThread.findRoom",
   sharedThreadBoxPatch: "sharedThread.boxPatch",
@@ -2214,6 +2225,29 @@ const WsSharedThreadPromptCallRequestRpc = Rpc.make(WS_METHODS.sharedThreadPromp
   error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
 });
 
+const WsBoardVoiceStartRpc = Rpc.make(WS_METHODS.boardVoiceStart, {
+  payload: BoardVoiceStartInput,
+  success: BoardVoiceStartResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsBoardVoiceSayRpc = Rpc.make(WS_METHODS.boardVoiceSay, {
+  payload: BoardVoiceSayInput,
+  success: BoardVoiceEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsBoardVoiceStopRpc = Rpc.make(WS_METHODS.boardVoiceStop, {
+  payload: BoardVoiceSessionInput,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsBoardVoiceEndRpc = Rpc.make(WS_METHODS.boardVoiceEnd, {
+  payload: BoardVoiceSessionInput,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSharedThreadLinkBoxRpc = Rpc.make(WS_METHODS.sharedThreadLinkBox, {
   payload: SharedThreadLinkBoxInput,
   error: Schema.Union([SharedThreadJoinError, EnvironmentAuthorizationError]),
@@ -2347,6 +2381,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSharedThreadTakeArtifactRpc,
   WsSharedThreadPromptBoxRpc,
   WsSharedThreadPromptCallRequestRpc,
+  WsBoardVoiceStartRpc,
+  WsBoardVoiceSayRpc,
+  WsBoardVoiceStopRpc,
+  WsBoardVoiceEndRpc,
   WsSharedThreadLinkBoxRpc,
   WsSharedThreadFindRoomRpc,
   WsSharedThreadBoxPatchRpc,

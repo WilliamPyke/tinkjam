@@ -298,7 +298,7 @@ export function changeBoardAsAgent(
           : "undo" in request.change
             ? roomBoardAgentUndo(target.success, ops, request.change.undo)
             : "add" in request.change
-              ? roomBoardAgentAdd(target.success, ops, request.change.add)
+              ? roomBoardAgentAdd(target.success, ops, request.change.add, request.change.at)
               : roomBoardAgentUpdate(target.success, ops, request.change.update),
   );
   return Result.succeed({ room: current, result });

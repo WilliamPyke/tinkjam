@@ -4,6 +4,7 @@ import * as GuestLinkNames from "../guest/GuestLinkNames.ts";
 import * as GuestTeamShares from "../guest/GuestTeamShares.ts";
 import * as GuestSignIn from "../guest/GuestSignIn.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
+import * as BoardVoice from "../guest/BoardVoice.ts";
 import * as RoomBoardAgent from "../guest/RoomBoardAgent.ts";
 import * as RoomBoxes from "../guest/RoomBoxes.ts";
 import * as RoomCodeDiffs from "../guest/RoomCodeDiffs.ts";
@@ -431,6 +432,7 @@ export const layerProduction = Layer.mergeAll(
   layerSharedRoomLinkProvided,
   layerRoomBoxesProvided,
   layerRoomBoardAgentProvided,
+  BoardVoice.layer.pipe(Layer.provide(layerSharedRoomLinkProvided)),
   OwnSuggestions.layer.pipe(Layer.provide(layerOrchestratorProvided)),
   ScribeLiveNotes.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, ScribeMeetings.layer)),

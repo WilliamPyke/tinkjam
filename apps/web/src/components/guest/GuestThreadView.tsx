@@ -126,6 +126,7 @@ import { type LivePresentLink, presentSender, reactionLimiter } from "../room/sl
 import { editingSender, type LiveEditLink } from "../room/slides/liveEditing";
 import { BoardSplit } from "../room/BoardSplit";
 import { BoardThreadPicker } from "../room/BoardThreadPicker";
+import type { BoardVoiceAccess } from "../room/BoardVoice";
 import { RoomBoard, RoomCursors } from "../room/RoomBoard";
 import { BoxApproval } from "../room/RoomBoardThreadBox";
 import {
@@ -686,6 +687,10 @@ function GuestThreadSession({
     reportFailure: false,
   });
   const interruptOwnBox = useAtomCommand(threadEnvironment.interruptTurn, "stop your agent");
+  const startVoice = useAtomCommand(serverEnvironment.startBoardVoice, { reportFailure: false });
+  const sayToVoice = useAtomCommand(serverEnvironment.sayToBoardVoice, { reportFailure: false });
+  const stopVoice = useAtomCommand(serverEnvironment.stopBoardVoice, { reportFailure: false });
+  const endVoice = useAtomCommand(serverEnvironment.endBoardVoice, { reportFailure: false });
   // The thread a request from the call just started on, before this page renders it as the box's.
   const callRequestThreads = useRef(new Map<string, ScopedThreadRef>());
   // Only a box this guest's own machine runs can be stopped from here.
@@ -1118,6 +1123,46 @@ function GuestThreadSession({
   const cloud = isCloudShare(share) || view.cloud === true;
   const roomCloud = cloud ? { agents: view.machines === true } : undefined;
   const agents = roomCloud?.agents !== false;
+  // Talking to the board: heard and acted on by this person's own computer alone, as their own box.
+  const voiceMachine = agents ? machine : null;
+  const boardVoice: BoardVoiceAccess = {
+    computerId:
+      machine?.environmentId ??
+      computers.find((computer) => computer.connected)?.environmentId ??
+      null,
+    link:
+      voiceMachine == null
+        ? null
+        : {
+            start: async (boxId) => {
+              const selection = ownBoxSelection(voiceMachine, boxId);
+              const result = await startVoice({
+                environmentId: voiceMachine.environmentId,
+                input: {
+                  host: share.host,
+                  shareId: GuestShareId.make(share.shareId),
+                  boxId,
+                  ...(selection === undefined ? {} : { modelSelection: selection }),
+                },
+              });
+              return result._tag === "Success" ? result.value : null;
+            },
+            say: async (input, onEvent) => {
+              const result = await sayToVoice({
+                environmentId: voiceMachine.environmentId,
+                input,
+                onEvent,
+              });
+              return result._tag === "Success";
+            },
+            stop: async (sessionId) => {
+              await stopVoice({ environmentId: voiceMachine.environmentId, input: { sessionId } });
+            },
+            end: async (sessionId) => {
+              await endVoice({ environmentId: voiceMachine.environmentId, input: { sessionId } });
+            },
+          },
+  };
   // A prompt from this guest's own thread box. Their own agent runs it when a machine of theirs
   // joined this room. Otherwise it is a request that waits for the owner like any message, with
   // the cards written into it, so the owner reads exactly what would reach their agent.
@@ -1473,6 +1518,7 @@ function GuestThreadSession({
                     }
               }
               stopBox={agents ? stopBox : undefined}
+              voice={viewOnly ? undefined : boardVoice}
               boxChatDeleter={boxChatDeleter}
               askInComments={agents && machine != null}
               readCodePatch={readCodePatch}

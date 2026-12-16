@@ -312,7 +312,12 @@ const spotNearBox = (target: RoomBoardAgentTarget, size: RoomBoardSize) => {
  * Where a new section goes: beside the agent's box while the board has none, else a new screen
  * row under everything on the board, in line with the sections above.
  */
-function spotForSection(target: RoomBoardAgentTarget, size: RoomBoardSize) {
+function spotForSection(
+  target: RoomBoardAgentTarget,
+  size: RoomBoardSize,
+  at?: { readonly x: number; readonly y: number },
+) {
+  if (at !== undefined) return spotRightOf(size, at, obstacles(target));
   const sections = sectionsOf(target.board);
   if (sections.length === 0) return spotNearBox(target, size);
   const taken = obstacles(target);
@@ -347,29 +352,35 @@ function spotsForGroup(
   target: RoomBoardAgentTarget,
   sizes: ReadonlyArray<RoomBoardSize>,
   nearTasks: boolean,
+  at?: { readonly x: number; readonly y: number },
 ): ReadonlyArray<Rect> | undefined {
   if (sizes.length === 0) return [];
   const grid = groupGrid(sizes);
-  const tasks = nearTasks
-    ? target.board.notes.filter(
-        (note) =>
-          note.kind === "task" && isCard(note) && sectionOf(target.board, note) === undefined,
-      )
-    : [];
+  const tasks =
+    nearTasks && at === undefined
+      ? target.board.notes.filter(
+          (note) =>
+            note.kind === "task" && isCard(note) && sectionOf(target.board, note) === undefined,
+        )
+      : [];
   const box = boxRect(target);
   const origin =
-    tasks.length === 0
-      ? { x: box.x + box.w + GAP * 2, y: box.y }
-      : {
-          x: Math.min(...tasks.map((note) => note.x)),
-          y: Math.min(...tasks.map((note) => note.y)),
-        };
-  const at = spotRightOf({ w: grid.width, h: grid.height }, origin, obstacles(target));
-  if (at === undefined) return undefined;
-  const places = grid.at(at);
+    at !== undefined
+      ? at
+      : tasks.length === 0
+        ? { x: box.x + box.w + GAP * 2, y: box.y }
+        : {
+            x: Math.min(...tasks.map((note) => note.x)),
+            y: Math.min(...tasks.map((note) => note.y)),
+          };
+  // A place someone pointed at may be inside a section: the cards land in it, beside its cards.
+  const taken = at === undefined ? obstacles(target) : obstacles(target, notSection);
+  const start = spotRightOf({ w: grid.width, h: grid.height }, origin, taken);
+  if (start === undefined) return undefined;
+  const places = grid.at(start);
   return sizes.map((size, index) => ({
-    x: places[index]?.x ?? at.x,
-    y: places[index]?.y ?? at.y,
+    x: places[index]?.x ?? start.x,
+    y: places[index]?.y ?? start.y,
     ...size,
   }));
 }
@@ -500,6 +511,7 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
   name: string,
   made: Array<{ readonly id: string; readonly title: string }>,
   holding: ReadonlyArray<RoomBoardSize> = [],
+  at?: { readonly x: number; readonly y: number },
 ) {
   const found = findSection(target.board, name);
   if (found !== undefined) return Result.succeed(found.id);
@@ -510,7 +522,7 @@ const sectionFor = Effect.fnUntraced(function* <E, R>(
     w: Math.max(ROOM_BOARD_SECTION_SIZE.w, (grid?.width ?? 0) + GAP * 2),
     h: Math.max(ROOM_BOARD_SECTION_SIZE.h, SECTION_HEADER + (grid?.height ?? 0) + GAP),
   };
-  const spot = spotForSection(target, size);
+  const spot = spotForSection(target, size, at);
   if (spot === undefined) return Result.fail("There is no free space for a new section.");
   const id = yield* ops.uuid;
   const refused = yield* ops.apply({
@@ -862,11 +874,13 @@ const addedSize = (card: RoomBoardAgentAddInput["cards"][number]): RoomBoardSize
 /**
  * Adds cards as one group next to the agent's box or the board's tasks, or in a section it names,
  * which is made when missing. Assigning a task only names who it is for: it starts nothing.
+ * With `at`, the group, or the section it makes, takes the first free place rightwards from there.
  */
 export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
   target: RoomBoardAgentTarget,
   ops: RoomBoardAgentOps<E, R>,
   input: RoomBoardAgentAddInput,
+  at?: { readonly x: number; readonly y: number },
 ) {
   const done: Array<string> = [];
   const refused: Array<{ readonly card: string; readonly reason: string }> = [];
@@ -874,7 +888,7 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
   const found =
     input.section === undefined
       ? undefined
-      : yield* sectionFor(target, ops, input.section, made, input.cards.map(addedSize));
+      : yield* sectionFor(target, ops, input.section, made, input.cards.map(addedSize), at);
   const section =
     found === undefined || Result.isFailure(found) ? found : sectionForCards(target, found.success);
   if (section !== undefined && Result.isFailure(section)) {
@@ -917,8 +931,10 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
           target,
           valid.map((card) => card.size),
           valid.some((card) => card.task),
+          at,
         )
       : undefined;
+  const placed: Array<{ readonly id: string; readonly x: number; readonly y: number }> = [];
   for (const [index, { card, text, task, size, assignee, page }] of valid.entries()) {
     const grouped = group?.[index];
     const spot =
@@ -965,8 +981,10 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
             kind: "artifact",
             size,
           })) ?? (yield* ops.apply({ type: "artifact.write", noteId: id, body: page })));
-      if (no === undefined) done.push(id);
-      else refused.push({ card: text, reason: no });
+      if (no === undefined) {
+        done.push(id);
+        placed.push({ id, ...at });
+      } else refused.push({ card: text, reason: no });
       continue;
     }
     const reason = yield* ops.apply({
@@ -981,13 +999,20 @@ export const roomBoardAgentAdd = Effect.fnUntraced(function* <E, R>(
       ...(card.due === undefined ? {} : { due: card.due }),
       ...(assignee === undefined ? {} : { assignee }),
     });
-    if (reason === undefined) done.push(id);
-    else refused.push({ card: text, reason });
+    if (reason === undefined) {
+      done.push(id);
+      placed.push({ id, x: spot.success.x, y: spot.success.y });
+    } else refused.push({ card: text, reason });
+  }
+  for (const section of made) {
+    const note = target.board.notes.find((candidate) => candidate.id === section.id);
+    if (note !== undefined) placed.push({ id: note.id, x: note.x, y: note.y });
   }
   const result: RoomBoardAgentResult = {
     done,
     ...(made.length === 0 ? {} : { sections: made }),
     refused,
+    ...(at === undefined ? {} : { placed }),
   };
   return result;
 });

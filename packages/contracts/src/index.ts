@@ -49,6 +49,7 @@ export * from "./cloudDeletedCards.ts";
 export * from "./roomBoardSummary.ts";
 export * from "./guestStream.ts";
 export * from "./sharedThread.ts";
+export * from "./boardVoice.ts";
 export * from "./roomBox.ts";
 export * from "./ownSuggestions.ts";
 export * from "./scribe.ts";

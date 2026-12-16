@@ -258,6 +258,8 @@ describe("command permissions", () => {
     WS_METHODS.guestShareRefreshPullRequest,
     WS_METHODS.sharedThreadTakeArtifact,
     WS_METHODS.sharedThreadPromptBox,
+    WS_METHODS.boardVoiceStart,
+    WS_METHODS.boardVoiceSay,
     WS_METHODS.sharedThreadLinkBox,
     WS_METHODS.sharedThreadFindRoom,
     WS_METHODS.ownSuggestionsObserve,

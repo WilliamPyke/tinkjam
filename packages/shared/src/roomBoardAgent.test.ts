@@ -2066,6 +2066,37 @@ describe("an agent never puts a card on another", () => {
     }),
   );
 
+  it.effect("adds at a place it is told, past what is there, and says where each card landed", () =>
+    Effect.gen(function* () {
+      const { target, ops } = agentOn([box, { id: "there", text: "There", x: 3_000, y: 2_000 }]);
+      const added = yield* roomBoardAgentAdd(
+        target,
+        ops,
+        { cards: [{ text: "One" }, { text: "Two" }] },
+        { x: 3_000, y: 2_000 },
+      );
+      expect(covering(target.board)).toEqual([]);
+      expect(added.placed?.map((placed) => placed.id)).toEqual(added.done);
+      for (const placed of added.placed ?? []) {
+        expect(placed.y).toBe(2_000);
+        expect(placed.x).toBeGreaterThan(3_000);
+        expect(target.board.notes.find((note) => note.id === placed.id)).toMatchObject({
+          x: placed.x,
+          y: placed.y,
+        });
+      }
+      const inSection = yield* roomBoardAgentAdd(
+        target,
+        ops,
+        { cards: [{ text: "Three" }], section: "Risks" },
+        { x: 6_000, y: 4_000 },
+      );
+      const section = inSection.sections?.[0];
+      expect(inSection.placed).toContainEqual({ id: section?.id, x: 6_000, y: 4_000 });
+      expect(covering(target.board)).toEqual([]);
+    }),
+  );
+
   it.effect("never grows or moves a locked section: it says so, and the person unlocks it", () =>
     Effect.gen(function* () {
       const { target, ops } = agentOn(

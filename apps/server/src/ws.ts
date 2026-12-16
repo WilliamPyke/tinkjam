@@ -132,6 +132,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as RoomBoxes from "./guest/RoomBoxes.ts";
 import * as SharedRoomLink from "./guest/SharedRoomLink.ts";
+import * as BoardVoice from "./guest/BoardVoice.ts";
 import * as OwnSuggestions from "./suggestions/OwnSuggestions.ts";
 import * as SharedThreadJoin from "./guest/SharedThreadJoin.ts";
 import {
@@ -1460,6 +1461,7 @@ export const layerWsRpc = (
       const guestShares = yield* GuestShareService.GuestShareService;
       const sharedThreads = yield* SharedThreadJoin.SharedThreadJoin;
       const sharedRooms = yield* SharedRoomLink.SharedRoomLink;
+      const boardVoice = yield* BoardVoice.BoardVoice;
       const ownSuggestions = yield* OwnSuggestions.OwnSuggestions;
       const roomBoxes = yield* RoomBoxes.RoomBoxes;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2446,6 +2448,10 @@ export const layerWsRpc = (
           sharedRooms.takeArtifact(input.host, input.shareId, input.artifactId),
         [WS_METHODS.sharedThreadPromptBox]: (input) => sharedRooms.promptBox(input),
         [WS_METHODS.sharedThreadPromptCallRequest]: (input) => sharedRooms.promptCallRequest(input),
+        [WS_METHODS.boardVoiceStart]: (input) => boardVoice.start(input),
+        [WS_METHODS.boardVoiceSay]: (input) => boardVoice.say(input),
+        [WS_METHODS.boardVoiceStop]: (input) => boardVoice.stop(input),
+        [WS_METHODS.boardVoiceEnd]: (input) => boardVoice.end(input),
         [WS_METHODS.ownSuggestionsWatch]: (input) => ownSuggestions.watch(input.threadId),
         [WS_METHODS.ownSuggestionsObserve]: (input) =>
           ownSuggestions.observe({ ...input, source: "board" }),

@@ -247,6 +247,10 @@
       "types": "./src/scribeNote.ts",
       "import": "./src/scribeNote.ts"
     },
+    "./boardVoice": {
+      "types": "./src/boardVoice.ts",
+      "import": "./src/boardVoice.ts"
+    },
     "./roomBoardAgent": {
       "types": "./src/roomBoardAgent.ts",
       "import": "./src/roomBoardAgent.ts"

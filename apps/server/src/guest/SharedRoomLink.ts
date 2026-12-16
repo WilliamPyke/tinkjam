@@ -398,16 +398,34 @@ export class SharedRoomLink extends Context.Service<
       slides?: ReadonlyArray<string>,
       turnId?: string,
     ) => Effect.Effect<RoomBoardAgentView, SharedThreadJoinError>;
-    /** Has the room's owner make one board tool call of the agent of that box's thread here. */
+    /**
+     * Has the room's owner make one board tool call of the agent of that box's thread here. With
+     * `asBox`, `threadId` is the thread joined from the room, and the call is that box's: one of
+     * the user's own, which the owner checks.
+     */
     readonly changeBoard: (
       threadId: ThreadId,
       request: BoardRequest<BoardEdit>,
+      asBox?: string,
     ) => Effect.Effect<RoomBoardAgentResult, SharedThreadJoinError>;
     /** As `changeBoard`. A host from before it refuses, as `invalid_response`. */
     readonly arrangeBoard: (
       threadId: ThreadId,
       request: BoardRequest<BoardArrange>,
+      asBox?: string,
     ) => Effect.Effect<RoomBoardAgentArrangeResult, SharedThreadJoinError>;
+    /**
+     * The thread joined from a room here, and the agent one of the user's own boxes there runs:
+     * the box's thread's once it has one, else the joined thread's. Null when none is in the room.
+     */
+    readonly boxAgent: (
+      host: string,
+      shareId: GuestShareId,
+      boxId: string,
+    ) => Effect.Effect<{
+      readonly threadId: ThreadId;
+      readonly modelSelection: ModelSelection;
+    } | null>;
     /** Posts one finished run if its thread is connected. Never fails: the turn is local first. */
     readonly publishRun: (threadId: ThreadId, runId: RunId) => Effect.Effect<void>;
     /**
@@ -759,12 +777,14 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     request: (url: string, boxId: string) => HttpClientRequest.HttpClientRequest,
     decode: (body: unknown) => Effect.Effect<A, Schema.SchemaError>,
+    asBox?: string,
   ) {
     const { thread } = yield* orchestrator
       .getThreadRecords(threadId, [])
       .pipe(Effect.mapError(() => fail("not_in_room")));
     const link = thread.roomLink ?? null;
-    if (link?.boxId === undefined) return yield* fail("not_in_room");
+    const boxId = asBox ?? link?.boxId;
+    if (link === null || boxId === undefined) return yield* fail("not_in_room");
     const url = sharedThreadRouteUrl(link.host, GUEST_ROOM_BOARD_ROUTE);
     const token = yield* secrets
       .get(tokenSecretName(threadId))
@@ -772,7 +792,7 @@ const make = Effect.gen(function* () {
     if (url === null || Option.isNone(token)) return yield* fail("unreachable");
     const response = yield* http
       .execute(
-        request(url, link.boxId).pipe(
+        request(url, boxId).pipe(
           HttpClientRequest.bearerToken(new TextDecoder().decode(token.value)),
         ),
       )
@@ -819,6 +839,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     request: BoardRequest<BoardChange>,
     decode: (body: unknown) => Effect.Effect<A, Schema.SchemaError>,
+    asBox?: string,
   ) =>
     boardRequest(
       threadId,
@@ -830,13 +851,41 @@ const make = Effect.gen(function* () {
           } satisfies RoomBoardAgentChangeRequest),
         ),
       decode,
+      asBox,
     );
 
-  const changeBoard = (threadId: ThreadId, request: BoardRequest<BoardEdit>) =>
-    postBoard(threadId, request, decodeBoardResult);
+  const changeBoard = (threadId: ThreadId, request: BoardRequest<BoardEdit>, asBox?: string) =>
+    postBoard(threadId, request, decodeBoardResult, asBox);
 
-  const arrangeBoard = (threadId: ThreadId, request: BoardRequest<BoardArrange>) =>
-    postBoard(threadId, request, decodeBoardArranged);
+  const arrangeBoard = (threadId: ThreadId, request: BoardRequest<BoardArrange>, asBox?: string) =>
+    postBoard(threadId, request, decodeBoardArranged, asBox);
+
+  const boxAgent = Effect.fn("SharedRoomLink.boxAgent")(function* (
+    host: string,
+    shareId: GuestShareId,
+    boxId: string,
+  ) {
+    const joined = yield* findJoined(host, shareId);
+    if (joined === null) return null;
+    const mapped = joined.link.boxes?.[boxId];
+    const room = yield* orchestrator.getThreadRecords(joined.threadId, []).pipe(
+      Effect.map(({ thread }) => thread.modelSelection),
+      Effect.orElseSucceed(() => null),
+    );
+    if (room === null) return null;
+    const own =
+      mapped === undefined
+        ? null
+        : yield* orchestrator.getThreadRecords(mapped, []).pipe(
+            Effect.map(({ thread }) =>
+              thread.deletedAt === null && thread.roomLink?.boxId === boxId
+                ? thread.modelSelection
+                : null,
+            ),
+            Effect.orElseSucceed(() => null),
+          );
+    return { threadId: joined.threadId, modelSelection: own ?? room };
+  });
 
   const boxMessage = (threadId: ThreadId, commandId: CommandId, message: BoxMessage) =>
     orchestrator.dispatch({
@@ -1740,6 +1789,7 @@ const make = Effect.gen(function* () {
     boxPatch,
     promptBox,
     promptCallRequest,
+    boxAgent,
     linkBox,
     readBoard,
     changeBoard,

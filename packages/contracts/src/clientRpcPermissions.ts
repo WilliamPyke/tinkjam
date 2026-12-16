@@ -84,6 +84,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.sharedThreadTakeArtifact]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadPromptBox]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadPromptCallRequest]: AuthOrchestrationOperateScope,
+  // Start a small model of this environment's agent, and change a board as the user's own box.
+  [WS_METHODS.boardVoiceStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardVoiceSay]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardVoiceStop]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardVoiceEnd]: AuthOrchestrationOperateScope,
   // Changes what the room is shown of one of this machine's threads.
   [WS_METHODS.sharedThreadLinkBox]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedThreadFindRoom]: AuthOrchestrationOperateScope,
