@@ -16,7 +16,7 @@
     "ALLOWED_ORIGINS": "https://app.tinkjam.com,https://app.trellium.org,https://graphite.tinkjam.com,http://localhost:5733",
     // The Clerk instance's Frontend API origin (the host in the web app's publishable key). Its
     // public keys verify sessions; no Clerk secret is used. Empty turns accounts off.
-    "CLERK_ISSUER": "https://adequate-quail-9442.clerk.accounts.dev",
+    "CLERK_ISSUER": "https://clerk.tinkjam.com",
   },
   "durable_objects": {
     "bindings": [
