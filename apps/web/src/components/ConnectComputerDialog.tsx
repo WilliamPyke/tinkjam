@@ -185,7 +185,9 @@ function GetSyncScreen({
       <SplitHeading>
         {isElectron ? "Connect another computer" : "Connect your computer"}
       </SplitHeading>
-      <p className="mt-3 text-base text-muted-foreground">{SYNC_NEEDS_AGENT}</p>
+      <p className="mt-3 text-base text-muted-foreground">
+        So your own agent can work on your boards. {SYNC_NEEDS_AGENT}
+      </p>
       {os === null ? (
         <div className="mt-7 flex flex-col gap-3 text-base" data-sync-other-device>
           <p>Agents run on a Mac or PC, not a phone or tablet. Open Tinkjam there to connect it.</p>

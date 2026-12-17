@@ -12,6 +12,15 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-17",
+    title: "Link cards show their buttons, and undo by voice takes back the right thing",
+    items: [
+      "A new link card is tall enough for its buttons, so Open and Show page here are no longer cut off. The link field also takes an address typed without https://, like example.com.",
+      "When you talk to the board and say undo, it takes back what your agent just did, not an older change of your own. Switching the microphone off and on quickly no longer loses your first sentence, and a microphone problem now points at the Try again button.",
+      "My tasks has a Try again button when it cannot load. The hint for placing a note no longer covers the zoom buttons. Workspace invites say what to press when the invite link is off. Connect your computer says what connecting is for, and Settings explain where the tools sit and what System means.",
+    ],
+  },
+  {
     date: "2026-12-16",
     title: "Talk to the board, and three ways to install Tinkjam Sync",
     items: [

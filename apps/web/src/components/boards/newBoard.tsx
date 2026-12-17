@@ -72,6 +72,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { BoardThumbnail } from "./BoardThumbnail";
@@ -746,7 +747,7 @@ function NewBoardTemplatePicker() {
               />
               <span className="font-medium">On this computer</span>
               <span className="text-muted-foreground">
-                It must be on for others to open the board
+                This computer must be on for others to open the board
               </span>
             </label>
           </DialogFooter>
@@ -812,8 +813,13 @@ function CloudBoardNameDialog({ template }: { readonly template: BoardTemplate }
             </label>
           </DialogPanel>
           <DialogFooter variant="bare">
-            <Button type="submit" disabled={pending || name.trim() === ""}>
-              Start board
+            <Button
+              type="submit"
+              disabled={pending || name.trim() === ""}
+              aria-busy={pending || undefined}
+            >
+              {pending ? <Spinner aria-hidden /> : null}
+              Start a board
             </Button>
           </DialogFooter>
         </form>

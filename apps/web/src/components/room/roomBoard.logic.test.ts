@@ -172,6 +172,7 @@ import {
   boardLineRef,
   boardMovesLockedSection,
   boardThreadBoxes,
+  boardTypedUrl,
   boardUrlIn,
   boardViewportOf,
   canPromptBoardBox,
@@ -2099,6 +2100,19 @@ describe("boardUrlIn", () => {
     expect(boardUrlIn("see https://example.com/a")).toBeNull();
     expect(boardUrlIn("data:text/html,hi")).toBeNull();
     expect(boardUrlIn("example.com")).toBeNull();
+  });
+
+  it("gives a site typed in the link field its https://", () => {
+    expect(boardTypedUrl(" https://example.com/a ")).toBe("https://example.com/a");
+    expect(boardTypedUrl("example.com")).toBe("https://example.com");
+    expect(boardTypedUrl("www.example.co.uk/pricing?plan=team#top")).toBe(
+      "https://www.example.co.uk/pricing?plan=team#top",
+    );
+    expect(boardTypedUrl("example")).toBeNull();
+    expect(boardTypedUrl("two words.com")).toBeNull();
+    expect(boardTypedUrl("version 1.2")).toBeNull();
+    expect(boardTypedUrl("javascript:alert(1)")).toBeNull();
+    expect(boardTypedUrl("")).toBeNull();
   });
 });
 

@@ -345,6 +345,7 @@ import {
   boardCommentAskBoxes,
   boardCommentPromptCard,
   boardEmbedOf,
+  boardTypedUrl,
   boardUrlIn,
   boardValueOf,
   boardViewportOf,
@@ -1015,7 +1016,8 @@ function BoardToolHint({
       {...props}
       className={cn(
         "pointer-events-none absolute inset-x-0 bottom-32 z-30 flex justify-center px-4",
-        !alongBottom && "@xl/board:bottom-5",
+        // Mid-width, the zoom corner reaches under the middle: the hint sits above its bar.
+        !alongBottom && "@3xl/board:bottom-14 @6xl/board:bottom-5",
       )}
     >
       <span className="flex items-center gap-1 rounded-full border border-board-hairline bg-card py-1 ps-3.5 pe-1 text-center text-xs text-muted-foreground shadow-board">
@@ -2009,7 +2011,7 @@ export function RoomBoard({
   // What the address typed in the toolbar adds: a link card or a pull request window.
   const [draftKind, setDraftKind] = useState<"link" | "pull-request">("link");
   const draftUrl = (text: string) =>
-    draftKind === "pull-request" ? (roomPullRequestOf(text)?.url ?? null) : boardUrlIn(text);
+    draftKind === "pull-request" ? (roomPullRequestOf(text)?.url ?? null) : boardTypedUrl(text);
   type Following = { person: string; seen: boolean } | null;
   const [following, renderFollowing] = useState<Following>(null);
   // Every wheel step says to stop following. Said to React while following nobody, it would render

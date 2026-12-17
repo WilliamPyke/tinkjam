@@ -36,15 +36,15 @@ export interface BoardSpeech {
 export function microphoneProblem(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Your browser is not allowed to use the microphone. Allow it for this page, then tap the microphone again.";
+    return "Your browser is not allowed to use the microphone. Allow it for this page, then press Try again.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "No microphone was found. Plug one in, then tap the microphone again.";
+    return "No microphone was found. Plug one in, then press Try again.";
   }
   if (name === "NotReadableError") {
-    return "Another app is using the microphone. Close it, then tap the microphone again.";
+    return "Another app is using the microphone. Close it, then press Try again.";
   }
-  return "The microphone could not start. Tap the microphone to try again.";
+  return "The microphone could not start. Press Try again.";
 }
 
 type WorkletMessage = Float32Array<ArrayBuffer> | number | "stopped" | "limit";
@@ -125,7 +125,7 @@ export async function openBoardSpeech(input: {
       if (mine.stream === null) mine.waiting.push(data);
       else mine.stream.feed(data);
     };
-    node.onprocessorerror = () => fail("The microphone stopped working. Tap it to try again.");
+    node.onprocessorerror = () => fail("The microphone stopped working. Press Try again.");
     source.connect(node);
     // The processor emits silence, keeping the graph active without microphone playback.
     node.connect(context.destination);
@@ -182,7 +182,7 @@ export async function openBoardSpeech(input: {
     for (const track of media.getTracks()) {
       track.addEventListener(
         "ended",
-        () => fail("The microphone disconnected. Tap the microphone to try again."),
+        () => fail("The microphone disconnected. Plug it in, then press Try again."),
         { once: true },
       );
     }
@@ -213,9 +213,9 @@ export async function openBoardSpeech(input: {
 function speechProblem(message: string): string {
   if (/consent/i.test(message)) return "Listening was turned off for this computer.";
   if (/closed|connect|responding/i.test(message)) {
-    return "Lost the connection to your computer. Tap the microphone to listen again.";
+    return "Lost the connection to your computer. Press Try again to listen again.";
   }
-  return message;
+  return "Listening stopped. Press Try again.";
 }
 
 interface RecognitionResult {
@@ -292,8 +292,8 @@ export function openBrowserSpeech(handlers: BoardSpeechHandlers): BoardSpeech | 
       closed = true;
       handlers.onEnded(
         event.error === "not-allowed" || event.error === "service-not-allowed"
-          ? "Your browser is not allowed to use the microphone. Allow it for this page, then tap the microphone again."
-          : "Your browser stopped listening. Tap the microphone to try again.",
+          ? "Your browser is not allowed to use the microphone. Allow it for this page, then press Try again."
+          : "Your browser stopped listening. Press Try again.",
       );
     };
     // The browser ends a recognition after a while of quiet: listening goes on in a new one.
@@ -306,7 +306,7 @@ export function openBrowserSpeech(handlers: BoardSpeechHandlers): BoardSpeech | 
       next.start();
     } catch {
       closed = true;
-      handlers.onEnded("Your browser could not start listening. Tap the microphone to try again.");
+      handlers.onEnded("Your browser could not start listening. Press Try again.");
     }
   };
   start();

@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type { ProviderInstance, ProviderTextSession } from "@t3tools/provider-core/server/driver";
+import { ProviderTextSessionError } from "@t3tools/provider-core/server/errors";
 import { defaultTextGenerationModel } from "@t3tools/shared/serverSettings";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -224,6 +225,53 @@ it.effect("closes a session five minutes after it was last spoken to, and its mo
       const again = yield* voice.start(startInput);
       assert.strictEqual(again.status, "ready");
       assert.notStrictEqual(again.sessionId, sessionId);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("closes a session whose page went away in the middle of a sentence", () =>
+  Effect.gen(function* () {
+    const reading = yield* Deferred.make<void>();
+    const { log, layer, say } = world(() =>
+      Stream.fromEffect(Deferred.succeed(reading, undefined)).pipe(
+        Stream.flatMap(() => Stream.never),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const { voice, sessionId } = yield* started;
+      const long = yield* Effect.forkChild(say(voice, sessionId, "long"));
+      yield* Deferred.await(reading);
+      yield* Fiber.interrupt(long);
+      yield* TestClock.adjust(Duration.minutes(6));
+      assert.deepStrictEqual(log, ["model reads long", "model closed"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("gives the next sentence a fresh model when the model's answer failed", () =>
+  Effect.gen(function* () {
+    const { log, layer, say } = world((sentence) =>
+      sentence === "broken"
+        ? Stream.fail(new ProviderTextSessionError({ reason: "closed" }))
+        : Stream.make(spoken("yes")),
+    );
+    yield* Effect.gen(function* () {
+      const { voice, sessionId } = yield* started;
+      yield* say(voice, sessionId, "broken");
+      yield* say(voice, sessionId, "again");
+      // The model that failed was closed, and the same session answered with another.
+      assert.deepStrictEqual(
+        log.filter((entry) => entry !== "model closed"),
+        [
+          "model reads broken",
+          "broken: error model_failed",
+          "broken: end",
+          "model reads again",
+          "again: say",
+          "again: end",
+        ],
+      );
+      assert.strictEqual(log.filter((entry) => entry === "model closed").length, 1);
     }).pipe(Effect.provide(layer));
   }),
 );

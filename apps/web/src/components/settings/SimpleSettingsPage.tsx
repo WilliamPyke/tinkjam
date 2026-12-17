@@ -292,6 +292,9 @@ function AppearanceSection() {
             );
           })}
         </div>
+        <p className="text-xs text-pretty text-muted-foreground">
+          System follows your computer, light or dark.
+        </p>
       </div>
 
       <div className="flex flex-col gap-3">
@@ -410,7 +413,13 @@ function BoardSection() {
   return (
     <Card id="board" title="Boards">
       <div className="flex flex-col gap-3">
-        <FieldLabel>Tools</FieldLabel>
+        <div className="flex flex-col gap-0.5">
+          <FieldLabel>Where the tools sit</FieldLabel>
+          <p className="text-xs text-pretty text-muted-foreground">
+            The tools add notes, lines and agents to a board. In a narrow window they are always
+            along the bottom.
+          </p>
+        </div>
         <div>
           <ToggleGroup
             aria-label="Where a board's tools sit"

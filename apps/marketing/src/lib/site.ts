@@ -89,7 +89,7 @@ const DOWNLOAD_HINT: Readonly<Record<SyncOs, string>> = {
 };
 const COMMAND_HINT: Readonly<Record<SyncOs, string>> = {
   mac: "Open Terminal (press Command and Space, type Terminal), paste it and press Return.",
-  windows: "Paste it into PowerShell or Command Prompt and press Enter.",
+  windows: "Open PowerShell (press the Windows key, type PowerShell), paste it and press Enter.",
   linux: "Paste it into a terminal and press Enter.",
 };
 

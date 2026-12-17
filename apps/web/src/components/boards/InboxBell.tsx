@@ -193,7 +193,7 @@ function SignedInBell({
               </Button>
             </div>
           ) : (
-            <p className="py-6 text-center text-xs text-muted-foreground">Loading...</p>
+            <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>
           )
         ) : inbox.items.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
@@ -206,7 +206,7 @@ function SignedInBell({
               <li key={item.id} className="relative border-b border-rule last:border-b-0">
                 <button
                   type="button"
-                  className="flex w-full flex-col gap-0.5 rounded-lg px-2 py-2.5 text-start hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                  className="flex w-full flex-col gap-0.5 rounded-lg px-2 py-2.5 text-start outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   onClick={() => void openItem(item)}
                 >
                   <span className="flex items-center gap-1.5 text-sm">

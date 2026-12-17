@@ -2081,7 +2081,19 @@ a {
   .nav {
     flex-wrap: wrap;
     justify-content: flex-start;
-    row-gap: 12px;
+    row-gap: 3px;
+  }
+  /* Tall enough for a finger; the row gaps give the height back. */
+  .nav .navlink,
+  .footer .navlink {
+    padding-block: 9px;
+  }
+  .footer__links {
+    row-gap: 0;
+  }
+  /* The nav is two rows here, so the headline starts lower to stay clear of it. */
+  .hero__stage {
+    padding-top: 136px;
   }
   .nav::after {
     content: "";
@@ -2144,7 +2156,7 @@ a {
     --gutter: 16px;
   }
   .nav {
-    gap: 12px;
+    column-gap: 12px;
   }
   .nav__links {
     gap: 12px;
@@ -2189,7 +2201,7 @@ a {
     align-items: flex-start;
   }
   .footer__links {
-    gap: 12px 22px;
+    gap: 0 22px;
   }
 }
 

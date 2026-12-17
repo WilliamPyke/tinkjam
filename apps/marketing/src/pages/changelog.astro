@@ -1,6 +1,21 @@
 ---
 import Layout from "../layouts/Layout.astro";
 
+const dec17 = [
+  {
+    title: "Link cards show their buttons",
+    text: "A new link card is tall enough for its buttons, so Open and Show page here are no longer cut off. The link field also takes an address typed without https://, like example.com.",
+  },
+  {
+    title: "Undo by voice takes back the right thing",
+    text: "When you talk to the board and say undo, it takes back what your agent just did, not an older change of your own. Switching the microphone off and on quickly no longer loses your first sentence, and a microphone problem now points at the Try again button.",
+  },
+  {
+    title: "Smaller fixes",
+    text: "My tasks has a Try again button when it cannot load. The hint for placing a note no longer covers the zoom buttons. Workspace invites say what to press when the invite link is off. Connect your computer says what connecting is for, and the Windows command says how to open PowerShell. Settings explain where the tools sit and what System means. On a phone, tinkjam.com's menu no longer sits on the headline and its links are easier to tap.",
+  },
+];
+
 const dec16 = [
   {
     title: "Talk to the board",
@@ -1003,12 +1018,24 @@ const entries = [
 
 <Layout
   title="What's new | Tinkjam"
-  description="What is new in Tinkjam, in plain words: a simpler start, clearer invites and a calmer way to connect your computer."
+  description="What is new in Tinkjam, in plain words: what changed on the board, in the app and in Tinkjam Sync, newest first."
 >
   <div class="page">
     <article class="prose changelog">
       <h1>What's new</h1>
       <p>What is new in Tinkjam, in plain words.</p>
+
+      <h2>17 December</h2>
+      <ul class="changelog__list">
+        {
+          dec17.map((entry) => (
+            <li>
+              <b>{entry.title}</b>
+              <span>{entry.text}</span>
+            </li>
+          ))
+        }
+      </ul>
 
       <h2>16 December</h2>
       <ul class="changelog__list">

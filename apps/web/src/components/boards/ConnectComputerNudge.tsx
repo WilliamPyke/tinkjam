@@ -38,7 +38,9 @@ function GetSyncNudge() {
   return (
     <Alert data-connect-computer-nudge>
       <AlertTitle>Connect your computer</AlertTitle>
-      <AlertDescription>{SYNC_NEEDS_AGENT}</AlertDescription>
+      <AlertDescription>
+        {`So your own agent can work on your boards. ${SYNC_NEEDS_AGENT}`}
+      </AlertDescription>
       <AlertAction>
         <Button size="sm" onClick={openConnectComputer}>
           Get Tinkjam Sync

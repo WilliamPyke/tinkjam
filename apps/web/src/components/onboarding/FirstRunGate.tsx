@@ -205,7 +205,7 @@ function FirstRunRecovery({
         <p className="mt-2 text-sm text-muted-foreground">
           {settingsReadFailed
             ? "Your saved settings could not be loaded."
-            : "Tinkjam could not confirm this workspace."}
+            : "Tinkjam is taking longer than usual to open."}
         </p>
         <Button
           className="mt-5"

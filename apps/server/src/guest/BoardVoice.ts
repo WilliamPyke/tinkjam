@@ -230,8 +230,16 @@ const make = Effect.gen(function* () {
     const turnId = `voice:${yield* uuid}`;
     const request = { turnId, model: session.modelName };
     conversation.clauses += 1;
+    let failed = false;
     yield* runBoardVoiceClause(input, conversation.memory, {
-      reply: text.success.send,
+      reply: (message) =>
+        text.success.send(message).pipe(
+          Stream.tapError(() =>
+            Effect.sync(() => {
+              failed = true;
+            }),
+          ),
+        ),
       stopReply: text.success.interrupt,
       change: (change) =>
         links.changeBoard(session.roomThreadId, { ...request, change }, session.boxId),
@@ -246,7 +254,12 @@ const make = Effect.gen(function* () {
       turnId,
       leadMs: TARGET_LEAD_MS,
     });
-    if (conversation.clauses >= CONVERSATION_MAX_CLAUSES && session.conversation === conversation) {
+    // A model whose answer failed may have gone for good: the next sentence gets a fresh one.
+    if (
+      (failed || conversation.clauses >= CONVERSATION_MAX_CLAUSES) &&
+      session.conversation === conversation &&
+      sessions.get(session.id) === session
+    ) {
       session.conversation = yield* converse(session.scope, session.open);
       yield* Scope.close(conversation.scope, Exit.void);
     }
@@ -271,9 +284,15 @@ const make = Effect.gen(function* () {
             session.usedAt = yield* Clock.currentTimeMillis;
             const fiber = yield* Effect.forkChild(clause(session, input, emit));
             session.running = fiber;
-            yield* Fiber.await(fiber);
-            session.running = undefined;
-            session.usedAt = yield* Clock.currentTimeMillis;
+            // Also when the page went away mid-sentence, or the session would never count as idle.
+            yield* Fiber.await(fiber).pipe(
+              Effect.ensuring(
+                Effect.map(Clock.currentTimeMillis, (now) => {
+                  session.running = undefined;
+                  session.usedAt = now;
+                }),
+              ),
+            );
           }),
         )
         .pipe(Effect.ensuring(Queue.end(queue)), Effect.forkScoped);

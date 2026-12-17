@@ -151,9 +151,21 @@ export function MyTasks({
       >
         <PopoverTitle className="mb-2">My tasks</PopoverTitle>
         {tasks === null ? (
-          <p className="py-6 text-center text-xs text-muted-foreground">Loading...</p>
+          <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>
         ) : typeof tasks === "string" ? (
-          <p className="py-6 text-center text-xs text-destructive">{tasks}</p>
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <p className="text-xs text-destructive">{tasks}</p>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setTasks(null);
+                void loadMyTasks().then(setTasks);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
         ) : tasks.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
             No tasks for you yet. Tasks someone gives you on any board show here.

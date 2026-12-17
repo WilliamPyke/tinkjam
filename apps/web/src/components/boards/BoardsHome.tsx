@@ -598,7 +598,7 @@ function BoardTile({
               "aria-busy": opening || undefined,
             }
           : {})}
-        className="flex h-full flex-row items-center gap-3 overflow-hidden rounded-tile border border-rule bg-raised p-2 outline-none transition-shadow hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @lg:flex-col @lg:items-stretch @lg:gap-0 @lg:p-0"
+        className="flex h-full flex-row items-center gap-3 overflow-hidden rounded-tile border border-rule bg-raised p-2 outline-none transition-shadow hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-busy:cursor-progress aria-busy:opacity-70 @lg:flex-col @lg:items-stretch @lg:gap-0 @lg:p-0"
       >
         <div className="w-21 shrink-0 overflow-hidden rounded-lg @lg:w-auto @lg:rounded-none @lg:border-b @lg:border-rule">
           <BoardThumbnail

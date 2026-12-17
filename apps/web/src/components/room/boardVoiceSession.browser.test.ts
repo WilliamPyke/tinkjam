@@ -22,6 +22,10 @@ const lost: Answer = ({ clauseId }) => [
   end(clauseId),
 ];
 const hello: Answer = ({ clauseId }) => [{ type: "say", clauseId, text: "Hello." }, end(clauseId)];
+const added: Answer = ({ clauseId }) => [
+  { type: "done", clauseId, change: "add", ids: ["n"] },
+  { type: "end", clauseId, turnId: "voice:1", changed: 1, ms: { total: 0 } },
+];
 const yellow: Answer = ({ clauseId }) => [
   { type: "edit", clauseId, edit: { do: "color", ids: ["a"], color: "yellow" } },
   end(clauseId),
@@ -36,11 +40,13 @@ function voice(script: {
   const starts = [...script.starts];
   const answers = [...script.answers];
   const sent: Array<string> = [];
+  const ended: Array<string> = [];
   const onAsk = vi.fn(async () => true);
   const onUndo = vi.fn(() => {
     board.depth -= 1;
     return true;
   });
+  const onUndoAgent = vi.fn((_turnId?: string) => true);
   const link: BoardVoiceLink = {
     start: async () => {
       const sessionId = starts.shift() ?? null;
@@ -52,7 +58,9 @@ function voice(script: {
       return true;
     },
     stop: async () => {},
-    end: async () => {},
+    end: async (sessionId) => {
+      ended.push(sessionId);
+    },
   };
   const host = (): BoardVoiceHost => ({
     surfaceRef: { current: null },
@@ -80,6 +88,7 @@ function voice(script: {
     ownBox: "box",
     ownBoxes: ["box"],
     onAsk,
+    onUndoAgent,
   });
   const store = createBoardVoice({
     host,
@@ -96,8 +105,10 @@ function voice(script: {
     store,
     board,
     sent,
+    ended,
     onAsk,
     onUndo,
+    onUndoAgent,
     [Symbol.dispose]: () => store.dispose(),
   };
 }
@@ -111,6 +122,18 @@ describe("a board's voice and the person's computer", () => {
     world.store.type("what is on this board?");
     await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
     expect(world.sent).toEqual(["one: what is on this board?", "two: what is on this board?"]);
+  });
+
+  it("keeps the session when talking is switched off and on again before their computer answered", async () => {
+    // Their computer gives the same board and box the same session both times.
+    using world = voice({ starts: ["one", "one"], answers: [hello] });
+    world.store.toggle();
+    world.store.toggle();
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("fast"));
+    world.store.type("what is on this board?");
+    await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
+    expect(world.ended).toEqual([]);
+    expect(world.sent).toEqual(["one: what is on this board?"]);
   });
 
   it("waits for a computer that is away, and never hands its sentence to the agent box", async () => {
@@ -128,6 +151,22 @@ describe("a board's voice and the person's computer", () => {
     await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
     expect(world.sent).toEqual(["one: what is on this board?", "two: and now?"]);
     expect(world.onAsk).not.toHaveBeenCalled();
+  });
+
+  it("saying undo takes back what the last sentence had their agent do, not an older edit of their own", async () => {
+    using world = voice({ starts: ["one"], answers: [added] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("fast"));
+    world.board.depth = 1;
+    world.store.type("what are the three biggest risks here?");
+    await vi.waitFor(() => expect(world.store.snapshot().canUndo).toBe(true));
+
+    world.store.type("undo");
+    expect(line(world.store)).toBe("Undone.");
+    expect(world.onUndoAgent).toHaveBeenCalledWith("voice:1");
+    expect(world.onUndo).not.toHaveBeenCalled();
+    // Nothing of that sentence is left: the next undo is the board's own.
+    world.store.type("undo");
+    expect(world.onUndo).toHaveBeenCalledTimes(1);
   });
 
   it("Undo takes back a sentence's own edit, but not once the person changed the board after it", async () => {

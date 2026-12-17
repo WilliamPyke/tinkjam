@@ -345,7 +345,24 @@ const failure = (what: string, result: RunResult) =>
 
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const remove = (path: string) => NodeFS.rmSync(path, { recursive: true, force: true });
+// The retries are for Windows, where a folder Sync just let go of can stay locked for a moment
+// (antivirus, the indexer).
+const remove = (path: string) =>
+  NodeFS.rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+
+const LOCKED = new Set(["EPERM", "EBUSY", "EACCES", "ENOTEMPTY"]);
+
+const renameRetrying = (from: string, to: string) => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return NodeFS.renameSync(from, to);
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (attempt >= 20 || typeof code !== "string" || !LOCKED.has(code)) throw error;
+      sleepSync(250);
+    }
+  }
+};
 
 /**
  * The same two npm runs as Tinkjam Sync for Windows and Mac: exactly the shrinkwrap, with no
@@ -647,27 +664,30 @@ export function syncService(baseDir: string, platform: NodeJS.Platform) {
     /**
      * Removes this home's login items and any leftover that runs Tinkjam Sync but is not ours,
      * on every mechanism, before anything is set up or after it is taken down. Returns one line
-     * per item, for the person.
+     * per item, for the person: those that went, and those that are still there.
      */
-    sweep: (): ReadonlyArray<string> =>
-      (items?.find() ?? []).flatMap((item) => {
+    sweep: (): {
+      readonly removed: ReadonlyArray<string>;
+      readonly failed: ReadonlyArray<string>;
+    } => {
+      const removed: Array<string> = [];
+      const failed: Array<string> = [];
+      for (const item of items?.find() ?? []) {
         const kind = classify(item);
-        if (kind !== "ours" && kind !== "leftover") return [];
-        const removed = items!.remove(item);
+        if (kind !== "ours" && kind !== "leftover") continue;
         const what = kind === "ours" ? "Tinkjam Sync login item" : "Leftover login item";
-        return [
-          removed
-            ? `${what} ${item.name} (${item.location})`
-            : `Could not remove ${what.toLowerCase()} ${item.name} (${item.location})`,
-        ];
-      }),
+        (items!.remove(item) ? removed : failed).push(`${what} ${item.name} (${item.location})`);
+      }
+      return { removed, failed };
+    },
 
     /**
-     * Copies this package for the background copy, which then needs neither npx's cache nor this
-     * terminal. With `npmCli` it installs exactly the package's npm-shrinkwrap.json, as the apps
-     * do (npx ignores it); otherwise it copies what npx installed beside it. Older copies go first.
+     * Copies this package beside the installed copy, for the background Sync, which then needs
+     * neither npx's cache nor this terminal. With `npmCli` it installs exactly the package's
+     * npm-shrinkwrap.json, as the apps do (npx ignores it); otherwise it copies what npx installed
+     * beside it. The installed copy is not touched, so a failure here leaves a running Sync alone.
      */
-    copyPackage: (packageDir: string, npmCli?: string) => {
+    stagePackage: (packageDir: string, npmCli?: string) => {
       const staging = `${paths.app}.new`;
       remove(staging);
       const pinnedCli = NodeFS.existsSync(NodePath.join(packageDir, "npm-shrinkwrap.json"))
@@ -693,8 +713,12 @@ export function syncService(baseDir: string, platform: NodeJS.Platform) {
           }
         }
       }
+    },
+
+    /** The staged copy takes the installed one's place. Nothing may be running from it now. */
+    activatePackage: () => {
       remove(paths.app);
-      NodeFS.renameSync(staging, paths.app);
+      renameRetrying(`${paths.app}.new`, paths.app);
     },
 
     /**
@@ -730,11 +754,14 @@ export function syncService(baseDir: string, platform: NodeJS.Platform) {
       });
     },
 
-    /** Removes the installed copy and the files of older background setups. Keeps the account. */
-    removeFiles: () => {
+    /**
+     * Removes the installed copy and the files of older background setups. Keeps the account, and
+     * with `keepStaged` the copy `stagePackage` just made.
+     */
+    removeFiles: (options?: { readonly keepStaged?: boolean }) => {
       for (const path of [
         paths.app,
-        `${paths.app}.new`,
+        ...(options?.keepStaged === true ? [] : [`${paths.app}.new`]),
         paths.windowsScript,
         paths.starts,
         ...paths.legacy,
@@ -761,10 +788,12 @@ export function readConnectionState(
     const status: unknown = JSON.parse(NodeFS.readFileSync(paths.status, "utf8"));
     if (typeof status !== "object" || status === null || !("status" in status)) return undefined;
     if (status.status === "reachable") return { kind: "connected" };
-    const cause = "cause" in status && typeof status.cause === "string" ? ` (${status.cause})` : "";
+    // Sync's own words for the person: what is in the way, then what to do. Its code for the
+    // cause is in the log.
+    const fix = "fix" in status && typeof status.fix === "string" ? ` ${status.fix}` : "";
     const reason =
       "reason" in status && typeof status.reason === "string"
-        ? `${status.reason}${cause}`
+        ? `${status.reason}${fix}`
         : undefined;
     return { kind: "waiting", reason };
   } catch {

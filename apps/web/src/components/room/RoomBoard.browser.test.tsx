@@ -4623,6 +4623,29 @@ describe("RoomBoard lines", () => {
 });
 
 describe("RoomBoard link cards", () => {
+  it("shows a new link card's buttons inside the card", async () => {
+    await using _viewport = await boardSizedViewport();
+    // As someone with no agent on the board yet sees it: the longest row of buttons.
+    const board = renderBoard(
+      [{ id: "site", text: "", x: 80, y: 80, kind: "link", url: "https://example.com/" }],
+      undefined,
+      { onPromptBox: vi.fn(async () => true), bringAgent: vi.fn(), boxThreadKey: (boxId) => boxId },
+    );
+    await using screen = await board.screen;
+    await expect.element(screen.getByRole("link", { name: "Open" })).toBeVisible();
+    const card = screen.container.querySelector('[data-board-item="note:site"]');
+    if (card === null) throw new Error("The board did not draw the link card");
+    const labelled = [...card.querySelectorAll("a, button")].filter(
+      (control) => control.textContent.trim() !== "",
+    );
+    expect(labelled.length).toBeGreaterThan(0);
+    for (const control of labelled) {
+      expect(control.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        card.getBoundingClientRect().bottom,
+      );
+    }
+  });
+
   it("zooms in to a shown page's card when its cover is clicked from far out", async () => {
     await using _viewport = await boardSizedViewport();
     rememberRoomBoardView("embed-test:far", { x: 0, y: 0, zoom: 0.3 });

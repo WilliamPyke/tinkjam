@@ -1188,13 +1188,15 @@ Anyone who can edit the board can restore. If the board is full, the cards that 
 
 Your agents, such as Claude Code or Codex, are programs on your computer, so a browser cannot run them by itself. Tinkjam Sync is a small app that connects them to your account.
 
-On a Mac or a Windows PC, choose **Bring your agent** (or **Connect a computer**). On Windows, download Tinkjam Sync and open it. On a Mac, open Terminal, paste the line shown there (`curl -fsSL https://tinkjam.com/downloads/install.sh | sh`) and press Return; it asks for no password. Your browser opens by itself: sign in and choose **Connect**. Tinkjam Sync then sits in the menu bar or the system tray, starts with your computer and keeps itself up to date. Its menu shows whether it is connected, and has **Disconnect** and **Quit**. Only one Tinkjam Sync runs per computer, and it replaces any older setup it finds.
+On a Mac or a Windows PC, choose **Bring your agent** (or **Connect a computer**). On Windows, download Tinkjam Sync and open it. On a Mac, open Terminal, paste the line shown there (`curl -fsSL https://tinkjam.com/downloads/install.sh | bash`) and press Return; it asks for no password. Your browser opens by itself: sign in and choose **Approve this computer**. Tinkjam Sync then sits in the menu bar or the system tray, starts with your computer and keeps itself up to date. Its menu shows whether it is connected, and has **Disconnect** and **Quit**. Only one Tinkjam Sync runs per computer, and it replaces any older setup it finds.
 
 You can also have a coding agent install it: copy the prompt under **Or have your coding agent install it** and send it to Claude Code or Codex.
 
 On Linux, download Tinkjam Sync from [tinkjam.com/download](https://tinkjam.com/download) as an AppImage, a .deb or a .rpm, and open it. The page links the checksums of each file.
 
 Tinkjam Sync runs agents on your computer under your own Claude or Codex sign-in, and they can use what those agents can there. Nothing anyone else writes reaches your agent unless you press **Send**. To disconnect the computer from your account, choose **Disconnect** in Tinkjam Sync's menu.
+
+To remove Tinkjam Sync, disconnect the computer first, so your boards stop listing it. Then, on Windows, open Settings, go to Apps, then Installed apps, and uninstall Tinkjam Sync. On a Mac, choose **Quit** in its menu and move Tinkjam Sync from Applications to the Trash. On Linux, an AppImage has **Remove Tinkjam Sync from this computer** in its settings; remove a .deb or .rpm with your package manager, then log out and in again. The `.tinkjam` folder in your home folder stays, with its log: delete it yourself if you want it gone.
 
 Templates that use the board's own thread, code windows and pull request windows are only on boards kept on a computer.
 

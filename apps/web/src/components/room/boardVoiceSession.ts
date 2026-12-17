@@ -455,10 +455,16 @@ export function createBoardVoice(deps: {
         if (next === null) return say("There are no cards yet.", "asked");
         return board.onShowCard(next);
       }
-      case "undo":
+      case "undo": {
+        const taken = last;
         last = null;
+        // What their agent just did for them is not in their own undo: it is taken back as a turn.
+        if (taken?.turnId !== undefined && untouchedSince(taken) && takeBack(taken).done) {
+          return say("Undone.");
+        }
         if (board.onUndo === undefined) return cannot();
         return say(board.onUndo() ? "Undone." : "Nothing to undo.");
+      }
       case "redo":
         last = null;
         if (board.onRedo === undefined) return cannot();
@@ -893,6 +899,17 @@ export function createBoardVoice(deps: {
     }
   };
 
+  const untouchedSince = (taken: NonNullable<typeof last>) =>
+    taken.after === null || host().undoDepth === taken.after;
+  /** Takes back one sentence: its own edits, unless the person made more since, and its agent turn. */
+  const takeBack = (taken: NonNullable<typeof last>) => {
+    const untouched = untouchedSince(taken);
+    const own = untouched && host().undoDepth > taken.depth;
+    if (own) unwind(taken.depth);
+    const agent = taken.turnId !== undefined && host().onUndoAgent?.(taken.turnId) === true;
+    return { untouched, done: own || agent };
+  };
+
   const emitted = (clause: VoiceClause) => {
     if (dictating !== null) {
       const note = dictating;
@@ -1005,7 +1022,10 @@ export function createBoardVoice(deps: {
     set({ model: "starting", modelNote: null });
     const started = await env.link.start(boxId).catch(() => null);
     if (mine !== turn) {
-      if (started?.sessionId !== undefined) void env.link.end(started.sessionId).catch(() => {});
+      // Switched on again since: their computer gives that go this same session, so it stays.
+      if (started?.sessionId !== undefined && !snapshot.on) {
+        void env.link.end(started.sessionId).catch(() => {});
+      }
       return;
     }
     if (started === null && worked) {
@@ -1283,21 +1303,17 @@ export function createBoardVoice(deps: {
       if (taken === null) return;
       last = null;
       // Their own edits since are not this sentence's: those stay, and the board's Undo has them.
-      const untouched = taken.after === null || host().undoDepth === taken.after;
-      const own = untouched && host().undoDepth > taken.depth;
-      if (own) unwind(taken.depth);
-      const agent = taken.turnId !== undefined && host().onUndoAgent?.(taken.turnId) === true;
+      const { untouched, done } = takeBack(taken);
       set({
         canUndo: false,
-        line:
-          own || agent
-            ? { text: "Undone.", tone: "did" }
-            : untouched
-              ? { text: "Could not take that back yet. Try Undo on the board.", tone: "problem" }
-              : {
-                  text: "You changed the board after that. Use the board's own Undo.",
-                  tone: "asked",
-                },
+        line: done
+          ? { text: "Undone.", tone: "did" }
+          : untouched
+            ? { text: "Could not take that back yet. Try Undo on the board.", tone: "problem" }
+            : {
+                text: "You changed the board after that. Use the board's own Undo.",
+                tone: "asked",
+              },
       });
     },
     listen: () => {

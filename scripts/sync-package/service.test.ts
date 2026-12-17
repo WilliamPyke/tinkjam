@@ -192,8 +192,9 @@ describe("Tinkjam Sync's login items", () => {
     const previousConfigHome = process.env.XDG_CONFIG_HOME;
     process.env.XDG_CONFIG_HOME = configHome;
     try {
-      const removed = syncService(baseDir, "linux").sweep();
+      const { removed, failed } = syncService(baseDir, "linux").sweep();
       expect(removed.some((line) => line.includes(item))).toBe(true);
+      expect(failed).toEqual([]);
       expect(NodeFS.existsSync(item)).toBe(false);
     } finally {
       if (previousConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -206,7 +207,7 @@ describe("Tinkjam Sync's login items", () => {
 describe("Tinkjam Sync's background copy", () => {
   const tempDir = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tinkjam-sync-test-"));
 
-  it("copies npm's install with its dependencies, and replaces the copy when installed again", () => {
+  it("copies npm's install with its dependencies, and replaces the copy only once the new one is ready", () => {
     const npx = tempDir();
     const packageDir = NodePath.join(npx, "node_modules", "tinkjam-sync");
     NodeFS.mkdirSync(NodePath.join(packageDir, "dist"), { recursive: true });
@@ -217,10 +218,16 @@ describe("Tinkjam Sync's background copy", () => {
     // A copy that failed half way last time.
     NodeFS.mkdirSync(`${service.paths.app}.new`, { recursive: true });
 
-    service.copyPackage(packageDir);
+    service.stagePackage(packageDir);
+    service.activatePackage();
     NodeFS.writeFileSync(NodePath.join(packageDir, "dist", "bin.mjs"), "v2");
     NodeFS.rmSync(NodePath.join(npx, "node_modules", "dependency"), { recursive: true });
-    service.copyPackage(packageDir);
+    service.stagePackage(packageDir);
+    // Until the new copy takes its place, the one a running Sync uses is as it was.
+    expect(NodeFS.readFileSync(service.paths.serverEntry, "utf8")).toBe("v1");
+    service.removeFiles({ keepStaged: true });
+    expect(NodeFS.existsSync(service.paths.app)).toBe(false);
+    service.activatePackage();
 
     expect(NodeFS.readFileSync(service.paths.serverEntry, "utf8")).toBe("v2");
     expect(NodeFS.existsSync(NodePath.join(service.paths.app, "node_modules", "dependency"))).toBe(
@@ -249,7 +256,8 @@ fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify([...seen, process.argv
     );
     const service = syncService(tempDir(), "linux");
 
-    service.copyPackage(packageDir, npmCli);
+    service.stagePackage(packageDir, npmCli);
+    service.activatePackage();
 
     const installed = NodePath.dirname(NodePath.dirname(service.paths.serverEntry));
     expect(NodeFS.readFileSync(service.paths.serverEntry, "utf8")).toBe("v1");
@@ -280,7 +288,8 @@ fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify([...seen, process.argv
     ).toBeUndefined();
     expect(readConnectionState(paths, 0)).toEqual({
       kind: "waiting",
-      reason: "The server has not set up a Tinkjam tunnel. (not_linked)",
+      reason:
+        "The server has not set up a Tinkjam tunnel. Nothing to do: Tinkjam Sync keeps trying.",
     });
     write({ status: "reachable" });
     expect(readConnectionState(paths, 0)).toEqual({ kind: "connected" });

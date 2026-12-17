@@ -281,7 +281,16 @@ export function WorkspaceInvite({ workspace }: { readonly workspace: CloudWorksp
           <p className="wrap-anywhere text-ui-md font-semibold text-foreground">
             {alone ? `Invite your team to ${workspace.name}` : `No boards in ${workspace.name} yet`}
           </p>
-          {alone ? null : (
+          {alone ? (
+            workspace.invite === undefined ? (
+              <p className="text-sm text-muted-foreground">
+                The invite link is off.{" "}
+                {workspace.role === "owner"
+                  ? "Press Invite to make a new one."
+                  : "An owner can make a new one."}
+              </p>
+            ) : null
+          ) : (
             <p className="text-sm text-muted-foreground">
               Press New board to start one, and everyone in the workspace sees it. A board you
               already made can move here from its menu.
@@ -427,7 +436,8 @@ function WorkspacePeopleDialog({
             <p className="text-sm font-medium">Invite link</p>
             {link === null ? (
               <p className="text-sm text-muted-foreground">
-                The invite link is off. {owner ? "Switch it on to invite people." : null}
+                The invite link is off.{" "}
+                {owner ? "Make a link to invite people." : "An owner can make a new one."}
               </p>
             ) : (
               <div className="flex gap-2">

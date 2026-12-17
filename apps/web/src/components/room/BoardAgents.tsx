@@ -741,7 +741,7 @@ export function BoardAgents({
               </p>
               <Button
                 size="xs"
-                variant="ghost"
+                variant="outline"
                 onClick={() => {
                   onOpenChange(false);
                   bringAgent();

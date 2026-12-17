@@ -3,6 +3,7 @@
 // The server's CLI runs only as its own entry point, so it starts as a child that owns the terminal.
 // In the background the login item runs the server directly; this launcher only sets that up.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 
@@ -124,11 +125,16 @@ const homeArgs = ["--base-dir", baseDir];
 /**
  * Takes down every Tinkjam Sync of this home: its login items on every mechanism, leftovers an
  * agent made, and running processes (the server ends them by its lock records, whole trees).
+ * Returns the login items it could not remove.
  */
 const takeDown = async () => {
-  const removed = service.sweep();
+  const { removed, failed } = service.sweep();
   await runSync(ownEntry, ["--stop-running", ...homeArgs]);
   if (removed.length > 0) console.log(`Removed:\n${removed.map((line) => `  ${line}`).join("\n")}`);
+  if (failed.length > 0) {
+    console.error(`Could not remove:\n${failed.map((line) => `  ${line}`).join("\n")}`);
+  }
+  return failed;
 };
 
 const printUpdateNotice = async (options) => {
@@ -203,10 +209,16 @@ if (windowsApp !== undefined && (parsed.action === "uninstall" || disconnecting)
   process.exit(0);
 }
 if (parsed.action === "uninstall" || disconnecting) {
-  await takeDown();
+  const stillThere = await takeDown();
   // Before the files go: this launcher may be the installed copy it is about to remove.
   const disconnected = disconnecting ? await runSync(ownEntry, parsed.serverArgs) : 0;
   service.removeFiles();
+  if (stillThere.length > 0) {
+    console.error(
+      "Tinkjam Sync is stopped, but it may start again when you log in: the items above could not be removed. Run the same command again; if they are still listed, remove them yourself.",
+    );
+    process.exit(1);
+  }
   console.log("Tinkjam Sync no longer runs in the background or starts when you log in.");
   if (parsed.action === "uninstall") {
     console.log(
@@ -240,10 +252,10 @@ if (parsed.action === "install") {
     );
     process.exit(1);
   }
-  // Clean up before setting up, every time, so one Sync is all that is left.
-  await takeDown();
+  // The new copy is made ready first, so if that fails (no internet, a blocked network, a full
+  // disk) a Tinkjam Sync already running here keeps running.
+  const hadCopy = NodeFS.existsSync(service.paths.serverEntry);
   try {
-    service.removeFiles();
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The plain-Node launcher has no Effect runtime to inject it.
     const npmCli = npmCliFor(process.execPath, process.platform, process.env.npm_execpath);
     if (npmCli === undefined) {
@@ -251,9 +263,26 @@ if (parsed.action === "install") {
         "npm was not found beside this Node.js, so the background copy keeps the packages npx installed.",
       );
     }
-    service.copyPackage(packageDir, npmCli);
+    service.stagePackage(packageDir, npmCli);
   } catch (error) {
-    console.error(`Tinkjam Sync could not be set up to run in the background: ${error.message}`);
+    console.error(
+      [
+        `Tinkjam Sync could not be set up to run in the background: ${error.message}`,
+        "Check your internet connection, then run the same command again. A work network or VPN may be blocking the download.",
+        ...(hadCopy ? ["The Tinkjam Sync already on this computer was not changed."] : []),
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+  // Then clean up, every time, so one Sync is all that is left.
+  await takeDown();
+  try {
+    service.removeFiles({ keepStaged: true });
+    service.activatePackage();
+  } catch (error) {
+    console.error(
+      `Tinkjam Sync could not be set up to run in the background: ${error.message}\nRestart this computer, then run the same command again.`,
+    );
     process.exit(1);
   }
   // Only a person at this computer can press Connect, so connecting happens here, in the open.
@@ -261,7 +290,12 @@ if (parsed.action === "install") {
     "--connect-only",
     ...parsed.serverArgs,
   ]);
-  if (connected !== 0) process.exit(connected);
+  if (connected !== 0) {
+    console.error(
+      "Tinkjam Sync is not running in the background yet, because this computer was not connected. To connect it, run the same command again.",
+    );
+    process.exit(connected);
+  }
   const startedAt = Date.now();
   let location;
   try {
@@ -291,7 +325,7 @@ if (parsed.action === "install") {
       "",
       state === undefined
         ? "Tinkjam Sync is installed and starts when you log in, but it has not reported since it started. Check the log above."
-        : `Tinkjam Sync is installed, starts when you log in and keeps trying, but it is not connected yet. It is waiting on: ${state.reason ?? "the tunnel to Tinkjam"}`,
+        : `Tinkjam Sync is installed, starts when you log in and keeps trying, but it is not connected yet. ${state.reason ?? "It is still waiting for its connection to Tinkjam."}`,
     ].join("\n"),
   );
   process.exit(1);

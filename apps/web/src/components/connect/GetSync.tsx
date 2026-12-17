@@ -157,7 +157,12 @@ function CopyBox({
       >
         {text}
       </p>
-      <Button onClick={() => copyToClipboard(text, undefined)} data-sync-copy>
+      {/* Two of these sit in one list: the name says which text each one copies. */}
+      <Button
+        aria-label={`${isCopied ? "Copied" : "Copy"} ${what}`}
+        onClick={() => copyToClipboard(text, undefined)}
+        data-sync-copy
+      >
         {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
         <CopyLabel copied={isCopied}>Copy</CopyLabel>
       </Button>

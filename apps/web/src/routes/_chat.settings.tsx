@@ -148,7 +148,7 @@ function SettingsContentLayout() {
               {simple ? (
                 <Button size="xs" variant="ghost" render={<Link to="/settings" />}>
                   <ArrowLeftIcon className="mx-1 size-3.5" />
-                  <span className="max-sm:sr-only">Basic settings</span>
+                  <span className="max-sm:sr-only">Simple settings</span>
                 </Button>
               ) : (
                 <Button
