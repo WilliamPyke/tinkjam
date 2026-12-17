@@ -18,6 +18,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "A new link card is tall enough for its buttons, so Open and Show page here are no longer cut off. The link field also takes an address typed without https://, like example.com.",
       "When you talk to the board and say undo, it takes back what your agent just did, not an older change of your own. Switching the microphone off and on quickly no longer loses your first sentence, and a microphone problem now points at the Try again button.",
       "My tasks has a Try again button when it cannot load. The hint for placing a note no longer covers the zoom buttons. Workspace invites say what to press when the invite link is off. Connect your computer says what connecting is for, and Settings explain where the tools sit and what System means.",
+      "Live notes now say why they stopped and what to do: start Tinkjam Sync, check your agent is signed in, or make room on a full board, with a Try again button. Two calls one after the other no longer lose the first call's last update.",
+      "Talk to the board recovers better: one failed start no longer sends everything you say to the slower agent box, and Stop only stops your agent box when something you said was handed to it.",
+      "Adding a card with a tool lets go of the card you had selected, the board no longer shows a ring after every key press, and two votes from one person read as You (2). Workspace buttons show when they are working. With Simple settings, the theme page hides the developer options.",
     ],
   },
   {

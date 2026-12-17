@@ -1,3 +1,5 @@
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import {
   CLOUD_WORKSPACE_NAME_MAX_LENGTH,
   ROOM_BOARD_NOTE_COLORS,
@@ -42,6 +44,7 @@ import {
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -141,6 +144,15 @@ export function NewWorkspaceButton() {
   );
 }
 
+const COLOR_NAMES: Readonly<Record<RoomBoardNoteColor, string>> = {
+  yellow: "Yellow",
+  green: "Green",
+  blue: "Blue",
+  pink: "Pink",
+  purple: "Purple",
+  grey: "Grey",
+};
+
 function ColorPicker({
   value,
   onChange,
@@ -149,24 +161,30 @@ function ColorPicker({
   readonly onChange: (color: RoomBoardNoteColor) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="Colour" className="flex gap-2">
+    <RadioGroupPrimitive
+      aria-label="Colour"
+      className="flex gap-2"
+      value={value}
+      onValueChange={(next) => {
+        const picked = ROOM_BOARD_NOTE_COLORS.find((color) => color === next);
+        if (picked !== undefined) onChange(picked);
+      }}
+    >
       {ROOM_BOARD_NOTE_COLORS.map((color) => (
-        <button
+        <RadioPrimitive.Root
           key={color}
-          type="button"
-          role="radio"
-          aria-checked={value === color}
-          aria-label={color}
+          value={color}
+          aria-label={COLOR_NAMES[color]}
+          title={COLOR_NAMES[color]}
           className={cn(
-            "grid size-7 place-items-center rounded-md ring-1 ring-foreground/10 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            "grid size-7 cursor-pointer place-items-center rounded-md ring-1 ring-foreground/10 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             paintSwatchClassName(color),
           )}
-          onClick={() => onChange(color)}
         >
           {value === color ? <CheckIcon aria-hidden className="size-4" /> : null}
-        </button>
+        </RadioPrimitive.Root>
       ))}
-    </div>
+    </RadioGroupPrimitive>
   );
 }
 
@@ -226,7 +244,12 @@ function NewWorkspaceDialog({ onClose }: { readonly onClose: () => void }) {
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">
-            <Button type="submit" disabled={pending || name.trim() === ""}>
+            <Button
+              type="submit"
+              disabled={pending || name.trim() === ""}
+              aria-busy={pending || undefined}
+            >
+              {pending ? <Spinner aria-hidden /> : null}
               Make workspace
             </Button>
           </DialogFooter>
@@ -363,8 +386,20 @@ function WorkspacePeopleDialog({
   const copyInvite = useCopyInvite();
   const [name, setName] = useState(workspace.name);
   const [color, setColor] = useState(workspace.color);
+  const [saving, setSaving] = useState(false);
+  // One request to the workspace at a time from this dialog: which one, for its button's spinner.
+  const [working, setWorking] = useState<"link" | "link-off" | "leave" | "delete" | null>(null);
   const renamed =
     name.trim() !== "" && (name.trim() !== workspace.name || color !== workspace.color);
+  const save = async () => {
+    if (saving || !renamed) return;
+    setSaving(true);
+    const saved = reportFailure("Could not save")(
+      await renameWorkspace(workspace.id, { name: name.trim(), color }),
+    );
+    setSaving(false);
+    if (saved) toastManager.add({ type: "success", title: "Workspace saved" });
+  };
   const link = workspace.invite === undefined ? null : workspaceInviteLink(workspace.invite);
   const sameName = sharedNameIds(
     workspace.members.map((member) => ({ id: member.memberId, name: member.name })),
@@ -379,10 +414,17 @@ function WorkspacePeopleDialog({
     ) {
       return;
     }
+    setWorking("link");
     const made = await renewWorkspaceInvite(workspace.id);
+    setWorking(null);
     if (typeof made === "string") {
       toastManager.add({ type: "error", title: "Could not make a new link", description: made });
     }
+  };
+  const endInvite = async () => {
+    setWorking("link-off");
+    reportFailure("Could not switch off the link")(await endWorkspaceInvite(workspace.id));
+    setWorking(null);
   };
   const leave = async () => {
     if (
@@ -393,7 +435,10 @@ function WorkspacePeopleDialog({
     ) {
       return;
     }
-    if (reportFailure("Could not leave")(await leaveWorkspace(workspace.id))) {
+    setWorking("leave");
+    const left = reportFailure("Could not leave")(await leaveWorkspace(workspace.id));
+    setWorking(null);
+    if (left) {
       setWorkspaceScope("all");
       onClose();
     }
@@ -407,7 +452,12 @@ function WorkspacePeopleDialog({
       "Delete workspace",
     );
     if (!confirmed) return;
-    if (reportFailure("Could not delete the workspace")(await deleteWorkspace(workspace.id))) {
+    setWorking("delete");
+    const deleted = reportFailure("Could not delete the workspace")(
+      await deleteWorkspace(workspace.id),
+    );
+    setWorking(null);
+    if (deleted) {
       setWorkspaceScope("all");
       onClose();
     }
@@ -459,19 +509,25 @@ function WorkspacePeopleDialog({
             </p>
             {owner ? (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => void renew()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={working !== null}
+                  aria-busy={working === "link" || undefined}
+                  onClick={() => void renew()}
+                >
+                  {working === "link" ? <Spinner aria-hidden /> : null}
                   {link === null ? "Make a link" : "New link"}
                 </Button>
                 {link === null ? null : (
                   <Button
                     size="sm"
                     variant="ghost-destructive"
-                    onClick={() =>
-                      void endWorkspaceInvite(workspace.id).then(
-                        reportFailure("Could not switch off the link"),
-                      )
-                    }
+                    disabled={working !== null}
+                    aria-busy={working === "link-off" || undefined}
+                    onClick={() => void endInvite()}
                   >
+                    {working === "link-off" ? <Spinner aria-hidden /> : null}
                     Switch off link
                   </Button>
                 )}
@@ -504,13 +560,11 @@ function WorkspacePeopleDialog({
                 />
                 <Button
                   variant="outline"
-                  disabled={!renamed}
-                  onClick={() =>
-                    void renameWorkspace(workspace.id, { name: name.trim(), color }).then(
-                      reportFailure("Could not save"),
-                    )
-                  }
+                  disabled={saving || !renamed}
+                  aria-busy={saving || undefined}
+                  onClick={() => void save()}
                 >
+                  {saving ? <Spinner aria-hidden /> : null}
                   Save
                 </Button>
               </div>
@@ -520,8 +574,13 @@ function WorkspacePeopleDialog({
         </DialogPanel>
         <DialogFooter>
           {owner ? (
-            <Button variant="ghost-destructive" onClick={() => void remove()}>
-              <Trash2Icon />
+            <Button
+              variant="ghost-destructive"
+              disabled={working !== null}
+              aria-busy={working === "delete" || undefined}
+              onClick={() => void remove()}
+            >
+              {working === "delete" ? <Spinner aria-hidden /> : <Trash2Icon />}
               Delete workspace
             </Button>
           ) : null}
@@ -530,8 +589,14 @@ function WorkspacePeopleDialog({
               To leave, make someone else an owner first, or delete the workspace.
             </p>
           ) : (
-            <Button variant="outline" onClick={() => void leave()} data-leave-workspace>
-              <LogOutIcon />
+            <Button
+              variant="outline"
+              disabled={working !== null}
+              aria-busy={working === "leave" || undefined}
+              onClick={() => void leave()}
+              data-leave-workspace
+            >
+              {working === "leave" ? <Spinner aria-hidden /> : <LogOutIcon />}
               Leave workspace
             </Button>
           )}

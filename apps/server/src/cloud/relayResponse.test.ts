@@ -6,6 +6,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import {
   filterRelayResponse,
   linkFailureFor,
+  linkFailureKindOf,
   relayRequestError,
   relayRetryAfterMillis,
   shouldRetryRelayRequest,
@@ -123,6 +124,37 @@ it.effect("says what the person can do when retrying cannot fix a refusal", () =
     expect(linkFailureFor({ _tag: "CloudLinkAccountMismatchError" })).toMatchObject({
       kind: "account",
     });
+
+    // The store keeps the sentences only; each must read back as the kind that wrote it.
+    const failures = [
+      yield* refusal(403, {
+        _tag: "RelayEnvironmentLinkRemovedError",
+        code: "environment_link_removed",
+        traceId: "trace-removed",
+      }),
+      yield* refusal(403, {
+        _tag: "RelayEnvironmentLinkLimitExceededError",
+        code: "environment_link_limit_exceeded",
+        maxTunnels: 3,
+        traceId: "trace-limit",
+      }),
+      yield* refusal(401, bearer, { date: "Mon, 01 Jan 2035 00:00:00 GMT" }),
+      yield* refusal(401, bearer, { date: "Thu, 01 Jan 1970 00:00:10 GMT" }),
+      yield* refusal(403, {}),
+      linkFailureFor({ _tag: "CloudLinkAccountMismatchError" }),
+    ];
+    expect(failures.map((failure) => failure?.kind)).toEqual([
+      "removed",
+      "limit",
+      "clock",
+      "refused",
+      "refused",
+      "account",
+    ]);
+    for (const failure of failures) {
+      expect(linkFailureKindOf(failure?.reason ?? "")).toBe(failure?.kind);
+    }
+    expect(linkFailureKindOf("Words of another build.")).toBeNull();
   }),
 );
 

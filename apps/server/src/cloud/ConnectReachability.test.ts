@@ -123,6 +123,73 @@ describe("classifyReachability", () => {
   });
 });
 
+describe("readLinkStopped", () => {
+  const removed = {
+    reason: "This computer was removed from your Tinkjam account.",
+    fix: "Connect it again to use it.",
+  };
+  const limit = {
+    reason: "Your Tinkjam account already has its maximum number of connected computers.",
+    fix: "Remove one.",
+  };
+  const read = (stored: {
+    readonly revoked?: boolean;
+    readonly failure?: { readonly reason: string; readonly fix: string } | string;
+    readonly broken?: boolean;
+  }) =>
+    ConnectReachability.readLinkStopped.pipe(
+      Effect.provide(
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          get: (name) =>
+            stored.broken
+              ? Effect.fail(
+                  new ServerSecretStore.SecretStoreReadError({
+                    resource: name,
+                    cause: new Error("locked"),
+                  }),
+                )
+              : name === "cloud-link-revoked" && stored.revoked
+                ? Effect.succeedSome(new TextEncoder().encode("true"))
+                : name === "cloud-link-failure" && stored.failure !== undefined
+                  ? Effect.succeedSome(
+                      new TextEncoder().encode(
+                        typeof stored.failure === "string"
+                          ? stored.failure
+                          : JSON.stringify(stored.failure),
+                      ),
+                    )
+                  : Effect.succeedNone,
+        }),
+      ),
+    );
+
+  it.effect("calls it removed only when the relay's own removed answer left both records", () =>
+    Effect.gen(function* () {
+      expect(yield* read({ revoked: true, failure: removed })).toEqual({
+        ...removed,
+        kind: "removed",
+      });
+      // The relay's 401 leaves the mark alone, or beside an older failure.
+      expect(yield* read({ revoked: true })).toEqual({ ...removed, kind: "revoked" });
+      expect(yield* read({ revoked: true, failure: limit })).toEqual({
+        ...removed,
+        kind: "revoked",
+      });
+      expect(yield* read({ revoked: true, failure: "not json" })).toMatchObject({
+        kind: "revoked",
+      });
+      // The sentence without the mark: the mark was cleared, or never written.
+      expect(yield* read({ failure: removed })).toEqual({ ...removed, kind: "revoked" });
+      expect(yield* read({ failure: limit })).toEqual({ ...limit, kind: "limit" });
+      expect(yield* read({ failure: { reason: "Words of another build.", fix: "Wait." } })).toEqual(
+        { reason: "Words of another build.", fix: "Wait.", kind: "refused" },
+      );
+      expect(yield* read({})).toBeNull();
+      expect(yield* read({ broken: true })).toBeNull();
+    }),
+  );
+});
+
 interface ServedResponse {
   readonly status: number;
   readonly body: string | ReadableStream<Uint8Array> | { readonly cloudflareError: number };

@@ -76,7 +76,10 @@ const ENDED: Record<Exclude<MeetingNotesEnd, "done">, { title: string; descripti
     title: "Your agent is busy",
     description: "It is working on something else. Add the meeting again once it is done.",
   },
-  failed: { title: "Your agent could not write the notes", description: "Try again." },
+  failed: {
+    title: "Your agent could not write the notes",
+    description: "Check that it is signed in on your computer, then add the meeting again.",
+  },
   offline: {
     title: "Your computer did not answer",
     description: "Check that Tinkjam Sync is running on it, then add the meeting again.",

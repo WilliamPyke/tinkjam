@@ -87,6 +87,32 @@ export interface LinkFailure {
   readonly fix: string;
 }
 
+// The store keeps a failure's two sentences only, so its kind is read back from the first.
+const LINK_FAILURE_REASONS = {
+  account:
+    "This computer is connected to a different Tinkjam account than the one that approved it.",
+  clock: "This computer's date and time are wrong, so Tinkjam cannot accept its requests.",
+  removed: "This computer was removed from your Tinkjam account.",
+  limit: "Your Tinkjam account already has its maximum number of connected computers.",
+  refused: "Tinkjam did not accept this computer's request to connect.",
+} as const satisfies Record<LinkFailure["kind"], string>;
+
+/** The kind of a failure read back from the store, or `null` for words this build never wrote. */
+export function linkFailureKindOf(reason: string): LinkFailure["kind"] | null {
+  for (const [kind, words] of Object.entries(LINK_FAILURE_REASONS)) {
+    if (reason === words || (kind === "refused" && reason.startsWith(`${words} `))) {
+      return kind as LinkFailure["kind"];
+    }
+  }
+  return null;
+}
+
+export const LINK_REMOVED_FAILURE: LinkFailure = {
+  kind: "removed",
+  reason: LINK_FAILURE_REASONS.removed,
+  fix: "Connect it again to use it.",
+};
+
 const hasTag = (error: unknown, tag: string) =>
   typeof error === "object" && error !== null && "_tag" in error && error._tag === tag;
 
@@ -98,8 +124,7 @@ export function linkFailureFor(error: unknown): LinkFailure | null {
   if (hasTag(error, "CloudLinkAccountMismatchError")) {
     return {
       kind: "account",
-      reason:
-        "This computer is connected to a different Tinkjam account than the one that approved it.",
+      reason: LINK_FAILURE_REASONS.account,
       fix: "Disconnect this computer, then connect it again with the account you want.",
     };
   }
@@ -111,39 +136,25 @@ export function linkFailureFor(error: unknown): LinkFailure | null {
   ) {
     return {
       kind: "clock",
-      reason: "This computer's date and time are wrong, so Tinkjam cannot accept its requests.",
+      reason: LINK_FAILURE_REASONS.clock,
       fix: "Turn on automatic date and time on this computer. It connects by itself once the clock is right.",
     };
   }
-  if (error.code === "RelayEnvironmentLinkRemovedError") {
-    return {
-      kind: "removed",
-      reason: "This computer was removed from your Tinkjam account.",
-      fix: "Connect it again to use it.",
-    };
-  }
+  if (error.code === "RelayEnvironmentLinkRemovedError") return LINK_REMOVED_FAILURE;
   if (error.code === "RelayEnvironmentLinkLimitExceededError") {
     return {
       kind: "limit",
-      reason: "Your Tinkjam account already has its maximum number of connected computers.",
+      reason: LINK_FAILURE_REASONS.limit,
       fix: "Open Tinkjam, go to Settings and remove a computer you no longer use. Then start Tinkjam Sync again.",
     };
   }
   if (error.rejection === "unavailable") return null;
   return {
     kind: "refused",
-    reason: `Tinkjam did not accept this computer's request to connect. ${error.description}`,
+    reason: `${LINK_FAILURE_REASONS.refused} ${error.description}`,
     fix: "Update Tinkjam Sync and start it again. If it stays like this, send this message to Tinkjam support.",
   };
 }
-
-export const LINK_REMOVED_FAILURE = linkFailureFor(
-  new RelayRequestError({
-    rejection: "forbidden",
-    description: "",
-    code: "RelayEnvironmentLinkRemovedError",
-  }),
-);
 
 export const filterRelayResponse = Effect.fn("cloud.filter_relay_response")(function* (
   response: HttpClientResponse.HttpClientResponse,

@@ -5254,12 +5254,20 @@ export function boardReactionChips(
   return ROOM_BOARD_REACTIONS.flatMap((emoji) => {
     const by = reactions.filter((reaction) => reaction.emoji === emoji);
     if (by.length === 0) return [];
+    // A dot vote's results give one person several of the same: named once, with how many.
+    const times = new Map<string, number>();
+    for (const reaction of by) {
+      const name = boardPersonName(people, reaction.guestId);
+      times.set(name, (times.get(name) ?? 0) + 1);
+    }
     return [
       {
         emoji,
         count: by.length,
         mine: by.some((reaction) => (reaction.guestId ?? null) === people.viewer),
-        names: by.map((reaction) => boardPersonName(people, reaction.guestId)).join(", "),
+        names: [...times]
+          .map(([name, count]) => (count === 1 ? name : `${name} (${count})`))
+          .join(", "),
       },
     ];
   });

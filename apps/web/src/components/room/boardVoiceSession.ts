@@ -58,8 +58,11 @@ import type { BoardPoint, BoardRect } from "./roomBoard.logic";
 
 /** The small model on the person's own computer, as the board reaches it. */
 export interface BoardVoiceLink {
-  /** Warms the model for the person's own agent box. Null: their computer did not answer. */
-  readonly start: (boxId: string) => Promise<BoardVoiceStartResult | null>;
+  /**
+   * Warms the model for the person's own agent box. `unsupported`: their computer's Tinkjam Sync
+   * is older and cannot do this. Null: their computer did not answer, which a later try may fix.
+   */
+  readonly start: (boxId: string) => Promise<BoardVoiceStartResult | "unsupported" | null>;
   /** Sends one clause and hears what it does, in order. Resolves once it ended; false: it never ran. */
   readonly say: (
     input: BoardVoiceSayInput,
@@ -236,6 +239,8 @@ const QUIET_AFTER_MS = 1_500;
 /** How long after a sentence the board has drawn what it did, and its undo steps can be counted. */
 const DRAWN_MS = 400;
 const TIMINGS_KEPT = 12;
+/** How long after Stop a sentence their computer has not ended is let go of here. */
+export const STOP_GIVE_UP_MS = 5_000;
 const ERRORS: Readonly<Record<string, string>> = {
   no_session: "Your agent had gone quiet. It is starting again: say that once more.",
   busy: "Still working on the last thing you said.",
@@ -287,9 +292,8 @@ export function createBoardVoice(deps: {
   let speech: BoardSpeech | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let session: { readonly id: string; readonly boxId: string } | null = null;
-  /** Their computer warmed the model at least once since talking was switched on. */
-  let worked = false;
   let slowBox: string | null = null;
+  let givingUp: ReturnType<typeof setTimeout> | null = null;
   /** Bumped whenever the microphone goes on or off, so late answers of an older go are dropped. */
   let turn = 0;
   let dictating: { readonly id: string; text: string; readonly depth: number } | null = null;
@@ -557,7 +561,9 @@ export function createBoardVoice(deps: {
     set({ handed: true });
     say("Sent to your agent box. It takes longer than the board's own commands.");
     const sent = await board.onAsk(boxId, text);
-    if (!sent) say("Your agent box did not take it. Try again.", "problem");
+    if (sent) return;
+    set({ handed: false });
+    say("Your agent box did not take it. Try again.", "problem");
   };
 
   const sayInput = (sessionId: string, clauseId: string, text: string): BoardVoiceSayInput => {
@@ -1023,28 +1029,27 @@ export function createBoardVoice(deps: {
     const started = await env.link.start(boxId).catch(() => null);
     if (mine !== turn) {
       // Switched on again since: their computer gives that go this same session, so it stays.
-      if (started?.sessionId !== undefined && !snapshot.on) {
-        void env.link.end(started.sessionId).catch(() => {});
+      if (started !== null && started !== "unsupported" && !snapshot.on) {
+        if (started.sessionId !== undefined) void env.link.end(started.sessionId).catch(() => {});
       }
       return;
     }
-    if (started === null && worked) {
-      // It answered earlier, so it is away, not old: the next sentence tries again.
-      waiting = null;
-      set({ model: "fast", modelNote: null, waiting: null });
-      return say(
-        "Your computer is not answering. Check that Tinkjam Sync is running on it.",
-        "problem",
-      );
-    }
-    if (started === null) {
+    if (started === "unsupported") {
       return slow(
         "Your computer runs an older Tinkjam Sync, so anything past simple commands goes to your agent box, which takes longer.",
       );
     }
+    if (started === null) {
+      // Away, not old: nothing goes to the agent box, and the next sentence tries again.
+      waiting = null;
+      set({ model: "fast", modelNote: null, waiting: null });
+      return say(
+        "Your computer is not answering. Check that Tinkjam Sync is running on it, then say that again.",
+        "problem",
+      );
+    }
     if (started.status === "ready" && started.sessionId !== undefined) {
       session = { id: started.sessionId, boxId };
-      worked = true;
       set({ model: "fast", modelNote: null });
       const next = waiting;
       waiting = null;
@@ -1233,8 +1238,10 @@ export function createBoardVoice(deps: {
     if (running !== null && session !== null) {
       running.stopped = true;
       void env.link?.stop(session.id).catch(() => {});
+      giveUpOn(running);
     }
-    if (slowBox !== null) host().onStopBox?.(slowBox);
+    // Their agent box is stopped only when it was sent something they said here.
+    if (snapshot.handed && slowBox !== null) host().onStopBox?.(slowBox);
     companion.rest();
     set({
       waiting: null,
@@ -1245,12 +1252,47 @@ export function createBoardVoice(deps: {
     });
   };
 
+  /**
+   * Lets go of a stopped sentence their computer does not end: the strip stops saying it works on
+   * it, and the session goes, so the next sentence starts a fresh one.
+   */
+  const giveUpOn = (clause: NonNullable<typeof running>) => {
+    if (givingUp !== null) clearTimeout(givingUp);
+    givingUp = setTimeout(() => {
+      givingUp = null;
+      if (running !== clause) return;
+      const stuck = session;
+      running = null;
+      session = null;
+      if (stuck !== null)
+        void deps
+          .env()
+          .link?.end(stuck.id)
+          .catch(() => {});
+      quiet(null);
+      set({
+        running: null,
+        canUndo: last !== null,
+        line: {
+          text: "Stopped here, but your computer did not answer. Check that Tinkjam Sync is running on it.",
+          tone: "problem",
+        },
+      });
+      // What they said since Stop was waiting on that sentence: it goes to a fresh session.
+      const next = waiting;
+      waiting = null;
+      if (next !== null) take(next);
+    }, STOP_GIVE_UP_MS);
+  };
+
   const off = () => {
     if (!snapshot.on) return;
     turn += 1;
     const env = deps.env();
     if (ticker !== null) clearInterval(ticker);
     ticker = null;
+    if (givingUp !== null) clearTimeout(givingUp);
+    givingUp = null;
     speech?.close();
     speech = null;
     if (dictating !== null) host().onSettle?.(dictating.id);
@@ -1260,7 +1302,6 @@ export function createBoardVoice(deps: {
     running = null;
     waiting = null;
     session = null;
-    worked = false;
     slowBox = null;
     last = null;
     clauses = NO_VOICE_CLAUSES;

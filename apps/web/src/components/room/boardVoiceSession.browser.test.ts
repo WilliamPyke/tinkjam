@@ -6,6 +6,7 @@ import {
   type BoardVoiceHost,
   type BoardVoiceLink,
   type BoardVoiceStore,
+  STOP_GIVE_UP_MS,
   createBoardVoice,
 } from "./boardVoiceSession";
 
@@ -31,10 +32,14 @@ const yellow: Answer = ({ clauseId }) => [
   end(clauseId),
 ];
 
-/** A board's voice over a computer that answers each start and each sentence from these lists. */
+/**
+ * A board's voice over a computer that answers each start and each sentence from these lists. A
+ * start of `unsupported` is a Tinkjam Sync that predates talking to the board, and of null a
+ * computer that did not answer; a sentence of `hang` is never answered.
+ */
 function voice(script: {
   readonly starts: ReadonlyArray<string | null>;
-  readonly answers: ReadonlyArray<Answer>;
+  readonly answers: ReadonlyArray<Answer | "hang">;
 }) {
   const board = { depth: 0 };
   const starts = [...script.starts];
@@ -42,6 +47,7 @@ function voice(script: {
   const sent: Array<string> = [];
   const ended: Array<string> = [];
   const onAsk = vi.fn(async () => true);
+  const onStopBox = vi.fn((_boxId: string) => {});
   const onUndo = vi.fn(() => {
     board.depth -= 1;
     return true;
@@ -50,11 +56,14 @@ function voice(script: {
   const link: BoardVoiceLink = {
     start: async () => {
       const sessionId = starts.shift() ?? null;
-      return sessionId === null ? null : { status: "ready", sessionId, speech: false };
+      if (sessionId === null || sessionId === "unsupported") return sessionId;
+      return { status: "ready", sessionId, speech: false };
     },
     say: async (input, onEvent) => {
       sent.push(`${input.sessionId}: ${input.text}`);
-      for (const event of answers.shift()?.(input) ?? []) onEvent(event);
+      const answer = answers.shift();
+      if (answer === "hang") return new Promise<boolean>(() => {});
+      for (const event of answer?.(input) ?? []) onEvent(event);
       return true;
     },
     stop: async () => {},
@@ -88,6 +97,7 @@ function voice(script: {
     ownBox: "box",
     ownBoxes: ["box"],
     onAsk,
+    onStopBox,
     onUndoAgent,
   });
   const store = createBoardVoice({
@@ -107,6 +117,7 @@ function voice(script: {
     sent,
     ended,
     onAsk,
+    onStopBox,
     onUndo,
     onUndoAgent,
     [Symbol.dispose]: () => store.dispose(),
@@ -142,7 +153,7 @@ describe("a board's voice and the person's computer", () => {
     world.store.type("what is on this board?");
     await vi.waitFor(() =>
       expect(line(world.store)).toBe(
-        "Your computer is not answering. Check that Tinkjam Sync is running on it.",
+        "Your computer is not answering. Check that Tinkjam Sync is running on it, then say that again.",
       ),
     );
     expect(world.store.snapshot()).toMatchObject({ model: "fast", waiting: null, running: null });
@@ -151,6 +162,57 @@ describe("a board's voice and the person's computer", () => {
     await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
     expect(world.sent).toEqual(["one: what is on this board?", "two: and now?"]);
     expect(world.onAsk).not.toHaveBeenCalled();
+  });
+
+  it("takes a first start that did not answer as a computer that is away, not an older Tinkjam Sync", async () => {
+    using world = voice({ starts: [null, "one"], answers: [hello] });
+    await vi.waitFor(() => expect(line(world.store)).toMatch(/^Your computer is not answering/));
+    expect(world.store.snapshot()).toMatchObject({ model: "fast", modelNote: null });
+    world.store.type("what is on this board?");
+    await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
+    expect(world.sent).toEqual(["one: what is on this board?"]);
+    expect(world.onAsk).not.toHaveBeenCalled();
+  });
+
+  it("sends sentences to the agent box when their Tinkjam Sync is older, and Stop stops that box only after one was sent", async () => {
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    expect(world.store.snapshot().modelNote).toMatch(/older Tinkjam Sync/);
+    // Nothing they said went to their agent box yet: whatever it is doing is not theirs to stop here.
+    world.store.stop();
+    expect(world.onStopBox).not.toHaveBeenCalled();
+
+    world.store.type("what is on this board?");
+    await vi.waitFor(() =>
+      expect(world.onAsk).toHaveBeenCalledWith("box", "what is on this board?"),
+    );
+    world.store.stop();
+    expect(world.onStopBox).toHaveBeenCalledExactlyOnceWith("box");
+    // Stopped: a second Stop has nothing of theirs left to stop.
+    world.store.stop();
+    expect(world.onStopBox).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of a stopped sentence their computer never ends, and starts a fresh session for the next", async () => {
+    using _timers = fakeTimers();
+    using world = voice({ starts: ["one", "two"], answers: ["hang", hello] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("fast"));
+    world.store.type("what is on this board?");
+    await vi.waitFor(() => expect(world.store.snapshot().running).toBe("what is on this board?"));
+
+    world.store.stop();
+    vi.advanceTimersByTime(STOP_GIVE_UP_MS - 1);
+    expect(world.store.snapshot().running).toBe("what is on this board?");
+    vi.advanceTimersByTime(1);
+    expect(world.store.snapshot().running).toBeNull();
+    expect(line(world.store)).toBe(
+      "Stopped here, but your computer did not answer. Check that Tinkjam Sync is running on it.",
+    );
+    expect(world.ended).toEqual(["one"]);
+
+    world.store.type("and now?");
+    await vi.waitFor(() => expect(line(world.store)).toBe("Hello."));
+    expect(world.sent).toEqual(["one: what is on this board?", "two: and now?"]);
   });
 
   it("saying undo takes back what the last sentence had their agent do, not an older edit of their own", async () => {

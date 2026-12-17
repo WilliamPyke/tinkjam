@@ -50,6 +50,7 @@ import {
 import { BoardNotice } from "./BoardChrome";
 import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import {
+  LIVE_NOTES_FAILS_SHOWN,
   LIVE_NOTES_OFF,
   type LiveNotesChanges,
   type LiveNotesProblem,
@@ -57,6 +58,7 @@ import {
   type LiveNotesStop,
   LiveNotesStored,
   liveNotesAgentSteps,
+  liveNotesAnotherCall,
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
@@ -71,6 +73,7 @@ import {
   liveNotesSeen,
   liveNotesStart,
   liveNotesStoreKey,
+  liveNotesSuperseded,
   liveNotesToStart,
 } from "./boardLiveNotes.logic";
 import type { BoardPoint, BoardRect } from "./roomBoard.logic";
@@ -129,22 +132,27 @@ const STOPPED: Record<LiveNotesStop, string> = {
   stopped: "You stopped them for this call.",
   ended: "The call ended, and its notes are done.",
   unfinished: "They stopped before the end of the call. Add the meeting to finish them.",
-  cap: "They stopped after 3 hours.",
+  cap: "They stopped after 3 hours. Add the meeting to finish them.",
   section_gone: "Their section was deleted.",
   unavailable: "Your agent can't take live notes. They work with Claude and Codex agents.",
   no_meeting: "This call is not in Scribe on the computer that runs your agent.",
-  no_room: "The board is full, so they could not start.",
+  no_room: "The board is full. Delete some cards, then press Resume.",
 };
 
 // A busy agent is no problem to show: the update is tried again in a few seconds.
 const PROBLEMS: Record<Exclude<LiveNotesProblem, "busy">, string> = {
   failed: "The last update did not work. The next one tries again.",
-  offline: "Your computer did not answer.",
-  full: "The board is full, so some notes did not fit.",
+  offline: "Your computer did not answer. The next update tries again.",
+  full: "The board is full, so some notes did not fit. Delete cards to make room.",
+};
+// Once several in a row went wrong: what to check. Updates go on, a minute apart.
+const KEEPS_FAILING: Record<"failed" | "offline", string> = {
+  failed: "Updates keep failing. Check your agent is signed in on your computer.",
+  offline: "Your computer is not answering. Check Tinkjam Sync is running on it.",
 };
 
 // Stops a person can pick up again from where they were.
-const RESUMES: ReadonlySet<LiveNotesStop> = new Set(["stopped", "section_gone"]);
+const RESUMES: ReadonlySet<LiveNotesStop> = new Set(["stopped", "section_gone", "no_room"]);
 
 const QUOTE_SHOWN = 48;
 const shortQuote = (quote: string) =>
@@ -348,6 +356,8 @@ export function useBoardLiveNotes(input: {
     ) => {
       const now = runNow();
       const same = now !== null && now.startedAt === asked.startedAt;
+      // Given up on, and asked again since: the later answer is the section now.
+      if (same && liveNotesSuperseded(now, asked)) return;
       // Stopped, replaced, or the board was left while it ran: what came back is dropped.
       if (!open.current || now === null || !same || now.stopped !== null) {
         if (same) commit({ ...now, asking: false });
@@ -410,6 +420,7 @@ export function useBoardLiveNotes(input: {
       sectionThere: ready.host.board.notes.some(
         (note) => note.id === seen.sectionId && note.section === true,
       ),
+      another: liveNotesAnotherCall(seen, recordingMeeting),
     });
     if (step.kind === "wait") return;
     if (step.kind === "stop") {
@@ -644,6 +655,11 @@ export function useBoardLiveNotes(input: {
     revealNext.current = true;
     begin({ meetingId: kept.meetingId, title: kept.title });
   };
+  /** Asks for the next update now, rather than at its time. */
+  const tryAgain = () => {
+    const kept = runNow();
+    if (kept !== null && kept.stopped === null && !kept.asking) commit({ ...kept, askedAt: null });
+  };
   const [hiddenProblem, setHiddenProblem] = useState<string | null>(null);
   const bar = (body: {
     readonly state: string;
@@ -687,10 +703,10 @@ export function useBoardLiveNotes(input: {
             title: "Live notes paused",
             line:
               config == null
-                ? "Your computer is not connected."
+                ? "Your computer is not connected. Start Tinkjam Sync on it."
                 : !takesLiveNotes
                   ? "Update Tinkjam Sync on your computer to run them."
-                  : "Your agent is not on this board.",
+                  : "Your agent is not on this board. Bring your agent to take them.",
           }
         : null
       : !held || run === null || !followed
@@ -698,11 +714,17 @@ export function useBoardLiveNotes(input: {
         : run.stopped === null
           ? run.problem === null || run.problem === "busy"
             ? null
-            : {
-                key: `${run.startedAt}:${run.problem}`,
-                title: "Live notes paused",
-                line: PROBLEMS[run.problem],
-              }
+            : run.problem !== "full" && run.failures >= LIVE_NOTES_FAILS_SHOWN
+              ? {
+                  key: `${run.startedAt}:${run.problem}:again`,
+                  title: "Live notes paused",
+                  line: KEEPS_FAILING[run.problem],
+                }
+              : {
+                  key: `${run.startedAt}:${run.problem}`,
+                  title: "Live notes paused",
+                  line: PROBLEMS[run.problem],
+                }
           : run.stopped === "ended" || (run.stopped === "stopped" && !thisCall)
             ? null
             : {
@@ -722,6 +744,14 @@ export function useBoardLiveNotes(input: {
               {run !== null && run.stopped !== null && RESUMES.has(run.stopped) ? (
                 <Button size="compact" variant="ghost" onClick={resumeCall}>
                   Resume
+                </Button>
+              ) : null}
+              {problem.key !== "unreachable" &&
+              run !== null &&
+              run.stopped === null &&
+              (run.problem === "failed" || run.problem === "offline") ? (
+                <Button size="compact" variant="ghost" onClick={tryAgain}>
+                  Try again
                 </Button>
               ) : null}
               <HideButton onClick={() => setHiddenProblem(problem.key)} />

@@ -220,7 +220,7 @@ function GetSyncScreen({
             ) : list.loading ? (
               <ComputersLoading />
             ) : (
-              <WaitingForSync />
+              <WaitingForSync os={os} />
             )}
           </div>
         </>

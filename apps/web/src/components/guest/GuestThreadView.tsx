@@ -127,6 +127,7 @@ import { editingSender, type LiveEditLink } from "../room/slides/liveEditing";
 import { BoardSplit } from "../room/BoardSplit";
 import { BoardThreadPicker } from "../room/BoardThreadPicker";
 import type { BoardVoiceAccess } from "../room/BoardVoice";
+import { syncLacksMethod } from "../room/boardVoiceLink.logic";
 import { RoomBoard, RoomCursors } from "../room/RoomBoard";
 import { BoxApproval } from "../room/RoomBoardThreadBox";
 import {
@@ -1145,7 +1146,9 @@ function GuestThreadSession({
                   ...(selection === undefined ? {} : { modelSelection: selection }),
                 },
               });
-              return result._tag === "Success" ? result.value : null;
+              if (result._tag === "Success") return result.value;
+              // Only a Sync that does not know the method is old: anything else may pass.
+              return syncLacksMethod(result.cause) ? "unsupported" : null;
             },
             say: async (input, onEvent) => {
               const result = await sayToVoice({

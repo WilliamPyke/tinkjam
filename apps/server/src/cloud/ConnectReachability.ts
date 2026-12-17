@@ -28,7 +28,7 @@ import {
   CLOUD_LINK_REVOKED,
   StoredLinkFailure,
 } from "./config.ts";
-import { LINK_REMOVED_FAILURE } from "./relayResponse.ts";
+import { LINK_REMOVED_FAILURE, linkFailureKindOf, type LinkFailure } from "./relayResponse.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import { onSystemResume } from "./systemResume.ts";
 import * as TunnelEndpointProbe from "./tunnelEndpointProbe.ts";
@@ -71,6 +71,42 @@ export interface ReachabilityFacts {
 }
 
 const decodeLinkFailure = Schema.decodeUnknownOption(StoredLinkFailure);
+
+/** Why linking stopped, with what kind of stop it is. */
+export interface LinkStopped {
+  readonly reason: string;
+  readonly fix: string;
+  /**
+   * "removed" only when the relay itself said the account removed this computer (its 403).
+   * "revoked" is its 401, which a wrong clock or a relay fault can also cause, and which a
+   * later accepted request clears.
+   */
+  readonly kind: LinkFailure["kind"] | "revoked";
+}
+
+export const readLinkStopped = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const [revoked, storedBytes] = yield* Effect.all([
+    secrets.get(CLOUD_LINK_REVOKED),
+    secrets.get(CLOUD_LINK_FAILURE),
+  ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
+  const stored = Option.getOrNull(
+    Option.flatMap(storedBytes, (bytes) => decodeLinkFailure(new TextDecoder().decode(bytes))),
+  );
+  // The 403 leaves both the mark and its sentence; either alone is not the relay saying removed.
+  if (Option.isSome(revoked)) {
+    const said = stored !== null && linkFailureKindOf(stored.reason) === "removed";
+    return {
+      reason: LINK_REMOVED_FAILURE.reason,
+      fix: LINK_REMOVED_FAILURE.fix,
+      kind: said ? "removed" : "revoked",
+    } satisfies LinkStopped;
+  }
+  if (stored === null) return null;
+  // Any stored failure is one retrying cannot fix, so words of another build count as refused.
+  const kind = linkFailureKindOf(stored.reason) ?? "refused";
+  return { ...stored, kind: kind === "removed" ? "revoked" : kind } satisfies LinkStopped;
+});
 
 type Unreachable = Extract<EnvironmentConnectReachability, { status: "unreachable" }>;
 
@@ -294,17 +330,9 @@ const make = Effect.gen(function* () {
       connector?.hostname && connector.readyConnections !== 0
         ? yield* probeEndpoint(connector.hostname)
         : null;
-    const [revoked, storedFailure] = yield* Effect.all([
-      secrets.get(CLOUD_LINK_REVOKED),
-      secrets.get(CLOUD_LINK_FAILURE),
-    ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
-    const linkFailure = Option.isSome(revoked)
-      ? LINK_REMOVED_FAILURE
-      : Option.getOrNull(
-          Option.flatMap(storedFailure, (bytes) =>
-            decodeLinkFailure(new TextDecoder().decode(bytes)),
-          ),
-        );
+    const linkFailure = yield* readLinkStopped.pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+    );
     const facts: ReachabilityFacts = {
       managedTunnelConfigured,
       connector,

@@ -3,7 +3,7 @@ import { useClerk, useUser } from "../clerk/clerkHooks";
 import { GUEST_NAME_MAX_LENGTH } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, LogInIcon, LogOutIcon, ShieldCheckIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 import {
   boardAccountsEnabled,
@@ -81,13 +81,40 @@ function ConfiguredAccountPage() {
     );
   }
   if (account.status !== "signed-in" || user == null) {
-    return (
-      <Empty className="flex-1">
-        <Spinner aria-label="Loading your account" />
-      </Empty>
-    );
+    return <LoadingAccount />;
   }
   return <SignedInAccount name={account.name} listed={account.listed} />;
+}
+
+const SLOW_SIGN_IN_MS = 8000;
+
+/** Says what the wait is, and once sign-in has not answered for a while, offers the way back. */
+function LoadingAccount() {
+  const [slow, setSlow] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the way back shows only once sign-in has been slow
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_SIGN_IN_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <Empty className="flex-1">
+      <EmptyHeader className="max-w-md" role="status">
+        <Spinner aria-hidden className="mb-3" />
+        <EmptyDescription>
+          {slow
+            ? "Still loading your account. This is taking longer than usual: check your connection."
+            : "Loading your account…"}
+        </EmptyDescription>
+      </EmptyHeader>
+      {slow ? (
+        <EmptyContent>
+          <Button variant="outline" render={<Link to="/" />}>
+            Go to your boards
+          </Button>
+        </EmptyContent>
+      ) : null}
+    </Empty>
+  );
 }
 
 function SignedInAccount({

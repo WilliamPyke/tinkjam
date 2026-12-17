@@ -558,9 +558,10 @@ export function ConnectComputerRoutes({
         )}
       </section>
       <p className="text-xs text-muted-foreground">
-        Your agent keeps the access it already has on {os === null ? "your" : "this"} computer.
-        Nothing anyone else writes reaches your agent until you press Send. To stop Tinkjam Sync,
-        quit it from its menu.
+        Your agent keeps the access it already has on{" "}
+        {os === null ? "your" : os === detectSyncOs() ? "this" : "that"} computer. Nothing anyone
+        else writes reaches your agent until you press Send. To stop Tinkjam Sync, quit it from its
+        menu.
       </p>
       {withAccount ? null : (
         <div>

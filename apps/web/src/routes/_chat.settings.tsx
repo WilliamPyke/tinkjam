@@ -52,6 +52,14 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
   );
 }
 
+/** Why a setting someone was sent to is not on screen, and what to choose below to see it. */
+const WRONG_PLACE = {
+  environment: "is set for one computer at a time. Choose the computer.",
+  project: "is set for one project at a time. Choose the project.",
+  checkout: "is set for one copy of a project on one computer. Choose which.",
+  all: "is not set for one project. Open it for all your computers.",
+} as const;
+
 function SettingsScopeBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
   const { scope, connectedEnvironments } = useSettingsScope();
   const { environments } = useEnvironments();
@@ -73,8 +81,8 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
         eligibleEnvironmentIds={autoSettlementAvailability.eligibleEnvironmentIds}
       >
         {autoSettlementAvailability.eligibleEnvironmentIds.length > 0
-          ? `${searchTarget.title} requires a supporting environment. Choose one to continue.`
-          : `${searchTarget.title} requires a supporting environment. Connect or update an environment to continue.`}
+          ? `${searchTarget.title} needs a computer that is connected. Choose one.`
+          : `${searchTarget.title} needs a computer that is connected. Connect one, then open this again.`}
       </SettingsScopeNotice>
     );
   }
@@ -91,7 +99,7 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
         : "all";
     return (
       <SettingsScopeNotice target={target} targetId={hash}>
-        {`${searchTarget.title} is not available for the selected target. Choose its owning scope to continue.`}
+        {`${searchTarget.title} ${WRONG_PLACE[target]}`}
       </SettingsScopeNotice>
     );
   }

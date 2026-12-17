@@ -8,14 +8,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   LIVE_NOTES_EVERY_MS,
+  LIVE_NOTES_FAILS_SHOWN,
   LIVE_NOTES_FINAL_EVERY_MS,
   LIVE_NOTES_FINAL_TRIES,
+  LIVE_NOTES_GIVE_UP_MS,
   LIVE_NOTES_MAX_MS,
   LIVE_NOTES_PAUSE_MS,
   LIVE_NOTES_READ_FULL,
   LIVE_NOTES_RETRY_MS,
   type LiveNotesRun,
   liveNotesAgentSteps,
+  liveNotesAnotherCall,
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
@@ -27,6 +30,7 @@ import {
   liveNotesSection,
   liveNotesSeen,
   liveNotesStart,
+  liveNotesSuperseded,
   liveNotesToStart,
 } from "./boardLiveNotes.logic";
 
@@ -69,6 +73,106 @@ describe("liveNotesNext", () => {
     expect(look(answered, LIVE_NOTES_EVERY_MS)).toEqual({ kind: "ask", final: false });
     // Not knowing whether Scribe records yet is not the call ending.
     expect(look(answered, LIVE_NOTES_EVERY_MS, undefined)).toEqual({ kind: "ask", final: false });
+  });
+
+  it("gives up on an update that never answers, asks again, and drops the late answer", () => {
+    const asking = liveNotesAsking(started, 0, false);
+    expect(look(asking, LIVE_NOTES_GIVE_UP_MS - 1)).toEqual({ kind: "wait" });
+    expect(look(asking, LIVE_NOTES_GIVE_UP_MS)).toEqual({ kind: "ask", final: false });
+    const again = liveNotesAsking(asking, LIVE_NOTES_GIVE_UP_MS, false);
+    expect(again).toMatchObject({ asking: true, failures: 1, problem: "offline" });
+    expect(look(again, LIVE_NOTES_GIVE_UP_MS + 1)).toEqual({ kind: "wait" });
+    // The first one's answer, should it come after all, is not the section any more.
+    expect(liveNotesSuperseded(again, asking)).toBe(true);
+    expect(liveNotesSuperseded(again, again)).toBe(false);
+    expect(liveNotesSuperseded(asking, asking)).toBe(false);
+    // A Resume clears when it was asked: the update on its way still counts.
+    expect(liveNotesSuperseded({ askedAt: null }, asking)).toBe(false);
+    // Once the call ended, the last update that never answers still ends as unfinished.
+    let last: LiveNotesRun = {
+      ...liveNotesSeen(started, false, 0),
+      pausedAt: -LIVE_NOTES_PAUSE_MS,
+    };
+    for (let tries = 0; tries < LIVE_NOTES_FINAL_TRIES; tries += 1) {
+      const at = tries * LIVE_NOTES_GIVE_UP_MS;
+      expect(look(last, at, false)).toEqual({ kind: "ask", final: true });
+      last = liveNotesAsking(last, at, true);
+    }
+    expect(look(last, LIVE_NOTES_FINAL_TRIES * LIVE_NOTES_GIVE_UP_MS, false)).toEqual({
+      kind: "stop",
+      why: "unfinished",
+    });
+  });
+
+  it("tries a minute apart once updates keep failing, and as often as before once one works", () => {
+    let run = started;
+    for (let fails = 1; fails <= LIVE_NOTES_FAILS_SHOWN; fails += 1) {
+      const at = fails * LIVE_NOTES_EVERY_MS;
+      expect(look(run, at)).toEqual({ kind: "ask", final: false });
+      run = liveNotesAnswered(
+        liveNotesAsking(run, at, false),
+        fails % 2 === 0
+          ? { kind: "offline" }
+          : { kind: "answer", result: { status: "failed", next: 0 }, changes: null, now: at },
+      );
+      expect(run.failures).toBe(fails);
+    }
+    const failedAt = LIVE_NOTES_FAILS_SHOWN * LIVE_NOTES_EVERY_MS;
+    expect(look(run, failedAt + LIVE_NOTES_EVERY_MS)).toEqual({ kind: "wait" });
+    expect(look(run, failedAt + LIVE_NOTES_FINAL_EVERY_MS)).toEqual({ kind: "ask", final: false });
+    // A busy agent or too little talk is no failure, and one that works clears them.
+    for (const status of ["updated", "quiet", "busy"] as const) {
+      const worked = liveNotesAnswered(liveNotesAsking(run, failedAt, false), {
+        kind: "answer",
+        result: { status, next: 0 },
+        changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+        now: failedAt,
+      });
+      expect(worked.failures).toBe(0);
+    }
+  });
+
+  it("makes the last update of a call at once when Scribe records another, before that one's notes start", () => {
+    const next = { meetingId: "next-call", title: "Standup" };
+    // Mid-call, with transcript still unread: the new call waits for this run.
+    const run = { ...liveNotesAsking(started, 0, false), asking: false, from: 900 };
+    expect(liveNotesAnotherCall(run, next)).toBe(true);
+    expect(liveNotesToStart(run, next)).toBeNull();
+    const seen = liveNotesSeen(run, false, 1_000);
+    const another = { now: 1_000, recording: false, sectionThere: true, another: true };
+    // No wait for a pause to count as the end, nor for the interval.
+    expect(liveNotesNext(seen, another)).toEqual({ kind: "ask", final: true });
+    const asked = liveNotesAsking(seen, 1_000, true);
+    expect(liveNotesNext(asked, another)).toEqual({ kind: "wait" });
+    expect(liveNotesToStart(asked, next)).toBeNull();
+    const done = liveNotesAnswered(asked, {
+      kind: "answer",
+      result: { status: "updated", next: 1_400 },
+      changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+      now: 2_000,
+    });
+    expect(done.stopped).toBe("ended");
+    expect(liveNotesAnotherCall(done, next)).toBe(false);
+    expect(liveNotesToStart(done, next)).toEqual(next);
+    // One that did not work is not tried for a minute while the new call goes without notes.
+    const busy = liveNotesAnswered(asked, {
+      kind: "answer",
+      result: { status: "busy", next: 900 },
+      changes: null,
+      now: 2_000,
+    });
+    expect(liveNotesNext(busy, { ...another, now: 2_000 })).toEqual({
+      kind: "stop",
+      why: "unfinished",
+    });
+    // A long backlog is read to its end, part by part.
+    const part = liveNotesAnswered(asked, {
+      kind: "answer",
+      result: { status: "updated", next: 900 + LIVE_NOTES_READ_FULL },
+      changes: { puts: [], removes: [], section: null, written: {}, leftOut: 0 },
+      now: 2_000,
+    });
+    expect(liveNotesNext(part, { ...another, now: 2_000 })).toEqual({ kind: "ask", final: true });
   });
 
   it("tries again soon after an update skipped for little talk or a busy agent", () => {
@@ -233,8 +337,10 @@ describe("liveNotesRecording and liveNotesToStart", () => {
     const call = { meetingId, title: "Pricing sync" };
     expect(liveNotesToStart(null, call)).toEqual(call);
     expect(liveNotesToStart(null, null)).toBeNull();
-    expect(liveNotesToStart({ meetingId }, call)).toBeNull();
-    expect(liveNotesToStart({ meetingId: "older" }, call)).toEqual(call);
+    expect(liveNotesToStart({ meetingId, stopped: null }, call)).toBeNull();
+    expect(liveNotesToStart({ meetingId, stopped: "stopped" }, call)).toBeNull();
+    expect(liveNotesToStart({ meetingId: "older", stopped: "ended" }, call)).toEqual(call);
+    expect(liveNotesToStart({ meetingId: "older", stopped: "stopped" }, call)).toEqual(call);
   });
 });
 
@@ -311,7 +417,7 @@ describe("liveNotesChanges", () => {
       newId: ids(),
     });
 
-  it("edits the cards it kept, adds new ones, removes what it merged, and lays them out in columns", () => {
+  it("edits the cards it kept, adds new ones, keeps what the update left out, and lays them out in columns", () => {
     const result = changed([
       { id: "c1", kind: "decision", text: "Keep the free plan for everyone" },
       { kind: "task", text: "Marc: write the pricing page" },

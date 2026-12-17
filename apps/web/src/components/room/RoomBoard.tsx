@@ -1018,6 +1018,8 @@ function BoardToolHint({
         "pointer-events-none absolute inset-x-0 bottom-32 z-30 flex justify-center px-4",
         // Mid-width, the zoom corner reaches under the middle: the hint sits above its bar.
         !alongBottom && "@3xl/board:bottom-14 @6xl/board:bottom-5",
+        // On a narrower board the open Getting started card reaches the middle too: above it.
+        "@max-3xl/board:group-has-[[data-board-guide=open]]/room:-translate-y-32 @3xl/board:@max-4xl/board:group-has-[[data-board-guide=open]]/room:-translate-y-48",
       )}
     >
       <span className="flex items-center gap-1 rounded-full border border-board-hairline bg-card py-1 ps-3.5 pe-1 text-center text-xs text-muted-foreground shadow-board">
@@ -1895,6 +1897,7 @@ export function RoomBoard({
   // each fade in their hover controls.
   const wheelShieldRef = useRef<HTMLDivElement | null>(null);
   const keyFocusAt = useRef(Number.NEGATIVE_INFINITY);
+  const lastKey = useRef<string | null>(null);
   const keyboardFocused = useRef<Element | null>(null);
   const glideTimer = useRef<number | null>(null);
   const fitted = useRef(false);
@@ -1914,11 +1917,13 @@ export function RoomBoard({
   useEffect(() => (unsent ? holdChunkReload() : undefined), [unsent]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps window key and pointer listeners while the board is mounted
   useEffect(() => {
-    const key = () => {
+    const key = (event: KeyboardEvent) => {
       keyFocusAt.current = performance.now();
+      lastKey.current = event.key;
     };
     const pointer = () => {
       keyFocusAt.current = Number.NEGATIVE_INFINITY;
+      surfaceRef.current?.removeAttribute("data-board-tabbed");
       keyboardFocused.current?.removeAttribute("data-board-keyboard-focus");
       keyboardFocused.current = null;
     };
@@ -4494,7 +4499,10 @@ export function RoomBoard({
     sectionId: slidePlaces.get(slideId)?.deck.sectionId,
   });
   const openSlideEditor = (noteId: string) => setSlideEditor(slideOpen(noteId));
+  // Set while the slide editor closes for Present, whose view takes the keys itself.
+  const editorClosesToPresent = useRef(false);
   const presentSlides = (noteId: string, fromEditor = false) => {
+    editorClosesToPresent.current = slideEditor !== null;
     setSlideEditor(null);
     setPresenting({ ...slideOpen(noteId), fromEditor });
   };
@@ -4868,6 +4876,15 @@ export function RoomBoard({
       comments: slideComments.get(note.id),
     };
   };
+  // The keys act on a tool's new card next, so what was selected before lets go. A section
+  // selected alone stays: the next card added by key lands in it.
+  const letGoForNewCard = () =>
+    setSelection((current) => {
+      const [only] = current;
+      return current.size === 0 || (current.size === 1 && only !== undefined && isSectionRef(only))
+        ? current
+        : NO_SELECTION;
+    });
   /**
    * Adds a tool's card at `at`, kept in the part of the view the floating chrome leaves; caret in
    * it. `clear` when `at` was only pointed at, as by a key: it goes beside a card already there.
@@ -4878,6 +4895,7 @@ export function RoomBoard({
     shape = armedShape,
     clear = false,
   ) => {
+    letGoForNewCard();
     if (tool === "shape" || tool === "text") {
       const fields = boardNewShapeOrText(tool, shape);
       const size = fields.size ?? BOARD_NEW_TEXT_SIZE;
@@ -7170,6 +7188,7 @@ export function RoomBoard({
     setArmedTool(null);
     if ("at" in place) return addToolCard(tool, place.at);
     const { rect } = place;
+    letGoForNewCard();
     if (tool === "section") {
       return addAndType(() =>
         addSection(undefined, { x: rect.x, y: rect.y, size: { w: rect.width, h: rect.height } }),
@@ -10248,7 +10267,7 @@ export function RoomBoard({
           // focusing a card at the edge cannot scroll the board out from under the pointer.
           tabIndex={0}
           className={cn(
-            "relative min-h-0 flex-1 touch-none overflow-clip bg-board-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            "relative min-h-0 flex-1 touch-none overflow-clip bg-board-canvas outline-none data-[board-tabbed]:ring-2 data-[board-tabbed]:ring-ring data-[board-tabbed]:ring-inset",
             // Select mode's drag draws the box; the grab cursor is only for boards one cannot edit,
             // where a drag still pans, and while the hand tool or Space overrides it inline.
             canEdit ? "cursor-default" : "cursor-grab active:cursor-grabbing",
@@ -10637,6 +10656,7 @@ export function RoomBoard({
           onBlurCapture={(event) => {
             if (!(event.target instanceof Element)) return;
             event.target.removeAttribute("data-board-keyboard-focus");
+            event.target.removeAttribute("data-board-tabbed");
             if (keyboardFocused.current === event.target) keyboardFocused.current = null;
           }}
           // A keyboard focus off the board brings what it lands on into view; a prompt's whole
@@ -10647,6 +10667,11 @@ export function RoomBoard({
             if (!(event.target instanceof Element)) return;
             const target = event.target;
             const keyDriven = performance.now() - keyFocusAt.current < 150;
+            // The whole board is ringed only when Tab brought the focus to it, not each time a
+            // shortcut or Escape hands the keys back.
+            if (target === event.currentTarget && keyDriven && lastKey.current === "Tab") {
+              target.setAttribute("data-board-tabbed", "");
+            }
             const keyboard =
               keyDriven || (!textLikeFocus(target) && target.matches(":focus-visible"));
             keyboardFocused.current?.removeAttribute("data-board-keyboard-focus");
@@ -11870,6 +11895,12 @@ export function RoomBoard({
             }
             agentHandle={slideEditorAgent}
             onClose={() => setSlideEditor(null)}
+            // Not back on the Slides tool that opened it, whose tip would show over the slides.
+            finalFocus={() => {
+              const presenting = editorClosesToPresent.current;
+              editorClosesToPresent.current = false;
+              return presenting ? false : surfaceRef.current;
+            }}
           />
         )}
         {startBox === undefined || conversationStart === null

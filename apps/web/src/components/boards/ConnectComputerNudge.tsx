@@ -48,8 +48,8 @@ function GetSyncNudge() {
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Hide this"
-          title="Hide this"
+          aria-label="Not now"
+          title="Not now"
           onClick={() => {
             setDismissed(true);
             try {

@@ -11,6 +11,7 @@ import {
   SYNC_OS_NAMES,
   SYNC_OSES,
   type SyncOs,
+  detectSyncOs,
 } from "~/syncDownloads";
 
 import { splitLinkClassName } from "../brand/SplitScreen";
@@ -25,6 +26,9 @@ import {
   SYNC_FOR_ANOTHER_COMPUTER,
 } from "./syncSteps";
 import { ThisComputerSetting } from "./ThisComputer";
+
+/** Whether Tinkjam Sync is being got for a computer other than the one this page is open on. */
+const forAnotherComputer = (os: SyncOs) => isElectron || os !== detectSyncOs();
 
 /**
  * The ways to get Tinkjam Sync on the chosen computer, as equals: the download where a browser
@@ -92,7 +96,7 @@ export function SyncWays({
         </Way>
         <Way
           title="Ask your coding agent"
-          hint={isElectron ? SYNC_AGENT_HINT_ELSEWHERE : SYNC_AGENT_HINT}
+          hint={forAnotherComputer(os) ? SYNC_AGENT_HINT_ELSEWHERE : SYNC_AGENT_HINT}
           way="agent"
         >
           <CopyBox text={TINKJAM_AGENT_PROMPT} what="the prompt" />
@@ -174,7 +178,7 @@ function CopyBox({
  * The page is looking for the computer, so nobody reloads it after approving it. The dot is
  * the app's stepped status pulse, and it holds still under reduced motion.
  */
-export function WaitingForSync() {
+export function WaitingForSync({ os }: { readonly os: SyncOs }) {
   return (
     <p
       role="status"
@@ -187,7 +191,9 @@ export function WaitingForSync() {
       />
       {isElectron
         ? "Waiting for Tinkjam Sync on the other computer"
-        : "Waiting for Tinkjam Sync on this computer"}
+        : forAnotherComputer(os)
+          ? "Waiting for Tinkjam Sync on that computer"
+          : "Waiting for Tinkjam Sync on this computer"}
     </p>
   );
 }

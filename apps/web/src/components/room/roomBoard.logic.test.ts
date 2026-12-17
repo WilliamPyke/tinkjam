@@ -4909,6 +4909,13 @@ describe("boardReactionChips", () => {
     expect(boardReactionChips([{ emoji: "👀" }], { ...people, viewer: null })).toEqual([
       { emoji: "👀", count: 1, mine: true, names: "You" },
     ]);
+    // Two dot votes from one person, as the results leave them.
+    expect(
+      boardReactionChips(
+        [{ emoji: "👍", guestId: sam }, { emoji: "👍" }, { emoji: "👍", guestId: sam }],
+        people,
+      ),
+    ).toEqual([{ emoji: "👍", count: 3, mine: true, names: "You (2), Theo" }]);
   });
 });
 

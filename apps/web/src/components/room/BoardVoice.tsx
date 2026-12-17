@@ -218,7 +218,7 @@ function BoardVoiceStrip({
   const heard = snapshot.heard.settled !== "" || snapshot.heard.tentative !== "";
   const download = snapshot.download;
   const working = snapshot.running !== null || snapshot.waiting !== null;
-  const canStop = working || snapshot.model === "slow" || snapshot.handed;
+  const canStop = working || snapshot.handed;
   const note =
     snapshot.modelNote === NO_COMPUTER_NOTE && snapshot.problem !== null
       ? null

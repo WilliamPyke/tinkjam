@@ -49,6 +49,13 @@ export const LIVE_NOTES_MAX_MS = 3 * 60 * 60_000;
 const LIVE_NOTES_COLUMN_HEIGHT = 760;
 /** How many times the last update is tried once the call ended, while the agent is busy. */
 export const LIVE_NOTES_FINAL_TRIES = 3;
+/**
+ * An update that has not answered for this long is given up on, and the next one asked. The
+ * person's computer gives up on a run after 3 minutes.
+ */
+export const LIVE_NOTES_GIVE_UP_MS = 4 * 60_000;
+/** After this many updates in a row that did not work, they are tried a minute apart and said so. */
+export const LIVE_NOTES_FAILS_SHOWN = 3;
 /** How long Scribe says a call is not recording before it counts as ended: a pause is not. */
 export const LIVE_NOTES_PAUSE_MS = 30_000;
 /**
@@ -105,6 +112,8 @@ export interface LiveNotesRun {
   readonly asking: boolean;
   /** How many times the last update was asked for, once the call ended. */
   readonly finalTries: number;
+  /** How many updates in a row did not work, or were not answered. */
+  readonly failures: number;
   /** When Scribe was first seen not recording the call, while it has not recorded since. */
   readonly pausedAt: number | null;
   readonly problem: LiveNotesProblem | null;
@@ -141,6 +150,7 @@ export const LiveNotesStored = Schema.Struct({
         Schema.Struct({ kind: ScribeLiveNoteKind, text: Schema.String }),
       ),
       finalTries: Schema.Number,
+      failures: Schema.optional(Schema.Number),
       pausedAt: Schema.optional(Schema.NullOr(Schema.Number)),
       stopped: Schema.NullOr(Schema.Literals(LIVE_NOTES_STOPS)),
       calls: Schema.optional(CallRequestsStored),
@@ -164,21 +174,36 @@ export function liveNotesKept(run: LiveNotesRun | null): LiveNotesStored["run"] 
 /** A kept run as it carries on in this tab. One that was asking when the tab closed asks again. */
 export const liveNotesResumed = (kept: NonNullable<LiveNotesStored["run"]>): LiveNotesRun => ({
   ...kept,
+  failures: kept.failures ?? 0,
   pausedAt: kept.pausedAt ?? null,
   asking: false,
   problem: null,
 });
 
 /**
+ * Scribe records another call than the run's while the run still goes: the run's call is over,
+ * and it owes its last update before the new call's notes start.
+ */
+export const liveNotesAnotherCall = (
+  run: Pick<LiveNotesRun, "meetingId" | "stopped"> | null,
+  recording: Pick<BoardPromptMeeting, "meetingId"> | null,
+): boolean =>
+  run !== null &&
+  recording !== null &&
+  run.stopped === null &&
+  run.meetingId !== recording.meetingId;
+
+/**
  * The call live notes start on by themselves, when the person turned them on for this board:
  * the one Scribe records now, unless live notes already ran for it here. A call they stopped
- * stays stopped.
+ * stays stopped. A new call waits while the last call's run still goes, so that run's last
+ * update is not lost.
  */
 export function liveNotesToStart(
-  run: Pick<LiveNotesRun, "meetingId"> | null,
+  run: Pick<LiveNotesRun, "meetingId" | "stopped"> | null,
   recording: BoardPromptMeeting | null,
 ): BoardPromptMeeting | null {
-  if (recording === null) return null;
+  if (recording === null || liveNotesAnotherCall(run, recording)) return null;
   return run !== null && run.meetingId === recording.meetingId ? null : recording;
 }
 
@@ -238,6 +263,7 @@ export function liveNotesStart(input: {
     written: {},
     asking: false,
     finalTries: 0,
+    failures: 0,
     pausedAt: null,
     problem: null,
     stopped: null,
@@ -302,10 +328,10 @@ type LiveNotesStep =
   | { readonly kind: "stop"; readonly why: LiveNotesStop };
 
 /**
- * What live notes do now. At most one update every `LIVE_NOTES_EVERY_MS`; never a second while one
- * is on its way. Once the call has not recorded for `LIVE_NOTES_PAUSE_MS`, one last update at once,
- * tried again a minute apart a few times if it is skipped, then a stop as unfinished; a stop too
- * when the section is gone or after the hard cap.
+ * What live notes do now. One update every `LIVE_NOTES_EVERY_MS` at most, and no second while one
+ * is on its way for less than `LIVE_NOTES_GIVE_UP_MS`. Once the call has not recorded for
+ * `LIVE_NOTES_PAUSE_MS`, or `another` records, one last update, tried again a few times a minute
+ * apart (once with `another`), then a stop as unfinished. A stop too with no section, or at the cap.
  */
 export function liveNotesNext(
   run: LiveNotesRun,
@@ -313,30 +339,51 @@ export function liveNotesNext(
     readonly now: number;
     readonly recording: boolean | undefined;
     readonly sectionThere: boolean;
+    /** Scribe records another call now: see `liveNotesAnotherCall`. */
+    readonly another?: boolean;
   },
 ): LiveNotesStep {
-  if (run.stopped !== null || run.asking) return { kind: "wait" };
+  if (run.stopped !== null) return { kind: "wait" };
+  const givenUp =
+    run.asking && run.askedAt !== null && input.now - run.askedAt >= LIVE_NOTES_GIVE_UP_MS;
+  if (run.asking && !givenUp) return { kind: "wait" };
   if (!input.sectionThere) return { kind: "stop", why: "section_gone" };
   if (input.now - run.startedAt >= LIVE_NOTES_MAX_MS) return { kind: "stop", why: "cap" };
+  const another = input.another === true;
   const ended =
-    input.recording === false &&
-    run.pausedAt !== null &&
-    input.now - run.pausedAt >= LIVE_NOTES_PAUSE_MS;
-  const every = ended ? LIVE_NOTES_FINAL_EVERY_MS : LIVE_NOTES_EVERY_MS;
+    another ||
+    (input.recording === false &&
+      run.pausedAt !== null &&
+      input.now - run.pausedAt >= LIVE_NOTES_PAUSE_MS);
+  // Updates that keep failing are tried less often: each may run the agent on the person's plan.
+  const slow = ended || run.failures >= LIVE_NOTES_FAILS_SHOWN;
+  const every = slow ? LIVE_NOTES_FINAL_EVERY_MS : LIVE_NOTES_EVERY_MS;
   const due = run.askedAt === null || input.now - run.askedAt >= every;
   if (ended) {
-    if (run.finalTries >= LIVE_NOTES_FINAL_TRIES) return { kind: "stop", why: "unfinished" };
+    if (run.finalTries >= (another ? 1 : LIVE_NOTES_FINAL_TRIES)) {
+      return { kind: "stop", why: "unfinished" };
+    }
     return run.finalTries === 0 || due ? { kind: "ask", final: true } : { kind: "wait" };
   }
   return due ? { kind: "ask", final: false } : { kind: "wait" };
 }
 
-/** The run as it asks for an update. */
+/**
+ * Whether an answer is to an update that was given up on, with a later one asked since: it is
+ * dropped, as the later one's answer is the section now.
+ */
+export const liveNotesSuperseded = (
+  now: Pick<LiveNotesRun, "askedAt">,
+  asked: Pick<LiveNotesRun, "askedAt">,
+): boolean => now.askedAt !== null && asked.askedAt !== null && now.askedAt > asked.askedAt;
+
+/** The run as it asks for an update. One still on its way counts as not answered. */
 export const liveNotesAsking = (run: LiveNotesRun, now: number, final: boolean): LiveNotesRun => ({
   ...run,
   asking: true,
   askedAt: now,
   finalTries: run.finalTries + (final ? 1 : 0),
+  ...(run.asking ? { failures: run.failures + 1, problem: "offline" as const } : {}),
 });
 
 const isTask = (note: Pick<RoomBoardNote, "kind">) => note.kind === "task";
@@ -620,9 +667,11 @@ export function liveNotesAnswered(
       },
 ): LiveNotesRun {
   const settled = { ...run, asking: false };
-  if (answer.kind === "offline") return { ...settled, problem: "offline" };
+  if (answer.kind === "offline") {
+    return { ...settled, problem: "offline", failures: run.failures + 1 };
+  }
   const { result, changes } = answer;
-  const next = { ...settled, from: result.next };
+  const next = { ...settled, from: result.next, failures: 0 };
   // Skipped without running the agent: tried again soon, so notes follow the talk closely.
   const soon =
     run.finalTries === 0 ? { askedAt: answer.now - LIVE_NOTES_EVERY_MS + LIVE_NOTES_RETRY_MS } : {};
@@ -650,7 +699,7 @@ export function liveNotesAnswered(
     case "busy":
       return { ...next, ...soon, problem: "busy" };
     case "failed":
-      return { ...next, problem: "failed" };
+      return { ...next, problem: "failed", failures: run.failures + 1 };
     case "unavailable":
       return { ...next, stopped: "unavailable" };
     case "no_meeting":

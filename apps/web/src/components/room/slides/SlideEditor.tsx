@@ -262,6 +262,11 @@ export interface SlideEditorProps {
   readonly exportPanel?: ReactNode;
   readonly onClose: () => void;
   /**
+   * What takes the keys when the editor closes, or false to leave them where they are; left out,
+   * whatever had them before it opened.
+   */
+  readonly finalFocus?: (() => HTMLElement | false | null) | undefined;
+  /**
    * Keeps an image file with the board, for pasting, dropping and choosing image files. Absent
    * where the board cannot keep files, and for someone who cannot change it: images go by address.
    */
@@ -439,6 +444,7 @@ export function SlideEditor({
   onExport,
   exportPanel,
   onClose,
+  finalFocus,
   uploadPicture,
   history: deckHistory,
   live,
@@ -1785,6 +1791,7 @@ export function SlideEditor({
         <DialogPrimitive.Popup
           className="fixed inset-0 z-[45] flex flex-col bg-background text-foreground outline-none"
           initialFocus={frameRef}
+          finalFocus={finalFocus}
           onKeyDown={keyDown}
           onFocus={(event) => {
             if (event.target !== frameRef.current && !textControlFocus.has(event.nativeEvent)) {

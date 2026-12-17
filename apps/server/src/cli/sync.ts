@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Joins the background log path.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Joins the background log path; one unref'd timer ends a stopped process.
 import * as NodePath from "node:path";
 
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -6,6 +6,7 @@ import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,7 +30,7 @@ import {
   requireConnectAllowed,
   runCloudCommand,
 } from "./connect.ts";
-import { SYNC_URL } from "../cloud/syncAnnounce.ts";
+import { SYNC_URL, SyncStop } from "../cloud/syncAnnounce.ts";
 import { runServerCommand } from "./server.ts";
 import {
   describeProcesses,
@@ -123,6 +124,31 @@ const syncCommandWith = Effect.fn("cli.sync.command_with")(function* (flag: stri
   return `npx -y ${yield* SYNC_URL} ${flag}`;
 });
 
+/** The Windows app reads "is not connected to Tinkjam" in its log to offer Connect. */
+const SYNC_NOT_CONNECTED_MESSAGE =
+  "This computer is not connected to Tinkjam, so Tinkjam Sync stopped.";
+
+// Only the background copy cannot ask to connect when it is started again.
+const sayNotConnected = Effect.fn("cli.sync.say_not_connected")(function* (background: boolean) {
+  yield* Console.log(
+    background
+      ? `${SYNC_NOT_CONNECTED_MESSAGE} To connect it, run: ${yield* syncCommandWith("--install")}`
+      : SYNC_NOT_CONNECTED_MESSAGE,
+  );
+});
+
+const EXIT_GRACE_MS = 5_000;
+
+/**
+ * Lets this process end with exit code 0 once the command returns. The app's stdin pipe would
+ * hold it open, and so would anything a stopped server left behind, so after the grace it exits.
+ * The grace lets the last line it printed reach a pipe.
+ */
+const endProcessSoon = () => {
+  process.stdin.pause();
+  setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
+};
+
 /**
  * Asks the browser to connect this computer to the person's account, unless it already is.
  * In the background nobody can press Connect, so it says so and reports false instead.
@@ -144,9 +170,7 @@ const approveIfNeeded = Effect.fn("cli.sync.approve_if_needed")(function* (input
   });
   if (!needsApproval) return true;
   if (input.background) {
-    yield* Console.log(
-      `This computer is not connected to Tinkjam, so Tinkjam Sync stopped. To connect it, run: ${yield* syncCommandWith("--install")}`,
-    );
+    yield* sayNotConnected(true);
     return false;
   }
 
@@ -345,8 +369,9 @@ export const syncCommand = Command.make("sync", {
             home.stateDir,
             flags.app ? "app" : flags.background ? "background" : "foreground",
           );
+          const removed = yield* Deferred.make<void>();
           // Loopback only: the account's tunnel is the one way in, and no pairing code is printed.
-          return yield* runServerCommand(
+          const serve = runServerCommand(
             {
               mode: Option.some("web"),
               port: Option.none(),
@@ -368,7 +393,20 @@ export const syncCommand = Command.make("sync", {
               rejectRunningServer: true,
               logLevel: "Error",
             },
+          ).pipe(
+            Effect.provideService(SyncStop, {
+              removedFromAccount: Deferred.succeed(removed, undefined).pipe(Effect.asVoid),
+            }),
           );
+          // Removed from the account: the next start would stop here too, so this one does.
+          // The race returns once the server has shut down, tunnel helper included.
+          const wasRemoved = yield* Effect.raceFirst(
+            serve.pipe(Effect.as(false)),
+            Deferred.await(removed).pipe(Effect.as(true)),
+          );
+          if (!wasRemoved) return;
+          yield* sayNotConnected(flags.background);
+          yield* Effect.sync(endProcessSoon);
         });
         // In the background there is no terminal; its words go to <base>/logs/sync.log.
         return yield* flags.background

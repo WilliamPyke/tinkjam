@@ -2677,6 +2677,8 @@ describe("RoomBoard keys and pointer", () => {
       };
 
       // Picking the tool adds nothing; the next click adds the note there.
+      await userEvent.click(headerIn(screen.container, "a"));
+      await expect.element(screen.getByRole("status")).toHaveTextContent("1 selected");
       await userEvent.click(screen.getByRole("button", { name: "Note", exact: true }));
       expect(onChange).not.toHaveBeenCalled();
       const layer = screen.container.querySelector<HTMLElement>('[data-board-place="note"]');
@@ -2689,6 +2691,8 @@ describe("RoomBoard keys and pointer", () => {
       expectUnder(drawnAt(placed), clicked);
       const field = screen.getByRole("textbox", { name: "Note", exact: true }).last();
       await expect.element(field).toHaveFocus();
+      // The note selected before lets go: the keys are the new note's.
+      await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
       await userEvent.keyboard("Ship it now");
       await expect.element(field).toHaveValue("Ship it now");
       expect(new Set(puts(onChange).map((change) => change.noteId)).size).toBe(1);
@@ -3120,6 +3124,18 @@ describe("RoomBoard keys and pointer", () => {
     expect(note.y).toBeGreaterThanOrEqual(540);
     expect(note.x + 192).toBeLessThanOrEqual(1_140);
     expect(note.y).toBeLessThanOrEqual(920);
+    // The section stays selected through the first note, so the next lands in it too.
+    await userEvent.keyboard("First");
+    screen.getByRole("button", { name: "Note", exact: true }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(new Set(puts(onChange).map((change) => change.noteId)).size).toBe(2),
+    );
+    const next = puts(onChange).findLast((change) => change.noteId !== note.noteId)!;
+    expect(next.x).toBeGreaterThanOrEqual(500);
+    expect(next.y).toBeGreaterThanOrEqual(540);
+    expect(next.x + 192).toBeLessThanOrEqual(1_140);
+    expect(next.y).toBeLessThanOrEqual(920);
 
     await userEvent.click(screen.getByRole("button", { name: "Section", exact: true }));
     const layer = screen.container.querySelector<HTMLElement>('[data-board-place="section"]');
@@ -3152,6 +3168,29 @@ describe("RoomBoard keys and pointer", () => {
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     expect(puts(onChange)[0]).toMatchObject({ noteId: "a", x: 4 });
+  });
+
+  it("rings the whole board when Tab brings the focus to it, not when a key hands it back", async () => {
+    const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
+    await using screen = await board.screen;
+    const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    const ringed = () => surface.hasAttribute("data-board-tabbed");
+    surface.focus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).not.toBe(surface);
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(ringed()).toBe(true));
+    expect(document.activeElement).toBe(surface);
+
+    // A new note written and left with Escape gives the board the keys back, without the ring.
+    await userEvent.keyboard("n");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Note", exact: true }).last())
+      .toHaveFocus();
+    expect(ringed()).toBe(false);
+    await userEvent.keyboard("Second{Escape}");
+    await vi.waitFor(() => expect(surface.contains(document.activeElement)).toBe(true));
+    expect(ringed()).toBe(false);
   });
 
   it("pastes copies of the copied cards, and a note of text copied elsewhere", async () => {
@@ -3574,6 +3613,8 @@ describe("RoomBoard slides", () => {
     await expect.element(doneButton).not.toBeInTheDocument();
 
     const surface = screen.getByRole("application", { name: "Board", exact: true }).element();
+    // The board takes the keys, not the button that opened the editor.
+    await vi.waitFor(() => expect(document.activeElement).toBe(surface));
     const later = new DataTransfer();
     later.setData("text/plain", "On the board");
     surface.dispatchEvent(
@@ -3760,6 +3801,26 @@ describe("RoomBoard presenting slides", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(view).not.toBeInTheDocument();
     expect(window.location.search).toBe("");
+  });
+
+  it("gives Present from the slide editor the keys, not what opened the editor", async () => {
+    await using _viewport = await boardSizedViewport(1_600, 900);
+    // A real click may take the test page full screen.
+    using _windowed = vi.spyOn(document, "fullscreenEnabled", "get").mockReturnValue(false);
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_600, h: 420 } },
+      slide("a", "Launch", 32),
+      slide("b", "Who it is for", 540),
+    ]);
+    await using screen = await board.screen;
+    const first = screen.getByRole("group", { name: "Slide 1", exact: true });
+    await userEvent.click(first);
+    await userEvent.click(first.getByRole("button", { name: "Edit", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Present", exact: true }));
+    const view = page.getByRole("dialog", { name: "Presenting Pitch" });
+    await expect.element(view).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(view).not.toBeInTheDocument();
   });
 });
 
