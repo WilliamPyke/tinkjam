@@ -215,6 +215,7 @@ function makeLinks(
     upsert: () => Effect.void,
     listDeliveryUsersForEnvironment: () => Effect.succeed([]),
     listForUser: () => Effect.succeed([]),
+    wasRemovedForUser: () => Effect.succeed(false),
     getForUser: () =>
       Effect.succeed({
         environmentId: "env-connector-test" as never,

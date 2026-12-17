@@ -8,7 +8,7 @@ import "../../index.css";
 import { RoomBoard } from "./RoomBoard";
 import { RoomLiveContext, createRoomLiveStore } from "./roomBoardLive";
 
-function renderBoard(notes: ReadonlyArray<RoomBoardNote>) {
+function renderBoard(notes: ReadonlyArray<RoomBoardNote>, width = 1000) {
   const onChange = vi.fn(async (_change: RoomBoardChange) => true);
   const live = createRoomLiveStore();
   // The first-run guide floats over the board's corner.
@@ -17,7 +17,7 @@ function renderBoard(notes: ReadonlyArray<RoomBoardNote>) {
     JSON.stringify({ owner: null, hidden: true, collapsed: false, done: [] }),
   );
   const container = document.createElement("div");
-  container.style.cssText = "display:flex;flex-direction:column;width:1000px;height:700px";
+  container.style.cssText = `display:flex;flex-direction:column;width:${width}px;height:700px`;
   const screen = render(
     <RoomLiveContext value={live}>
       <RoomBoard
@@ -86,4 +86,32 @@ describe("Talk to the board", () => {
       ),
     );
   });
+
+  it.each([1000, 700])(
+    "leaves the open Getting started card and the tool rail uncovered on a %ipx board",
+    async (width) => {
+      const was = { width: window.innerWidth, height: window.innerHeight };
+      await page.viewport(1100, 800);
+      await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(was.width, was.height) };
+      const board = renderBoard([], width);
+      await using screen = await board.screen;
+      await userEvent.click(screen.getByRole("button", { name: "Board menu for Launch" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Getting started" }));
+      const guide = screen.getByRole("region", { name: "Getting started" });
+      await expect.element(guide).toBeVisible();
+      const tool = screen.getByRole("button", { name: "Talk to the board", exact: true });
+      await userEvent.click(tool);
+      const strip = screen.getByRole("region", { name: "Talk to the board" });
+      await expect.element(strip).toBeVisible();
+      const over = strip.element().getBoundingClientRect();
+      const apart = (under: DOMRect) =>
+        over.right <= under.left ||
+        under.right <= over.left ||
+        over.bottom <= under.top ||
+        under.bottom <= over.top;
+      expect(apart(guide.element().getBoundingClientRect())).toBe(true);
+      expect(apart(tool.element().getBoundingClientRect())).toBe(true);
+      expect(over.width).toBeGreaterThan(300);
+    },
+  );
 });

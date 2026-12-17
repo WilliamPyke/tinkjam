@@ -20,11 +20,16 @@ export const HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET = "cloud-hold-webhooks-while-off
 export const CLOUD_LINK_REVOKED = "cloud-link-revoked";
 /** Set by a browser approval on this computer; sent with the next link, which clears it. */
 export const CLOUD_LINK_FRESH_APPROVAL = "cloud-link-fresh-approval";
-/** The last reason linking failed that retrying cannot fix, as JSON `{ reason, fix }`. */
+/** The last reason linking failed that retrying cannot fix, as JSON `{ reason, fix, kind }`. */
 export const CLOUD_LINK_FAILURE = "cloud-link-failure";
 
+// `kind` is a `LinkFailure` kind. Records written before it was stored have the sentences only.
 export const StoredLinkFailure = Schema.fromJsonString(
-  Schema.Struct({ reason: Schema.String, fix: Schema.String }),
+  Schema.Struct({
+    reason: Schema.String,
+    fix: Schema.String,
+    kind: Schema.optional(Schema.String),
+  }),
 );
 
 export const encodeEndpointRuntimeConfigJson = Schema.encodeEffect(

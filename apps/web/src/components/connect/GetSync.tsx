@@ -21,6 +21,7 @@ import {
   SYNC_AGENT_HINT,
   SYNC_AGENT_HINT_ELSEWHERE,
   SYNC_APPROVAL,
+  SYNC_APPROVAL_ELSEWHERE,
   SYNC_COMMAND_HINT,
   SYNC_DOWNLOAD_HINT,
   SYNC_FOR_ANOTHER_COMPUTER,
@@ -102,7 +103,9 @@ export function SyncWays({
           <CopyBox text={TINKJAM_AGENT_PROMPT} what="the prompt" />
         </Way>
       </ul>
-      <p className="text-sm text-muted-foreground">{SYNC_APPROVAL}</p>
+      <p className="text-sm text-muted-foreground">
+        {forAnotherComputer(os) ? SYNC_APPROVAL_ELSEWHERE : SYNC_APPROVAL}
+      </p>
     </div>
   );
 }

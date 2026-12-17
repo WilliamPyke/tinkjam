@@ -8,7 +8,7 @@ import { rememberBoardName, suggestedBoardName } from "~/guest/cloudBoards";
 import { joinWorkspace, previewWorkspaceInvite } from "~/guest/workspaces";
 
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { TinkjamLoading } from "../TinkjamLoading";
+import { SlowWait } from "../onboarding/SlowWait";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -133,7 +133,7 @@ function WorkspaceJoin({ code }: { readonly code: string }) {
     return <Notice title="Could not open the invite" detail={result} />;
   }
   if (step !== "invite" || result === null || typeof result === "string") {
-    return <TinkjamLoading cover label={joined ? "Opening the workspace" : "Opening the invite"} />;
+    return <SlowWait cover label={joined ? "Opening the workspace" : "Opening the invite"} />;
   }
   const signedIn = account.status === "signed-in";
   const typed = name.trim();

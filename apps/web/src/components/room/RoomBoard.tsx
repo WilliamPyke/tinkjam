@@ -4616,7 +4616,10 @@ export function RoomBoard({
     setSlideDrafts((drafts) => new Map(drafts).set(id, { body, base: undefined }));
     const change: RoomBoardChange = { type: "artifact.write", noteId: id, body };
     void queueChange(noteRef(id), (retry) => onChange(change, retry), change);
-    reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
+    // Behind the slide editor the board stays put, its deck's name and first slide in view.
+    if (slideEditor === null) {
+      reveal({ x: spot.x, y: spot.y, width: spot.size.w, height: spot.size.h }, true);
+    }
     return id;
   };
   // Slides added together after one of a deck's slides, as many as the board has room for.
@@ -4664,7 +4667,9 @@ export function RoomBoard({
     const first = placed.spots[0];
     if (first !== undefined) {
       lastCard.current = noteRef(first.id);
-      reveal({ x: first.x, y: first.y, width: first.size.w, height: first.size.h }, true);
+      if (slideEditor === null) {
+        reveal({ x: first.x, y: first.y, width: first.size.w, height: first.size.h }, true);
+      }
     }
     return { added: ids, why };
   };
@@ -4923,6 +4928,11 @@ export function RoomBoard({
         ? addSection(undefined, wanted)
         : addCard(tool === "task" ? { kind: "task" } : {}, wanted),
     );
+  };
+  // A page or agent box from its tool: added in view, its name ready to type.
+  const addToolWindow = (kind: "artifact" | "thread") => {
+    letGoForNewCard();
+    addAndType(() => addCard({ kind }));
   };
   const selectedNotes = selectedItems.flatMap(({ value }) => ("id" in value ? [value] : []));
   const canDuplicate = canEdit && cards === undefined && selectedNotes.some(isBoardCopyable);
@@ -6773,6 +6783,7 @@ export function RoomBoard({
   const submitLinkDraft = (andBringIn = false) => {
     const url = linkDraft === null ? null : draftUrl(linkDraft);
     if (url === null) return;
+    letGoForNewCard();
     if (andBringIn && draftKind === "link") {
       const id = flushSync(() => {
         setLinkDraft(null);
@@ -9186,10 +9197,7 @@ export function RoomBoard({
       : {}),
     onAddAgentBox:
       cards === undefined && holds.agents && !viewOnly
-        ? (bringAgent ??
-          (cannotAddThread === null
-            ? () => addAndType(() => addCard({ kind: "thread" }))
-            : undefined))
+        ? (bringAgent ?? (cannotAddThread === null ? () => addToolWindow("thread") : undefined))
         : undefined,
     onLineTool: cannotAddLine === null && !viewOnly ? startLineTool : undefined,
     onSelectTool: () => {
@@ -9742,9 +9750,7 @@ export function RoomBoard({
                         label="Agent box"
                         hint="Agent box: everyone sees its replies"
                         disabled={cannotAddThread !== null}
-                        onClick={
-                          bringAgent ?? (() => addAndType(() => addCard({ kind: "thread" })))
-                        }
+                        onClick={bringAgent ?? (() => addToolWindow("thread"))}
                       >
                         <BotIcon />
                       </BoardTool>
@@ -9781,9 +9787,7 @@ export function RoomBoard({
                         align="start"
                         finalFocus={() => isBoardKey(document.activeElement)}
                       >
-                        <MenuItem onClick={() => addAndType(() => addCard({ kind: "thread" }))}>
-                          New agent box
-                        </MenuItem>
+                        <MenuItem onClick={() => addToolWindow("thread")}>New agent box</MenuItem>
                         <MenuItem
                           onClick={() => {
                             const at = freeSpot("thread");
@@ -9805,7 +9809,7 @@ export function RoomBoard({
                           label="Page"
                           hint="Page: a document your agent writes, or you write, for everyone to see"
                           disabled={cannotAddArtifact !== null}
-                          onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                          onClick={() => addToolWindow("artifact")}
                         >
                           <AppWindowIcon />
                         </BoardTool>
@@ -9986,7 +9990,7 @@ export function RoomBoard({
                         {cards === undefined ? (
                           <MenuItem
                             disabled={cannotAddArtifact !== null}
-                            onClick={() => addAndType(() => addCard({ kind: "artifact" }))}
+                            onClick={() => addToolWindow("artifact")}
                           >
                             <AppWindowIcon />
                             Page
@@ -10234,7 +10238,7 @@ export function RoomBoard({
                   onToggle={() => thenBoard(toggleAgentsAtWork)}
                 />
               ) : null}
-              {cards === undefined && room !== null ? <LineLegend /> : null}
+              {cards === undefined && room !== null ? <LineLegend windows={holds.windows} /> : null}
             </BoardFloat>
           </div>
         </div>
@@ -12221,7 +12225,11 @@ interface CardResize {
  * What the coloured lines do, said where people see them. Folded away until asked for, so it never
  * covers a card.
  */
-function LineLegend() {
+function LineLegend({
+  windows,
+}: {
+  /** The board can hold code windows. */ readonly windows: boolean;
+}) {
   const swatch = "h-0 w-5 shrink-0 border-t-2";
   return (
     <Popover>
@@ -12260,7 +12268,9 @@ function LineLegend() {
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-person-2")} />
-            From an agent box: its replies rewrite the page, or fill the code window.
+            {windows
+              ? "From an agent box: its replies rewrite the page, or fill the code window."
+              : "From an agent box: its replies rewrite the page."}
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className={cn(swatch, "border-muted-foreground/70")} />
@@ -12968,12 +12978,15 @@ function BoardNote({
               className="flex items-center pointer-coarse:[&_[data-slot=checkbox]]:after:absolute pointer-coarse:[&_[data-slot=checkbox]]:after:-inset-2.5"
               onPointerDown={stopPointer}
             >
-              <Checkbox
-                aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
-                checked={note.done === true}
-                disabled={!canEdit}
-                onCheckedChange={(done) => onTick(note, done)}
-              />
+              {/* A box that does not tick says why, as the tools a full board turns off do. */}
+              <WhyNot reason={canEdit ? null : "You can only view this board"}>
+                <Checkbox
+                  aria-label={excerpt === "" ? "Done" : `Done: ${excerpt}`}
+                  checked={note.done === true}
+                  disabled={!canEdit}
+                  onCheckedChange={(done) => onTick(note, done)}
+                />
+              </WhyNot>
               {roomTaskStatus(note) === "doing" ? (
                 <span className="ms-1.5 flex">
                   <TaskProgressMark paper={paper} />

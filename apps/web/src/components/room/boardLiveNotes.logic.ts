@@ -58,6 +58,8 @@ export const LIVE_NOTES_GIVE_UP_MS = 4 * 60_000;
 export const LIVE_NOTES_FAILS_SHOWN = 3;
 /** How long Scribe says a call is not recording before it counts as ended: a pause is not. */
 export const LIVE_NOTES_PAUSE_MS = 30_000;
+/** How long live notes run on a call Scribe has heard nothing of before they say so. */
+export const LIVE_NOTES_QUIET_MS = 3 * 60_000;
 /**
  * A read this long left more to read. One read is at most 60 KB of transcript, cut at a line
  * (`SCRIBE_TRANSCRIPT_PART_BYTES` on the person's computer).
@@ -321,6 +323,51 @@ export const liveNotesHeardMore = (
   run: Pick<LiveNotesRun, "from"> | null,
   heard: number | undefined,
 ): boolean => run !== null && heard !== undefined && heard > run.from;
+
+/**
+ * Live notes have run for a while and Scribe has heard nothing of the call: nothing was read, and
+ * nothing waits to be. Said quietly, as a muted microphone looks the same as a broken one.
+ */
+export const liveNotesNothingHeard = (
+  run: Pick<LiveNotesRun, "stopped" | "from" | "updatedAt" | "startedAt">,
+  heard: number | undefined,
+  now: number,
+): boolean =>
+  run.stopped === null &&
+  run.from === 0 &&
+  run.updatedAt === null &&
+  (heard ?? 0) === 0 &&
+  now - run.startedAt >= LIVE_NOTES_QUIET_MS;
+
+/** The call ended with no transcript at all: its section stays on the board, empty. */
+export const liveNotesEndedEmpty = (
+  run: Pick<LiveNotesRun, "stopped" | "from" | "written">,
+): boolean => run.stopped === "ended" && run.from === 0 && Object.keys(run.written).length === 0;
+
+/**
+ * Why live notes cannot be turned on here, for their switch: one sentence with what to do. Null
+ * when they can.
+ */
+export function liveNotesUnavailable(input: {
+  /** The computer's name, as the person gave it. */
+  readonly computer: string;
+  readonly connected: boolean;
+  /** Its Tinkjam Sync takes live notes. */
+  readonly takesLiveNotes: boolean;
+  /** The person's agent is on this board. */
+  readonly agent: boolean;
+  /** Whether Scribe has run on that computer, once it said. */
+  readonly scribe: boolean | undefined;
+}): string | null {
+  const name = input.computer.trim() || "your computer";
+  if (!input.connected) return `Open Tinkjam Sync on ${name} to take live notes.`;
+  if (!input.takesLiveNotes) return `Update Tinkjam Sync on ${name} to take live notes.`;
+  if (!input.agent) return "Bring your agent to this board to take live notes.";
+  if (input.scribe === false) {
+    return `Scribe was not found on ${name}. Install Scribe there, or set its folder under Recent.`;
+  }
+  return null;
+}
 
 type LiveNotesStep =
   | { readonly kind: "wait" }

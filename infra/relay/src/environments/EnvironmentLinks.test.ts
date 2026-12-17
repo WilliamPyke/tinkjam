@@ -152,4 +152,41 @@ describe("EnvironmentLinks", () => {
       ),
     );
   });
+
+  it.effect("calls a link removed only for the same account, key and a set revoked_at", () => {
+    const whereConditions: Array<unknown> = [];
+    let rows: Array<{ environmentId: string }> = [{ environmentId: "env-1" }];
+    const fakeDb = {
+      select: () => ({
+        from: (table: unknown) => {
+          expect(table).toBe(relayEnvironmentLinks);
+          return {
+            where: (condition: unknown) => {
+              whereConditions.push(condition);
+              return { limit: () => Effect.succeed(rows) };
+            },
+          };
+        },
+      }),
+    } as unknown as RelayDb.RelayDb["Service"];
+
+    return Effect.gen(function* () {
+      const links = yield* EnvironmentLinks.EnvironmentLinks;
+      const link = { userId: "user-1", environmentId: "env-1", environmentPublicKey: "key-1" };
+      expect(yield* links.wasRemovedForUser(link)).toBe(true);
+      rows = [];
+      expect(yield* links.wasRemovedForUser(link)).toBe(false);
+
+      const query = new PgDialect().sqlToQuery(whereConditions[0] as never);
+      expect(query.sql).toContain('"relay_environment_links"."user_id" = $1');
+      expect(query.sql).toContain('"relay_environment_links"."environment_id" = $2');
+      expect(query.sql).toContain('"relay_environment_links"."environment_public_key" = $3');
+      expect(query.sql).toContain('"relay_environment_links"."revoked_at" is not null');
+      expect(query.params).toEqual(["user-1", "env-1", "key-1"]);
+    }).pipe(
+      Effect.provide(
+        EnvironmentLinks.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb))),
+      ),
+    );
+  });
 });

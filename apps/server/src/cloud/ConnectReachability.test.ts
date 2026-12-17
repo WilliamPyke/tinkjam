@@ -134,7 +134,9 @@ describe("readLinkStopped", () => {
   };
   const read = (stored: {
     readonly revoked?: boolean;
-    readonly failure?: { readonly reason: string; readonly fix: string } | string;
+    readonly failure?:
+      | { readonly reason: string; readonly fix: string; readonly kind?: string }
+      | string;
     readonly broken?: boolean;
   }) =>
     ConnectReachability.readLinkStopped.pipe(
@@ -184,6 +186,24 @@ describe("readLinkStopped", () => {
       expect(yield* read({ failure: { reason: "Words of another build.", fix: "Wait." } })).toEqual(
         { reason: "Words of another build.", fix: "Wait.", kind: "refused" },
       );
+      // A record that carries its kind is read by it, whatever its sentence says.
+      const reworded = { reason: "Reworded since.", fix: "Wait." };
+      expect(yield* read({ revoked: true, failure: { ...reworded, kind: "removed" } })).toEqual({
+        ...removed,
+        kind: "removed",
+      });
+      expect(yield* read({ revoked: true, failure: { ...removed, kind: "limit" } })).toEqual({
+        ...removed,
+        kind: "revoked",
+      });
+      expect(yield* read({ failure: { ...reworded, kind: "limit" } })).toEqual({
+        ...reworded,
+        kind: "limit",
+      });
+      expect(yield* read({ failure: { ...reworded, kind: "removed" } })).toEqual({
+        ...reworded,
+        kind: "revoked",
+      });
       expect(yield* read({})).toBeNull();
       expect(yield* read({ broken: true })).toBeNull();
     }),

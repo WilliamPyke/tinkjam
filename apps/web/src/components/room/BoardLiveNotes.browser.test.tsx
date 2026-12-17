@@ -10,7 +10,7 @@ import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { type BoardCallRequestsHost, useBoardLiveNotes } from "./BoardLiveNotes";
 
 import "../../index.css";
@@ -511,4 +511,35 @@ it("names the note-taker, and looks again once Scribe hears more or the tab come
   document.dispatchEvent(new Event("visibilitychange"));
   await vi.waitFor(() => expect(mocks.asked).toHaveLength(3));
   expect(mocks.asked[2]).toMatchObject({ from: 200 });
+});
+
+it("says when Scribe has heard nothing for a few minutes, and when the call ended that way", async () => {
+  setup((input) => ({ status: "quiet", next: input.from }));
+  const silent = { ...recording, heard: 0 };
+  await using screen = await render(<Board session={silent} />);
+  using _timers = fakeTimers();
+  await screen.rerender(<Board session={silent} follow={linked} />);
+  const board = screen.getByRole("list", { name: "Board" });
+  await expect.element(board.getByText("Notes: Pricing sync")).toBeVisible();
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect(document.querySelector("[data-live-notes]")).toBeNull();
+  await vi.advanceTimersByTimeAsync(60_000);
+  await expect.element(screen.getByText("Live notes are waiting")).toBeVisible();
+  await expect
+    .element(screen.getByText("Scribe has not heard anything yet. Check its microphone."))
+    .toBeVisible();
+
+  // Once Scribe hears something, there is nothing to say.
+  await screen.rerender(<Board session={{ ...recording, heard: 90 }} follow={linked} />);
+  await expect.element(screen.getByText("Live notes are waiting")).not.toBeInTheDocument();
+
+  // The call ends with no transcript: the section stays, and the person is told it is empty.
+  await screen.rerender(<Board session={{ ...silent, recording: false }} follow={linked} />);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await expect.element(screen.getByText("No notes from this call")).toBeVisible();
+  await expect.element(board.getByText("Notes: Pricing sync")).toBeVisible();
+  expect(kept().run.stopped).toBe("ended");
+  // Deleted, there is nothing left to say.
+  await userEvent.click(screen.getByRole("button", { name: "Delete the section" }));
+  await expect.element(screen.getByText("No notes from this call")).not.toBeInTheDocument();
 });

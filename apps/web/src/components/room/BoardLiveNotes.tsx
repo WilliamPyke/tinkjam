@@ -52,6 +52,7 @@ import type { BoardPromptMeeting } from "./boardMeetings.logic";
 import {
   LIVE_NOTES_FAILS_SHOWN,
   LIVE_NOTES_OFF,
+  LIVE_NOTES_QUIET_MS,
   type LiveNotesChanges,
   type LiveNotesProblem,
   type LiveNotesRun,
@@ -62,10 +63,12 @@ import {
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
+  liveNotesEndedEmpty,
   liveNotesHeardMore,
   liveNotesKept,
   liveNotesNext,
   liveNotesNoteTaker,
+  liveNotesNothingHeard,
   liveNotesOutgoing,
   liveNotesRecording,
   liveNotesResumed,
@@ -75,6 +78,7 @@ import {
   liveNotesStoreKey,
   liveNotesSuperseded,
   liveNotesToStart,
+  liveNotesUnavailable,
 } from "./boardLiveNotes.logic";
 import type { BoardPoint, BoardRect } from "./roomBoard.logic";
 
@@ -222,6 +226,8 @@ export function useBoardLiveNotes(input: {
 }): {
   /** Live notes can run here: the person's computer and agent can take them. */
   readonly available: boolean;
+  /** Why they cannot be turned on, with what to do; null when they can, or the board has none. */
+  readonly unavailable: string | null;
   /** Turned on for the board: each call Scribe records is linked here by itself. */
   readonly on: boolean;
   /** Asks the person to turn live notes on; it changes nothing until they confirm. */
@@ -258,7 +264,8 @@ export function useBoardLiveNotes(input: {
   const updateLiveNotes = useAtomCommand(scribeEnvironment.updateLiveNotes, {
     reportFailure: false,
   });
-  const config = useEnvironment(computerId)?.serverConfig;
+  const computer = useEnvironment(computerId);
+  const config = computer?.serverConfig;
   const takesLiveNotes = config?.environment.capabilities.scribeLiveNotes === true;
   const ready =
     takesLiveNotes && computerId !== null && agentThreadId !== undefined && host !== undefined
@@ -661,6 +668,21 @@ export function useBoardLiveNotes(input: {
     if (kept !== null && kept.stopped === null && !kept.asking) commit({ ...kept, askedAt: null });
   };
   const [hiddenProblem, setHiddenProblem] = useState<string | null>(null);
+  // When a call still unheard is worth a word; the clock is looked at once, then.
+  const quietAt =
+    looking && run !== null && run.stopped === null && run.from === 0 && run.updatedAt === null
+      ? run.startedAt + LIVE_NOTES_QUIET_MS
+      : null;
+  const [quietNow, setQuietNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a call nothing was heard of is only seen by the clock, once, rather than at each look
+  useEffect(() => {
+    if (quietAt === null) return;
+    const timer = window.setTimeout(
+      () => setQuietNow(Date.now()),
+      Math.max(0, quietAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [quietAt]);
   const bar = (body: {
     readonly state: string;
     readonly title: string;
@@ -695,7 +717,12 @@ export function useBoardLiveNotes(input: {
   );
   const followed = run !== null && run.meetingId === follow?.meetingId;
   // Something wrong with live notes for the call linked here; nothing while they run well.
-  const problem: { readonly key: string; readonly title: string; readonly line: string } | null =
+  const problem: {
+    readonly key: string;
+    readonly title: string;
+    readonly line: string;
+    readonly state?: string;
+  } | null =
     ready === null
       ? stored.on && follow !== null
         ? {
@@ -713,7 +740,14 @@ export function useBoardLiveNotes(input: {
         ? null
         : run.stopped === null
           ? run.problem === null || run.problem === "busy"
-            ? null
+            ? running && liveNotesNothingHeard(run, session?.heard, quietNow)
+              ? {
+                  key: `${run.startedAt}:quiet`,
+                  state: "quiet",
+                  title: "Live notes are waiting",
+                  line: "Scribe has not heard anything yet. Check its microphone.",
+                }
+              : null
             : run.problem !== "full" && run.failures >= LIVE_NOTES_FAILS_SHOWN
               ? {
                   key: `${run.startedAt}:${run.problem}:again`,
@@ -726,7 +760,17 @@ export function useBoardLiveNotes(input: {
                   line: PROBLEMS[run.problem],
                 }
           : run.stopped === "ended" || (run.stopped === "stopped" && !thisCall)
-            ? null
+            ? liveNotesEndedEmpty(run) &&
+              ready.host.board.notes.some(
+                (note) => note.id === run.sectionId && note.section === true,
+              )
+              ? {
+                  key: `${run.startedAt}:empty`,
+                  state: "empty",
+                  title: "No notes from this call",
+                  line: "Scribe heard nothing. You can delete its empty section.",
+                }
+              : null
             : {
                 key: `${run.startedAt}:${run.stopped}`,
                 title: "Live notes stopped",
@@ -736,7 +780,9 @@ export function useBoardLiveNotes(input: {
     problem === null || problem.key === hiddenProblem
       ? null
       : bar({
-          state: problem.key === "unreachable" ? "unreachable" : (run?.stopped ?? "paused"),
+          state:
+            problem.state ??
+            (problem.key === "unreachable" ? "unreachable" : (run?.stopped ?? "paused")),
           title: problem.title,
           line: problem.line,
           actions: (
@@ -900,6 +946,16 @@ export function useBoardLiveNotes(input: {
 
   return {
     available: ready !== null,
+    unavailable:
+      host === undefined || computerId === null
+        ? null
+        : liveNotesUnavailable({
+            computer: computer?.label ?? "",
+            connected: config != null,
+            takesLiveNotes,
+            agent: agentThreadId !== undefined,
+            scribe: session?.found,
+          }),
     on: stored.on,
     turnOn: () => setConfirming(true),
     turnOff,

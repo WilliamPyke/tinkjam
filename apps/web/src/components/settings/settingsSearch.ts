@@ -73,6 +73,8 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
+  /** A row its page leaves out in Simple mode, so Simple's search leaves it out too. */
+  readonly advancedOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
 }
@@ -91,6 +93,7 @@ export interface SettingsSearchAvailability {
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
+  readonly simpleMode?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -358,6 +361,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Effort display",
     to: "/settings/appearance",
     searchTerms: ["reasoning effort thinking bars graph word label level composer"],
+    advancedOnly: true,
   },
   {
     id: "math-rendering",
@@ -369,6 +373,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "panel-animations",
     title: "Panel animations",
     to: "/settings/appearance",
+    advancedOnly: true,
   },
   {
     id: "environment-identification",
@@ -376,6 +381,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
     searchTerms: ["dev nightly latest channel artwork pill label hide none"],
     targetId: "appearance-interface",
+    advancedOnly: true,
   },
   {
     id: "text-size",
@@ -430,6 +436,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "composer-context",
     title: "Composer context",
     to: "/settings/appearance",
+    advancedOnly: true,
   },
   {
     id: "project-grouping",
@@ -1453,6 +1460,12 @@ export function searchableSetting(id: SettingsSearchItemId): {
   return { id: anchorId, title };
 }
 
+/** Whether a page shows this row in the current mode: Simple leaves out the advancedOnly ones. */
+export function isSettingShownInMode(id: SettingsSearchItemId, simpleMode: boolean): boolean {
+  const item: SettingsSearchItem | undefined = SEARCH_ITEMS_BY_ID.get(id);
+  return !simpleMode || item?.advancedOnly !== true;
+}
+
 export function filterAvailableSettingsSearchItems(
   availability: SettingsSearchAvailability,
 ): ReadonlyArray<SettingsSearchItem> {
@@ -1471,7 +1484,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
-      (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true),
+      (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
+      (!item.advancedOnly || availability.simpleMode !== true),
   );
 }
 

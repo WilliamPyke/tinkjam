@@ -87,7 +87,7 @@ export interface LinkFailure {
   readonly fix: string;
 }
 
-// The store keeps a failure's two sentences only, so its kind is read back from the first.
+// A record stored before its kind was kept has the two sentences only; its kind is the first's.
 const LINK_FAILURE_REASONS = {
   account:
     "This computer is connected to a different Tinkjam account than the one that approved it.",
@@ -105,6 +105,16 @@ export function linkFailureKindOf(reason: string): LinkFailure["kind"] | null {
     }
   }
   return null;
+}
+
+/** The kind a stored failure was written with, or the one its sentence says for an older record. */
+export function storedLinkFailureKind(stored: {
+  readonly reason: string;
+  readonly kind?: string | undefined;
+}): LinkFailure["kind"] | null {
+  return stored.kind !== undefined && Object.hasOwn(LINK_FAILURE_REASONS, stored.kind)
+    ? (stored.kind as LinkFailure["kind"])
+    : linkFailureKindOf(stored.reason);
 }
 
 export const LINK_REMOVED_FAILURE: LinkFailure = {

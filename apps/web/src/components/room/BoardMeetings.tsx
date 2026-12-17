@@ -112,6 +112,11 @@ export interface BoardMeetingLinkHost {
 }
 
 const MEETINGS_HELP = "Open Tinkjam Sync on the computer where Scribe records.";
+/** What to do when Scribe did not start or stop: the computer was silent, or Scribe was. */
+const recordHelp = (computer: string, silent: boolean) =>
+  silent
+    ? `${computer} did not answer. Check that Tinkjam Sync is running on it.`
+    : `Open Scribe on ${computer}, then try again.`;
 
 // Which meeting each section came from, by board, as this browser kept it before boards did.
 const SECTIONS_KEY = "t3code:board-meetings:v1";
@@ -700,7 +705,7 @@ export function useBoardMeetings(input: {
         ) : notFound ? (
           <BoardScribeFolder computerId={id} onSaved={() => list(id, true)} />
         ) : listing.result.meetings.length === 0 ? (
-          <p className={muted}>No meetings yet.</p>
+          <p className={muted}>No meetings yet. A call Scribe records shows here.</p>
         ) : (
           <ul className="mt-1 flex flex-col">
             {boardMeetingsOrder(listing.result.meetings, recordingId).map((meeting) =>
@@ -803,7 +808,9 @@ export function useBoardMeetings(input: {
         status === "no_scribe"
           ? `Scribe isn't on ${computer.name}.`
           : "Scribe didn't stop recording.",
-      ...(status === null ? { description: `${computer.name} did not answer.` } : {}),
+      ...(status === "no_scribe"
+        ? {}
+        : { description: recordHelp(computer.name, status === null) }),
     });
   };
   const recorder =
@@ -853,7 +860,9 @@ export function useBoardMeetings(input: {
         status === "no_scribe"
           ? `Scribe isn't on ${computer.name}.`
           : "Scribe didn't start recording.",
-      ...(status === null ? { description: `${computer.name} did not answer.` } : {}),
+      ...(status === "no_scribe"
+        ? {}
+        : { description: recordHelp(computer.name, status === null) }),
     });
   };
   const recordConfirm =
@@ -916,12 +925,15 @@ export function useBoardMeetings(input: {
                 {recorder === null ? null : <div className="flex">{recorder}</div>}
               </section>
             )}
-            {liveNotes.available ? (
+            {liveNotes.available || liveNotes.unavailable !== null ? (
               <div className="flex min-w-0 flex-col gap-4">
                 {setting({
                   label: "Live notes",
-                  description: "Your agent notes each call Scribe records here.",
+                  description:
+                    liveNotes.unavailable ?? "Your agent notes each call Scribe records here.",
                   checked: liveNotes.on,
+                  // Left on, they can still be turned off.
+                  disabled: liveNotes.unavailable !== null && !liveNotes.on,
                   "data-live-notes-setting": true,
                   onChange: (on) => {
                     if (!on) liveNotes.turnOff();

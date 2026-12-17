@@ -260,6 +260,8 @@ async function sendBoardChange(
   // `keepalive`: sent as the page closes, which it outlives.
   how: { readonly signal: AbortSignal } | { readonly keepalive: true },
   seq: number,
+  // Hears a host that says it is sent too much, with how long it asks to be left alone.
+  busy?: (askedMs: number | null) => void,
 ): Promise<number | null> {
   try {
     const response = await guestShareRequest(endpoint, GUEST_BOARD_ROUTE, {
@@ -271,10 +273,48 @@ async function sendBoardChange(
         ...how,
       },
     });
+    if (response.status === 429) {
+      busy?.(boardRetryAfterMs(response.headers.get("retry-after"), Date.now()));
+    }
     return response.status;
   } catch {
     return null;
   }
+}
+
+const BOARD_HOLD_MAX_MS = 60_000;
+/** Changes waiting on a held board go again over this long, not all in the same instant. */
+const BOARD_HOLD_SPREAD_MS = 2_000;
+
+/** A Retry-After header, seconds or a date, as a wait of a minute at most; null with none. */
+function boardRetryAfterMs(header: string | null, now: number): number | null {
+  if (header === null || header.trim() === "") return null;
+  const seconds = Number(header);
+  const wait = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(header) - now;
+  return Number.isFinite(wait) ? Math.min(Math.max(wait, 0), BOARD_HOLD_MAX_MS) : null;
+}
+
+// A board whose host said it is sent too much: no change goes to it before `until`.
+const boardHolds = new Map<string, { readonly until: number; readonly strikes: number }>();
+
+/** Holds a board for as long as its host asked; else 2, 4, 8, then 15 seconds each time. */
+function holdBusyBoard(shareId: string, askedMs: number | null) {
+  const now = Date.now();
+  const hold = boardHolds.get(shareId);
+  // An answer to a change sent before the hold began says nothing new.
+  if (hold !== undefined && now < hold.until) return;
+  const strikes = (hold?.strikes ?? 0) + 1;
+  const wait = askedMs ?? Math.min(1_000 * 2 ** strikes, 15_000);
+  boardHolds.set(shareId, { until: now + wait, strikes });
+}
+
+/** A change's wait before its next try: its own, a little less at random, or its board's hold. */
+function boardChangeWaitMs(shareId: string, own: number): number {
+  const held = (boardHolds.get(shareId)?.until ?? 0) - Date.now();
+  return Math.max(
+    own * (1 - Math.random() / 4),
+    held > 0 ? held + Math.random() * BOARD_HOLD_SPREAD_MS : 0,
+  );
 }
 
 const decodeChangesResult = Schema.decodeUnknownOption(RoomBoardChangesResult);
@@ -339,7 +379,7 @@ export async function sendBoardChangesAsPageCloses(
   }
 }
 
-const boardChangeRetry = (tries: number, signal: AbortSignal) =>
+const boardChangeRetry = (waitMs: number, signal: AbortSignal) =>
   new Promise<boolean>((resolve) => {
     if (signal.aborted) {
       resolve(false);
@@ -354,7 +394,7 @@ const boardChangeRetry = (tries: number, signal: AbortSignal) =>
     };
     const retry = () => settle(true);
     const stop = () => settle(false);
-    timer = navigator.onLine ? setTimeout(retry, boardChangeRetryDelayMs(tries)) : undefined;
+    timer = navigator.onLine ? setTimeout(retry, waitMs) : undefined;
     if (!navigator.onLine) window.addEventListener("online", retry, { once: true });
     signal.addEventListener("abort", stop, { once: true });
   });
@@ -381,11 +421,31 @@ export async function postBoardChange(
     : undefined;
   unanswered?.set(seq, { change, resent: false });
   try {
+    let own = 0;
     for (let tries = 0; ; tries += 1) {
+      // Its own wait after a failed try, and its board's hold, both end before it is sent.
+      for (;;) {
+        if (controller.signal.aborted) return false;
+        const wait = boardChangeWaitMs(endpoint.shareId, own);
+        if (wait <= 0) break;
+        if (settle === null) settle = holdBoardChange(endpoint.shareId);
+        if (!(await boardChangeRetry(wait, controller.signal))) return false;
+        if (retry?.() === false) return true;
+        own = 0;
+      }
+      const status = await sendBoardChange(
+        endpoint,
+        change,
+        { signal: controller.signal },
+        seq,
+        (askedMs) => holdBusyBoard(endpoint.shareId, askedMs),
+      );
       if (controller.signal.aborted) return false;
-      const status = await sendBoardChange(endpoint, change, { signal: controller.signal }, seq);
-      if (controller.signal.aborted) return false;
-      if (boardChangeTaken(status)) return true;
+      if (boardChangeTaken(status)) {
+        const hold = boardHolds.get(endpoint.shareId);
+        if (hold !== undefined && Date.now() >= hold.until) boardHolds.delete(endpoint.shareId);
+        return true;
+      }
       if (status === ROOM_SLIDE_RESTORED_STATUS) restored?.();
       if (!boardChangeFailureIsTemporary(status)) return false;
       // A toggle sent twice would undo itself, and a failed answer does not say it did not land.
@@ -394,8 +454,7 @@ export async function postBoardChange(
         return false;
       }
       if (settle === null) settle = holdBoardChange(endpoint.shareId);
-      if (!(await boardChangeRetry(tries, controller.signal))) return false;
-      if (retry?.() === false) return true;
+      own = boardChangeRetryDelayMs(tries);
     }
   } finally {
     unanswered?.delete(seq);

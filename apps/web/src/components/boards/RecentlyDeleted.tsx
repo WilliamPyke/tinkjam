@@ -6,6 +6,7 @@ import { settleTrashedBoard } from "~/guest/boardAccount";
 import { ensureLocalApi } from "~/localApi";
 
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { type TrashedBoard, trashedBoardsShown } from "./boardsHome.logic";
 
@@ -18,7 +19,7 @@ export function RecentlyDeleted(props: {
   readonly nowMs: number;
 }) {
   const trashed = trashedBoardsShown(props.boards, props.nowMs);
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [pending, setPending] = useState<ReadonlyMap<string, "restore" | "delete">>(new Map());
   if (trashed.length === 0) return null;
   const settle = async (board: TrashedBoard, action: "restore" | "delete") => {
     if (action === "delete") {
@@ -31,10 +32,10 @@ export function RecentlyDeleted(props: {
       );
       if (!confirmed) return;
     }
-    setPending((current) => new Set(current).add(board.shareId));
+    setPending((current) => new Map(current).set(board.shareId, action));
     const failed = await settleTrashedBoard(board.shareId, action);
     setPending((current) => {
-      const next = new Set(current);
+      const next = new Map(current);
       next.delete(board.shareId);
       return next;
     });
@@ -56,7 +57,7 @@ export function RecentlyDeleted(props: {
       <h2 className="text-sm font-medium text-muted-foreground">Recently deleted</h2>
       <ul className="flex flex-col gap-1">
         {trashed.map((board) => {
-          const busy = pending.has(board.shareId);
+          const busy = pending.get(board.shareId);
           return (
             <li key={board.shareId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <span className="min-w-0 truncate text-sm text-foreground">{board.title}</span>
@@ -67,20 +68,23 @@ export function RecentlyDeleted(props: {
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={busy}
+                  disabled={busy !== undefined}
+                  aria-busy={busy === "restore" || undefined}
                   onClick={() => void settle(board, "restore")}
                   data-trash-restore
                 >
-                  <RotateCcwIcon />
+                  {busy === "restore" ? <Spinner aria-hidden /> : <RotateCcwIcon />}
                   Restore
                 </Button>
                 <Button
                   variant="ghost-destructive"
                   size="sm"
-                  disabled={busy}
+                  disabled={busy !== undefined}
+                  aria-busy={busy === "delete" || undefined}
                   onClick={() => void settle(board, "delete")}
                   data-trash-delete
                 >
+                  {busy === "delete" ? <Spinner aria-hidden /> : null}
                   Delete forever
                 </Button>
               </span>

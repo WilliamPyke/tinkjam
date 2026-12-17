@@ -3537,6 +3537,37 @@ describe("RoomBoard slides", () => {
     );
   });
 
+  it("leaves the board where it was while a slide is added in the editor", async () => {
+    await using _viewport = await boardSizedViewport();
+    const board = renderBoard([
+      { id: "deck", text: "Pitch", x: 0, y: 40, section: true, size: { w: 1_100, h: 420 } },
+      slide("a", "Launch", 32),
+      slide("b", "Who it is for", 540),
+    ]);
+    await using screen = await board.screen;
+    const firstAt = () => {
+      const rect = screen.container
+        .querySelector('[data-board-item="note:a"]')!
+        .getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y)];
+    };
+    const second = screen.getByRole("group", { name: "Slide 2", exact: true });
+    await userEvent.click(second);
+    await userEvent.click(second.getByRole("button", { name: "Edit", exact: true }));
+    await expect.element(page.getByRole("heading", { name: "Pitch" })).toBeVisible();
+    const before = firstAt();
+    // The third slide starts a row below the view: the board does not move to it unseen.
+    await userEvent.click(page.getByRole("button", { name: "New slide" }));
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", kind: "artifact", x: 32 }),
+      ),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Done" }));
+    await expect.element(page.getByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    expect(firstAt()).toEqual(before);
+  });
+
   it("closes a deck gap when a slide card is deleted on the board, one undo bringing it back", async () => {
     await using _viewport = await boardSizedViewport(1_600, 800);
     const body = slideLayoutPage("title-body", "night");
@@ -4269,6 +4300,27 @@ describe("RoomBoard lines", () => {
         { type: "note.remove", noteId: "a" },
       ]),
     );
+  });
+
+  it("lets go of the earlier selection when the Page or Link tool adds a card", async () => {
+    const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }]);
+    await using screen = await board.screen;
+    const first = screen.container.querySelector('[data-board-item="note:a"] > div')!;
+    await userEvent.click(first);
+    await expect.element(screen.getByText("1 selected")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Page", exact: true }));
+    await expect.element(screen.getByText("1 selected")).not.toBeInTheDocument();
+
+    await userEvent.click(first);
+    await expect.element(screen.getByText("1 selected")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+    await userEvent.keyboard("https://example.com{Enter}");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", kind: "link" }),
+      ),
+    );
+    await expect.element(screen.getByText("1 selected")).not.toBeInTheDocument();
   });
 
   it("focuses the link field when it opens, and Escape closes it back to the board", async () => {

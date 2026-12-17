@@ -300,6 +300,38 @@ describe("postBoardChange", () => {
     expect(host.sends()).toHaveLength(1);
   });
 
+  it("leaves a board that says it is sent too much alone, then sends every change", async () => {
+    using _timers = fakeTimers();
+    using _random = vi.spyOn(Math, "random").mockReturnValue(0);
+    using host = boardHost(
+      new Response(null, { status: 429, headers: { "retry-after": "7" } }),
+      new Response(null, { status: 200 }),
+      new Response(null, { status: 429 }),
+      new Response(null, { status: 429 }),
+      new Response(null, { status: 200 }),
+    );
+    const first = postBoardChange(endpoint, { type: "card.move", cardId: "c", x: 1, y: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    // A change made while the board is held waits with the first, and does not ask the host.
+    const second = postBoardChange(endpoint, { type: "card.move", cardId: "d", x: 3, y: 4 });
+    await vi.advanceTimersByTimeAsync(6_999);
+    expect(host.sends()).toHaveLength(1);
+    // As long as the host asked: both go, and the one told "too much" again starts a new hold.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.sends()).toHaveLength(3);
+    // With no time asked for, the hold is 2 seconds, then 4.
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(host.sends()).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.sends()).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(host.sends()).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+    expect(host.sends()).toHaveLength(5);
+    expect(new Set(host.sends().map(([, init]) => init?.body)).size).toBe(2);
+  });
+
   it("does not send a refused change again", async () => {
     using host = boardHost(new Response(null, { status: 403 }));
     await expect(

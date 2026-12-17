@@ -7,7 +7,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type { ProviderTextSession } from "@t3tools/provider-core/server/driver";
-import type { ProviderTextSessionError } from "@t3tools/provider-core/server/errors";
+import { ProviderTextSessionError } from "@t3tools/provider-core/server/errors";
 import {
   BOARD_VOICE_SYSTEM_PROMPT,
   BOARD_VOICE_WARM_UP,
@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
@@ -42,6 +43,11 @@ const IDLE_MS = 5 * 60_000;
 const TARGET_LEAD_MS = 140;
 /** Clauses one model conversation takes before a fresh one replaces it, so it stays quick. */
 const CONVERSATION_MAX_CLAUSES = 40;
+/**
+ * How long a model may say nothing, warming up or in the middle of an answer, before its sentence
+ * is given up on. Nothing else ends a sentence whose model went quiet but the person's Stop.
+ */
+const SILENT_MS = 3 * 60_000;
 
 interface Conversation {
   readonly scope: Scope.Closeable;
@@ -214,7 +220,13 @@ const make = Effect.gen(function* () {
     emit: (event: BoardVoiceEvent) => Effect.Effect<void>,
   ) {
     const conversation = session.conversation;
-    const text = yield* Deferred.await(conversation.ready).pipe(Effect.result);
+    const warmed = yield* Deferred.await(conversation.ready).pipe(
+      Effect.result,
+      Effect.timeoutOption(Duration.millis(SILENT_MS)),
+    );
+    const text = Option.getOrElse(warmed, () =>
+      Result.fail(new ProviderTextSessionError({ reason: "failed" })),
+    );
     if (Result.isFailure(text)) {
       // A model that would not start is tried again by the next start.
       yield* close(session);
@@ -234,6 +246,10 @@ const make = Effect.gen(function* () {
     yield* runBoardVoiceClause(input, conversation.memory, {
       reply: (message) =>
         text.success.send(message).pipe(
+          Stream.timeoutOrElse({
+            duration: Duration.millis(SILENT_MS),
+            orElse: () => Stream.fail(new ProviderTextSessionError({ reason: "failed" })),
+          }),
           Stream.tapError(() =>
             Effect.sync(() => {
               failed = true;

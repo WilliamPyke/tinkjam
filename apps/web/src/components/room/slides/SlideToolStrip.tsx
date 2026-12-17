@@ -65,12 +65,14 @@ export function SlideToolStrip({
     if (more !== null) moreWidth.current = more.offsetWidth;
     const style = getComputedStyle(strip);
     const gap = px(style.columnGap);
-    let room = strip.clientWidth - px(style.paddingLeft) - px(style.paddingRight);
+    // Unrounded, and a group under its least width counts against the room: both keep the room
+    // the same whichever tools are drawn, so the count cannot flip between two answers.
+    let room = strip.getBoundingClientRect().width - px(style.paddingLeft) - px(style.paddingRight);
     // Groups in the same row give up what they hold beyond their least width.
     for (const group of Array.from(header.children)) {
       if (group === strip || !(group instanceof HTMLElement)) continue;
       if (Math.abs(group.offsetTop - strip.offsetTop) > 4) continue;
-      room += Math.max(0, group.getBoundingClientRect().width - leastWidth(group));
+      room += group.getBoundingClientRect().width - leastWidth(group);
     }
     const fixedPart = strip.querySelector<HTMLElement>("[data-slide-tools-fixed]");
     let used = fixedPart === null ? 0 : fixedPart.offsetWidth;

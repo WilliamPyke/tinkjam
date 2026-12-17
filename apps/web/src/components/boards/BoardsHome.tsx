@@ -43,7 +43,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { TinkjamLoading } from "../TinkjamLoading";
+import { SlowWait } from "../onboarding/SlowWait";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -237,7 +237,7 @@ export function BoardsHome() {
         <BoardsUnavailable />
       ) : content === "loading" ? (
         alone ? (
-          <TinkjamLoading label="Loading your boards" />
+          <SlowWait label="Loading your boards" />
         ) : (
           <BoardsHomeSkeleton />
         )

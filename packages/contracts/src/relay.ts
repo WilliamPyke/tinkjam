@@ -185,10 +185,17 @@ export const RelayManagedEndpointRuntimeConfig = Schema.Struct({
 });
 export type RelayManagedEndpointRuntimeConfig = typeof RelayManagedEndpointRuntimeConfig.Type;
 
+/**
+ * Sent by a computer that stops for good on `RelayEnvironmentLinkRemovedError`. Without it the
+ * relay answers a removed link as it always did (401), which older builds mark as revoked.
+ */
+const RelayAcceptsLinkRemoved = Schema.optionalKey(Schema.Boolean);
+
 export const RelayManagedEndpointRecoveryRequest = Schema.Struct({
   cloudUserId: TrimmedNonEmptyString,
   origin: RelayManagedEndpointOrigin,
   proof: TrimmedNonEmptyString,
+  acceptsLinkRemoved: RelayAcceptsLinkRemoved,
 });
 export type RelayManagedEndpointRecoveryRequest = typeof RelayManagedEndpointRecoveryRequest.Type;
 
@@ -197,6 +204,7 @@ export const RelayManagedEndpointRecoveryRegistrationRequest = Schema.Struct({
   tunnelId: TrimmedNonEmptyString,
   origin: RelayManagedEndpointOrigin,
   proof: TrimmedNonEmptyString,
+  acceptsLinkRemoved: RelayAcceptsLinkRemoved,
 });
 export type RelayManagedEndpointRecoveryRegistrationRequest =
   typeof RelayManagedEndpointRecoveryRegistrationRequest.Type;
@@ -732,6 +740,28 @@ export class RelayEnvironmentAuth extends HttpApiMiddleware.Service<
   RelayEnvironmentAuth,
   { provides: RelayEnvironmentPrincipal }
 >()("RelayEnvironmentAuth", {
+  error: [RelayAuthInvalidError, RelayInternalError],
+  security: { environmentBearer: RelayEnvironmentBearerAuthorization },
+}) {}
+
+/**
+ * Who a tunnel recovery request is from. Unlike `RelayEnvironmentPrincipal`, it is also given
+ * for a credential that no longer signs in (`active: false`), so those two routes can verify the
+ * request's proof and then say whether the account removed the computer. Nothing else may use it.
+ */
+export class RelayEnvironmentRecoveryPrincipal extends Context.Service<
+  RelayEnvironmentRecoveryPrincipal,
+  {
+    readonly environmentId: string;
+    readonly environmentPublicKey: string;
+    readonly active: boolean;
+  }
+>()("@t3tools/contracts/relay/RelayEnvironmentRecoveryPrincipal") {}
+
+export class RelayEnvironmentRecoveryAuth extends HttpApiMiddleware.Service<
+  RelayEnvironmentRecoveryAuth,
+  { provides: RelayEnvironmentRecoveryPrincipal }
+>()("RelayEnvironmentRecoveryAuth", {
   error: [RelayAuthInvalidError, RelayInternalError],
   security: { environmentBearer: RelayEnvironmentBearerAuthorization },
 }) {}
@@ -1606,28 +1636,13 @@ const RelayTeamsGroup = HttpApiGroup.make("teams")
   .middleware(RelayClientAuth)
   .annotate(OpenApi.Description, "Teams of signed-in people and the threads shared with them.");
 
+const RelayTunnelRecoveryErrors = [
+  ...RelayAuthAndInternalErrors,
+  RelayEnvironmentLinkRemovedError,
+] as const;
+
 const RelayServerGroup = HttpApiGroup.make("server")
   .add(
-    HttpApiEndpoint.post(
-      "registerManagedEndpointRecovery",
-      "/v1/environments/:environmentId/tunnel/recovery",
-      {
-        params: Schema.Struct({
-          environmentId: EnvironmentId,
-        }),
-        payload: RelayManagedEndpointRecoveryRegistrationRequest,
-        success: RelayManagedEndpointRecoveryRegistrationResponse,
-        error: RelayAuthAndInternalErrors,
-      },
-    ).annotate(OpenApi.Summary, "Register managed tunnel recovery without provisioning"),
-    HttpApiEndpoint.post("recoverManagedEndpoint", "/v1/environments/:environmentId/tunnel", {
-      params: Schema.Struct({
-        environmentId: EnvironmentId,
-      }),
-      payload: RelayManagedEndpointRecoveryRequest,
-      success: RelayManagedEndpointRecoveryResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Recover an environment's managed tunnel"),
     HttpApiEndpoint.post(
       "publishAgentActivity",
       "/v1/environments/:environmentId/threads/:threadId/agent-activity",
@@ -1711,7 +1726,34 @@ const RelayServerGroup = HttpApiGroup.make("server")
     ),
   )
   .annotate(OpenApi.Description, "Environment-authenticated activity publication.")
-  .middleware(RelayEnvironmentAuth);
+  .middleware(RelayEnvironmentAuth)
+  // Added after the group's middleware: these two take the recovery sign-in in its place.
+  .add(
+    HttpApiEndpoint.post(
+      "registerManagedEndpointRecovery",
+      "/v1/environments/:environmentId/tunnel/recovery",
+      {
+        params: Schema.Struct({
+          environmentId: EnvironmentId,
+        }),
+        payload: RelayManagedEndpointRecoveryRegistrationRequest,
+        success: RelayManagedEndpointRecoveryRegistrationResponse,
+        error: RelayTunnelRecoveryErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Register managed tunnel recovery without provisioning")
+      .middleware(RelayEnvironmentRecoveryAuth),
+    HttpApiEndpoint.post("recoverManagedEndpoint", "/v1/environments/:environmentId/tunnel", {
+      params: Schema.Struct({
+        environmentId: EnvironmentId,
+      }),
+      payload: RelayManagedEndpointRecoveryRequest,
+      success: RelayManagedEndpointRecoveryResponse,
+      error: RelayTunnelRecoveryErrors,
+    })
+      .annotate(OpenApi.Summary, "Recover an environment's managed tunnel")
+      .middleware(RelayEnvironmentRecoveryAuth),
+  );
 
 // Path token authenticates; forward raw bytes for signature verification.
 // endpointKey is the managed endpoint hash, not the account-linkable environment id.

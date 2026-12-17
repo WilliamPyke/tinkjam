@@ -618,6 +618,7 @@ function MemberRow({
   /** Someone else here has the same name: their colour and join date tell them apart. */
   readonly sameName: boolean;
 }) {
+  const [working, setWorking] = useState(false);
   const remove = async () => {
     const confirmed = await confirm(
       [
@@ -627,9 +628,11 @@ function MemberRow({
       "Remove person",
     );
     if (confirmed) {
+      setWorking(true);
       reportFailure("Could not remove them")(
         await removeWorkspaceMember(workspace.id, member.memberId),
       );
+      setWorking(false);
     }
   };
   const otherRole = member.role === "owner" ? "member" : "owner";
@@ -669,18 +672,25 @@ function MemberRow({
         <Menu>
           <MenuTrigger
             render={
-              <Button size="icon-xs" variant="ghost-muted" aria-label={`More for ${member.name}`} />
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={`More for ${member.name}`}
+                disabled={working}
+                aria-busy={working || undefined}
+              />
             }
           >
-            <EllipsisIcon />
+            {working ? <Spinner aria-hidden /> : <EllipsisIcon />}
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuItem
-              onClick={() =>
-                void setWorkspaceMemberRole(workspace.id, member.memberId, otherRole).then(
-                  reportFailure("Could not change their role"),
-                )
-              }
+              onClick={() => {
+                setWorking(true);
+                void setWorkspaceMemberRole(workspace.id, member.memberId, otherRole)
+                  .then(reportFailure("Could not change their role"))
+                  .finally(() => setWorking(false));
+              }}
             >
               {otherRole === "owner" ? "Make owner" : "Make member"}
             </MenuItem>

@@ -28,7 +28,7 @@ import {
   CLOUD_LINK_REVOKED,
   StoredLinkFailure,
 } from "./config.ts";
-import { LINK_REMOVED_FAILURE, linkFailureKindOf, type LinkFailure } from "./relayResponse.ts";
+import { LINK_REMOVED_FAILURE, storedLinkFailureKind, type LinkFailure } from "./relayResponse.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import { onSystemResume } from "./systemResume.ts";
 import * as TunnelEndpointProbe from "./tunnelEndpointProbe.ts";
@@ -93,9 +93,9 @@ export const readLinkStopped = Effect.gen(function* () {
   const stored = Option.getOrNull(
     Option.flatMap(storedBytes, (bytes) => decodeLinkFailure(new TextDecoder().decode(bytes))),
   );
-  // The 403 leaves both the mark and its sentence; either alone is not the relay saying removed.
+  // The 403 leaves both the mark and its record; either alone is not the relay saying removed.
   if (Option.isSome(revoked)) {
-    const said = stored !== null && linkFailureKindOf(stored.reason) === "removed";
+    const said = stored !== null && storedLinkFailureKind(stored) === "removed";
     return {
       reason: LINK_REMOVED_FAILURE.reason,
       fix: LINK_REMOVED_FAILURE.fix,
@@ -104,8 +104,12 @@ export const readLinkStopped = Effect.gen(function* () {
   }
   if (stored === null) return null;
   // Any stored failure is one retrying cannot fix, so words of another build count as refused.
-  const kind = linkFailureKindOf(stored.reason) ?? "refused";
-  return { ...stored, kind: kind === "removed" ? "revoked" : kind } satisfies LinkStopped;
+  const kind = storedLinkFailureKind(stored) ?? "refused";
+  return {
+    reason: stored.reason,
+    fix: stored.fix,
+    kind: kind === "removed" ? "revoked" : kind,
+  } satisfies LinkStopped;
 });
 
 type Unreachable = Extract<EnvironmentConnectReachability, { status: "unreachable" }>;

@@ -6,6 +6,7 @@ import {
   SYNC_AGENT_HINT,
   SYNC_AGENT_PROMPT,
   SYNC_APPROVAL,
+  SYNC_APPROVAL_ELSEWHERE,
   SYNC_SOURCE_URL,
   SYNC_SYSTEMS,
 } from "../lib/site";
@@ -95,7 +96,9 @@ import {
         ))
       }
 
-      <p class="sync__after">{SYNC_APPROVAL}</p>
+      <p class="sync__after" data-approval data-elsewhere={SYNC_APPROVAL_ELSEWHERE}>
+        {SYNC_APPROVAL}
+      </p>
 
       {
         CHECKSUMS_PUBLISHED ? (
@@ -135,12 +138,16 @@ import {
       var buttons = root.querySelectorAll("[data-show]");
       var hints = root.querySelectorAll("[data-agent-hint]");
       var hint = hints.length > 0 ? hints[0].textContent : "";
+      var approval = root.querySelector("[data-approval]");
+      var approvalHere = approval.textContent;
       function show(next) {
         // Another system than this one's was picked: the agent to ask is on that computer.
         hints.forEach(function (line) {
           line.textContent =
             next === os ? hint : hint.replace("on this computer", "on that computer");
         });
+        approval.textContent =
+          next === os ? approvalHere : approval.getAttribute("data-elsewhere");
         root.querySelectorAll(".sync").forEach(function (block) {
           block.hidden = block.getAttribute("data-os") !== next;
         });

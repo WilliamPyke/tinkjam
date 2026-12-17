@@ -226,7 +226,17 @@ function BoardVoiceStrip({
   return (
     <div
       data-board-voice
-      className="pointer-events-none absolute inset-x-0 bottom-32 z-40 flex flex-col items-center gap-2 px-4 @5xl/board:bottom-16"
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-32 z-40 flex flex-col items-center gap-2 px-4 @5xl/board:bottom-16",
+        // Its left end would cover the tool rail: it starts beside it.
+        "@xl/board:@max-3xl/board:ps-18",
+        // On a phone a selection's bar docks where the strip sits: above it.
+        "@max-xl/board:group-data-[selection-docked]/room:-translate-y-14",
+        // The open Getting started card takes the bottom right corner: above it on a narrow
+        // board, beside it and still above the minimap on a wider one.
+        "@max-3xl/board:group-[:has([data-board-guide=open]):not([data-selection-docked])]/room:-translate-y-40",
+        "@3xl/board:@max-6xl/board:group-has-[[data-board-guide=open]]/room:bottom-32 @3xl/board:@max-6xl/board:group-has-[[data-board-guide=open]]/room:ps-18 @3xl/board:@max-6xl/board:group-has-[[data-board-guide=open]]/room:pe-70",
+      )}
     >
       {timingsAsked() ? <VoiceTimings timings={snapshot.timings} /> : null}
       <BoardFloat

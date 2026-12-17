@@ -10,6 +10,7 @@ import { PRIVACY_POLICY_URL } from "~/legalLinks";
 import { BrandArtPanel } from "../brand/BrandArtPanel";
 import { SignInArtCards } from "../brand/SignInArtCards";
 import { Copyright, SplitScreen, splitLinkClassName } from "../brand/SplitScreen";
+import { useSlowWait } from "../onboarding/SlowWait";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { signInScreenAppearance } from "./clerkAppearance";
@@ -77,14 +78,23 @@ export function SignInPage() {
   );
 }
 
-const signInLoading = (
-  <div role="status" aria-label="Loading sign-in" className="flex flex-col gap-4">
-    <Skeleton className="h-11 w-40" />
-    <Skeleton shape="pill" className="h-13 w-full" />
-    <Skeleton shape="pill" className="h-13 w-full" />
-    <Skeleton shape="card" className="h-12 w-full" />
-  </div>
-);
+/** The form's outline while sign-in loads, with words once the wait is a long one. */
+function SignInLoading() {
+  const slow = useSlowWait();
+  return (
+    <div role="status" aria-label="Loading sign-in" className="flex flex-col gap-4">
+      <Skeleton className="h-11 w-40" />
+      <Skeleton shape="pill" className="h-13 w-full" />
+      <Skeleton shape="pill" className="h-13 w-full" />
+      <Skeleton shape="card" className="h-12 w-full" />
+      {slow ? (
+        <p className="text-sm text-muted-foreground" data-sign-in-slow>
+          Sign-in is still loading. On a slow connection this can take up to a minute.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function SignInFailed() {
   return (
@@ -102,7 +112,9 @@ function SignInFailed() {
 function SignInForm({ request }: { readonly request: SignInPageRequest }) {
   return (
     <>
-      <ClerkLoading>{signInLoading}</ClerkLoading>
+      <ClerkLoading>
+        <SignInLoading />
+      </ClerkLoading>
       <ClerkFailed>
         <SignInFailed />
       </ClerkFailed>
@@ -158,5 +170,5 @@ function SignInStarting() {
   const failed = useClerkLoadFailed();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts loading Clerk, which lives outside React, for a page opened without it
   useEffect(() => void requestClerk(), []);
-  return failed ? <SignInFailed /> : signInLoading;
+  return failed ? <SignInFailed /> : <SignInLoading />;
 }

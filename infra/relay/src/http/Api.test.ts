@@ -36,6 +36,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import {
   RelayEnvironmentAuth,
   RelayEnvironmentPrincipal,
+  RelayEnvironmentRecoveryAuth,
   RelayApi,
   RelayEnvironmentLinkUnavailableError,
   RelayEnvironmentLinkRequest,
@@ -662,6 +663,7 @@ describe("relay environment authentication", () => {
     const credentials: EnvironmentCredentials.EnvironmentCredentials["Service"] = {
       create: () => Effect.die("unused create"),
       authenticate: () => Effect.fail(failure),
+      authenticateForRecovery: () => Effect.die("unused authenticateForRecovery"),
       revokeForEnvironmentPublicKey: () => Effect.die("unused revoke"),
     };
 
@@ -711,6 +713,7 @@ function layerRelayUnlinkTest(input?: {
   readonly release?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["release"];
   readonly clearInbox?: HookInbox.HookInbox["Service"]["clear"];
   readonly listOtherEnvironmentsForMachine?: EnvironmentLinks.EnvironmentLinks["Service"]["listOtherEnvironmentsForMachine"];
+  readonly wasRemovedForUser?: EnvironmentLinks.EnvironmentLinks["Service"]["wasRemovedForUser"];
 }) {
   return Layer.mergeAll(
     Layer.mock(HookInbox.HookInbox, {
@@ -730,6 +733,7 @@ function layerRelayUnlinkTest(input?: {
         listDeliveryUsersForEnvironment: () => Effect.die("unused listDeliveryUsersForEnvironment"),
         listForUser: () => Effect.die("unused listForUser"),
         getForUser: input?.getForUser ?? (() => Effect.succeed(null)),
+        wasRemovedForUser: input?.wasRemovedForUser ?? (() => Effect.succeed(false)),
         findActiveManagedForEnvironment: () => Effect.die("unused findActiveManagedForEnvironment"),
         setHoldWebhooksWhileOffline: () => Effect.die("unused setHoldWebhooksWhileOffline"),
         revokeForUser: input?.revokeForUser ?? (() => Effect.succeed(false)),
@@ -744,6 +748,7 @@ function layerRelayUnlinkTest(input?: {
       EnvironmentCredentials.EnvironmentCredentials.of({
         create: () => Effect.die("unused create"),
         authenticate: () => Effect.die("unused authenticate"),
+        authenticateForRecovery: () => Effect.die("unused authenticateForRecovery"),
         revokeForEnvironmentPublicKey: input?.revokeCredential ?? (() => Effect.succeed(false)),
       }),
     ),
@@ -1275,6 +1280,215 @@ describe("relay managed tunnel recovery", () => {
   });
 });
 
+describe("relay removed-computer answer", () => {
+  const environmentId = "environment-1";
+  const keys = () =>
+    NodeCrypto.generateKeyPairSync("ed25519", {
+      privateKeyEncoding: { format: "pem", type: "pkcs8" },
+      publicKeyEncoding: { format: "pem", type: "spki" },
+    });
+  const origin = { localHttpHost: "127.0.0.1", localHttpPort: 3773 };
+
+  interface Ask {
+    readonly route: "register" | "recover";
+    /** What the relay holds for the bearer credential; `null` is a credential it never issued. */
+    readonly credential: { readonly publicKey: string; readonly active: boolean } | null;
+    readonly signWith: string;
+    readonly linked?: boolean;
+    readonly removed: boolean;
+    readonly acceptsLinkRemoved?: boolean;
+    readonly proofAgeSeconds?: number;
+  }
+
+  /** The server group over HTTP, with the real recovery sign-in and handlers. */
+  const startRelay = Effect.fn(function* () {
+    let asked: Ask | null = null;
+    let removedLookups: Array<unknown> = [];
+    const layerLinks = Layer.mock(EnvironmentLinks.EnvironmentLinks, {
+      getForUser: () =>
+        Effect.succeed(
+          asked?.linked && asked.credential
+            ? { ...linkedEnvironmentRecord, environmentPublicKey: asked.credential.publicKey }
+            : null,
+        ),
+      wasRemovedForUser: (lookup) =>
+        Effect.sync(() => {
+          removedLookups.push(lookup);
+          return asked?.removed === true;
+        }),
+    });
+    // What the handlers ask for while a request runs.
+    const layerHandlerServices = Layer.mergeAll(
+      Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
+      layerLinks,
+      Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {
+        enableRecovery: () => Effect.succeed(true),
+      }),
+      Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
+        reconcileOrigin: () => Effect.succeed("ready" as const),
+      }),
+    );
+    const layerRoutes = HttpApiBuilder.layer(
+      HttpApi.make("RelayApi").add(RelayApi.groups.server),
+    ).pipe(
+      Layer.provide(
+        RelayHttpApi.layerServerApi.pipe(
+          Layer.provide([
+            Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
+            Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
+            Layer.mock(HeldHooks.HeldHooks, {}),
+            Layer.mock(GuestLinks.GuestLinks, {}),
+            Layer.mock(Teams.Teams, {}),
+            layerLinks,
+          ]),
+        ),
+      ),
+      Layer.provide(
+        Layer.succeed(RelayEnvironmentAuth, {
+          environmentBearer: () => Effect.die("unused environment sign-in"),
+        }),
+      ),
+      Layer.provide(
+        RelayHttpApi.layerEnvironmentRecoveryAuth.pipe(
+          Layer.provide(
+            Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {
+              authenticateForRecovery: () =>
+                Effect.succeed(
+                  asked === null || asked.credential === null
+                    ? Option.none()
+                    : Option.some({
+                        credentialId: "credential-1",
+                        environmentId,
+                        environmentPublicKey: asked.credential.publicKey,
+                        active: asked.credential.active,
+                      }),
+                ),
+            }),
+          ),
+        ),
+      ),
+      Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]),
+    );
+    const httpEffect = yield* HttpRouter.toHttpEffect(
+      Layer.mergeAll(layerRoutes, RelayHttpApi.layerNotFoundRoute, RelayHttpApi.layerCors),
+    ).pipe(Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG));
+    return Effect.fn(function* (input: Ask) {
+      asked = input;
+      removedLookups = [];
+      const issuedAt =
+        Math.floor((yield* DateTime.now).epochMilliseconds / 1_000) - (input.proofAgeSeconds ?? 0);
+      const proof = yield* signRelayJwt({
+        privateKey: input.signWith,
+        typ: RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
+        payload: {
+          iss: `t3-env:${environmentId}`,
+          aud: "https://relay.example.test",
+          sub: environmentId,
+          jti: "proof",
+          iat: issuedAt,
+          exp: issuedAt + 60,
+          environmentId,
+          cloudUserId: "user-1",
+          origin,
+          ...(input.route === "register"
+            ? { action: "register" as const, tunnelId: "tunnel-1" }
+            : { action: "recover" as const }),
+        },
+      });
+      const response = yield* httpEffect.pipe(
+        Effect.provide(layerHandlerServices),
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request(
+              `https://relay.test/v1/environments/${environmentId}/tunnel${input.route === "register" ? "/recovery" : ""}`,
+              {
+                method: "POST",
+                headers: {
+                  authorization: "Bearer environment-credential",
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                  cloudUserId: "user-1",
+                  origin,
+                  proof,
+                  ...(input.route === "register" ? { tunnelId: "tunnel-1" } : {}),
+                  ...(input.acceptsLinkRemoved ? { acceptsLinkRemoved: true } : {}),
+                }),
+              },
+            ),
+          ),
+        ),
+      );
+      const body = (yield* Effect.promise(() => HttpServerResponse.toWeb(response).json())) as {
+        readonly _tag?: string;
+        readonly status?: string;
+      };
+      return { status: response.status, tag: body._tag, ready: body.status, removedLookups };
+    });
+  });
+
+  it.effect("says removed only to a proven request for a link the account removed", () =>
+    Effect.gen(function* () {
+      const computer = keys();
+      const stranger = keys();
+      const revoked = { publicKey: computer.publicKey, active: false };
+      const removedAnswer = { status: 403, tag: "RelayEnvironmentLinkRemovedError" };
+      const plainRefusal = { status: 401, tag: "RelayAuthInvalidError" };
+      const ask = { signWith: computer.privateKey, acceptsLinkRemoved: true, removed: true };
+      const send = yield* startRelay();
+
+      for (const route of ["register", "recover"] as const) {
+        const removed = yield* send({ ...ask, route, credential: revoked });
+        expect(removed).toMatchObject(removedAnswer);
+        expect(removed.removedLookups).toEqual([
+          expect.objectContaining({
+            userId: "user-1",
+            environmentId,
+            environmentPublicKey: computer.publicKey,
+          }),
+        ]);
+        // Its key is still linked to another account, so the credential signs in.
+        expect(
+          yield* send({ ...ask, route, credential: { ...revoked, active: true } }),
+        ).toMatchObject(removedAnswer);
+
+        // A computer that did not ask keeps the answer older builds mark as revoked.
+        expect(
+          yield* send({ ...ask, route, credential: revoked, acceptsLinkRemoved: false }),
+        ).toMatchObject({ ...plainRefusal, removedLookups: [] });
+        // Replaced by a newer credential of a link that still stands: not removed, and not served.
+        expect(
+          yield* send({ ...ask, route, credential: revoked, linked: true, removed: false }),
+        ).toMatchObject(plainRefusal);
+
+        // Nothing is said about the link until the proof has verified.
+        for (const unproven of [
+          { ...ask, signWith: stranger.privateKey, credential: revoked },
+          { ...ask, credential: revoked, proofAgeSeconds: 3_600 },
+          { ...ask, credential: null },
+        ]) {
+          expect(yield* send({ ...unproven, route })).toMatchObject({
+            ...plainRefusal,
+            removedLookups: [],
+          });
+        }
+      }
+
+      // The same request with a credential that signs in is served.
+      expect(
+        yield* send({
+          ...ask,
+          route: "register",
+          credential: { ...revoked, active: true },
+          linked: true,
+          removed: false,
+        }),
+      ).toMatchObject({ status: 200, ready: "ready" });
+    }).pipe(Effect.scoped, Effect.provide(NodeCryptoLayer.layerSignature)),
+  );
+});
+
 describe("relay environment unlink", () => {
   it.effect("drops the unlinked endpoint's held webhooks, even if clearing fails", () => {
     const cleared: Array<string> = [];
@@ -1704,6 +1918,11 @@ describe("relay routing fallback", () => {
           ),
         ),
         Layer.provide(layerAuth),
+        Layer.provide(
+          Layer.succeed(RelayEnvironmentRecoveryAuth, {
+            environmentBearer: () => Effect.die("unused recovery sign-in"),
+          }),
+        ),
         Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]),
       );
       const httpEffect = yield* HttpRouter.toHttpEffect(

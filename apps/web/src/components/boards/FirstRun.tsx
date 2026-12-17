@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 
-import { TinkjamLoading } from "../TinkjamLoading";
+import { SlowWait } from "../onboarding/SlowWait";
 import { BoardsWelcome } from "./BoardsWelcome";
 import { useStartFirstBoard } from "./newBoard";
 
@@ -36,5 +36,5 @@ export function FirstRun() {
     void start();
   }, []);
 
-  return failed ? <BoardsWelcome /> : <TinkjamLoading label="Starting your first board" />;
+  return failed ? <BoardsWelcome /> : <SlowWait label="Starting your first board" />;
 }

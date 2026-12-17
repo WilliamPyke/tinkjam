@@ -7,6 +7,7 @@ import {
   filterRelayResponse,
   linkFailureFor,
   linkFailureKindOf,
+  storedLinkFailureKind,
   relayRequestError,
   relayRetryAfterMillis,
   shouldRetryRelayRequest,
@@ -155,6 +156,16 @@ it.effect("says what the person can do when retrying cannot fix a refusal", () =
       expect(linkFailureKindOf(failure?.reason ?? "")).toBe(failure?.kind);
     }
     expect(linkFailureKindOf("Words of another build.")).toBeNull();
+
+    // The stored kind is believed over the sentence; only an older record is read by its words.
+    const removedWords = failures[0]?.reason ?? "";
+    expect(storedLinkFailureKind({ reason: "Reworded since.", kind: "removed" })).toBe("removed");
+    expect(storedLinkFailureKind({ reason: removedWords, kind: "limit" })).toBe("limit");
+    expect(storedLinkFailureKind({ reason: removedWords })).toBe("removed");
+    expect(storedLinkFailureKind({ reason: removedWords, kind: "a later build's" })).toBe(
+      "removed",
+    );
+    expect(storedLinkFailureKind({ reason: "Reworded since.", kind: "toString" })).toBeNull();
   }),
 );
 

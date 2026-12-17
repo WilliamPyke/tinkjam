@@ -232,7 +232,7 @@ export function ProjectSettingsPanel({
   if (members.length === 0)
     return (
       <p className="p-8 text-sm text-muted-foreground">
-        This checkout is no longer available in the selected project and environment.
+        This copy of the project is no longer on the computer you chose.
       </p>
     );
   const scopedGroup = {

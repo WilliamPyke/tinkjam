@@ -49,6 +49,8 @@ import {
   RelayEnvironmentLinkLimitExceededError,
   RelayEnvironmentLinkRemovedError,
   RelayEnvironmentPrincipal,
+  RelayEnvironmentRecoveryAuth,
+  RelayEnvironmentRecoveryPrincipal,
   RelayRateLimitedError,
   RelayTeamRequestError,
   type RelayTeamMemberAssertionPayload,
@@ -392,6 +394,40 @@ export const layerEnvironmentAuth = Layer.effect(
             "relay.environment_id": principal.value.environmentId,
           }),
           Effect.provideService(RelayEnvironmentPrincipal, principal.value),
+        );
+      }),
+    };
+  }),
+);
+
+export const layerEnvironmentRecoveryAuth = Layer.effect(
+  RelayEnvironmentRecoveryAuth,
+  Effect.gen(function* () {
+    const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+    return {
+      environmentBearer: Effect.fn("relay.auth.environment_recovery.bearer")(function* (
+        httpEffect,
+        { credential },
+      ) {
+        const token = readHttpAuthorizationCredential(credential);
+        const principal = yield* credentials.authenticateForRecovery(token).pipe(
+          Effect.catchTags({
+            EnvironmentCredentialAuthenticatePersistenceError: () =>
+              relayInternalErrorResponse("persistence_failed"),
+          }),
+        );
+        if (principal._tag === "None") {
+          return yield* relayAuthInvalidError("not_authorized");
+        }
+        yield* Effect.annotateCurrentSpan({
+          "relay.auth.mode": "environment_credential",
+          "relay.auth.credential_active": principal.value.active,
+        });
+        return yield* httpEffect.pipe(
+          withSpanAttributes({
+            "relay.environment_id": principal.value.environmentId,
+          }),
+          Effect.provideService(RelayEnvironmentRecoveryPrincipal, principal.value),
         );
       }),
     };
@@ -966,6 +1002,51 @@ export const verifyEnvironmentTunnelRecoveryProof = Effect.fn(
   }
 });
 
+/**
+ * Refuses a recovery request whose proof has already verified. It says "removed" only when
+ * this account's own link to the proven key was removed, and only to a computer that asked to
+ * be told; an older one reads the 401 as its link being revoked.
+ */
+const refuseTunnelRecovery = Effect.fn("relay.api.server.refuseTunnelRecovery")(function* (input: {
+  readonly userId: string;
+  readonly environmentId: string;
+  readonly environmentPublicKey: string;
+  readonly acceptsLinkRemoved?: boolean | undefined;
+}) {
+  const links = yield* EnvironmentLinks.EnvironmentLinks;
+  if (input.acceptsLinkRemoved === true && (yield* links.wasRemovedForUser(input))) {
+    return yield* new RelayEnvironmentLinkRemovedError({
+      code: "environment_link_removed",
+      traceId: yield* currentTraceId,
+    });
+  }
+  return yield* new HttpApiError.Unauthorized({});
+});
+
+/**
+ * Checks who sent a recovery request. A credential that no longer signs in gets no further than
+ * this, and learns why only after its proof verified.
+ */
+export const authorizeEnvironmentTunnelRecovery = Effect.fn(
+  "relay.api.server.authorizeEnvironmentTunnelRecovery",
+)(function* (
+  input: EnvironmentTunnelRecoveryProofInput & {
+    readonly principal: RelayEnvironmentRecoveryPrincipal["Service"];
+    readonly acceptsLinkRemoved?: boolean | undefined;
+  },
+) {
+  if (
+    input.principal.environmentId !== input.environmentId ||
+    input.principal.environmentPublicKey !== input.environmentPublicKey
+  ) {
+    return yield* new HttpApiError.Unauthorized({});
+  }
+  yield* verifyEnvironmentTunnelRecoveryProof(input);
+  if (!input.principal.active) {
+    return yield* refuseTunnelRecovery(input);
+  }
+});
+
 export const registerEnvironmentTunnelRecovery = Effect.fn(
   "relay.api.server.registerEnvironmentTunnelRecovery",
 )(function* (input: {
@@ -974,6 +1055,7 @@ export const registerEnvironmentTunnelRecovery = Effect.fn(
   readonly environmentPublicKey: string;
   readonly tunnelId: string;
   readonly origin: RelayManagedEndpointOrigin;
+  readonly acceptsLinkRemoved?: boolean | undefined;
 }) {
   const links = yield* EnvironmentLinks.EnvironmentLinks;
   const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
@@ -982,8 +1064,10 @@ export const registerEnvironmentTunnelRecovery = Effect.fn(
     userId: input.userId,
     environmentId: input.environmentId,
   });
+  if (link === null) {
+    return yield* refuseTunnelRecovery(input);
+  }
   if (
-    link === null ||
     link.environmentPublicKey !== input.environmentPublicKey ||
     link.endpoint.providerKind !== "cloudflare_tunnel"
   ) {
@@ -1012,6 +1096,7 @@ export const recoverEnvironmentTunnelRecord = Effect.fn(
   readonly environmentId: string;
   readonly environmentPublicKey: string;
   readonly origin: RelayManagedEndpointOrigin;
+  readonly acceptsLinkRemoved?: boolean | undefined;
 }) {
   const links = yield* EnvironmentLinks.EnvironmentLinks;
   const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
@@ -1020,8 +1105,10 @@ export const recoverEnvironmentTunnelRecord = Effect.fn(
     userId: input.userId,
     environmentId: input.environmentId,
   });
+  if (link === null) {
+    return yield* refuseTunnelRecovery(input);
+  }
   if (
-    link === null ||
     link.environmentPublicKey !== input.environmentPublicKey ||
     link.endpoint.providerKind !== "cloudflare_tunnel"
   ) {
@@ -1742,27 +1829,23 @@ export const layerServerApi = HttpApiBuilder.group(
         "registerManagedEndpointRecovery",
         Effect.fn("relay.api.server.registerManagedEndpointRecovery")(
           function* ({ params, payload }) {
-            const principal = yield* RelayEnvironmentPrincipal;
-            if (principal.environmentId !== params.environmentId) {
-              return yield* new HttpApiError.Unauthorized({});
-            }
-            yield* verifyEnvironmentTunnelRecoveryProof({
+            const principal = yield* RelayEnvironmentRecoveryPrincipal;
+            const request = {
+              userId: payload.cloudUserId,
+              environmentId: params.environmentId,
+              environmentPublicKey: principal.environmentPublicKey,
+              tunnelId: payload.tunnelId,
+              origin: payload.origin,
+              acceptsLinkRemoved: payload.acceptsLinkRemoved,
+            };
+            yield* authorizeEnvironmentTunnelRecovery({
+              ...request,
               action: "register",
               proof: payload.proof,
-              userId: payload.cloudUserId,
-              environmentId: params.environmentId,
-              environmentPublicKey: principal.environmentPublicKey,
-              tunnelId: payload.tunnelId,
-              origin: payload.origin,
+              principal,
             });
             yield* appendRelayCredentialResponseHeaders;
-            return yield* registerEnvironmentTunnelRecovery({
-              userId: payload.cloudUserId,
-              environmentId: params.environmentId,
-              environmentPublicKey: principal.environmentPublicKey,
-              tunnelId: payload.tunnelId,
-              origin: payload.origin,
-            });
+            return yield* registerEnvironmentTunnelRecovery(request);
           },
           Effect.tapError(appendCloudflareRetryAfter),
           Effect.catchTags({
@@ -1780,25 +1863,22 @@ export const layerServerApi = HttpApiBuilder.group(
         "recoverManagedEndpoint",
         Effect.fn("relay.api.server.recoverManagedEndpoint")(
           function* ({ params, payload }) {
-            const principal = yield* RelayEnvironmentPrincipal;
-            if (principal.environmentId !== params.environmentId) {
-              return yield* new HttpApiError.Unauthorized({});
-            }
-            yield* verifyEnvironmentTunnelRecoveryProof({
+            const principal = yield* RelayEnvironmentRecoveryPrincipal;
+            const request = {
+              userId: payload.cloudUserId,
+              environmentId: params.environmentId,
+              environmentPublicKey: principal.environmentPublicKey,
+              origin: payload.origin,
+              acceptsLinkRemoved: payload.acceptsLinkRemoved,
+            };
+            yield* authorizeEnvironmentTunnelRecovery({
+              ...request,
               action: "recover",
               proof: payload.proof,
-              userId: payload.cloudUserId,
-              environmentId: params.environmentId,
-              environmentPublicKey: principal.environmentPublicKey,
-              origin: payload.origin,
+              principal,
             });
             yield* appendRelayCredentialResponseHeaders;
-            return yield* recoverEnvironmentTunnelRecord({
-              userId: payload.cloudUserId,
-              environmentId: params.environmentId,
-              environmentPublicKey: principal.environmentPublicKey,
-              origin: payload.origin,
-            });
+            return yield* recoverEnvironmentTunnelRecord(request);
           },
           Effect.tapError(appendCloudflareRetryAfter),
           Effect.catchTags({

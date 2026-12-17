@@ -21,6 +21,9 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
       "Live notes now say why they stopped and what to do: start Tinkjam Sync, check your agent is signed in, or make room on a full board, with a Try again button. Two calls one after the other no longer lose the first call's last update.",
       "Talk to the board recovers better: one failed start no longer sends everything you say to the slower agent box, and Stop only stops your agent box when something you said was handed to it.",
       "Adding a card with a tool lets go of the card you had selected, the board no longer shows a ring after every key press, and two votes from one person read as You (2). Workspace buttons show when they are working. With Simple settings, the theme page hides the developer options.",
+      "The slide editor no longer breaks at certain window widths. Making a new share link confirms it next to the link. Filling a board quickly is steadier: when Tinkjam is asked to slow down, changes wait and then go through, and none are lost.",
+      "The Live notes switch stays visible when live notes cannot run, with the reason: open or update Tinkjam Sync, bring your agent, or install Scribe. If Scribe has heard nothing for a few minutes, the board says so. The strip for talking to the board no longer covers the Getting started card, the tools or the selection bar.",
+      "A slow start shows words and a Reload button instead of a still logo. The inbox, workspace members and Recently deleted show when they are working, and settings use plain words where they said environment.",
     ],
   },
   {

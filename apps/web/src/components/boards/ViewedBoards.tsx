@@ -27,7 +27,12 @@ export function ViewedBoards() {
       <ul className="flex flex-col gap-1">
         {viewed.map((share) => (
           <li key={share.shareId} className="flex min-w-0 items-center gap-1">
-            <Button variant="ghost" size="sm" render={<Link {...guestShareLocation(share)} />}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-w-0"
+              render={<Link {...guestShareLocation(share)} />}
+            >
               <EyeIcon />
               <span className="truncate">{share.title || "Untitled board"}</span>
             </Button>

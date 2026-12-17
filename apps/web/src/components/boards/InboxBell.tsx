@@ -23,6 +23,7 @@ import { formatRecentTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 
 /** What an item says happened, in a few words. */
@@ -87,7 +88,8 @@ function SignedInBell({
   const inbox = useInbox();
   const inboxLoadFailed = useInboxLoadFailed();
   const [open, setOpen] = useState(false);
-  const [answering, setAnswering] = useState<string | null>(null);
+  const [answering, setAnswering] = useState<{ id: string; approve: boolean } | null>(null);
+  const [markingRead, setMarkingRead] = useState(false);
   const navigate = useNavigate();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the inbox count on focus and once a minute while the page shows
@@ -118,7 +120,7 @@ function SignedInBell({
     void navigate(target);
   };
   const answer = async (item: CloudInboxItem, approve: boolean) => {
-    setAnswering(item.id);
+    setAnswering({ id: item.id, approve });
     const failed = await answerEditAccess(item, approve);
     setAnswering(null);
     if (failed !== null) {
@@ -179,7 +181,17 @@ function SignedInBell({
         <div className="mb-2 flex items-center gap-2">
           <PopoverTitle className="flex-1">Inbox</PopoverTitle>
           {unread === 0 ? null : (
-            <Button size="xs" variant="ghost-muted" onClick={() => void markInboxRead("all")}>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={markingRead}
+              aria-busy={markingRead || undefined}
+              onClick={() => {
+                setMarkingRead(true);
+                void markInboxRead("all").finally(() => setMarkingRead(false));
+              }}
+            >
+              {markingRead ? <Spinner aria-hidden /> : null}
               Mark all read
             </Button>
           )}
@@ -240,17 +252,25 @@ function SignedInBell({
                   <span className="flex gap-1.5 ps-5 pb-2">
                     <Button
                       size="xs"
-                      disabled={answering === item.id}
+                      disabled={answering?.id === item.id}
+                      aria-busy={(answering?.id === item.id && answering.approve) || undefined}
                       onClick={() => void answer(item, true)}
                     >
+                      {answering?.id === item.id && answering.approve ? (
+                        <Spinner aria-hidden />
+                      ) : null}
                       Approve
                     </Button>
                     <Button
                       size="xs"
                       variant="ghost"
-                      disabled={answering === item.id}
+                      disabled={answering?.id === item.id}
+                      aria-busy={(answering?.id === item.id && !answering.approve) || undefined}
                       onClick={() => void answer(item, false)}
                     >
+                      {answering?.id === item.id && !answering.approve ? (
+                        <Spinner aria-hidden />
+                      ) : null}
                       Decline
                     </Button>
                   </span>

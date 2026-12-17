@@ -135,6 +135,7 @@ function layerTest(input?: {
           upsert: input?.upsert ?? (() => Effect.void),
           listDeliveryUsersForEnvironment: () => Effect.succeed([]),
           listForUser: () => Effect.succeed([]),
+          wasRemovedForUser: () => Effect.succeed(false),
           getForUser: () =>
             Effect.succeed(
               input?.activeKey === undefined
@@ -161,6 +162,7 @@ function layerTest(input?: {
         Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, {
           create: () => Effect.succeed("t3env_credential_secret"),
           authenticate: () => Effect.succeedNone,
+          authenticateForRecovery: () => Effect.succeedNone,
           revokeForEnvironmentPublicKey: () => Effect.succeed(false),
         }),
         Layer.succeed(ManagedEndpointProvider.ManagedEndpointProvider, {

@@ -14,6 +14,7 @@ import {
   LIVE_NOTES_GIVE_UP_MS,
   LIVE_NOTES_MAX_MS,
   LIVE_NOTES_PAUSE_MS,
+  LIVE_NOTES_QUIET_MS,
   LIVE_NOTES_READ_FULL,
   LIVE_NOTES_RETRY_MS,
   type LiveNotesRun,
@@ -22,9 +23,11 @@ import {
   liveNotesAnswered,
   liveNotesAsking,
   liveNotesChanges,
+  liveNotesEndedEmpty,
   liveNotesHeardMore,
   liveNotesNext,
   liveNotesNoteTaker,
+  liveNotesNothingHeard,
   liveNotesOutgoing,
   liveNotesRecording,
   liveNotesSection,
@@ -32,6 +35,7 @@ import {
   liveNotesStart,
   liveNotesSuperseded,
   liveNotesToStart,
+  liveNotesUnavailable,
 } from "./boardLiveNotes.logic";
 
 const me = GuestId.make("me");
@@ -611,5 +615,54 @@ describe("liveNotesAnswered", () => {
         now: 5,
       }).stopped,
     ).toBe("ended");
+  });
+});
+
+describe("what live notes say when there is nothing to show", () => {
+  it("says Scribe has heard nothing only after a while, and not once anything was heard or read", () => {
+    expect(liveNotesNothingHeard(started, 0, LIVE_NOTES_QUIET_MS - 1)).toBe(false);
+    expect(liveNotesNothingHeard(started, 0, LIVE_NOTES_QUIET_MS)).toBe(true);
+    // An earlier Tinkjam Sync does not say how much Scribe heard: nothing read is all there is.
+    expect(liveNotesNothingHeard(started, undefined, LIVE_NOTES_QUIET_MS)).toBe(true);
+    expect(liveNotesNothingHeard(started, 40, LIVE_NOTES_QUIET_MS)).toBe(false);
+    expect(liveNotesNothingHeard({ ...started, from: 40 }, 0, LIVE_NOTES_QUIET_MS)).toBe(false);
+    expect(liveNotesNothingHeard({ ...started, stopped: "stopped" }, 0, LIVE_NOTES_QUIET_MS)).toBe(
+      false,
+    );
+  });
+
+  it("tells a call that ended with no transcript from one that had nothing worth a note", () => {
+    expect(liveNotesEndedEmpty({ ...started, stopped: "ended" })).toBe(true);
+    expect(liveNotesEndedEmpty({ ...started, stopped: "ended", from: 300 })).toBe(false);
+    expect(liveNotesEndedEmpty(started)).toBe(false);
+    expect(liveNotesEndedEmpty({ ...started, stopped: "stopped" })).toBe(false);
+  });
+
+  it("says why live notes cannot be turned on, the first thing to do first", () => {
+    const can = {
+      computer: "Studio Mac",
+      connected: true,
+      takesLiveNotes: true,
+      agent: true,
+      scribe: true,
+    };
+    expect(liveNotesUnavailable(can)).toBeNull();
+    // Not known yet is not missing.
+    expect(liveNotesUnavailable({ ...can, scribe: undefined })).toBeNull();
+    expect(liveNotesUnavailable({ ...can, connected: false, takesLiveNotes: false })).toBe(
+      "Open Tinkjam Sync on Studio Mac to take live notes.",
+    );
+    expect(liveNotesUnavailable({ ...can, takesLiveNotes: false, agent: false })).toBe(
+      "Update Tinkjam Sync on Studio Mac to take live notes.",
+    );
+    expect(liveNotesUnavailable({ ...can, agent: false, scribe: false })).toBe(
+      "Bring your agent to this board to take live notes.",
+    );
+    expect(liveNotesUnavailable({ ...can, scribe: false })).toBe(
+      "Scribe was not found on Studio Mac. Install Scribe there, or set its folder under Recent.",
+    );
+    expect(liveNotesUnavailable({ ...can, computer: " ", takesLiveNotes: false })).toBe(
+      "Update Tinkjam Sync on your computer to take live notes.",
+    );
   });
 });

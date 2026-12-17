@@ -32,7 +32,11 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import {
+  isSettingShownInMode,
+  searchableSetting,
+  type SettingsSearchItemId,
+} from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
@@ -100,8 +104,12 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  // Simple leaves out the rows that only change the workbench: the composer and the developer builds.
+  // Simple leaves out the rows that only change the workbench; search reads the same advancedOnly flag.
   const simple = useShellMode() === "simple";
+  const shows = (id: SettingsSearchItemId) => isSettingShownInMode(id, simple);
+  const advancedRows = (
+    ["panel-animations", "environment-identification", "composer-context"] as const
+  ).filter(shows);
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
   const environmentIdentificationOptionList =
@@ -293,7 +301,7 @@ export function AppearanceSettingsPanel() {
           }
         />
         <ThreadDetailsItemsRow />
-        {simple ? null : (
+        {shows("effort-display") ? (
           <SettingsRow
             {...searchableSetting("effort-display")}
             description="Show reasoning effort in the composer as its name, such as High, or as bars."
@@ -327,7 +335,7 @@ export function AppearanceSettingsPanel() {
               </div>
             }
           />
-        )}
+        ) : null}
         <SettingsRow
           {...searchableSetting("math-rendering")}
           description="Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."
@@ -353,137 +361,142 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
-        {simple ? null : (
+        {advancedRows.length === 0 ? null : (
           <AdvancedSettings
             targetIds={[
-              searchableSetting("panel-animations").id,
-              searchableSetting("environment-identification").id,
+              ...advancedRows.map((id) => searchableSetting(id).id),
               // Environment identification's search result lands on this section.
-              "appearance-interface",
-              searchableSetting("composer-context").id,
+              ...(shows("environment-identification") ? ["appearance-interface"] : []),
             ]}
           >
-            <SettingsRow
-              {...searchableSetting("panel-animations")}
-              description="Set how fast panels open and close."
-              control={
-                <div className="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
-                  <PanelAnimationsPreview durationMs={settings.panelAnimationDurationMs} />
-                  <div className="flex w-full items-center gap-3">
-                    <output
-                      className="min-w-16 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
-                      htmlFor="panel-animation-duration"
-                    >
-                      {settings.panelAnimationDurationMs} ms
-                    </output>
-                    <input
-                      aria-label="Panel animation duration"
-                      className="settings-slider min-w-0 flex-1"
-                      id="panel-animation-duration"
-                      max={MAX_PANEL_ANIMATION_DURATION_MS}
-                      min={MIN_PANEL_ANIMATION_DURATION_MS}
-                      onChange={(event) => {
-                        const panelAnimationDurationMs = Number(event.currentTarget.value);
-                        if (
-                          Number.isInteger(panelAnimationDurationMs) &&
-                          panelAnimationDurationMs >= MIN_PANEL_ANIMATION_DURATION_MS &&
-                          panelAnimationDurationMs <= MAX_PANEL_ANIMATION_DURATION_MS
-                        ) {
-                          updateSettings({ panelAnimationDurationMs });
-                        }
-                      }}
-                      step={25}
-                      style={panelAnimationDurationSliderStyle}
-                      type="range"
-                      value={settings.panelAnimationDurationMs}
-                    />
+            {shows("panel-animations") ? (
+              <SettingsRow
+                {...searchableSetting("panel-animations")}
+                description="Set how fast panels open and close."
+                control={
+                  <div className="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
+                    <PanelAnimationsPreview durationMs={settings.panelAnimationDurationMs} />
+                    <div className="flex w-full items-center gap-3">
+                      <output
+                        className="min-w-16 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                        htmlFor="panel-animation-duration"
+                      >
+                        {settings.panelAnimationDurationMs} ms
+                      </output>
+                      <input
+                        aria-label="Panel animation duration"
+                        className="settings-slider min-w-0 flex-1"
+                        id="panel-animation-duration"
+                        max={MAX_PANEL_ANIMATION_DURATION_MS}
+                        min={MIN_PANEL_ANIMATION_DURATION_MS}
+                        onChange={(event) => {
+                          const panelAnimationDurationMs = Number(event.currentTarget.value);
+                          if (
+                            Number.isInteger(panelAnimationDurationMs) &&
+                            panelAnimationDurationMs >= MIN_PANEL_ANIMATION_DURATION_MS &&
+                            panelAnimationDurationMs <= MAX_PANEL_ANIMATION_DURATION_MS
+                          ) {
+                            updateSettings({ panelAnimationDurationMs });
+                          }
+                        }}
+                        step={25}
+                        style={panelAnimationDurationSliderStyle}
+                        type="range"
+                        value={settings.panelAnimationDurationMs}
+                      />
+                    </div>
                   </div>
-                </div>
-              }
-              resetAction={
-                settings.panelAnimationDurationMs !==
-                DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs ? (
-                  <SettingResetButton
-                    label="panel animations"
-                    onClick={() =>
-                      updateSettings({
-                        panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
-                      })
-                    }
-                  />
-                ) : null
-              }
-            />
-            <SettingsRow
-              {...searchableSetting("environment-identification")}
-              description={environmentIdentificationDescription}
-              resetAction={
-                settings.environmentIdentificationMode !==
-                DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
-                  <SettingResetButton
-                    label="environment identification"
-                    onClick={() =>
-                      updateSettings({
-                        environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
-                      })
-                    }
-                  />
-                ) : null
-              }
-              control={
-                <Select
-                  value={settings.environmentIdentificationMode}
-                  onValueChange={(value) => {
-                    const option = environmentIdentificationOptionList.find(
-                      ([optionValue]) => optionValue === value,
-                    );
-                    if (option) updateSettings({ environmentIdentificationMode: option[0] });
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="w-full sm:w-40"
-                    aria-label="Environment identification"
+                }
+                resetAction={
+                  settings.panelAnimationDurationMs !==
+                  DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs ? (
+                    <SettingResetButton
+                      label="panel animations"
+                      onClick={() =>
+                        updateSettings({
+                          panelAnimationDurationMs:
+                            DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+              />
+            ) : null}
+            {shows("environment-identification") ? (
+              <SettingsRow
+                {...searchableSetting("environment-identification")}
+                description={environmentIdentificationDescription}
+                resetAction={
+                  settings.environmentIdentificationMode !==
+                  DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
+                    <SettingResetButton
+                      label="environment identification"
+                      onClick={() =>
+                        updateSettings({
+                          environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+                control={
+                  <Select
+                    value={settings.environmentIdentificationMode}
+                    onValueChange={(value) => {
+                      const option = environmentIdentificationOptionList.find(
+                        ([optionValue]) => optionValue === value,
+                      );
+                      if (option) updateSettings({ environmentIdentificationMode: option[0] });
+                    }}
                   >
-                    <SelectValue>{environmentIdentificationLabel}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup align="end" alignItemWithTrigger={false}>
-                    {environmentIdentificationOptionList.map(([value, label]) => (
-                      <SelectItem hideIndicator key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              }
-            />
-            <SettingsRow
-              {...searchableSetting("composer-context")}
-              description="Keep branch and worktree controls below the composer after a thread starts."
-              resetAction={
-                settings.persistComposerContextStrip !==
-                DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip ? (
-                  <SettingResetButton
-                    label="composer context"
-                    onClick={() =>
-                      updateSettings({
-                        persistComposerContextStrip:
-                          DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
-                      })
+                    <SelectTrigger
+                      size="sm"
+                      className="w-full sm:w-40"
+                      aria-label="Environment identification"
+                    >
+                      <SelectValue>{environmentIdentificationLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="end" alignItemWithTrigger={false}>
+                      {environmentIdentificationOptionList.map(([value, label]) => (
+                        <SelectItem hideIndicator key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                }
+              />
+            ) : null}
+            {shows("composer-context") ? (
+              <SettingsRow
+                {...searchableSetting("composer-context")}
+                description="Keep branch and worktree controls below the composer after a thread starts."
+                resetAction={
+                  settings.persistComposerContextStrip !==
+                  DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip ? (
+                    <SettingResetButton
+                      label="composer context"
+                      onClick={() =>
+                        updateSettings({
+                          persistComposerContextStrip:
+                            DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+                control={
+                  <Switch
+                    checked={settings.persistComposerContextStrip}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ persistComposerContextStrip: Boolean(checked) })
                     }
+                    aria-label="Keep composer context visible in active threads"
                   />
-                ) : null
-              }
-              control={
-                <Switch
-                  checked={settings.persistComposerContextStrip}
-                  onCheckedChange={(checked) =>
-                    updateSettings({ persistComposerContextStrip: Boolean(checked) })
-                  }
-                  aria-label="Keep composer context visible in active threads"
-                />
-              }
-            />
+                }
+              />
+            ) : null}
           </AdvancedSettings>
         )}
       </SettingsSection>

@@ -40,12 +40,15 @@ const sayInput = (sessionId: string, text: string): BoardVoiceSayInput => ({
 });
 
 /** The service over one signed-in agent whose model answers each sentence with `reply`. */
-function world(reply: (sentence: string) => ReturnType<ProviderTextSession["send"]>) {
+function world(
+  reply: (sentence: string) => ReturnType<ProviderTextSession["send"]>,
+  warmUp: ReturnType<ProviderTextSession["send"]> = Stream.empty,
+) {
   const log: Array<string> = [];
   const session: ProviderTextSession = {
     send: (message) => {
       const sentence = said(message);
-      if (sentence === "" || sentence.startsWith("(nothing yet")) return Stream.empty;
+      if (sentence === "" || sentence.startsWith("(nothing yet")) return warmUp;
       log.push(`model reads ${sentence}`);
       return reply(sentence);
     },
@@ -272,6 +275,60 @@ it.effect("gives the next sentence a fresh model when the model's answer failed"
         ],
       );
       assert.strictEqual(log.filter((entry) => entry === "model closed").length, 1);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("gives up on a sentence whose model says nothing for three minutes", () =>
+  Effect.gen(function* () {
+    const reading = yield* Deferred.make<void>();
+    const { log, layer, say } = world((sentence) =>
+      sentence === "silent"
+        ? Stream.fromEffect(Deferred.succeed(reading, undefined)).pipe(
+            Stream.flatMap(() => Stream.never),
+          )
+        : Stream.make(spoken("yes")),
+    );
+    yield* Effect.gen(function* () {
+      const { voice, sessionId } = yield* started;
+      const silent = yield* Effect.forkChild(say(voice, sessionId, "silent"));
+      yield* Deferred.await(reading);
+      yield* TestClock.adjust(Duration.minutes(2));
+      assert.deepStrictEqual(log, ["model reads silent"]);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Fiber.join(silent);
+      // Not a Stop: the person is told, and the next sentence is answered by a fresh model.
+      yield* say(voice, sessionId, "next");
+      assert.deepStrictEqual(
+        log.filter((entry) => entry !== "model closed"),
+        [
+          "model reads silent",
+          "silent: error model_failed",
+          "silent: end",
+          "model reads next",
+          "next: say",
+          "next: end",
+        ],
+      );
+      assert.strictEqual(log.filter((entry) => entry === "model closed").length, 1);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("gives up on a sentence whose model never finishes starting", () =>
+  Effect.gen(function* () {
+    const { log, layer, say } = world(() => Stream.make(spoken("yes")), Stream.never);
+    yield* Effect.gen(function* () {
+      const { voice, sessionId } = yield* started;
+      const first = yield* Effect.forkChild(say(voice, sessionId, "first"));
+      // The sentence may start waiting on either side of the first three minutes.
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* Fiber.join(first);
+      assert.deepStrictEqual(log, ["model closed", "first: error model_failed", "first: end"]);
+      // Switching on again warms a new one.
+      const again = yield* voice.start(startInput);
+      assert.notStrictEqual(again.sessionId, sessionId);
     }).pipe(Effect.provide(layer));
   }),
 );

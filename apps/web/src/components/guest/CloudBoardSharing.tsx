@@ -205,6 +205,12 @@ export function CloudBoardSharing({
   const [asking, setAsking] = useState<AccessChange | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [also, setAlso] = useState<AlsoLinks>("keep");
+  // Said beside the link in the panel: the panel covers the corner where a toast would show.
+  const [made, setMade] = useState<MadeLink | null>(null);
+  const openChange = (next: boolean) => {
+    if (!next) setMade(null);
+    setOpen(next);
+  };
 
   // A confirmation never opens over this popover: closing it first leaves nothing behind.
   const confirmed = async (question: ReadonlyArray<string>, confirmLabel: string) => {
@@ -234,10 +240,14 @@ export function CloudBoardSharing({
         ];
         if (!(await confirmed(question, "Make a new link"))) return;
       }
-      await run(async () => {
-        const result = await setCloudBoardLink(share, kind, true);
-        return typeof result === "string" ? result : null;
-      }, "The new link is ready");
+      setBusy(true);
+      const result = await setCloudBoardLink(share, kind, true);
+      setBusy(false);
+      setMade({
+        kind,
+        replaced: current !== null,
+        failed: typeof result === "string" ? result : null,
+      });
       setOpen(true);
     })();
   const changeSharing = (next: CloudBoardLinkSharing) =>
@@ -386,6 +396,7 @@ export function CloudBoardSharing({
               link={editLink}
               manage={controls.changeLinks}
               busy={busy}
+              made={made?.kind === "edit" ? made : null}
               onNew={() => newLink("edit", links.edit ?? null)}
             />
           ) : null}
@@ -394,6 +405,7 @@ export function CloudBoardSharing({
             link={links.view === null ? null : cloudBoardLink(share, links.view)}
             manage={controls.changeLinks}
             busy={busy}
+            made={made?.kind === "view" ? made : null}
             onNew={() => newLink("view", links.view)}
           />
         </div>
@@ -470,7 +482,7 @@ export function CloudBoardSharing({
       {faces}
       {phoneFaces}
       {asSheet ? (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={openChange}>
           <DialogTrigger
             render={<Button size="sm" data-cloud-board-people />}
             aria-label={shareLabel}
@@ -485,7 +497,7 @@ export function CloudBoardSharing({
           </DialogPopup>
         </Dialog>
       ) : (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={openChange}>
           <PopoverTrigger
             render={<Button size="sm" data-cloud-board-people />}
             aria-label={shareLabel}
@@ -612,17 +624,27 @@ function LinkSharingSetting({
 }
 
 /** One of the board's links: what it does, the link to copy, and, to manage, a new one. */
+/** How making a link went, said beside that link. */
+interface MadeLink {
+  readonly kind: CloudBoardLinkKind;
+  /** An older link stopped working. */
+  readonly replaced: boolean;
+  readonly failed: string | null;
+}
+
 function BoardLinkRow({
   kind,
   link,
   manage,
   busy,
+  made,
   onNew,
 }: {
   readonly kind: CloudBoardLinkKind;
   readonly link: string | null;
   readonly manage: boolean;
   readonly busy: boolean;
+  readonly made: MadeLink | null;
   /** Makes the link anew, or makes it where the board has none yet. */
   readonly onNew: () => void;
 }) {
@@ -699,6 +721,20 @@ function BoardLinkRow({
           </div>
           <p className="text-xs text-pretty text-muted-foreground">{words.hint}</p>
         </>
+      )}
+      {made === null ? null : made.failed === null ? (
+        <p
+          role="status"
+          className="flex items-center gap-1.5 text-xs font-medium text-success-foreground"
+          data-cloud-board-link-made
+        >
+          <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+          {made.replaced ? "This link is new. The old one no longer works." : "The link is ready."}
+        </p>
+      ) : (
+        <p role="alert" className="text-xs text-pretty text-destructive">
+          The link was not made. {made.failed}
+        </p>
       )}
     </section>
   );

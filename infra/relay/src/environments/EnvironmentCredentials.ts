@@ -75,6 +75,16 @@ export class EnvironmentCredentials extends Context.Service<
       Option.Option<EnvironmentCredentialPrincipal>,
       EnvironmentCredentialAuthenticatePersistenceError
     >;
+    /**
+     * Also finds a credential that no longer signs in (`active: false`): one that was revoked, or
+     * whose key has no link left. Only for callers that go on to verify a proof made with the key.
+     */
+    readonly authenticateForRecovery: (
+      token: string,
+    ) => Effect.Effect<
+      Option.Option<EnvironmentCredentialPrincipal & { readonly active: boolean }>,
+      EnvironmentCredentialAuthenticatePersistenceError
+    >;
     readonly revokeForEnvironmentPublicKey: (input: {
       readonly environmentId: string;
       readonly environmentPublicKey: string;
@@ -241,6 +251,57 @@ const make = Effect.gen(function* () {
           })
         : Option.none();
     }),
+
+    authenticateForRecovery: Effect.fn("relay.environment_credentials.authenticate_for_recovery")(
+      function* (token) {
+        const lookupFailed = (cause: unknown) =>
+          new EnvironmentCredentialAuthenticatePersistenceError({
+            stage: "lookup-credential",
+            cause,
+          });
+        const credentialHash = yield* hashToken(token).pipe(
+          Effect.mapError(
+            (cause) =>
+              new EnvironmentCredentialAuthenticatePersistenceError({ stage: "hash-token", cause }),
+          ),
+        );
+        const rows = yield* db
+          .select({
+            credentialId: relayEnvironmentCredentials.credentialId,
+            environmentId: relayEnvironmentCredentials.environmentId,
+            environmentPublicKey: relayEnvironmentCredentials.environmentPublicKey,
+            revokedAt: relayEnvironmentCredentials.revokedAt,
+          })
+          .from(relayEnvironmentCredentials)
+          .where(eq(relayEnvironmentCredentials.credentialHash, credentialHash))
+          .limit(1)
+          .pipe(Effect.mapError(lookupFailed));
+        const row = rows[0];
+        if (!row) return Option.none();
+        yield* Effect.annotateCurrentSpan({ "relay.environment_id": row.environmentId });
+        const activeLinks =
+          row.revokedAt !== null
+            ? []
+            : yield* db
+                .select({ userId: relayEnvironmentLinks.userId })
+                .from(relayEnvironmentLinks)
+                .where(
+                  and(
+                    eq(relayEnvironmentLinks.environmentId, row.environmentId),
+                    eq(relayEnvironmentLinks.environmentPublicKey, row.environmentPublicKey),
+                    isNull(relayEnvironmentLinks.revokedAt),
+                  ),
+                )
+                .limit(1)
+                .pipe(Effect.mapError(lookupFailed));
+        return Option.some({
+          credentialId: row.credentialId,
+          environmentId: row.environmentId,
+          environmentPublicKey: row.environmentPublicKey,
+          active: activeLinks.length > 0,
+        });
+      },
+    ),
 
     revokeForEnvironmentPublicKey: Effect.fn(
       "relay.environment_credentials.revoke_for_environment_public_key",

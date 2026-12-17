@@ -106,6 +106,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { relayUrlConfig } from "./publicConfig.ts";
 import {
   filterRelayResponse,
+  LINK_REMOVED_FAILURE,
   linkFailureFor,
   relayRequestError,
   type RelayRequestError,
@@ -558,7 +559,7 @@ const make = Effect.gen(function* () {
   const recordLinkFailure = (error: unknown) => {
     const failure = linkFailureFor(error);
     if (failure === null) return Effect.void;
-    return encodeLinkFailure({ reason: failure.reason, fix: failure.fix }).pipe(
+    return encodeLinkFailure(failure).pipe(
       Effect.flatMap((json) => secrets.set(CLOUD_LINK_FAILURE, stringToBytes(json))),
       Effect.andThen(
         failure.kind === "removed"
@@ -1003,7 +1004,15 @@ const make = Effect.gen(function* () {
       );
   });
 
-  /** Keep credentials: clock skew can cause 401s. A relink during the request returns false without marking; accepted registration clears the mark. */
+  // Only the relay's own 403 for this request says the account removed this computer.
+  const saysLinkRemoved = (error: RelayRequestError) =>
+    error.rejection === "forbidden" && error.code === "RelayEnvironmentLinkRemovedError";
+
+  /**
+   * Keep credentials: clock skew can cause 401s. A relink during the request returns false without marking; accepted registration clears the mark.
+   * The mark beside a "removed" record stops Sync for good, so the record is settled before the
+   * mark is set: written for the relay's 403, and taken away for anything else.
+   */
   const markLinkRevoked = (credential: string, cause: RelayRequestError) =>
     endpointRuntime.withLinkStateLock(
       Effect.gen(function* () {
@@ -1015,6 +1024,12 @@ const make = Effect.gen(function* () {
           "T3 Connect no longer accepts this environment's link. Link it again to restore remote access.",
           { cause },
         );
+        if (saysLinkRemoved(cause)) {
+          const json = yield* encodeLinkFailure(LINK_REMOVED_FAILURE);
+          yield* secrets.set(CLOUD_LINK_FAILURE, stringToBytes(json));
+        } else {
+          yield* secrets.remove(CLOUD_LINK_FAILURE);
+        }
         yield* secrets.set(CLOUD_LINK_REVOKED, stringToBytes("true"));
         return true;
       }),
@@ -1071,12 +1086,13 @@ const make = Effect.gen(function* () {
         tunnelId: config.tunnelId,
         origin,
         proof,
+        acceptsLinkRemoved: true,
       },
       schema: RelayManagedEndpointRecoveryRegistrationResponse,
     }).pipe(
       Effect.catchTags({
         RelayRequestError: (error) =>
-          error.rejection !== "unauthorized"
+          error.rejection !== "unauthorized" && !saysLinkRemoved(error)
             ? Effect.fail(error)
             : linkFailureFor(error)?.kind === "clock"
               ? recordLinkFailure(error).pipe(Effect.andThen(Effect.fail(error)))
@@ -1162,12 +1178,13 @@ const make = Effect.gen(function* () {
         cloudUserId: cloudUserIdValue,
         origin,
         proof,
+        acceptsLinkRemoved: true,
       },
       schema: RelayManagedEndpointRecoveryResponse,
       timeout: MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT,
     }).pipe(
       Effect.tapError((error) =>
-        error.rejection !== "unauthorized"
+        error.rejection !== "unauthorized" && !saysLinkRemoved(error)
           ? Effect.void
           : linkFailureFor(error)?.kind === "clock"
             ? recordLinkFailure(error)

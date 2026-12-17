@@ -79,6 +79,8 @@ type SyncFile = { label: string; href: string };
 // step, so the site and the app say the same things.
 export const SYNC_APPROVAL =
   "Whichever you choose, your browser then opens by itself. Sign in if it asks, then press Approve this computer.";
+export const SYNC_APPROVAL_ELSEWHERE =
+  "Whichever you choose, the browser on that computer then opens by itself. Sign in there with this account, then press Approve this computer.";
 export const SYNC_AGENT_HINT =
   "Paste this into Claude Code, Codex or another coding agent on this computer. It installs Tinkjam Sync for you.";
 const DOWNLOAD_HINT: Readonly<Record<SyncOs, string>> = {

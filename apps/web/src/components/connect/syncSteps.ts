@@ -8,6 +8,10 @@ export const SYNC_NEEDS_AGENT =
 export const SYNC_APPROVAL =
   "Whichever you choose, your browser then opens by itself. Sign in if it asks, then press Approve this computer.";
 
+/** The same, when the computer being set up is not the one this page is open on. */
+export const SYNC_APPROVAL_ELSEWHERE =
+  "Whichever you choose, the browser on that computer then opens by itself. Sign in there with this account, then press Approve this computer.";
+
 /** What to do with the downloaded file. */
 export const SYNC_DOWNLOAD_HINT: Readonly<Record<SyncOs, string>> = {
   mac: "Open the file when it has downloaded.",

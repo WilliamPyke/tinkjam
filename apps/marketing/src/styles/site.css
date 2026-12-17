@@ -1330,6 +1330,7 @@ a {
 
 .download {
   max-width: 820px;
+  margin-inline: auto;
   padding: 56px;
   border-radius: 28px;
   background-color: var(--hero);
