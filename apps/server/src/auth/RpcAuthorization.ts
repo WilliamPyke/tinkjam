@@ -171,6 +171,7 @@ export const RPC_REQUIRED_SCOPES = {
   // The person's meetings in Scribe are files of theirs on this computer.
   [WS_METHODS.scribeListMeetings]: AuthFilesystemReadScope,
   [WS_METHODS.scribeReadMeeting]: AuthFilesystemReadScope,
+  [WS_METHODS.scribeReadSharedNote]: AuthFilesystemReadScope,
   [WS_METHODS.subscribeScribeSession]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,
   [WS_METHODS.agentSessionsImport]: AuthOrchestrationOperateScope,

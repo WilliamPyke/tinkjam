@@ -901,6 +901,20 @@ computer is offline. Meetings you record on a computer without Tinkjam Sync do n
 there too. Other people on the board do not see your list, and they see only what you add.
 Tinkjam reads the folder Scribe keeps its notes in and changes nothing there.
 
+#### Add a note you share in Scribe
+
+Under **Shared notes**, Meetings also lists the notes you share with other people in Scribe that
+are not calls you recorded: a note you opened from someone's link, or one of your own. **Add**
+puts the note on the board as one section. Where Scribe wrote a note from it, that note comes in
+as a meeting note does. Otherwise what people typed comes in as it is: a blue note for each
+heading over a note for each line under it, and the lines before the first heading under "Notes".
+
+Tinkjam reads the copy on your computer, which Scribe updates only while you have the note open
+there. Open the note in Scribe first to get its latest text. A "Note to Self" section stays in
+Scribe. Other people wrote in a shared note, so it is never given to an agent: adding it starts
+no agent, and it cannot go with a prompt. A call you recorded and also shared is in the list of
+meetings, not here. Needs the next Tinkjam Sync update on the computer where Scribe runs.
+
 #### Link the call you are recording
 
 When Scribe starts recording while you have a board open, a note under the top bar asks once

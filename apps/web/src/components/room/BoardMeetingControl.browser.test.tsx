@@ -6,6 +6,7 @@ import {
   type ScribeRecordResult,
   type ScribeSession,
 } from "@t3tools/contracts";
+import type { ScribeMeetingNote } from "@t3tools/shared/scribeNote";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -21,7 +22,13 @@ const mocks = vi.hoisted(() => ({
   asked: [] as Array<{ readonly command: unknown; readonly input: unknown }>,
   record: (): Promise<unknown> => Promise.resolve({ status: "recording" }),
   toasts: [] as Array<{ readonly title?: unknown; readonly description?: unknown }>,
-  commands: { record: { name: "record" }, stopRecording: { name: "stopRecording" } },
+  commands: {
+    record: { name: "record" },
+    stopRecording: { name: "stopRecording" },
+    readSharedNote: { name: "readSharedNote" },
+  },
+  listing: { found: true, meetings: [] } as unknown,
+  sharedNote: null as unknown,
 }));
 
 vi.mock("@effect/atom-react", async (importOriginal) => {
@@ -52,6 +59,7 @@ vi.mock("~/state/scribe", () => ({
     session: () => ({}),
     listMeetings: {},
     readMeeting: {},
+    readSharedNote: mocks.commands.readSharedNote,
     updateLiveNotes: {},
     record: mocks.commands.record,
     stopRecording: mocks.commands.stopRecording,
@@ -68,7 +76,10 @@ vi.mock("~/state/use-atom-command", () => ({
       if (command === mocks.commands.stopRecording) {
         return { _tag: "Success", value: { status: "stopped" } };
       }
-      return { _tag: "Success", value: { found: true, meetings: [] } };
+      if (command === mocks.commands.readSharedNote) {
+        return { _tag: "Success", value: mocks.sharedNote };
+      }
+      return { _tag: "Success", value: mocks.listing };
     },
 }));
 vi.mock("./AgentWaiting", () => ({ useWaitingBarAgents: () => [] }));
@@ -102,17 +113,25 @@ const setup = (session: ScribeSession) => {
   mocks.asked.length = 0;
   mocks.toasts.length = 0;
   mocks.record = () => Promise.resolve({ status: "recording" });
+  mocks.listing = { found: true, meetings: [] };
+  mocks.sharedNote = null;
   localStorage.clear();
 };
 const asked = (command: unknown) =>
   mocks.asked.filter((one) => one.command === command).map((one) => one.input);
 
 /** The board's meeting for one person on their own computer, with its header control. */
-function Meetings({ link }: { readonly link?: BoardMeetingLinkHost | undefined }) {
+function Meetings({
+  link,
+  onAdd = () => {},
+}: {
+  readonly link?: BoardMeetingLinkHost | undefined;
+  readonly onAdd?: (note: ScribeMeetingNote) => void;
+}) {
   const meetings = useBoardMeetings({
     source: { computerId: EnvironmentId.make("own"), canAsk: false, boardMeeting: true },
     boardKey: "board",
-    onAdd: () => {},
+    onAdd,
     onAsk: undefined,
     link,
   });
@@ -306,4 +325,32 @@ it("tells everyone when the note-taker's agent acts on requests, and says the no
   await vi.waitFor(() =>
     expect(sent).toEqual([{ type: "board.meeting.live", live: { notes: false, acting: false } }]),
   );
+});
+
+it("puts a note shared in Scribe on the board as what people typed, with no meeting to ask about", async () => {
+  setup(idle);
+  const shared = { noteId: "2026-12-11-pricing", title: "Pricing", date: "2026-12-11" };
+  mocks.listing = { found: true, meetings: [], shared: [{ ...shared, participants: ["Rosa"] }] };
+  mocks.sharedNote = {
+    note: { ...shared, participants: ["Rosa"] },
+    text: "---\ntype: meeting\n---\n\n- Annual plan first\n",
+    enhanced: false,
+  };
+  const onAdd = vi.fn();
+  await using screen = await render(<Meetings onAdd={onAdd} />);
+  await userEvent.click(screen.getByRole("button", { name: "Link a meeting" }));
+  await expect.element(page.getByText("11 Dec 2026 · Rosa")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Add Pricing to the board" }));
+  await vi.waitFor(() =>
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        meetingId: "",
+        title: "Pricing",
+        date: "2026-12-11",
+        topics: [{ title: "Notes", points: ["Annual plan first"] }],
+      }),
+    ),
+  );
+  expect(asked(mocks.commands.readSharedNote)).toEqual([{ noteId: "2026-12-11-pricing" }]);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });

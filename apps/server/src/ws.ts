@@ -3158,6 +3158,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.scribeListMeetings]: () => scribeMeetings.list,
         [WS_METHODS.scribeReadMeeting]: (input) => scribeMeetings.read(input.meetingId),
+        [WS_METHODS.scribeReadSharedNote]: (input) => scribeMeetings.readShared(input.noteId),
         [WS_METHODS.scribeUpdateLiveNotes]: (input) => scribeLiveNotes.update(input),
         [WS_METHODS.scribeRecord]: (input) => scribeMeetings.record(input),
         [WS_METHODS.scribeStopRecording]: () => scribeMeetings.stopRecording,

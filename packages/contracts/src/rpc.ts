@@ -235,6 +235,8 @@ import {
   ScribeRecordInput,
   ScribeRecordResult,
   ScribeSession,
+  ScribeSharedNoteReadInput,
+  ScribeSharedNoteReadResult,
   ScribeSessionSubscribeInput,
   ScribeStopRecordingInput,
 } from "./scribe.ts";
@@ -495,6 +497,7 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   scribeListMeetings: "scribe.listMeetings",
   scribeReadMeeting: "scribe.readMeeting",
+  scribeReadSharedNote: "scribe.readSharedNote",
   scribeUpdateLiveNotes: "scribe.updateLiveNotes",
   scribeRecord: "scribe.record",
   scribeStopRecording: "scribe.stopRecording",
@@ -1521,6 +1524,12 @@ const WsScribeReadMeetingRpc = Rpc.make(WS_METHODS.scribeReadMeeting, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsScribeReadSharedNoteRpc = Rpc.make(WS_METHODS.scribeReadSharedNote, {
+  payload: ScribeSharedNoteReadInput,
+  success: ScribeSharedNoteReadResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsScribeUpdateLiveNotesRpc = Rpc.make(WS_METHODS.scribeUpdateLiveNotes, {
   payload: ScribeLiveNotesInput,
   success: ScribeLiveNotesResult,
@@ -2524,6 +2533,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemBrowseRpc,
   WsScribeListMeetingsRpc,
   WsScribeReadMeetingRpc,
+  WsScribeReadSharedNoteRpc,
   WsScribeUpdateLiveNotesRpc,
   WsScribeRecordRpc,
   WsScribeStopRecordingRpc,

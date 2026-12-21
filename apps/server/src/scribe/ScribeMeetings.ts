@@ -8,10 +8,17 @@ import {
   type ScribeRecordInput,
   type ScribeRecordResult,
   type ScribeSession,
+  ScribeSharedNoteId,
+  type ScribeSharedNote,
+  type ScribeSharedNoteReadResult,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { type ScribeFileHead, readScribeFileHead } from "@t3tools/shared/scribeNote";
+import {
+  type ScribeFileHead,
+  readScribeFileHead,
+  scribeSharedText,
+} from "@t3tools/shared/scribeNote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -81,6 +88,7 @@ const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const NEWLINE = 0x0a;
 
 const isMeetingId = Schema.is(ScribeMeetingId);
+const isSharedNoteId = Schema.is(ScribeSharedNoteId);
 
 /** The fields of `session.json` read here. Absent and null mean the same; others are ignored. */
 const SessionFile = Schema.Struct({
@@ -203,6 +211,11 @@ export class ScribeMeetings extends Context.Service<
     readonly list: Effect.Effect<ScribeMeetingsListResult>;
     /** One call and its enhanced note. */
     readonly read: (meetingId: string) => Effect.Effect<ScribeMeetingReadResult>;
+    /**
+     * One shared note that is not a call, for the person's own press to put on a board: never
+     * for an agent, as other people wrote in it.
+     */
+    readonly readShared: (noteId: string) => Effect.Effect<ScribeSharedNoteReadResult>;
     /** One call as an agent here is given it; null when it is gone or not enhanced yet. */
     readonly context: (meetingId: string) => Effect.Effect<ScribeMeetingContext | null>;
     /**
@@ -424,6 +437,34 @@ const make = Effect.fn("ScribeMeetings.make")(function* (
     return { meeting, dir, enhancedFile, transcriptFile, heard };
   });
 
+  /**
+   * The shared note a folder of the Scribe folder holds: one whose `notes.md` is on a share and
+   * that has no transcript. A call that is shared is a call, and listed as one.
+   */
+  const sharedIn = Effect.fnUntraced(function* (root: string, folder: string) {
+    const dir = yield* inside(root, path.join(root, folder));
+    if (dir === null || path.dirname(dir) !== root) return null;
+    const notesFile = yield* fileInside(root, path.join(dir, "notes.md"));
+    if (notesFile === null) return null;
+    const notes = yield* head(notesFile.path);
+    if (notes?.shared !== true) return null;
+    if ((yield* fileInside(root, path.join(dir, "transcript.md"))) !== null) return null;
+    const enhancedFile = yield* fileInside(root, path.join(dir, "enhanced.md"));
+    const enhanced = enhancedFile === null ? null : yield* head(enhancedFile.path);
+    const heads = [enhanced, notes].flatMap((one) => (one === null ? [] : [one]));
+    const first = (pick: (one: ScribeFileHead) => string) =>
+      heads.map(pick).find((value) => value !== "") ?? "";
+    const noteId = path.basename(dir);
+    if (!isSharedNoteId(noteId)) return null;
+    const note: ScribeSharedNote = {
+      noteId,
+      title: first((one) => one.title) || titleOf(noteId),
+      date: first((one) => one.date) || (DATED.exec(noteId)?.[0] ?? ""),
+      participants: heads.map((one) => one.participants).find((names) => names.length > 0) ?? [],
+    };
+    return { note, notesFile, enhancedFile };
+  });
+
   /** The folders that may hold a call, the newest names first. */
   const folders = (root: string) =>
     fs.readDirectory(root).pipe(
@@ -442,11 +483,16 @@ const make = Effect.fn("ScribeMeetings.make")(function* (
     const root = yield* vault;
     if (root === null) return { found: false, meetings: [] };
     const meetings = new Map<string, ScribeMeeting>();
+    const shared: Array<ScribeSharedNote> = [];
     for (const folder of yield* folders(root)) {
       if (meetings.size >= SCRIBE_MEETINGS_MAX) break;
       const call = yield* callIn(root, folder);
       if (call !== null && !meetings.has(call.meeting.meetingId)) {
         meetings.set(call.meeting.meetingId, call.meeting);
+      }
+      if (call === null && shared.length < SCRIBE_MEETINGS_MAX) {
+        const one = yield* sharedIn(root, folder);
+        if (one !== null) shared.push(one.note);
       }
     }
     // A transcript Scribe stopped writing without closing (it quit or crashed) says it still
@@ -462,6 +508,7 @@ const make = Effect.fn("ScribeMeetings.make")(function* (
             : { ...meeting, finished: true },
         )
         .toSorted((a, b) => startedAt(b) - startedAt(a)),
+      shared: shared.toSorted((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
     };
   }).pipe(Effect.withSpan("ScribeMeetings.list"));
 
@@ -489,6 +536,17 @@ const make = Effect.fn("ScribeMeetings.make")(function* (
     const call = yield* find(meetingId);
     if (call === null) return { meeting: null, note: null };
     return { meeting: call.meeting, note: yield* noteOf(call.enhancedFile) };
+  });
+
+  const readShared = Effect.fn("ScribeMeetings.readShared")(function* (noteId: string) {
+    const root = isSharedNoteId(noteId) ? yield* vault : null;
+    const found = root === null ? null : yield* sharedIn(root, noteId);
+    if (found === null) return { note: null, text: null, enhanced: false };
+    // Once Scribe wrote a note from it, that note is what the share carries.
+    const enhanced = found.enhancedFile !== null;
+    const written = yield* noteOf(found.enhancedFile ?? found.notesFile);
+    const text = written === null ? null : scribeSharedText(written);
+    return { note: found.note, text, enhanced };
   });
 
   const context = Effect.fn("ScribeMeetings.context")(function* (meetingId: string) {
@@ -794,6 +852,7 @@ const make = Effect.fn("ScribeMeetings.make")(function* (
   return ScribeMeetings.of({
     list,
     read,
+    readShared,
     context,
     transcript,
     session,

@@ -169,6 +169,7 @@ describe("command permissions", () => {
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.scribeListMeetings, scope: AuthFilesystemReadScope },
     { method: WS_METHODS.scribeReadMeeting, scope: AuthFilesystemReadScope },
+    { method: WS_METHODS.scribeReadSharedNote, scope: AuthFilesystemReadScope },
   ])("requires the destination $scope grant for $method", ({ method, scope }) =>
     Effect.scoped(
       Effect.gen(function* () {

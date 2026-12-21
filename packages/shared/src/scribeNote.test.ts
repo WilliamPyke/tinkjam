@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseScribeMeetingNote, readScribeFileHead } from "./scribeNote.ts";
+import {
+  parseScribeMeetingNote,
+  parseScribeSharedNote,
+  readScribeFileHead,
+  scribeSharedText,
+} from "./scribeNote.ts";
 
 const FULL = `---
 type: meeting-note
@@ -243,6 +248,7 @@ describe("readScribeFileHead", () => {
       started: "2026-08-12T14:30:00-04:00",
       participants: ["Rosa", "Marc (Morpho)", "Jane Doe"],
       finished: true,
+      shared: false,
     });
   });
 
@@ -268,5 +274,66 @@ describe("readScribeFileHead", () => {
     expect(readScribeFileHead("# Notes\n\nduration_s: 5\n")).toBeNull();
     expect(readScribeFileHead(`---\n${"key: value\n".repeat(2_000)}`)).toBeNull();
     expect(readScribeFileHead(undefined as unknown as string)).toBeNull();
+  });
+});
+
+describe("scribeSharedText", () => {
+  it.each([
+    ["# A\n\n## Note to Self\n\nsecret\n\n## B\n\nkept\n", "# A\n\n## B\n\nkept\n"],
+    ["a\n\n### NoTeS   to SELF:\n\nsecret\n#### deeper\nsecret\n## B\nkept", "a\n\n## B\nkept"],
+    ["a\n\n## **Note to Self** ##\nsecret", "a\n"],
+    ["a\n\nNote to Self\n---\nsecret\n\n# B\nkept", "a\n\n# B\nkept"],
+    // A heading in code ends nothing, and one set in may not be a heading to Scribe.
+    ["## Note to Self\n```\n# not a heading\n```\nsecret\n  ## also secret\n", ""],
+    ["# A\n\n## Notes for myself\n\nkept\n", "# A\n\n## Notes for myself\n\nkept\n"],
+  ])("leaves out each Note to Self section of %j", (markdown, shared) => {
+    expect(scribeSharedText(markdown)).toBe(shared);
+  });
+});
+
+describe("parseScribeSharedNote", () => {
+  it("reads what people typed as topics, whatever the file's type", () => {
+    const note = parseScribeSharedNote(
+      [
+        "---",
+        'title: "Pricing"',
+        "date: 2026-08-12",
+        'participants: ["Rosa <person:rosa>"]',
+        'collab_room: "room-1"',
+        "---",
+        "",
+        "# Pricing",
+        "",
+        "Annual plan first.",
+        "- [ ] Rosa asks finance",
+        "1. Ship in **September**",
+        "",
+        "---",
+        "",
+        "# Open questions",
+        "- Who owns the page?",
+        "  It may be Sam.",
+      ].join("\n"),
+    );
+    expect(note).toMatchObject({
+      meetingId: "",
+      title: "Pricing",
+      date: "2026-08-12",
+      participants: ["Rosa"],
+      decisions: [],
+      actionItems: [],
+      summary: "",
+      topics: [
+        {
+          title: "Notes",
+          points: ["Annual plan first.", "Rosa asks finance", "Ship in September"],
+        },
+        { title: "Open questions", points: ["Who owns the page? It may be Sam."] },
+      ],
+    });
+    expect(parseScribeMeetingNote("---\ntype: meeting\n---\n\n- typed")).toBeNull();
+    expect(parseScribeSharedNote("---\ntype: meeting\n---\n\n- typed")?.topics).toEqual([
+      { title: "Notes", points: ["typed"] },
+    ]);
   });
 });

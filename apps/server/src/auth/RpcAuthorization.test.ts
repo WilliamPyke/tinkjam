@@ -452,6 +452,7 @@ it.effect("denies a person's meetings in Scribe before the handler without the f
     const scribe = [
       WS_METHODS.scribeListMeetings,
       WS_METHODS.scribeReadMeeting,
+      WS_METHODS.scribeReadSharedNote,
       WS_METHODS.subscribeScribeSession,
     ] as const;
     type Scribe = (typeof scribe)[number];
@@ -479,6 +480,12 @@ it.effect("denies a person's meetings in Scribe before the handler without the f
                 return { meeting: null, note: null };
               }),
             ),
+            group.toLayerHandler(WS_METHODS.scribeReadSharedNote, () =>
+              Effect.sync(() => {
+                handled++;
+                return { note: null, text: null, enhanced: false };
+              }),
+            ),
             group.toLayerHandler(WS_METHODS.subscribeScribeSession, () =>
               Stream.sync(() => {
                 handled++;
@@ -495,6 +502,9 @@ it.effect("denies a person's meetings in Scribe before the handler without the f
     const refused = [
       yield* Effect.flip(without[WS_METHODS.scribeListMeetings]({})),
       yield* Effect.flip(without[WS_METHODS.scribeReadMeeting]({ meetingId })),
+      yield* Effect.flip(
+        without[WS_METHODS.scribeReadSharedNote]({ noteId: "2026-08-12-pricing" }),
+      ),
       yield* Effect.flip(Stream.runCollect(without[WS_METHODS.subscribeScribeSession]({}))),
     ];
     for (const denied of refused) {

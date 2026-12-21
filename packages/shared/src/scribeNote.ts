@@ -226,6 +226,8 @@ export interface ScribeFileHead {
   readonly participants: ReadonlyArray<string>;
   /** Scribe finished writing the file: its `duration_s` is a whole number of seconds. */
   readonly finished: boolean;
+  /** The note is on a share now, by Scribe's own rule: a `collab_room`, and `collab_live` true. */
+  readonly shared: boolean;
 }
 
 const HEAD_PARTICIPANTS = 50;
@@ -258,7 +260,59 @@ export function readScribeFileHead(start: string): ScribeFileHead | null {
       .map(participantName)
       .filter((name) => name !== ""),
     finished: /^\d+$/.test(text("duration_s")),
+    shared: text("collab_room") !== "" && text("collab_live").toLowerCase() === "true",
   };
+}
+
+const FENCE = /^ {0,3}(```|~~~)/;
+const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+
+const isNoteToSelf = (heading: string): boolean =>
+  /^notes? to self:?$/i.test(
+    heading
+      .replace(/[ \t]+#+$/, "")
+      .replace(/[*_`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+
+/**
+ * A Scribe note's markdown without what Scribe keeps to the person alone: each section under a
+ * "Note to Self" or "Notes to Self" heading, up to the next heading of its level or above. Where
+ * Scribe's own reading of a heading could differ, more is left out, never less: only a heading
+ * that starts its line ends a section.
+ */
+export function scribeSharedText(markdown: string): string {
+  const kept: Array<string> = [];
+  let fenced = false;
+  // The level of the Note to Self heading whose section is being left out.
+  let own: number | null = null;
+  const lines = markdown.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = (lines[index] ?? "").replace(/\r$/, "");
+    if (FENCE.test(line)) fenced = !fenced;
+    const atx = fenced ? null : ATX.exec(line);
+    const under = fenced ? null : /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[index + 1] ?? "");
+    const heading: {
+      readonly level: number;
+      readonly text: string;
+      readonly flush: boolean;
+      readonly lines: number;
+    } | null =
+      atx !== null
+        ? { level: atx[1]?.length ?? 1, text: atx[2] ?? "", flush: line.startsWith("#"), lines: 1 }
+        : under !== null && line.trim() !== "" && own === null
+          ? { level: under[1]?.startsWith("=") ? 1 : 2, text: line, flush: false, lines: 2 }
+          : null;
+    if (own !== null && heading !== null && heading.flush && heading.level <= own) own = null;
+    if (own === null && heading !== null && isNoteToSelf(heading.text)) {
+      own = heading.level;
+      index += heading.lines - 1;
+      continue;
+    }
+    if (own === null) kept.push(lines[index] ?? "");
+  }
+  return kept.join("\n");
 }
 
 /**
@@ -268,6 +322,21 @@ export function readScribeFileHead(start: string): ScribeFileHead | null {
  * notes and any other markdown are not notes. Reads a bounded part of the text and never throws.
  */
 export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | null {
+  return parseNote(markdown, false);
+}
+
+/**
+ * A note people share in Scribe, read as what they typed: every heading is a topic, the lines
+ * under it its points, and what comes before the first heading a topic of its own. Its meeting
+ * note, where Scribe wrote one, is read with `parseScribeMeetingNote` instead.
+ */
+export function parseScribeSharedNote(markdown: string): ScribeMeetingNote | null {
+  return parseNote(markdown, true);
+}
+
+const RAW_TOPIC = "Notes";
+
+function parseNote(markdown: string, raw: boolean): ScribeMeetingNote | null {
   if (typeof markdown !== "string") return null;
   const lines = markdown
     .slice(0, MAX_INPUT)
@@ -276,8 +345,8 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
     .map((line) => (line.length > MAX_LINE ? line.slice(0, MAX_LINE) : line));
   const frontmatter = frontmatterOf(lines);
   const type = frontmatter?.scalars.get("type");
-  if (type !== undefined && !NOTE_TYPES.has(type.toLowerCase())) return null;
-  const typed = type !== undefined;
+  if (!raw && type !== undefined && !NOTE_TYPES.has(type.toLowerCase())) return null;
+  const typed = raw || type !== undefined;
 
   const decisions: Array<string> = [];
   const actionItems: Array<ScribeActionItem> = [];
@@ -323,8 +392,10 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
   };
   const readOpen = (line: string) => {
     const trimmed = line.trim();
-    if (ruled || /^#\s/.test(trimmed)) return;
-    const named = /^#{2,6}\s+(.+)$/.exec(trimmed);
+    // Of what people typed, only the line that names the note is passed over.
+    const names = /^#\s+\S/.test(trimmed) && wordsOf(trimmed.replace(/^#\s+/, "")) === heading;
+    if (raw ? names && !inTopics : ruled || /^#\s/.test(trimmed)) return;
+    const named = (raw ? /^#{1,6}\s+(.+)$/ : /^#{2,6}\s+(.+)$/).exec(trimmed);
     if (named !== null) {
       closePoint();
       inTopics = true;
@@ -337,10 +408,17 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
     if (trimmed === "" || trimmed.startsWith(">")) return closePoint();
     if (/^(---|\*\*\*|___)$/.test(trimmed)) {
       closePoint();
-      ruled = true;
+      ruled = !raw;
       return;
     }
-    const bullet = /^[-*+]\s+(.*)$/.exec(trimmed);
+    const bullet = (
+      raw ? /^(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]?\]\s+)?(.*)$/ : /^[-*+]\s+(.*)$/
+    ).exec(trimmed);
+    if (raw && !inTopics) {
+      inTopics = true;
+      topic = { title: RAW_TOPIC, points: [] };
+      topics.push(topic);
+    }
     if (!inTopics) {
       if (leadLength >= MAX_SUMMARY_LENGTH) return;
       const words = bullet === null ? trimmed : (bullet[1] ?? "");
@@ -366,7 +444,7 @@ export function parseScribeMeetingNote(markdown: string): ScribeMeetingNote | nu
       continue;
     }
     if (fenced) continue;
-    const opened = blockOpened(line);
+    const opened = raw ? null : blockOpened(line);
     if (opened !== null) {
       close();
       closePoint();

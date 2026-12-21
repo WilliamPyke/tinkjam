@@ -9,9 +9,14 @@ import type {
   ScribeMeeting,
   ScribeMeetingsListResult,
   ScribeSession,
+  ScribeSharedNote,
   ThreadId,
 } from "@t3tools/contracts";
-import { type ScribeMeetingNote, parseScribeMeetingNote } from "@t3tools/shared/scribeNote";
+import {
+  type ScribeMeetingNote,
+  parseScribeMeetingNote,
+  parseScribeSharedNote,
+} from "@t3tools/shared/scribeNote";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { LinkIcon, MessageSquareIcon, MicIcon, SquareIcon } from "lucide-react";
@@ -305,6 +310,9 @@ export function useBoardMeetings(input: {
   const computerId = source?.computerId ?? null;
   const listMeetings = useAtomCommand(scribeEnvironment.listMeetings, { reportFailure: false });
   const readMeeting = useAtomCommand(scribeEnvironment.readMeeting, { reportFailure: false });
+  const readSharedNote = useAtomCommand(scribeEnvironment.readSharedNote, {
+    reportFailure: false,
+  });
   const record = useAtomCommand(scribeEnvironment.record, { reportFailure: false });
   const stopRecording = useAtomCommand(scribeEnvironment.stopRecording, { reportFailure: false });
   const computers = useScribeComputers(computerId);
@@ -577,6 +585,84 @@ export function useBoardMeetings(input: {
     });
     return true;
   };
+  /**
+   * Puts a note shared in Scribe on the board as cards. Other people wrote in it, so it goes
+   * down as it is and never to an agent.
+   */
+  const addShared = async (from: EnvironmentId, shared: ScribeSharedNote): Promise<boolean> => {
+    if (busy) return false;
+    setAdding(shared.noteId);
+    const result = await readSharedNote({ environmentId: from, input: { noteId: shared.noteId } });
+    setAdding(null);
+    const read = result._tag === "Success" ? result.value : null;
+    const text = read?.text ?? null;
+    const note =
+      text === null
+        ? null
+        : ((read?.enhanced === true ? parseScribeMeetingNote(text) : null) ??
+          parseScribeSharedNote(text));
+    if (note === null) {
+      toastManager.add({
+        type: "error",
+        title: `Could not add ${shared.title || "this note"}`,
+        description:
+          read === null
+            ? "Your computer did not answer. Check that Tinkjam Sync is running on it, then try again."
+            : read.note === null
+              ? "It is no longer shared in Scribe on your computer."
+              : "Its note in Scribe is not one Tinkjam can read.",
+      });
+      return false;
+    }
+    const written =
+      note.summary !== "" ||
+      note.decisions.length + note.actionItems.length + note.shoutOuts.length > 0 ||
+      note.topics.some((topic) => topic.points.length > 0);
+    if (!written) {
+      toastManager.add({
+        type: "info",
+        title: `Nothing to add from ${shared.title || "this note"}`,
+        description: "Nothing is written in it yet. Open it in Scribe, then try again.",
+      });
+      return false;
+    }
+    input.onAdd({
+      ...note,
+      meetingId: "",
+      title: note.title === "" ? shared.title : note.title,
+      date: note.date === "" ? shared.date : note.date,
+    });
+    return true;
+  };
+  const sharedRow = (computer: ScribeComputer, shared: ScribeSharedNote) => {
+    const title = shared.title === "" ? "Untitled note" : shared.title;
+    const line = boardMeetingLine(shared);
+    return (
+      <li
+        key={shared.noteId}
+        data-shared-note={shared.noteId}
+        className="-mx-2 flex min-h-12 min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-accent"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{title}</p>
+          {line === "" ? null : <p className="truncate text-xs text-muted-foreground">{line}</p>}
+        </div>
+        <Button
+          size="compact"
+          variant="ghost"
+          aria-label={`Add ${title} to the board`}
+          disabled={busy}
+          onClick={() =>
+            void addShared(computer.environmentId, shared).then((added) => {
+              if (added) setListings(null);
+            })
+          }
+        >
+          {adding === shared.noteId ? "Adding…" : "Add"}
+        </Button>
+      </li>
+    );
+  };
   /** The person's agent writes the meeting's notes where it can; its note goes down otherwise. */
   const add = async (from: EnvironmentId, meeting: BoardPromptMeeting): Promise<boolean> => {
     // The agent reads a transcript only on the computer it runs on; another computer's call goes
@@ -720,6 +806,11 @@ export function useBoardMeetings(input: {
   const shown = computers.filter(
     (computer) => computer.connected || computer.environmentId === computerId,
   );
+  const sharedOn = shown.flatMap((computer) => {
+    const listing = listings?.[computer.environmentId];
+    const notes = listing?.status === "ready" ? (listing.result.shared ?? []) : [];
+    return notes.length === 0 ? [] : [{ computer, notes }];
+  });
   // A call of the viewer's that the board's link could be.
   const ownCall = recordings.find((one) => one.meeting.meetingId !== "")?.meeting;
   const quote = (title: string, otherwise: string) => (title === "" ? otherwise : `"${title}"`);
@@ -973,6 +1064,26 @@ export function useBoardMeetings(input: {
               <h3 className="text-sm font-medium">Recent</h3>
               {shown.map(section)}
             </section>
+            {sharedOn.length === 0 ? null : (
+              <section className="flex min-w-0 flex-col gap-2" data-shared-notes>
+                <div className="flex min-w-0 flex-col">
+                  <h3 className="text-sm font-medium">Shared notes</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Notes you share in Scribe, as they were when you last had them open there.
+                  </p>
+                </div>
+                {sharedOn.map(({ computer, notes }) => (
+                  <div key={computer.environmentId} className="flex min-w-0 flex-col">
+                    {sharedOn.length === 1 ? null : (
+                      <p className="text-xs text-muted-foreground">{computer.name}</p>
+                    )}
+                    <ul className="flex flex-col">
+                      {notes.map((shared) => sharedRow(computer, shared))}
+                    </ul>
+                  </div>
+                ))}
+              </section>
+            )}
           </div>
         </DialogPopup>
       </Dialog>

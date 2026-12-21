@@ -40,11 +40,40 @@ export const ScribeMeeting = Schema.Struct({
 });
 export type ScribeMeeting = typeof ScribeMeeting.Type;
 
+/** The folder of the Scribe folder that holds a shared note: one name, never a path. */
+export const ScribeSharedNoteId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(255),
+  Schema.isPattern(/^[^./\\\u0000-\u001F][^/\\\u0000-\u001F]*$/),
+);
+export type ScribeSharedNoteId = typeof ScribeSharedNoteId.Type;
+
+/**
+ * A note the person shares with others in Scribe that is not a call they recorded: one they
+ * joined from a link, or one of their own with no recording. Read from its frontmatter alone.
+ */
+export const ScribeSharedNote = Schema.Struct({
+  noteId: ScribeSharedNoteId,
+  title: Bounded(300),
+  /** Its day, `YYYY-MM-DD`, or empty when its files carry none. */
+  date: Bounded(10),
+  /** Display names only. */
+  participants: Schema.Array(Bounded(200)).check(Schema.isMaxLength(50)),
+});
+export type ScribeSharedNote = typeof ScribeSharedNote.Type;
+
 export const ScribeMeetingsListResult = Schema.Struct({
   /** The Scribe folder is on this computer. False is an answer, not a failure. */
   found: Schema.Boolean,
   /** Newest first. */
   meetings: Schema.Array(ScribeMeeting).check(Schema.isMaxLength(SCRIBE_MEETINGS_MAX)),
+  /**
+   * The shared notes there, newest first. Absent from an earlier Tinkjam Sync, which also has no
+   * `scribe.readSharedNote`.
+   */
+  shared: Schema.optional(
+    Schema.Array(ScribeSharedNote).check(Schema.isMaxLength(SCRIBE_MEETINGS_MAX)),
+  ),
 });
 export type ScribeMeetingsListResult = typeof ScribeMeetingsListResult.Type;
 
@@ -58,6 +87,22 @@ export const ScribeMeetingReadResult = Schema.Struct({
   note: Schema.NullOr(Bounded(SCRIBE_NOTE_MAX_CHARS)),
 });
 export type ScribeMeetingReadResult = typeof ScribeMeetingReadResult.Type;
+
+export const ScribeSharedNoteReadInput = Schema.Struct({ noteId: ScribeSharedNoteId });
+export type ScribeSharedNoteReadInput = typeof ScribeSharedNoteReadInput.Type;
+
+export const ScribeSharedNoteReadResult = Schema.Struct({
+  /** Null when this computer has no such shared note. */
+  note: Schema.NullOr(ScribeSharedNote),
+  /**
+   * Its markdown as this computer's Scribe last saved it, without what Scribe keeps to the person
+   * alone (a "Note to Self" section); null when it cannot be read, or is too long.
+   */
+  text: Schema.NullOr(Bounded(SCRIBE_NOTE_MAX_CHARS)),
+  /** `text` is the note Scribe wrote from it, rather than what people typed. */
+  enhanced: Schema.Boolean,
+});
+export type ScribeSharedNoteReadResult = typeof ScribeSharedNoteReadResult.Type;
 
 /** What Scribe is doing on this computer, as its session file says. */
 export const ScribeSession = Schema.Struct({

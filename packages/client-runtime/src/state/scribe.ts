@@ -20,6 +20,10 @@ export function createScribeEnvironmentAtoms<R, E>(
       label: "environment-data:scribe:read-meeting",
       tag: WS_METHODS.scribeReadMeeting,
     }),
+    readSharedNote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:scribe:read-shared-note",
+      tag: WS_METHODS.scribeReadSharedNote,
+    }),
     // Runs the person's own agent once, with every tool off, on that computer.
     updateLiveNotes: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:scribe:update-live-notes",

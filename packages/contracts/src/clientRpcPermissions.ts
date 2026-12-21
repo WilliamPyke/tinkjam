@@ -109,6 +109,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // The person's meetings in Scribe are files of theirs on that computer.
   [WS_METHODS.scribeListMeetings]: AuthFilesystemReadScope,
   [WS_METHODS.scribeReadMeeting]: AuthFilesystemReadScope,
+  [WS_METHODS.scribeReadSharedNote]: AuthFilesystemReadScope,
   // Starts a run on this environment's agent that reads a transcript and has no tools.
   [WS_METHODS.scribeUpdateLiveNotes]: AuthOrchestrationOperateScope,
   // Starts or stops a recording in the person's own Scribe on that computer.

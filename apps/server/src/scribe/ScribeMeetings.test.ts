@@ -481,6 +481,68 @@ it.layer(NodeServices.layer)("ScribeMeetings", (it) => {
       }),
     );
 
+    it.effect("lists shared notes that are no call, and reads one without its Note to Self", () =>
+      Effect.gen(function* () {
+        const { fs, path, vault, call, scribe } = yield* world;
+        const note = (folder: string, head: ReadonlyArray<string>, body: string) =>
+          Effect.gen(function* () {
+            yield* fs.makeDirectory(path.join(vault, folder), { recursive: true });
+            yield* fs.writeFileString(
+              path.join(vault, folder, "notes.md"),
+              ["---", ...head, "---", "", body].join("\n"),
+            );
+          });
+        const live = ['collab_room: "room-1"', 'collab_live: "true"'];
+        yield* note(
+          "2026-08-12-pricing",
+          ['title: "Pricing"', 'participants: ["Rosa <person:rosa>"]', ...live],
+          "- Annual plan first\n\n## Note to Self\n\nthe secret words\n",
+        );
+        yield* note("2026-08-13-roadmap", ["title: Roadmap", ...live], "typed");
+        yield* fs.writeFileString(
+          path.join(vault, "2026-08-13-roadmap", "enhanced.md"),
+          "---\ntype: enhanced-note\n---\n\nWritten by Scribe.\n\n## Notes to Self\n\nmine\n",
+        );
+        // Not listed: never shared, sharing stopped, a call that is shared, and a hidden folder.
+        yield* note("2026-08-14-own", ["title: Own"], "mine");
+        yield* note("2026-08-15-stopped", ['collab_room: "room-2"', 'collab_live: "false"'], "x");
+        const shared = yield* call("2026-08-16-call", { id: idOf(1) });
+        yield* fs.writeFileString(
+          path.join(shared, "notes.md"),
+          ["---", "type: meeting", `meeting_id: ${idOf(1)}`, ...live, "---", ""].join("\n"),
+        );
+        yield* note(".hidden", live, "x");
+
+        const listed = yield* scribe((service) => service.list);
+        expect(listed.shared).toEqual([
+          { noteId: "2026-08-13-roadmap", title: "Roadmap", date: "2026-08-13", participants: [] },
+          {
+            noteId: "2026-08-12-pricing",
+            title: "Pricing",
+            date: "2026-08-12",
+            participants: ["Rosa"],
+          },
+        ]);
+        expect(listed.meetings.map((meeting) => meeting.meetingId)).toEqual([idOf(1)]);
+
+        const typed = yield* scribe((service) => service.readShared("2026-08-12-pricing"));
+        expect(typed.enhanced).toBe(false);
+        expect(typed.text).toContain("Annual plan first");
+        expect(typed.text).not.toContain("secret words");
+        const written = yield* scribe((service) => service.readShared("2026-08-13-roadmap"));
+        expect(written.enhanced).toBe(true);
+        expect(written.text).toContain("Written by Scribe.");
+        expect(written.text).not.toContain("mine");
+        for (const id of ["2026-08-14-own", "2026-08-16-call", ".hidden", "..", "a/b", ""]) {
+          expect(yield* scribe((service) => service.readShared(id))).toEqual({
+            note: null,
+            text: null,
+            enhanced: false,
+          });
+        }
+      }),
+    );
+
     it.effect("gives an agent the note and where the transcript is, never the transcript", () =>
       Effect.gen(function* () {
         const { fs, path, call, scribe } = yield* world;
