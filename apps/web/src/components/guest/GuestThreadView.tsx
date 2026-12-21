@@ -86,6 +86,7 @@ import {
   uploadCloudBoardPicture,
 } from "~/guest/cloudBoards";
 import { cloudDeckHistory } from "~/guest/cloudDeckHistory";
+import { cloudPageHistory } from "~/guest/cloudPageHistory";
 import { cloudDeletedCards } from "~/guest/cloudDeletedCards";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { randomUUID } from "~/lib/utils";
@@ -122,6 +123,7 @@ import { markBoardGuideStep } from "../room/boardGuideState";
 import { BoardChatPanel, BoardChatPanelNote, BoardConversation } from "../room/BoardChatPanel";
 import { useBoardViewMode } from "../room/BoardPlan";
 import { BoardMentionsProvider } from "../room/BoardMentions";
+import { BoardPageHistoryContext } from "../room/pageHistory.logic";
 import { type LivePresentLink, presentSender, reactionLimiter } from "../room/slides/livePresent";
 import { editingSender, type LiveEditLink } from "../room/slides/liveEditing";
 import { BoardSplit } from "../room/BoardSplit";
@@ -1440,280 +1442,286 @@ function GuestThreadSession({
           (cloud ? null : <div className="flex h-full min-h-0 flex-col">{conversation}</div>)
         }
         board={
-          <BoardMentionsProvider
-            shareId={share.shareId}
-            guests={view.guests}
-            viewer={guestId ?? null}
+          <BoardPageHistoryContext
+            value={cloud && guestId !== undefined ? cloudPageHistory(share, !viewOnly) : undefined}
           >
-            <RoomBoard
-              title={view.title}
-              room={view}
+            <BoardMentionsProvider
               shareId={share.shareId}
-              viewKey={`guest:${share.shareId}`}
-              view={boardView}
-              onViewChange={pickBoardView}
-              online={online}
-              messages={boardMessages(
-                projection.visibleTurnItems.map((row) => row.item),
-                BOARD_THREAD_MESSAGES,
-                "Owner",
-              )}
-              agentWorking={deriveThreadAgentWorking(projection)}
-              ownerCode={ownerCode}
-              onOpenPullRequest={openPullRequest}
-              openingPullRequest={pullRequest.opening}
-              onTakeTask={agents ? takeTask : undefined}
-              onGiveNote={agents ? giveNote : undefined}
-              cloud={roomCloud}
-              shapes={view.boardShapes === true}
-              ownAgentAway={away}
-              takeAgentAway={
-                roomCloud?.agents === true && machine != null
-                  ? async () => void (await takeAgentAway(machine))
-                  : undefined
-              }
-              changeAgentFolder={
-                roomCloud?.agents === true && machine != null
-                  ? () => changeAgentFolder(machine)
-                  : undefined
-              }
-              bringAgent={machine == null ? openBringAgent : undefined}
-              ownBoxHandle={ownBox}
-              ownerAssignable={!cloud}
-              onToggleChat={
-                cloud
-                  ? undefined
-                  : () => {
-                      setPanelOpen((open) => sideBox === null && !open);
-                      setSideBox(null);
-                    }
-              }
-              {...(cloud
-                ? {
-                    backLabel: null,
-                    titleEditor: viewOnly ? undefined : (
-                      <BoardTitle
-                        threadRef={threadRef}
-                        title={view.title}
-                        rename={(title) => renameCloudBoard(share, title)}
-                      />
-                    ),
-                    sharing: (
-                      <>
-                        <span className="contents @max-[62rem]/board:hidden">
-                          <InboxBell nudge={view.inboxAt} />
-                        </span>
-                        {sharing}
-                      </>
-                    ),
-                    sharingBanner: viewOnlyBar,
-                    sharingFolds: true,
-                  }
-                : {})}
-              viewOnly={viewOnly}
-              uploadSlidePicture={
-                cloud && !viewOnly ? (image) => uploadCloudBoardPicture(share, image) : undefined
-              }
-              copySlidePictures={
-                cloud && !viewOnly ? (pages) => copyCloudBoardPictures(share, pages) : undefined
-              }
-              presentLinks={
-                cloud
-                  ? {
-                      viewLink: boardViewLinkOf(share, view),
-                      manage: view.manage === true,
-                    }
-                  : undefined
-              }
-              slideHistory={
-                cloud && !viewOnly ? (deck) => cloudDeckHistory(share, deck) : undefined
-              }
-              deletedCards={cloud && !viewOnly ? cloudDeletedCards(share) : undefined}
-              marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
-              viewer={boardViewer}
-              ownerName={view.ownerName}
-              cursorLayer={
-                <GuestBoardCursors
-                  shareId={share.shareId}
-                  guests={view.guests}
-                  ownerName={view.ownerName}
-                />
-              }
-              onOpenThread={showRoomConversation}
-              onOpenReply={(messageId) => {
-                revealRoomReply(messageId);
-                showRoomConversation();
-              }}
-              onChange={
-                viewOnly
-                  ? undefined
-                  : (change, retry, restored) => {
-                      ownSuggestions.ownChange(change);
-                      return postBoardChange(endpoint, change, retry, restored);
-                    }
-              }
-              suggestions={ownSuggestions.suggestions}
-              onChangeAsPageCloses={
-                viewOnly
-                  ? undefined
-                  : (changes) => sendBoardChangesAsPageCloses(endpoint, changes, cloud)
-              }
-              onCursor={viewOnly ? undefined : (presence) => postBoardCursor(endpoint, presence)}
-              livePresent={cloud ? livePresent : undefined}
-              liveEdit={cloud && !viewOnly ? liveEdit : undefined}
-              workshop={cloud ? workshop : undefined}
-              onPromptBox={agents ? promptBox : undefined}
-              onCallRequest={agents && machine != null ? promptCallRequest : undefined}
-              meetings={
-                viewOnly
-                  ? undefined
-                  : {
-                      // The computer their agent is on here, else any of theirs that is connected.
-                      computerId:
-                        machine?.environmentId ??
-                        computers.find((computer) => computer.connected)?.environmentId ??
-                        null,
-                      canAsk: agents && machine != null,
-                      agentThreadId: machine?.threadId,
-                      boardMeeting: cloud || view.boardMeeting === true,
-                      callRequests: callRequestsOfferedBy(callRequestAgent),
-                    }
-              }
-              stopBox={agents ? stopBox : undefined}
-              voice={viewOnly ? undefined : boardVoice}
-              boxChatDeleter={boxChatDeleter}
-              askInComments={agents && machine != null}
-              readCodePatch={readCodePatch}
-              onRefreshPullRequest={
-                cloud ? undefined : (noteId) => refreshRoomPullRequest(endpoint, noteId)
-              }
-              onAddThread={!agents || machine == null ? undefined : setAddingAt}
-              renderBoxModel={(boxId) => {
-                if (viewOnly) return null;
-                const on = boxOn(boxId);
-                // Names the computer for someone with several; nothing for someone with one.
-                const computer = (
-                  <OwnBoxComputerPicker
-                    computers={computers}
-                    on={on}
-                    onChoose={choose}
-                    onBring={openBringAgent}
-                    onStartOver={machines.length > 0 ? () => startOver(boxId) : undefined}
-                  />
-                );
-                if (on.machine === null) {
-                  return on.stranded !== null && machines.length > 0 ? (
-                    computer
-                  ) : (
-                    <span className="truncate text-2xs text-muted-foreground">
-                      {machine === null
-                        ? !cloud
-                          ? "Goes to the owner"
-                          : away
-                            ? "Your computer is not connected"
-                            : "Your agent is not here"
-                        : ""}
-                    </span>
-                  );
+              guests={view.guests}
+              viewer={guestId ?? null}
+            >
+              <RoomBoard
+                title={view.title}
+                room={view}
+                shareId={share.shareId}
+                viewKey={`guest:${share.shareId}`}
+                view={boardView}
+                onViewChange={pickBoardView}
+                online={online}
+                messages={boardMessages(
+                  projection.visibleTurnItems.map((row) => row.item),
+                  BOARD_THREAD_MESSAGES,
+                  "Owner",
+                )}
+                agentWorking={deriveThreadAgentWorking(projection)}
+                ownerCode={ownerCode}
+                onOpenPullRequest={openPullRequest}
+                openingPullRequest={pullRequest.opening}
+                onTakeTask={agents ? takeTask : undefined}
+                onGiveNote={agents ? giveNote : undefined}
+                cloud={roomCloud}
+                shapes={view.boardShapes === true}
+                ownAgentAway={away}
+                takeAgentAway={
+                  roomCloud?.agents === true && machine != null
+                    ? async () => void (await takeAgentAway(machine))
+                    : undefined
                 }
-                const own = on.machine;
-                const agentThread = (threadId: ThreadId) =>
-                  scopeThreadRef(own.environmentId, threadId);
-                return (
-                  <div className="flex min-w-0 items-center gap-0.5">
-                    {computer}
-                    <OwnBoxModelPicker
-                      machine={own}
-                      boxId={boxId}
-                      pick={ownBoxSelection(own, boxId)}
-                      chosen={ownBoxNote(boxId)?.boxModel}
-                      onPick={(selection, name) => pickOwnBoxModel(boxId, selection, name)}
-                    />
-                    <BoardAgentAccess
-                      shown={agentThread(own.boxes[boxId] ?? own.threadId)}
-                      threads={[own.threadId, ...Object.values(own.boxes)].map(agentThread)}
-                    />
-                    {roomCloud?.agents === true ? (
-                      <BoardAgentFolder
-                        shown={agentThread(own.boxes[boxId] ?? own.threadId)}
-                        onChange={() => changeAgentFolder(own, boxId)}
-                      />
-                    ) : null}
-                  </div>
-                );
-              }}
-              boxRunEnd={ownBoxRunEnd}
-              roomModel={view.model.name}
-              guestBoxPlaceholder={
-                machine === undefined
-                  ? "Ask an agent"
-                  : machine === null && !cloud
-                    ? "Ask the owner's agent"
-                    : "Ask your agent"
-              }
-              conversationBoxIds={machines.flatMap((own) => Object.keys(own.boxes))}
-              onOpenConversation={setSideBox}
-              ownerWritingArtifactId={ownerWritingArtifactId(
-                projection.visibleTurnItems.map((row) => row.item),
-                deriveThreadStructureRuntime(projection)?.activeRunId,
-                view.shareId,
-              )}
-              needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
-              conversationStart={
-                sidePanel === null ||
-                sideBox === null ||
-                sideRef !== undefined ||
-                startSlot === null
-                  ? null
-                  : { boxId: sideBox, slot: startSlot }
-              }
-              conversationOpen={
-                sideBox === null || sideRef === undefined
-                  ? null
-                  : {
-                      boxId: sideBox,
-                      draft: () =>
-                        useComposerDraftStore.getState().getComposerDraft(sideRef)?.prompt ?? "",
-                      clearDraft: () => useComposerDraftStore.getState().setPrompt(sideRef, ""),
+                changeAgentFolder={
+                  roomCloud?.agents === true && machine != null
+                    ? () => changeAgentFolder(machine)
+                    : undefined
+                }
+                bringAgent={machine == null ? openBringAgent : undefined}
+                ownBoxHandle={ownBox}
+                ownerAssignable={!cloud}
+                onToggleChat={
+                  cloud
+                    ? undefined
+                    : () => {
+                        setPanelOpen((open) => sideBox === null && !open);
+                        setSideBox(null);
+                      }
+                }
+                {...(cloud
+                  ? {
+                      backLabel: null,
+                      titleEditor: viewOnly ? undefined : (
+                        <BoardTitle
+                          threadRef={threadRef}
+                          title={view.title}
+                          rename={(title) => renameCloudBoard(share, title)}
+                        />
+                      ),
+                      sharing: (
+                        <>
+                          <span className="contents @max-[62rem]/board:hidden">
+                            <InboxBell nudge={view.inboxAt} />
+                          </span>
+                          {sharing}
+                        </>
+                      ),
+                      sharingBanner: viewOnlyBar,
+                      sharingFolds: true,
                     }
-              }
-              renderConversation={(boxId) => {
-                const ref = boxThread(boxId);
-                return ref === undefined ? null : (
-                  <BoardConversation
-                    key={threadKey(ref)}
-                    environmentId={ref.environmentId}
-                    threadId={ref.threadId}
-                    onPopOut={() => void navigate({ to: "/$environmentId/$threadId", params: ref })}
+                  : {})}
+                viewOnly={viewOnly}
+                uploadSlidePicture={
+                  cloud && !viewOnly ? (image) => uploadCloudBoardPicture(share, image) : undefined
+                }
+                copySlidePictures={
+                  cloud && !viewOnly ? (pages) => copyCloudBoardPictures(share, pages) : undefined
+                }
+                presentLinks={
+                  cloud
+                    ? {
+                        viewLink: boardViewLinkOf(share, view),
+                        manage: view.manage === true,
+                      }
+                    : undefined
+                }
+                slideHistory={
+                  cloud && !viewOnly ? (deck) => cloudDeckHistory(share, deck) : undefined
+                }
+                deletedCards={cloud && !viewOnly ? cloudDeletedCards(share) : undefined}
+                marksStart={cloud ? guestId !== undefined && view.maker === guestId : false}
+                viewer={boardViewer}
+                ownerName={view.ownerName}
+                cursorLayer={
+                  <GuestBoardCursors
+                    shareId={share.shareId}
+                    guests={view.guests}
+                    ownerName={view.ownerName}
                   />
-                );
-              }}
-              boxThreadKey={(boxId) => {
-                const ref = boxThread(boxId);
-                return ref === undefined ? undefined : threadKey(ref);
-              }}
-              renderBoxApproval={(boxId) => {
-                const ref = boxThread(boxId);
-                return ref === undefined ? null : (
-                  <BoxApproval threadRef={ref} onAnswer={() => setSideBox(boxId)} />
-                );
-              }}
-              onUseNote={
-                cloud
-                  ? undefined
-                  : (text) => {
-                      // Only a draft in the message box: the guest sends it, and the owner still approves it.
-                      flushSync(() => {
-                        setDraft((current) =>
-                          appendNoteToDraft(current, text).slice(0, GUEST_MESSAGE_MAX_LENGTH),
-                        );
-                        setPanelOpen(true);
-                      });
-                      composerRef.current?.focus();
-                    }
-              }
-            />
-          </BoardMentionsProvider>
+                }
+                onOpenThread={showRoomConversation}
+                onOpenReply={(messageId) => {
+                  revealRoomReply(messageId);
+                  showRoomConversation();
+                }}
+                onChange={
+                  viewOnly
+                    ? undefined
+                    : (change, retry, restored) => {
+                        ownSuggestions.ownChange(change);
+                        return postBoardChange(endpoint, change, retry, restored);
+                      }
+                }
+                suggestions={ownSuggestions.suggestions}
+                onChangeAsPageCloses={
+                  viewOnly
+                    ? undefined
+                    : (changes) => sendBoardChangesAsPageCloses(endpoint, changes, cloud)
+                }
+                onCursor={viewOnly ? undefined : (presence) => postBoardCursor(endpoint, presence)}
+                livePresent={cloud ? livePresent : undefined}
+                liveEdit={cloud && !viewOnly ? liveEdit : undefined}
+                workshop={cloud ? workshop : undefined}
+                onPromptBox={agents ? promptBox : undefined}
+                onCallRequest={agents && machine != null ? promptCallRequest : undefined}
+                meetings={
+                  viewOnly
+                    ? undefined
+                    : {
+                        // The computer their agent is on here, else any of theirs that is connected.
+                        computerId:
+                          machine?.environmentId ??
+                          computers.find((computer) => computer.connected)?.environmentId ??
+                          null,
+                        canAsk: agents && machine != null,
+                        agentThreadId: machine?.threadId,
+                        boardMeeting: cloud || view.boardMeeting === true,
+                        callRequests: callRequestsOfferedBy(callRequestAgent),
+                      }
+                }
+                stopBox={agents ? stopBox : undefined}
+                voice={viewOnly ? undefined : boardVoice}
+                boxChatDeleter={boxChatDeleter}
+                askInComments={agents && machine != null}
+                readCodePatch={readCodePatch}
+                onRefreshPullRequest={
+                  cloud ? undefined : (noteId) => refreshRoomPullRequest(endpoint, noteId)
+                }
+                onAddThread={!agents || machine == null ? undefined : setAddingAt}
+                renderBoxModel={(boxId) => {
+                  if (viewOnly) return null;
+                  const on = boxOn(boxId);
+                  // Names the computer for someone with several; nothing for someone with one.
+                  const computer = (
+                    <OwnBoxComputerPicker
+                      computers={computers}
+                      on={on}
+                      onChoose={choose}
+                      onBring={openBringAgent}
+                      onStartOver={machines.length > 0 ? () => startOver(boxId) : undefined}
+                    />
+                  );
+                  if (on.machine === null) {
+                    return on.stranded !== null && machines.length > 0 ? (
+                      computer
+                    ) : (
+                      <span className="truncate text-2xs text-muted-foreground">
+                        {machine === null
+                          ? !cloud
+                            ? "Goes to the owner"
+                            : away
+                              ? "Your computer is not connected"
+                              : "Your agent is not here"
+                          : ""}
+                      </span>
+                    );
+                  }
+                  const own = on.machine;
+                  const agentThread = (threadId: ThreadId) =>
+                    scopeThreadRef(own.environmentId, threadId);
+                  return (
+                    <div className="flex min-w-0 items-center gap-0.5">
+                      {computer}
+                      <OwnBoxModelPicker
+                        machine={own}
+                        boxId={boxId}
+                        pick={ownBoxSelection(own, boxId)}
+                        chosen={ownBoxNote(boxId)?.boxModel}
+                        onPick={(selection, name) => pickOwnBoxModel(boxId, selection, name)}
+                      />
+                      <BoardAgentAccess
+                        shown={agentThread(own.boxes[boxId] ?? own.threadId)}
+                        threads={[own.threadId, ...Object.values(own.boxes)].map(agentThread)}
+                      />
+                      {roomCloud?.agents === true ? (
+                        <BoardAgentFolder
+                          shown={agentThread(own.boxes[boxId] ?? own.threadId)}
+                          onChange={() => changeAgentFolder(own, boxId)}
+                        />
+                      ) : null}
+                    </div>
+                  );
+                }}
+                boxRunEnd={ownBoxRunEnd}
+                roomModel={view.model.name}
+                guestBoxPlaceholder={
+                  machine === undefined
+                    ? "Ask an agent"
+                    : machine === null && !cloud
+                      ? "Ask the owner's agent"
+                      : "Ask your agent"
+                }
+                conversationBoxIds={machines.flatMap((own) => Object.keys(own.boxes))}
+                onOpenConversation={setSideBox}
+                ownerWritingArtifactId={ownerWritingArtifactId(
+                  projection.visibleTurnItems.map((row) => row.item),
+                  deriveThreadStructureRuntime(projection)?.activeRunId,
+                  view.shareId,
+                )}
+                needsApproval={(pendingRequests?.approvals.length ?? 0) > 0}
+                conversationStart={
+                  sidePanel === null ||
+                  sideBox === null ||
+                  sideRef !== undefined ||
+                  startSlot === null
+                    ? null
+                    : { boxId: sideBox, slot: startSlot }
+                }
+                conversationOpen={
+                  sideBox === null || sideRef === undefined
+                    ? null
+                    : {
+                        boxId: sideBox,
+                        draft: () =>
+                          useComposerDraftStore.getState().getComposerDraft(sideRef)?.prompt ?? "",
+                        clearDraft: () => useComposerDraftStore.getState().setPrompt(sideRef, ""),
+                      }
+                }
+                renderConversation={(boxId) => {
+                  const ref = boxThread(boxId);
+                  return ref === undefined ? null : (
+                    <BoardConversation
+                      key={threadKey(ref)}
+                      environmentId={ref.environmentId}
+                      threadId={ref.threadId}
+                      onPopOut={() =>
+                        void navigate({ to: "/$environmentId/$threadId", params: ref })
+                      }
+                    />
+                  );
+                }}
+                boxThreadKey={(boxId) => {
+                  const ref = boxThread(boxId);
+                  return ref === undefined ? undefined : threadKey(ref);
+                }}
+                renderBoxApproval={(boxId) => {
+                  const ref = boxThread(boxId);
+                  return ref === undefined ? null : (
+                    <BoxApproval threadRef={ref} onAnswer={() => setSideBox(boxId)} />
+                  );
+                }}
+                onUseNote={
+                  cloud
+                    ? undefined
+                    : (text) => {
+                        // Only a draft in the message box: the guest sends it, and the owner still approves it.
+                        flushSync(() => {
+                          setDraft((current) =>
+                            appendNoteToDraft(current, text).slice(0, GUEST_MESSAGE_MAX_LENGTH),
+                          );
+                          setPanelOpen(true);
+                        });
+                        composerRef.current?.focus();
+                      }
+                }
+              />
+            </BoardMentionsProvider>
+          </BoardPageHistoryContext>
         }
       />
       <BringAgentDialog

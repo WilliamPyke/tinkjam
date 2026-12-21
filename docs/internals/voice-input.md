@@ -125,6 +125,28 @@ behaves, which is not what its interface suggests:
   next one. Dictation never notices, because finishing flushes it. A live stream
   never finishes, which is the second reason it needs the short window.
 
+What the grammar and the small model do not take goes to the person's own agent
+box, and there the unit is a request, not a clause:
+
+- **One request per stretch of talk.** Clauses for the box are joined in the
+  browser and sent as one prompt once the voice has been quiet for 2 s, with no
+  words still to settle and no clause still with the small model. That is the
+  0.7 s that ends a clause plus room for a breath between two sentences of one
+  thought. A typed sentence goes at once. Stop, Esc and switching the microphone
+  off drop what is gathered: nothing is sent that the pause or Enter did not send.
+- **A box at work takes nothing more.** A second prompt to a running box is a new
+  run queued behind it; nothing can be added to the run in flight. So what is said
+  meanwhile is held in the browser and sent as one request when that run ends,
+  never as a queue of runs.
+- **The run's end is read, not timed.** The session watches the box's live
+  progress and the end its computer recorded, and takes what the run changed from
+  the board's own record of agent work, which is also what Undo takes back. A
+  computer that reports neither is let go of after 20 s with a line that says only
+  that the request was sent.
+- **The view is the person's.** A request from voice does not bring the box into
+  view, as asking from the box does. The agent's own cursor on the board shows
+  where its work lands, and the strip offers to show it.
+
 The first transcription after a model loads on a GPU can stall for several seconds
 while the driver compiles; it happens once per machine and driver.
 

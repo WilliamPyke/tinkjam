@@ -247,6 +247,14 @@ import {
   DECK_HISTORY_ROUTES,
   deckHistoryRoute,
 } from "./deckHistoryRoutes.ts";
+import { PageHistory, pagesTouched } from "./pageHistory.ts";
+import {
+  PAGE_HISTORY_CHANGE_LIMIT,
+  PAGE_HISTORY_READ_LIMIT,
+  PAGE_HISTORY_ROUTES,
+  pageHistoryNow,
+  pageHistoryRoute,
+} from "./pageHistoryRoutes.ts";
 import {
   EMPTY_EDITORS,
   editingEventFor,
@@ -928,6 +936,12 @@ export class BoardRoom extends DurableObject<Env> {
     () => crypto.randomUUID(),
     () => !this.closed,
   );
+  /** Each page's versions, kept in this board's storage beside it. */
+  private readonly pageHistory = new PageHistory(
+    this.ctx.storage,
+    () => crypto.randomUUID(),
+    () => !this.closed,
+  );
   /** Joins go one at a time, so two at once on a full board never free the same seat. */
   private joining: Promise<unknown> = Promise.resolve();
 
@@ -936,6 +950,7 @@ export class BoardRoom extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       this.alarmAt = await ctx.storage.getAlarm();
       this.preview = (await ctx.storage.get<string>(PREVIEW_KEY)) ?? "";
+      await this.pageHistory.load();
       const room = await this.readRoom();
       const trashedAt = await ctx.storage.get<number>(TRASHED_KEY);
       if (room !== null && trashedAt !== undefined) this.trashed = { room, at: trashedAt };
@@ -1124,6 +1139,24 @@ export class BoardRoom extends DurableObject<Env> {
           ),
         saveChange: (before, next) => this.saveChange(before, next, guest.id),
         newId: () => crypto.randomUUID(),
+        now: () => Date.now(),
+        answer: (body) => Response.json(body, { headers: NO_STORE }),
+        refuse: failureResponse,
+      });
+    }
+    if (PAGE_HISTORY_ROUTES.has(url.pathname)) {
+      return pageHistoryRoute(request, url, {
+        history: this.pageHistory,
+        guest,
+        room: () => this.room ?? room,
+        allow: (kind) =>
+          allowRequest(
+            this.recent,
+            `pages-${kind}:${guest.id}`,
+            kind === "read" ? PAGE_HISTORY_READ_LIMIT : PAGE_HISTORY_CHANGE_LIMIT,
+            Date.now(),
+          ),
+        saveChange: (before, next) => this.saveChange(before, next, guest.id),
         now: () => Date.now(),
         answer: (body) => Response.json(body, { headers: NO_STORE }),
         refuse: failureResponse,
@@ -2217,9 +2250,10 @@ export class BoardRoom extends DurableObject<Env> {
     const next = withSeatUsed(changed, author);
     const at = nowIso();
     const deliveries = inboxDeliveries(before, next, { at, newId: () => crypto.randomUUID() });
-    await this.save(next);
+    await this.save(next, author);
     await this.noteDeckChange(before, next, author);
     await this.noteDeletedCards(before, next, author);
+    await this.tidyPageHistory(before, next);
     const told = await this.deliver(next, deliveries);
     const current = this.room ?? next;
     const kept = withNotified(withInboxAt(current, told, at), deliveries, at);
@@ -2258,6 +2292,17 @@ export class BoardRoom extends DurableObject<Env> {
       { id: author, name },
       Date.now(),
     );
+  }
+
+  /** Lets go of the history of pages a change took off the board for good. */
+  private async tidyPageHistory(before: CloudRoom, next: CloudRoom): Promise<void> {
+    if (this.closed || before.board === next.board) return;
+    const here = new Set(next.board?.notes.map((note) => note.id));
+    if (!(before.board?.notes ?? []).some((note) => !here.has(note.id))) return;
+    if (!this.pageHistory.strays(next.board)) return;
+    await this.pageHistory
+      .tidy(this.room?.board, await this.deletedCards.ids())
+      .catch(() => undefined);
   }
 
   /** Keeps each deck's waiting changes as a version (`due`: those that waited a step). */
@@ -2554,8 +2599,8 @@ export class BoardRoom extends DurableObject<Env> {
     await Promise.all(storageBatches(gone).map((batch) => this.ctx.storage.delete([...batch])));
   }
 
-  /** Keeps the room, then shows it to everyone with the board open. */
-  private async save(room: CloudRoom): Promise<void> {
+  /** Keeps the room, then shows it to everyone with the board open. `author`: who changed it. */
+  private async save(room: CloudRoom, author?: GuestId): Promise<void> {
     // A request that read the board before it was deleted keeps nothing of it.
     if (room === this.room || this.closed) return;
     const chunks = roomChunks(room);
@@ -2582,16 +2627,37 @@ export class BoardRoom extends DurableObject<Env> {
         this.ctx.storage.delete([...batch]),
       ),
     );
+    // Before the board is shown, so each page says how many versions it has now. Every way a page
+    // is written ends here: a person's change, an agent's reply, a restore.
+    if (previous !== null && pagesTouched(previous.board, room.board).length > 0) {
+      await this.pageHistory
+        .changed(
+          previous.board,
+          room.board,
+          pageHistoryNow(room, Date.now()),
+          room.guests.find((guest) => guest.id === author)?.name,
+        )
+        .catch(() => undefined);
+    }
     let forViewers: string | null = null;
     for (const stream of this.streams) {
       if (stream.viewHash !== null) {
-        forViewers ??= sseFrame({ type: "view", view: viewFor(room, null) });
+        forViewers ??= sseFrame({
+          type: "view",
+          view: viewFor(room, null, false, this.pageHistory),
+        });
         this.send(stream, forViewers);
         continue;
       }
       const guest = room.guests.find((candidate) => candidate.id === stream.guestId);
       if (guest !== undefined)
-        this.send(stream, sseFrame({ type: "view", view: viewFor(room, guest, stream.manages) }));
+        this.send(
+          stream,
+          sseFrame({
+            type: "view",
+            view: viewFor(room, guest, stream.manages, this.pageHistory),
+          }),
+        );
     }
     await this.keepTaskIndex(previous, room);
   }
@@ -2736,7 +2802,7 @@ export class BoardRoom extends DurableObject<Env> {
     );
     signal.addEventListener("abort", () => this.drop(stream));
     const presence = { online: this.online(), viewing: this.viewing() };
-    for (const event of openingEvents(room, guest, presence, manages)) {
+    for (const event of openingEvents(room, guest, presence, manages, this.pageHistory)) {
       this.send(stream, sseFrame(event));
     }
     const now = Date.now();

@@ -19,6 +19,9 @@ import {
   CLOUD_DELETED_CARDS_ROUTE,
   CLOUD_DELETED_RESTORE_ROUTE,
   CLOUD_DELETED_UNDO_ROUTE,
+  CLOUD_PAGE_HISTORY_ROUTE,
+  CLOUD_PAGE_RESTORE_ROUTE,
+  CLOUD_PAGE_VERSION_ROUTE,
   GUEST_BOARD_CHANGES_ROUTE,
   GUEST_BOARD_CURSOR_ROUTE,
   GUEST_BOARD_EDITING_ROUTE,
@@ -81,6 +84,10 @@ export const SESSION_ROUTES: Readonly<Record<string, { method: string; maxBytes:
   [CLOUD_DELETED_CARDS_ROUTE]: { method: "GET", maxBytes: 0 },
   [CLOUD_DELETED_RESTORE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
   [CLOUD_DELETED_UNDO_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
+  // A page's versions: anyone on the board reads them, only someone who can change it restores.
+  [CLOUD_PAGE_HISTORY_ROUTE]: { method: "GET", maxBytes: 0 },
+  [CLOUD_PAGE_VERSION_ROUTE]: { method: "GET", maxBytes: 0 },
+  [CLOUD_PAGE_RESTORE_ROUTE]: { method: "POST", maxBytes: JSON_MAX_BODY_BYTES },
 };
 
 /**
@@ -103,11 +110,16 @@ const ON_THE_BOARD: ReadonlySet<string> = new Set([
   CLOUD_BOARD_SHARING_ROUTE,
   CLOUD_BOARD_COPIES_ROUTE,
 ]);
+// A page's earlier versions are the board's own, for anyone on it to read. Not for a view link.
+const READING_PAGES: ReadonlySet<string> = new Set([
+  CLOUD_PAGE_HISTORY_ROUTE,
+  CLOUD_PAGE_VERSION_ROUTE,
+]);
 
 /** Whether a session with `access` may use a session route at all, or why not. */
 export function checkAccess(access: BoardAccess, route: string): RoomFailure | null {
   // Anyone looking may follow a presentation; `presentRequest` says who may present.
   if (access === "edit" || LOOKING.has(route) || route === GUEST_BOARD_PRESENT_ROUTE) return null;
-  if (access === "view" && ON_THE_BOARD.has(route)) return null;
+  if (access === "view" && (ON_THE_BOARD.has(route) || READING_PAGES.has(route))) return null;
   return roomFailure("view_only");
 }

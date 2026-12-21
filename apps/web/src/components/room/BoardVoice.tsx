@@ -214,11 +214,29 @@ function BoardVoiceStrip({
 }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const [draft, setDraft] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  // Stop and Undo leave the strip once pressed: the keyboard goes to its field, not to nothing.
+  const toField = () => field.current?.focus({ preventScroll: true });
   const listening = snapshot.listening === "on";
   const heard = snapshot.heard.settled !== "" || snapshot.heard.tentative !== "";
   const download = snapshot.download;
   const working = snapshot.running !== null || snapshot.waiting !== null;
-  const canStop = working || snapshot.handed;
+  // What goes to their agent box has its own line, which carries Stop while it shows.
+  const request = snapshot.asked?.text ?? snapshot.gathering;
+  const stop = (
+    <Button
+      type="button"
+      size="compact"
+      variant="outline"
+      onClick={() => {
+        store.stop();
+        toField();
+      }}
+    >
+      <SquareIcon />
+      Stop
+    </Button>
+  );
   const note =
     snapshot.modelNote === NO_COMPUTER_NOTE && snapshot.problem !== null
       ? null
@@ -310,7 +328,28 @@ function BoardVoiceStrip({
             </Button>
           </div>
         ) : null}
-        {working || snapshot.line !== null || canStop || snapshot.canUndo ? (
+        {request !== null ? (
+          <div className="flex items-center gap-1.5 ps-1.5 text-sm" data-board-voice-request>
+            <CornerDownRightIcon aria-hidden className="size-4 shrink-0 text-primary" />
+            <div aria-live="polite" className="min-w-0 flex-1 leading-5">
+              <p className={cn("wrap-anywhere", snapshot.asked !== null && "line-clamp-2")}>
+                {request}
+              </p>
+              {snapshot.asked === null ? (
+                <p className="truncate text-muted-foreground">Goes to your agent when you pause.</p>
+              ) : snapshot.later !== null ? (
+                <p className="truncate text-muted-foreground">Next: {snapshot.later}</p>
+              ) : null}
+            </div>
+            {snapshot.asked !== null ? (
+              <span className="shrink-0 text-primary tabular-nums">
+                {elapsed(snapshot.asked.seconds)}
+              </span>
+            ) : null}
+            {stop}
+          </div>
+        ) : null}
+        {working || snapshot.line !== null || (snapshot.canUndo && request === null) ? (
           <div className="flex items-center gap-1.5 ps-1.5 text-sm" data-board-voice-line>
             <CornerDownRightIcon
               aria-hidden
@@ -336,14 +375,22 @@ function BoardVoiceStrip({
                 </span>
               ) : null}
             </p>
-            {canStop ? (
-              <Button type="button" size="compact" variant="outline" onClick={store.stop}>
-                <SquareIcon />
-                Stop
+            {working && request === null ? stop : null}
+            {snapshot.landed.length > 0 ? (
+              <Button type="button" size="compact" variant="ghost" onClick={store.show}>
+                Show
               </Button>
             ) : null}
             {snapshot.canUndo ? (
-              <Button type="button" size="compact" variant="outline" onClick={store.undo}>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => {
+                  store.undo();
+                  toField();
+                }}
+              >
                 <Undo2Icon />
                 Undo
               </Button>
@@ -369,6 +416,7 @@ function BoardVoiceStrip({
             {snapshot.listening === "off" ? <MicOffIcon /> : <MicIcon />}
           </span>
           <Input
+            ref={field}
             size="sm"
             aria-label="Type what you would say"
             placeholder={
@@ -410,6 +458,9 @@ function BoardVoiceStrip({
     </div>
   );
 }
+
+const elapsed = (seconds: number) =>
+  seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
 const ms = (value: number | undefined) => (value === undefined ? "–" : `${Math.round(value)}`);
 

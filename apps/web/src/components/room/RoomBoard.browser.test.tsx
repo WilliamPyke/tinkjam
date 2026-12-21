@@ -10,7 +10,7 @@ import {
   type RoomCursor,
   type ThreadGuest,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
@@ -75,7 +75,9 @@ function renderBoard(
     uploadPicture,
     deletedCards,
     conversationStart,
+    stopBox,
   }: {
+    readonly stopBox?: ComponentProps<typeof RoomBoard>["stopBox"];
     readonly conversationStart?: ComponentProps<typeof RoomBoard>["conversationStart"];
     /** Cards deleted lately, as a cloud board keeps them; absent, as on someone's computer. */
     readonly deletedCards?: ComponentProps<typeof RoomBoard>["deletedCards"];
@@ -141,6 +143,7 @@ function renderBoard(
         {...(uploadPicture === undefined ? {} : { uploadSlidePicture: uploadPicture })}
         {...(deletedCards === undefined ? {} : { deletedCards })}
         {...(conversationStart === undefined ? {} : { conversationStart })}
+        {...(stopBox === undefined ? {} : { stopBox })}
       />
     </RoomLiveContext>
   );
@@ -3281,7 +3284,8 @@ describe("RoomBoard keys and pointer", () => {
       onUseNote: () => {},
     });
     await using screen = await board.screen;
-    await expect.element(screen.getByRole("button", { name: /^Actions for / })).toBeVisible();
+    // The board's own agent box keeps its one menu at every size.
+    await expect.element(screen.getByRole("button", { name: /^Actions for Note/ })).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Use as message" }))
       .not.toBeInTheDocument();
@@ -6239,5 +6243,97 @@ describe("RoomBoard agents at work", () => {
     expect(screen.container.querySelector("[data-agent-cursor]")).toBeNull();
     expect(cardOf("idea-0").getAnimations()).toHaveLength(0);
     expect(localStorage.getItem("t3code.roomBoardAgentsAtWork")).toBe("false");
+  });
+});
+
+describe("RoomBoard agent box", () => {
+  const at = "2026-12-08T10:00:00.000Z";
+  const asked = "Make a slide deck about the pricing risks on this board";
+  /** A box nobody named: it carries its chat's title, the start of what was first asked. */
+  const unnamed: RoomBoardNote = {
+    id: "box",
+    text: "Make a slide deck about the pricing risks on…",
+    x: 0,
+    y: 0,
+    kind: "thread",
+    thread: {
+      turns: [
+        { id: "t1", prompt: asked, reply: "Made six slides.", at, model: "Claude Haiku 5.5" },
+      ],
+    },
+  };
+  const cardOf = (container: HTMLElement) => {
+    const card = container.querySelector<HTMLElement>('[data-board-item="note:box"]');
+    if (card === null) throw new Error("The board did not draw the box");
+    return page.elementLocator(card);
+  };
+
+  it("shows what was asked once, under the agent's name, until a person names the box", async () => {
+    const board = renderBoard([unnamed], undefined, { onPromptBox: async () => true });
+    await using screen = await board.screen;
+    const card = cardOf(screen.container);
+    await expect.element(card.getByText("Made six slides.")).toBeInTheDocument();
+    expect(card.element().textContent?.split("Make a slide deck").length).toBe(2);
+    expect(card.element().querySelector("[data-box-header]")?.textContent).toBe("Claudeyours");
+    await expect
+      .element(card.getByRole("textbox", { name: "Agent box name" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.click(card.getByRole("button", { name: /^Actions for / }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Rename" }));
+    const name = card.getByRole("textbox", { name: "Agent box name" });
+    await expect.element(name).toHaveFocus();
+    await userEvent.keyboard("Pricing{Enter}");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", noteId: "box", text: "Pricing" }),
+      ),
+    );
+  });
+
+  it("turns Send into Stop while the agent works, and stops it", async () => {
+    const stop = vi.fn(async () => AsyncResult.success(undefined));
+    const board = renderBoard([unnamed], undefined, {
+      onPromptBox: async () => true,
+      stopBox: (boxId) => (boxId === "box" ? stop : undefined),
+    });
+    await using screen = await board.screen;
+    const card = cardOf(screen.container);
+    await expect.element(card.getByRole("button", { name: "Send" })).toBeDisabled();
+    await act(() => board.live.setBoxes([{ boxId: "box", phase: "thinking", startedAt: at }]));
+    await expect.element(card.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    await expect.element(card.getByText(/^Thinking · /)).toBeInTheDocument();
+    await userEvent.click(card.getByRole("button", { name: "Stop the agent" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    await act(() => board.live.setBoxes([]));
+    await expect.element(card.getByRole("button", { name: "Send" })).toBeInTheDocument();
+  });
+
+  it("keeps what the box offers in its one menu", async () => {
+    const onOpenConversation = vi.fn();
+    const board = renderBoard([{ ...unnamed, text: "Pricing" }], undefined, {
+      onPromptBox: async () => true,
+      onOpenConversation,
+    });
+    await using screen = await board.screen;
+    const card = cardOf(screen.container);
+    const choose = async (name: string) => {
+      await userEvent.click(card.getByRole("button", { name: /^Actions for / }));
+      await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
+    };
+    await choose("Open chat");
+    expect(onOpenConversation).toHaveBeenCalledWith("box");
+
+    await choose("Delete card");
+    await expect.element(page.getByText("Delete this agent box?")).toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+
+    await choose("New page");
+    await vi.waitFor(() =>
+      expect(board.onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "note.put", kind: "artifact" }),
+      ),
+    );
   });
 });

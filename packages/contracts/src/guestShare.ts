@@ -612,6 +612,11 @@ export type RoomArtifactPrevious = typeof RoomArtifactPrevious.Type;
 export const RoomArtifactContent = Schema.Struct({
   ...RoomArtifactVersionFields,
   previous: Schema.optional(RoomArtifactPrevious),
+  /**
+   * How many versions of this page a cloud board's history keeps. Only in the board as a cloud
+   * board shows it to browsers, never kept in it; absent where the board keeps no page history.
+   */
+  versions: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });
 export type RoomArtifactContent = typeof RoomArtifactContent.Type;
 
@@ -3336,6 +3341,64 @@ export const CloudBoardCreateResult = Schema.Struct({
   credential: TrimmedNonEmptyString,
 });
 export type CloudBoardCreateResult = typeof CloudBoardCreateResult.Type;
+
+/**
+ * A page's versions on a cloud board, kept beside the board, never in it. Session routes
+ * (`?share=`). `GET ?note=` lists them newest first as `CloudPageHistory`, for anyone on the
+ * board. A slide has none of its own: its deck's history keeps it.
+ */
+export const CLOUD_PAGE_HISTORY_ROUTE = `${CLOUD_BOARD_ROUTE}/page-history`;
+/** `GET ?note=&version=`: one version's page, as `CloudPageVersionBody`, for anyone on the board. */
+export const CLOUD_PAGE_VERSION_ROUTE = `${CLOUD_PAGE_HISTORY_ROUTE}/version`;
+/**
+ * `POST` a `CloudPageRestoreRequest`: that version becomes the page's newest, and every version
+ * after it stays. Answers the list as it is then. Only for someone who can change the board.
+ */
+export const CLOUD_PAGE_RESTORE_ROUTE = `${CLOUD_PAGE_HISTORY_ROUTE}/restore`;
+export const CLOUD_PAGE_HISTORY_NOTE_PARAM = "note";
+export const CLOUD_PAGE_HISTORY_VERSION_PARAM = "version";
+/** The versions one page keeps at most; past it, older ones thin out. */
+export const CLOUD_PAGE_VERSIONS_MAX = 50;
+
+const CloudPageVersionId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+const CloudPagePersonName = Schema.String.check(Schema.isMaxLength(200));
+
+/** One version of a page as its history lists it, without the page itself. */
+export const CloudPageVersion = Schema.Struct({
+  id: CloudPageVersionId,
+  /** When it became the page. */
+  at: IsoDateTime,
+  /** Whose agent wrote it, or who wrote it by hand (`byHand`). */
+  guestId: Schema.optional(GuestId),
+  /** That person's name when the version was kept, for when they are no longer on the board. */
+  name: Schema.optional(CloudPagePersonName),
+  askedBy: Schema.optional(GuestId),
+  byHand: Schema.optional(Schema.Literal(true)),
+  /** The start of the request that produced it. */
+  prompt: Schema.optional(RoomBoxTurn.fields.prompt),
+  model: Schema.optional(RoomBoxModelName),
+  /** It is an earlier version put back: when that version became the page. */
+  restoredFrom: Schema.optional(IsoDateTime),
+  /** The name of who put it back, when the board knows. */
+  restoredBy: Schema.optional(CloudPagePersonName),
+});
+export type CloudPageVersion = typeof CloudPageVersion.Type;
+
+/** A page's versions, newest first: the first is the page as it is now. */
+export const CloudPageHistory = Schema.Struct({ versions: Schema.Array(CloudPageVersion) });
+export type CloudPageHistory = typeof CloudPageHistory.Type;
+
+export const CloudPageVersionBody = Schema.Struct({
+  id: CloudPageVersionId,
+  body: Schema.String.check(Schema.isMaxLength(ROOM_SLIDE_MAX_LENGTH)),
+});
+export type CloudPageVersionBody = typeof CloudPageVersionBody.Type;
+
+export const CloudPageRestoreRequest = Schema.Struct({
+  note: RoomBoardNoteId,
+  version: CloudPageVersionId,
+});
+export type CloudPageRestoreRequest = typeof CloudPageRestoreRequest.Type;
 
 /**
  * Whether a site lets other pages frame it (GET `?url=`), for a link card someone chose to show

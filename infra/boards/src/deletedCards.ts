@@ -321,6 +321,13 @@ export class DeletedCards {
     return named;
   }
 
+  /** The ids of every card kept. */
+  async ids(): Promise<ReadonlySet<string>> {
+    return new Set(
+      [...(await this.groups()).values()].flatMap((group) => group.cards.map((card) => card.id)),
+    );
+  }
+
   /** Lets go of cards of a group, as they are on the board again. */
   async forget(groupId: string, cardIds: ReadonlyArray<string>): Promise<void> {
     const found = await this.groupEntry(groupId);

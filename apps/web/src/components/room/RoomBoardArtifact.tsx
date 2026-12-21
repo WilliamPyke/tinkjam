@@ -12,6 +12,7 @@ import {
 import {
   CheckIcon,
   CodeXmlIcon,
+  HistoryIcon,
   PencilIcon,
   PenLineIcon,
   PlayIcon,
@@ -24,6 +25,7 @@ import {
   type RefObject,
   Suspense,
   lazy,
+  use,
   useDeferredValue,
   useEffect,
   useRef,
@@ -66,8 +68,10 @@ import { useArtifactProgress, useBoardNow } from "./roomBoardLive";
 import { boardPageCodeLaidOut } from "./boardPageCode.logic";
 import { boardSlidePage } from "./boardSlide.logic";
 import { FrameStandIn } from "./LiveFrames";
+import { BoardPageHistoryContext } from "./pageHistory.logic";
 
 const RoomArtifactCodeColors = lazy(() => import("./RoomArtifactCodeColors"));
+const PageHistory = lazy(() => import("./PageHistory"));
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 const nothing = () => {};
@@ -616,6 +620,20 @@ export function RoomArtifactLive({
   const [frame, setFrame] = useState(0);
   const page = draft === undefined && artifact !== undefined && isBoardHtmlArtifact(artifact.body);
   const [markingUp, setMarkingUp] = useState(false);
+  const pageHistory = use(BoardPageHistoryContext);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Its bar is out of sight unless the card is hovered, and focus cannot return to a hidden button.
+  const [historyReturning, setHistoryReturning] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  // Only where the board says it keeps this page's versions, and there is one to go back to.
+  const counted = (artifact?.versions ?? 0) > 1;
+  const [historyKept, setHistoryKept] = useState(counted);
+  if (counted && !historyKept) setHistoryKept(true);
+  // This person's own change shows before the board says how many versions there are now.
+  const hasHistory =
+    pageHistory !== undefined &&
+    artifact !== undefined &&
+    (counted || (historyKept && artifact.versions === undefined));
   const marking =
     markingUp && page && marks !== undefined
       ? { ...marks, onStop: () => setMarkingUp(false) }
@@ -653,6 +671,16 @@ export function RoomArtifactLive({
       <RoomArtifactToolbar
         artifact={artifact}
         onRestore={onRestore}
+        history={
+          hasHistory
+            ? {
+                open: () => setHistoryOpen(true),
+                pinned: historyOpen || historyReturning,
+                onFocused: () => setHistoryReturning(false),
+              }
+            : undefined
+        }
+        historyButton={historyButton}
         onEdit={edit}
         onRefresh={page ? () => setFrame((current) => current + 1) : undefined}
         markUp={
@@ -702,6 +730,22 @@ export function RoomArtifactLive({
         live={live || progress !== undefined || writingFallback !== null}
       />
       <RoomArtifactMeta author={author} artifact={artifact} people={people} />
+      {historyOpen && pageHistory !== undefined && artifact !== undefined ? (
+        <Suspense fallback={null}>
+          <PageHistory
+            history={pageHistory}
+            noteId={noteId}
+            title={title}
+            people={people}
+            current={`${artifact.turnId} ${artifact.updatedAt}`}
+            finalFocus={historyButton}
+            onClose={() => {
+              setHistoryOpen(false);
+              setHistoryReturning(true);
+            }}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -1079,11 +1123,13 @@ export function ArtifactMarkUpButton({
 
 /**
  * An artifact's actions, floating above its card: reload its page, mark it up, write it by hand,
- * and go back to the version it replaced (or forward again).
+ * and its history, or where the board keeps none, the version it replaced (or forward again).
  */
 function RoomArtifactToolbar({
   artifact,
   onRestore,
+  history,
+  historyButton,
   onEdit,
   onRefresh,
   markUp,
@@ -1101,6 +1147,17 @@ function RoomArtifactToolbar({
   readonly artifact: RoomArtifactContent | undefined;
   /** Swaps in the version it replaced. Absent when there is none, or the viewer may not. */
   readonly onRestore: (() => Promise<boolean>) | undefined;
+  /** Where focus returns when the history closes. */
+  readonly historyButton?: RefObject<HTMLButtonElement | null> | undefined;
+  /** Opens the page's history, which takes the place of that swap. */
+  readonly history?:
+    | {
+        readonly open: () => void;
+        /** Keeps the bar in sight while the history is open and until focus is back on it. */
+        readonly pinned: boolean;
+        readonly onFocused: () => void;
+      }
+    | undefined;
   /** Opens the field to change its text by hand. */
   readonly onEdit: (() => void) | undefined;
 }) {
@@ -1111,8 +1168,9 @@ function RoomArtifactToolbar({
     await onRestore().catch(() => false);
     setRestoring(false);
   };
-  const restorable = onRestore !== undefined && artifact !== undefined;
+  const restorable = history === undefined && onRestore !== undefined && artifact !== undefined;
   if (
+    history === undefined &&
     onRefresh === undefined &&
     markUp === undefined &&
     onEdit === undefined &&
@@ -1122,7 +1180,7 @@ function RoomArtifactToolbar({
     return null;
   }
   return (
-    <ArtifactToolPill pinned={markUp?.on === true}>
+    <ArtifactToolPill pinned={markUp?.on === true || history?.pinned === true}>
       {slide && onEdit !== undefined ? (
         <Button size="xs" onClick={onEdit} data-slide-edit>
           <PencilIcon />
@@ -1155,6 +1213,27 @@ function RoomArtifactToolbar({
           <CodeXmlIcon />
           Edit
         </Button>
+      )}
+      {history === undefined ? null : (
+        <>
+          {onRefresh === undefined &&
+          markUp === undefined &&
+          onEdit === undefined &&
+          onPresent === undefined ? null : (
+            <span aria-hidden className="mx-0.5 h-4.5 w-px shrink-0 bg-board-hairline" />
+          )}
+          <Button
+            ref={historyButton}
+            size="xs"
+            variant="ghost"
+            onClick={history.open}
+            onFocus={history.onFocused}
+            data-artifact-history
+          >
+            <HistoryIcon />
+            History
+          </Button>
+        </>
       )}
       {!restorable || artifact === undefined ? null : (
         <>

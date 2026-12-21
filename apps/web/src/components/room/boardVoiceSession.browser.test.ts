@@ -1,7 +1,7 @@
-import type { BoardVoiceEvent, BoardVoiceSayInput } from "@t3tools/contracts";
+import type { BoardVoiceEvent, BoardVoiceSayInput, RoomBoardAgentTurn } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { fakeTimers } from "../../../test/render";
+import { fakeTimers, stubGlobal } from "../../../test/render";
 import {
   type BoardVoiceHost,
   type BoardVoiceLink,
@@ -41,7 +41,14 @@ function voice(script: {
   readonly starts: ReadonlyArray<string | null>;
   readonly answers: ReadonlyArray<Answer | "hang">;
 }) {
-  const board = { depth: 0 };
+  const board = {
+    depth: 0,
+    working: false,
+    turns: [] as Array<RoomBoardAgentTurn>,
+    end: null as { outcome: "done" | "stopped" | "failed"; at: string } | null,
+  };
+  // Everything that would select a card or move the view.
+  const moved = vi.fn();
   const starts = [...script.starts];
   const answers = [...script.answers];
   const sent: Array<string> = [];
@@ -73,7 +80,7 @@ function voice(script: {
   };
   const host = (): BoardVoiceHost => ({
     surfaceRef: { current: null },
-    board: { positions: {}, notes: [], edges: [] },
+    board: { positions: {}, notes: [], edges: [], agentTurns: board.turns },
     viewer: null,
     selection: new Set(),
     presenting: false,
@@ -81,14 +88,17 @@ function voice(script: {
     labelOf: (note) => note.text,
     pointer: () => null,
     seen: () => ({ x: 0, y: 0, width: 1_000, height: 700 }),
-    onSelect: () => {},
-    onShowCard: () => {},
-    onZoomToCard: () => {},
-    onFrame: () => {},
-    onFit: () => {},
-    onZoomToSelection: () => {},
-    onZoomBy: () => {},
-    onPanBy: () => {},
+    onSelect: moved,
+    onShowCard: moved,
+    onZoomToCard: moved,
+    onFrame: moved,
+    onFit: moved,
+    onZoomToSelection: moved,
+    onZoomBy: moved,
+    onPanBy: moved,
+    onReveal: moved,
+    boxWorking: () => board.working,
+    boxEnd: () => board.end,
     onUndo,
     onColor: (ids) => {
       board.depth += 1;
@@ -120,11 +130,39 @@ function voice(script: {
     onStopBox,
     onUndo,
     onUndoAgent,
+    moved,
     [Symbol.dispose]: () => store.dispose(),
   };
 }
 
 const line = (store: BoardVoiceStore) => store.snapshot().line?.text;
+
+/**
+ * The browser's own speech recognition, which the test speaks through: each sentence said is a
+ * final result, as the browser gives one.
+ */
+function browserSpeech() {
+  const heard: Array<string> = [];
+  let result: ((event: { resultIndex: number; results: ArrayLike<unknown> }) => void) | null = null;
+  class Recognition {
+    set onresult(handler: typeof result) {
+      result = handler;
+    }
+    start() {}
+    abort() {}
+  }
+  const stub = stubGlobal("SpeechRecognition", Recognition);
+  return {
+    say: (sentence: string) => {
+      heard.push(sentence);
+      result?.({
+        resultIndex: 0,
+        results: heard.map((transcript) => ({ isFinal: true, 0: { transcript } })),
+      });
+    },
+    [Symbol.dispose]: () => stub[Symbol.dispose](),
+  };
+}
 
 describe("a board's voice and the person's computer", () => {
   it("sends the same words to a fresh session when their computer forgot the old one", async () => {
@@ -186,11 +224,172 @@ describe("a board's voice and the person's computer", () => {
     await vi.waitFor(() =>
       expect(world.onAsk).toHaveBeenCalledWith("box", "what is on this board?"),
     );
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(1));
     world.store.stop();
     expect(world.onStopBox).toHaveBeenCalledExactlyOnceWith("box");
     // Stopped: a second Stop has nothing of theirs left to stop.
     world.store.stop();
     expect(world.onStopBox).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the box to stop again when its run only began after Stop was pressed", async () => {
+    using _timers = fakeTimers();
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    world.store.type("write a poem");
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(1));
+    world.store.stop();
+    expect(world.onStopBox).toHaveBeenCalledTimes(1);
+
+    world.board.working = true;
+    vi.advanceTimersByTime(1_200);
+    expect(world.onStopBox).toHaveBeenCalledTimes(2);
+    world.board.working = false;
+    vi.advanceTimersByTime(300);
+    // Stopped now: a run the person starts in the box afterwards is theirs to keep.
+    world.board.working = true;
+    vi.advanceTimersByTime(5_000);
+    expect(world.onStopBox).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds what is said next to the request their agent works on, not to the quick model", async () => {
+    using _timers = fakeTimers();
+    using world = voice({
+      starts: ["s1"],
+      answers: [
+        ({ clauseId }) => [
+          { type: "handoff", clauseId, prompt: "Make a deck about pricing" },
+          end(clauseId),
+        ],
+      ],
+    });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("fast"));
+    world.store.type("make a deck about pricing");
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(1));
+    world.board.working = true;
+
+    world.store.type("mention churn in it");
+    vi.advanceTimersByTime(1_000);
+    expect(world.sent).toHaveLength(1);
+    expect(world.onAsk).toHaveBeenCalledTimes(1);
+    expect(world.store.snapshot().later).toBe("mention churn in it");
+  });
+
+  it("sends three sentences said in a row to the agent box as one request, once they pause", async () => {
+    using _timers = fakeTimers();
+    using speech = browserSpeech();
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    world.store.chooseBrowserSpeech();
+
+    speech.say("Make a deck about pricing");
+    vi.advanceTimersByTime(1_200);
+    speech.say("Use the churn numbers");
+    vi.advanceTimersByTime(1_200);
+    speech.say("Keep it short");
+    vi.advanceTimersByTime(1_900);
+    expect(world.onAsk).not.toHaveBeenCalled();
+    expect(world.store.snapshot().gathering).toBe(
+      "Make a deck about pricing. Use the churn numbers. Keep it short.",
+    );
+
+    vi.advanceTimersByTime(200);
+    expect(world.onAsk).toHaveBeenCalledExactlyOnceWith(
+      "box",
+      "Make a deck about pricing. Use the churn numbers. Keep it short.",
+    );
+    expect(world.store.snapshot()).toMatchObject({
+      gathering: null,
+      asked: { text: "Make a deck about pricing. Use the churn numbers. Keep it short." },
+    });
+    // The box is where it was: nothing was selected, and the view did not move.
+    expect(world.moved).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when Stop comes before the pause", async () => {
+    using _timers = fakeTimers();
+    using speech = browserSpeech();
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    world.store.chooseBrowserSpeech();
+
+    speech.say("Make a deck about pricing");
+    vi.advanceTimersByTime(1_000);
+    expect(world.store.busy()).toBe(true);
+    world.store.stop();
+    vi.advanceTimersByTime(10_000);
+    expect(world.onAsk).not.toHaveBeenCalled();
+    expect(world.onStopBox).not.toHaveBeenCalled();
+    expect(world.store.snapshot()).toMatchObject({ gathering: null, asked: null });
+    expect(line(world.store)).toBe("Not sent.");
+  });
+
+  it("keeps what is said while the agent box works for one request after it, and says what the work changed", async () => {
+    using _timers = fakeTimers();
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    world.store.type("make a deck about pricing");
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(1));
+    world.board.working = true;
+    vi.advanceTimersByTime(1_000);
+
+    world.store.type("use the churn numbers");
+    world.store.type("keep it short");
+    vi.advanceTimersByTime(5_000);
+    expect(world.onAsk).toHaveBeenCalledTimes(1);
+    expect(world.store.snapshot()).toMatchObject({
+      asked: { text: "make a deck about pricing" },
+      later: "use the churn numbers. keep it short",
+    });
+    expect(world.store.snapshot().asked?.seconds).toBeGreaterThanOrEqual(5);
+
+    world.board.turns.push({
+      id: "run:1",
+      boxId: "box",
+      at: "2026-12-21T10:00:00.000Z",
+      cards: [{ id: "n", after: { text: "Pricing", x: 0, y: 0 } }],
+    });
+    world.board.working = false;
+    world.board.end = { outcome: "done", at: "2026-12-21T10:00:01.000Z" };
+    vi.advanceTimersByTime(300);
+    expect(world.onAsk).toHaveBeenCalledTimes(2);
+    expect(world.onAsk).toHaveBeenLastCalledWith("box", "use the churn numbers. keep it short");
+    expect(world.store.snapshot()).toMatchObject({
+      asked: { text: "use the churn numbers. keep it short" },
+      later: null,
+    });
+
+    // The second request changed nothing on the board: its reply is in the box.
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(2));
+    world.board.end = { outcome: "done", at: "2026-12-21T10:00:09.000Z" };
+    vi.advanceTimersByTime(300);
+    expect(world.store.snapshot()).toMatchObject({ asked: null, canUndo: false });
+    expect(line(world.store)).toBe("Done. The reply is in your agent box.");
+    expect(world.moved).not.toHaveBeenCalled();
+  });
+
+  it("says what the agent box's work added, and Undo takes that work back", async () => {
+    using _timers = fakeTimers();
+    using world = voice({ starts: ["unsupported"], answers: [] });
+    await vi.waitFor(() => expect(world.store.snapshot().model).toBe("slow"));
+    world.store.type("what are the three biggest risks here?");
+    await vi.waitFor(() => expect(world.onAsk).toHaveResolvedTimes(1));
+    world.board.working = true;
+    vi.advanceTimersByTime(300);
+    world.board.turns.push({
+      id: "run:1",
+      boxId: "box",
+      at: "2026-12-21T10:00:00.000Z",
+      cards: [{ id: "n", after: { text: "Pricing", x: 0, y: 0 } }],
+    });
+    world.board.working = false;
+    vi.advanceTimersByTime(600);
+    expect(line(world.store)).toBe("Added 1 note.");
+    expect(world.store.snapshot()).toMatchObject({ asked: null, landed: ["note:n"] });
+
+    world.store.undo();
+    expect(world.onUndoAgent).toHaveBeenCalledWith("run:1");
+    expect(world.onUndo).not.toHaveBeenCalled();
   });
 
   it("lets go of a stopped sentence their computer never ends, and starts a fresh session for the next", async () => {

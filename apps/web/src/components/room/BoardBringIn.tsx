@@ -157,7 +157,7 @@ export function useBoardBringIn(input: {
       cards: [{ ...card, status: "new" }],
       title: `${preparing.refresh ? "Refresh" : "Bring in"} ${title}${where}`,
       fills: preparing.refresh
-        ? "Its reply replaces the snapshot for everyone; Restore previous brings this one back."
+        ? "Its reply replaces the snapshot for everyone. You can go back to this one."
         : "Its reply becomes a snapshot beside the link, for everyone.",
       onCancel: () => setPreparing(null),
       onSend: async (prompt) => {

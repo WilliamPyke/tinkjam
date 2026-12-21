@@ -1,5 +1,7 @@
 import {
   CLOUD_BOARD_OUTLINE_ROUTE,
+  CLOUD_PAGE_HISTORY_ROUTE,
+  CLOUD_PAGE_VERSION_ROUTE,
   CLOUD_BOARD_VIEW_ROUTE,
   CLOUD_BOARD_COPIES_ROUTE,
   CLOUD_BOARD_LINK_ROUTE,
@@ -1467,6 +1469,8 @@ describe("cloud room", () => {
         CLOUD_BOARD_SHARING_ROUTE,
         CLOUD_BOARD_COPIES_ROUTE,
       ].includes(route);
+      // A page's versions are for anyone on the board to read, and only an editor's to restore.
+      const pages = route === CLOUD_PAGE_HISTORY_ROUTE || route === CLOUD_PAGE_VERSION_ROUTE;
       expect([route, checkAccess("edit", route)]).toEqual([route, null]);
       expect([route, checkAccess("link", route)?.status ?? null]).toEqual([
         route,
@@ -1475,7 +1479,7 @@ describe("cloud room", () => {
       // Someone on the board who can only look may still leave, or manage it as a workspace owner.
       expect([route, checkAccess("view", route)?.reason ?? null]).toEqual([
         route,
-        reading || managing ? null : "view_only",
+        reading || managing || pages ? null : "view_only",
       ]);
     }
     expect(checkAccess("link", GUEST_BOARD_ROUTE)).toMatchObject({ reason: "view_only" });

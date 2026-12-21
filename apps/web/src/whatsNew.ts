@@ -12,6 +12,15 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-21",
+    title: "A simpler agent box, one request when you talk, and page history",
+    items: [
+      "The agent box is one card now. One line says whose agent it is, your request shows once above the reply, and Send turns into Stop while the agent works. Rename, New page, Open chat and Delete are in the box's menu.",
+      "When you talk to the board, what you say goes to your agent as one request when you pause, not one message a sentence. The board stays where it is, and the strip shows the request, how long it has run and Stop. What you say while it works waits as Next and goes as one follow-up. Press Esc before the pause and nothing is sent.",
+      "A page keeps its earlier versions. History on the page's toolbar dims the board and lets you step back through them, with who made each one and from what request. Restore this version adds it as the newest and removes none. Anyone on the board can look; people who can edit can restore.",
+    ],
+  },
+  {
     date: "2026-12-17",
     title: "Link cards show their buttons, and undo by voice takes back the right thing",
     items: [

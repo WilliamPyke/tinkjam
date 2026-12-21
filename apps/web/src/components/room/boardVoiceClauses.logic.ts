@@ -181,3 +181,23 @@ export function voiceWaiting(waiting: VoiceClause | null, next: VoiceClause): Vo
   if (waiting === null || !CONTINUES.test(next.text.trim())) return next;
   return { ...next, text: `${waiting.text} ${next.text}`.trim() };
 }
+
+/**
+ * How long after the voice stops a request gathered for the person's agent is sent. A clause ends
+ * on 0.7 s of quiet and its words settle about 0.9 s after the voice, so a breath between two
+ * sentences of one thought, 1 to 1.5 s, keeps them together, and the wait this adds is small
+ * beside the agent's own time.
+ */
+const VOICE_REQUEST_PAUSE_MS = 2_000;
+/** In a room that never falls quiet: this long since the last sentence joined it, and it goes. */
+const VOICE_REQUEST_STALE_MS = 4_000;
+
+/** Whether the person has paused since `gatheredAt`, when the last sentence joined their request. */
+export function voiceRequestPaused(
+  state: VoiceClauseState,
+  gatheredAt: number,
+  now: number,
+): boolean {
+  if (pendingText(state) !== "") return false;
+  return now - gatheredAt >= VOICE_REQUEST_STALE_MS || now - state.loudAt >= VOICE_REQUEST_PAUSE_MS;
+}

@@ -14,9 +14,10 @@ import {
 } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantLineBreaks";
 import { roomBoxExcerpt } from "@t3tools/shared/roomBoard";
-import { AppWindowIcon, MessagesSquareIcon, PlayIcon, SquareIcon, XIcon } from "lucide-react";
+import { AppWindowIcon, MessagesSquareIcon, SquareIcon, XIcon } from "lucide-react";
 import {
   createContext,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   use,
@@ -36,7 +37,7 @@ import { toastManager } from "../ui/toast";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { guestMessageArtifactTitle } from "../chat/roomBoardPrompt";
 import { BoardProgressLine, SLIDE_REPLY_SET_ASIDE } from "./RoomBoardArtifact";
-import { BOARD_CARD_TOUCH_CLASS, BoardChip } from "./BoardChrome";
+import { BOARD_CARD_TOUCH_CLASS } from "./BoardChrome";
 import type { BoardAgentOutcome } from "./boardAgents.logic";
 import {
   type BoardPeople,
@@ -135,9 +136,12 @@ export function BoxTurns({
   turns,
   setAside,
   people,
+  box,
   onPageToArtifact,
 }: {
   readonly boxId: string;
+  /** Whose box it is: their own requests are not said to be theirs again. */
+  readonly box?: { readonly guestId?: string | undefined } | undefined;
   readonly turns: ReadonlyArray<RoomBoxTurn>;
   /** The turns, as `guestId\nturnId`, whose reply a restore set aside, for this person. */
   readonly setAside?: ReadonlySet<string> | undefined;
@@ -147,23 +151,22 @@ export function BoxTurns({
 }) {
   const running = useBoxProgress(boxId);
   const queued = useBoxQueued(boxId);
-  if (turns.length === 0 && running === undefined) {
-    return <p className="text-sm text-muted-foreground">No prompts yet.</p>;
-  }
   const asked = [...(running === undefined ? [] : [running]), ...queued].filter(
     (run) => run.prompt !== undefined && run.prompt !== "",
   );
+  if (turns.length === 0 && asked.length === 0) return null;
+  // Said only of a request that is not the box's own person's, and never of the reader's own.
+  const asker = (guestId: string | undefined) => {
+    const who = boardPersonName(people, guestId);
+    return who === "You" || (box !== undefined && (guestId ?? null) === (box.guestId ?? null))
+      ? null
+      : who;
+  };
   return (
-    <ol className="flex flex-col gap-2.5">
+    <ol className="flex flex-col gap-3">
       {turns.map((turn, index) => (
-        <li key={turn.id} className="flex flex-col gap-1 text-sm">
-          <span className="text-2xs font-medium text-muted-foreground">
-            {boardPersonName(people, turn.askedBy ?? turn.guestId)}
-            {turn.model === undefined ? "" : ` · ${turn.model}`}
-          </span>
-          <p className="line-clamp-2 border-s-2 border-primary/40 ps-2 [overflow-wrap:anywhere]">
-            {turn.prompt}
-          </p>
+        <li key={turn.id} className="flex flex-col gap-1 text-sm" data-box-turn>
+          <BoxRequest who={asker(turn.askedBy ?? turn.guestId)} text={turn.prompt} />
           {turn.cards === undefined || turn.cards.length === 0 ? null : (
             <p className="truncate text-2xs text-muted-foreground">
               With {boardCardsLine(turn.cards, people)}
@@ -181,24 +184,38 @@ export function BoxTurns({
         </li>
       ))}
       {asked.map((run) => (
-        <li key={run.startedAt} className="flex flex-col gap-1 text-sm">
-          <span className="text-2xs font-medium text-muted-foreground">
-            {boardPersonName(people, run.askedBy ?? run.guestId)}
-            {run.phase === "queued" ? (run.held === true ? " · Paused" : " · Queued") : ""}
-          </span>
-          <p
-            className={cn(
-              "line-clamp-2 border-s-2 ps-2 [overflow-wrap:anywhere]",
-              run.phase === "queued"
-                ? "border-foreground/20 text-muted-foreground"
-                : "border-primary/40",
-            )}
-          >
-            {run.prompt}
-          </p>
+        <li key={run.startedAt} className="flex flex-col gap-1 text-sm" data-box-turn>
+          <BoxRequest
+            who={asker(run.askedBy ?? run.guestId)}
+            waiting={run.phase !== "queued" ? undefined : run.held === true ? "Paused" : "Queued"}
+            text={run.prompt ?? ""}
+          />
         </li>
       ))}
     </ol>
+  );
+}
+
+/** What was asked of a box, once, in the quiet tone above its reply. */
+function BoxRequest({
+  who,
+  waiting,
+  text,
+}: {
+  /** Who asked, where that is neither the reader nor the box's own person. */
+  readonly who: string | null;
+  /** "Queued" or "Paused", for a request not yet run. */
+  readonly waiting?: string | undefined;
+  readonly text: string;
+}) {
+  const lead = [waiting, who === null ? undefined : `${who} asked`].filter(
+    (part) => part !== undefined,
+  );
+  return (
+    <p className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]" data-box-request>
+      {lead.length === 0 ? null : <span className="font-medium">{lead.join(" · ")}: </span>}
+      {text}
+    </p>
   );
 }
 
@@ -223,34 +240,51 @@ export function BoxBoardWork({
     <div
       role="group"
       aria-label="What the agent did on the board"
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground"
+      className={cn(
+        "flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground",
+        BOARD_CARD_TOUCH_CLASS,
+      )}
     >
-      <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <p className="min-w-0 [overflow-wrap:anywhere]">
         {undone ? `Undone: ${line.charAt(0).toLowerCase()}${line.slice(1)}` : line}
       </p>
-      <div className={cn("flex gap-1", BOARD_CARD_TOUCH_CLASS)}>
-        {undone ? null : (
-          <Button
-            size="micro-touch"
-            variant="ghost-muted"
-            onPointerDown={stopPointer}
-            onClick={onShow}
-          >
-            Show on board
-          </Button>
-        )}
-        {onUndo === undefined ? null : (
-          <Button
-            size="micro-touch"
-            variant="ghost-muted"
-            onPointerDown={stopPointer}
-            onClick={() => onUndo(!undone)}
-          >
-            {undone ? "Redo" : "Undo"}
-          </Button>
-        )}
-      </div>
+      {undone ? null : (
+        <BoxTextLink label="Show on board" onClick={onShow}>
+          Show
+        </BoxTextLink>
+      )}
+      {onUndo === undefined ? null : (
+        <BoxTextLink onClick={() => onUndo(!undone)}>{undone ? "Redo" : "Undo"}</BoxTextLink>
+      )}
     </div>
+  );
+}
+
+/** An action in a box's quiet lines: accent words at the line's own size, no button around them. */
+function BoxTextLink({
+  label,
+  busy = false,
+  onClick,
+  children,
+}: {
+  /** Its full name, where its word alone is short for it. */
+  readonly label?: string | undefined;
+  readonly busy?: boolean;
+  readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-busy={busy || undefined}
+      disabled={busy}
+      className="relative shrink-0 cursor-pointer rounded-sm font-semibold text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+      onPointerDown={stopPointer}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -259,7 +293,14 @@ export function BoxBoardWork({
  * someone's approval. Only what the run reports; a box at rest keeps its plain edge. Reads one word
  * from the live store, so a run's tick renders nothing here until its state changes.
  */
-export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
+export function BoxStateEdge({
+  boxId,
+  halo = false,
+}: {
+  readonly boxId: string;
+  /** On an agent box: the accent's tint round the edge while it works, and nothing else. */
+  readonly halo?: boolean;
+}) {
   const store = use(RoomLiveContext);
   const state = useSyncExternalStore(store.subscribe, () => {
     const progress = store.box(boxId);
@@ -273,6 +314,7 @@ export function BoxStateEdge({ boxId }: { readonly boxId: string }) {
       className={cn(
         "pointer-events-none absolute -inset-px z-0 rounded-[inherit] border",
         state === "working" ? "border-primary" : "border-warning",
+        halo && state === "working" && "ring-3 ring-accent-tint",
       )}
     />
   );
@@ -289,7 +331,13 @@ export function BoxProgress({
   onStop,
   onResume,
   ended,
+  headed = false,
+  stopInField = false,
 }: {
+  /** Its card's header says the state, so it is not said again here. */
+  readonly headed?: boolean;
+  /** The field below turns its Send into Stop while the agent works, so none shows here. */
+  readonly stopInField?: boolean;
   readonly boxId: string;
   /** What shows when the server reports no runs for boxes, or none for this one. */
   readonly fallback?: ReactNode;
@@ -305,13 +353,19 @@ export function BoxProgress({
   const progress = useBoxProgress(boxId);
   if (progress === undefined) {
     if (fallback != null) return fallback;
-    if (ended === undefined || ended === "ended") return null;
+    // A run that ended well leaves its reply; only one that did not is said.
+    if (ended !== "failed" && ended !== "stopped") return null;
     return (
-      <div role="status" className="flex items-center">
-        <BoardChip tone={ended === "failed" ? "error" : ended === "done" ? "success" : "neutral"}>
-          {ended === "failed" ? "Failed" : ended === "done" ? "Done" : "Stopped"}
-        </BoardChip>
-      </div>
+      <p
+        role="status"
+        data-box-ended={ended}
+        className={cn(
+          "text-xs",
+          ended === "failed" ? "text-error-foreground" : "text-muted-foreground",
+        )}
+      >
+        {ended === "failed" ? "Failed" : "Stopped"}
+      </p>
     );
   }
   const queued = progress.phase === "queued";
@@ -319,37 +373,99 @@ export function BoxProgress({
   const preview =
     progress.phase === "writing" && progress.preview !== undefined
       ? roomBoxExcerpt(progress.preview, ROOM_BOX_PROGRESS_PREVIEW_MAX_LENGTH)
-      : paused
-        ? onResume === undefined
-          ? "Waiting to be resumed."
-          : "Stopped. Resume to run this prompt, or remove it."
-        : "";
+      : "";
+  const waits = paused
+    ? onResume === undefined
+      ? "Waiting to be resumed."
+      : "Stopped. Resume to run this prompt, or remove it."
+    : "";
+  // A request still waiting is taken out here; a run in flight is stopped from the field.
+  const stop = onStop !== undefined && (queued || !stopInField);
+  const resume = paused && onResume !== undefined;
+  const state = !headed;
+  if (
+    !state &&
+    !stop &&
+    !resume &&
+    waits === "" &&
+    preview === "" &&
+    progress.phase !== "approval"
+  ) {
+    return null;
+  }
   return (
-    <div role="status" className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1">
-        <BoardChip
-          tone={progress.phase === "approval" ? "warning" : paused ? "neutral" : "primary"}
-        >
-          <BoardProgressLine progress={progress} />
-        </BoardChip>
-        {paused && onResume !== undefined ? <BoxResumeButton onResume={onResume} /> : null}
-        {onStop === undefined ? null : <BoxStopButton onStop={onStop} queued={queued} />}
-      </div>
-      {progress.phase === "approval" ? (
-        approval
-      ) : (
-        // Four lines from the start of the run, so the box keeps its size as the reply streams.
-        <p
-          aria-hidden={preview === "" ? true : undefined}
-          className={cn(
-            "line-clamp-4 h-[calc(4lh+0.5rem)] rounded-md bg-foreground/4 px-2 py-1 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]",
-            paused && "text-muted-foreground",
-          )}
-        >
+    <div className="flex flex-col gap-1.5" data-box-progress>
+      {preview === "" ? null : (
+        // The reply so far, in the reply's own place: no block stands in before its first words.
+        <p className="line-clamp-4 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
           {preview}
         </p>
       )}
+      {state || stop || resume || waits !== "" ? (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {state ? (
+            <span
+              role="status"
+              className={cn(
+                "font-medium tabular-nums",
+                queued
+                  ? ""
+                  : progress.phase === "approval"
+                    ? "text-warning-foreground"
+                    : "text-accent-text",
+              )}
+            >
+              <BoardProgressLine progress={progress} />
+            </span>
+          ) : null}
+          {waits === "" ? null : <span>{waits}</span>}
+          {resume && onResume !== undefined ? <BoxResumeLink onResume={onResume} /> : null}
+          {stop && onStop !== undefined ? <BoxStopLink onStop={onStop} queued={queued} /> : null}
+        </div>
+      ) : null}
+      {progress.phase === "approval" ? approval : null}
     </div>
+  );
+}
+
+/** Runs a box's agent's stop, or takes a waiting request out, and says so when it could not. */
+export function useBoxStop(onStop: StopBoxAgent | undefined, queued: boolean) {
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    if (stopping || onStop === undefined) return;
+    setStopping(true);
+    const result = await onStop();
+    setStopping(false);
+    if (result !== undefined && result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: queued ? "Could not remove the prompt" : "Could not stop the agent",
+        description: "Try again.",
+      });
+    }
+  };
+  return { stopping, stop };
+}
+
+function BoxStopLink({
+  onStop,
+  queued,
+}: {
+  readonly onStop: StopBoxAgent;
+  readonly queued: boolean;
+}) {
+  const { stopping, stop } = useBoxStop(onStop, queued);
+  return (
+    <BoxTextLink
+      label={queued ? "Remove this prompt" : "Stop the agent"}
+      busy={stopping}
+      onClick={(event) => {
+        event.stopPropagation();
+        void stop();
+      }}
+    >
+      {queued ? "Remove" : "Stop"}
+    </BoxTextLink>
   );
 }
 
@@ -401,15 +517,11 @@ export function BoxStopButton({
 }
 
 /** Runs the prompts a Stop left waiting in a box's queue. */
-function BoxResumeButton({ onResume }: { readonly onResume: ResumeBoxAgent }) {
+function BoxResumeLink({ onResume }: { readonly onResume: ResumeBoxAgent }) {
   const [resuming, setResuming] = useState(false);
   return (
-    <Button
-      size="micro"
-      variant="ghost-muted"
-      aria-busy={resuming}
-      disabled={resuming}
-      onPointerDown={stopPointer}
+    <BoxTextLink
+      busy={resuming}
       onClick={async (event) => {
         event.stopPropagation();
         if (resuming) return;
@@ -421,9 +533,8 @@ function BoxResumeButton({ onResume }: { readonly onResume: ResumeBoxAgent }) {
         }
       }}
     >
-      {resuming ? <Spinner aria-hidden /> : <PlayIcon aria-hidden />}
       Resume
-    </Button>
+    </BoxTextLink>
   );
 }
 
@@ -460,17 +571,18 @@ export function BoxRequests({
         return (
           <li
             key={message.id}
-            className="flex flex-col gap-1 rounded-md border border-dashed border-foreground/20 px-2 py-1.5 text-xs"
+            className="flex flex-col gap-1.5 rounded-xl bg-panel px-2.5 py-2 text-sm"
           >
-            <span className="text-2xs font-medium text-muted-foreground">
-              {who === "You" ? "You asked" : `${who} asked`}
-              {artifact === null ? "" : ` · rewrites "${artifact}"`}
-            </span>
             <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <span className="font-medium text-muted-foreground">
+                {who === "You" ? "You asked" : `${who} asked`}
+                {artifact === null ? "" : ` · rewrites "${artifact}"`}
+                {": "}
+              </span>
               {message.text || "Sent files"}
             </p>
             {onResolve === undefined ? (
-              <p className="text-2xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Waiting for {people.ownerName ?? "the owner"} to press Send
               </p>
             ) : (
@@ -561,7 +673,7 @@ export function BoxApproval({
       <div
         role="group"
         aria-label="Question"
-        className="flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-xs"
+        className="flex flex-col gap-1 rounded-xl border border-warning/30 bg-warning/8 px-2.5 py-2 text-xs"
         onPointerDown={stopPointer}
       >
         <p className="text-2xs font-medium text-warning-foreground">Your agent asks</p>
@@ -577,7 +689,7 @@ export function BoxApproval({
           <p className="text-2xs text-muted-foreground">Open the chat to answer.</p>
         ) : (
           <div>
-            <Button size="micro" variant="outline" onClick={answer}>
+            <Button size="micro" variant="ghost-muted" onClick={answer}>
               <MessagesSquareIcon />
               Answer in chat
             </Button>
@@ -590,7 +702,7 @@ export function BoxApproval({
     <div
       role="group"
       aria-label="Approval"
-      className="flex flex-col gap-1.5 rounded-md border border-warning/30 bg-warning/8 px-2 py-1.5 text-xs"
+      className="flex flex-col gap-1.5 rounded-xl border border-warning/30 bg-warning/8 px-2.5 py-2 text-xs"
       onPointerDown={stopPointer}
     >
       <p

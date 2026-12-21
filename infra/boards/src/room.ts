@@ -1,5 +1,6 @@
 import {
   GUEST_NAME_MAX_LENGTH,
+  isRoomSlidePage,
   ROOM_CLOUD_BOARD_MAX_NOTES,
   roomBoardAgentCard,
   roomBoardGuestCard,
@@ -12,8 +13,10 @@ import {
   type GuestInvitePreview,
   type GuestShareId,
   type GuestShareView,
+  type RoomArtifactContent,
   type RoomBoard,
   type RoomBoardChange,
+  type RoomBoardNote,
   type RoomBoardChangesRequest,
   type RoomBoardChangesResult,
   type RoomAgentsEvent,
@@ -835,29 +838,61 @@ const CLOUD_MODEL = { driver: null, name: "Cloud board" } as const;
 /** The name a view from the view link carries: it is nobody on the board. */
 export const VIEWER_NAME = "Viewer";
 
-const shownBoards = new WeakMap<RoomBoard, RoomBoard>();
+/** Whether a card is a page with a history of its own: an artifact that is no slide and no view. */
+export const isBoardPage = (
+  note: RoomBoardNote | undefined,
+): note is RoomBoardNote & { readonly artifact: RoomArtifactContent } =>
+  note !== undefined &&
+  note.kind === "artifact" &&
+  note.viewOf === undefined &&
+  note.slide !== true &&
+  note.artifact !== undefined &&
+  !isRoomSlidePage(note.artifact.body);
+
+/** How many versions the board's history keeps of each page, and a number that changes with them. */
+export interface PageVersionCounts {
+  readonly rev: number;
+  /** Undefined for a page the history has not kept yet. */
+  readonly count: (noteId: string) => number | undefined;
+}
+
+const shownBoards = new WeakMap<RoomBoard, { readonly rev: number; readonly shown: RoomBoard }>();
 
 /**
  * The board as browsers get it: each artifact's replaced version without its body. Restoring it
- * happens here, and the board goes to everyone with each change, so that body stays here.
+ * happens here, and the board goes to everyone with each change, so that body stays here. With
+ * `pages`, each page says how many versions its history keeps.
  */
-export function boardShown(board: RoomBoard): RoomBoard {
+export function boardShown(board: RoomBoard, pages?: PageVersionCounts): RoomBoard {
+  const rev = pages?.rev ?? -1;
   const known = shownBoards.get(board);
-  if (known !== undefined) return known;
-  const shown = board.notes.some((note) => (note.artifact?.previous?.body ?? "") !== "")
-    ? {
-        ...board,
-        notes: board.notes.map((note) =>
-          note.artifact?.previous === undefined || note.artifact.previous.body === ""
-            ? note
-            : {
-                ...note,
-                artifact: { ...note.artifact, previous: { ...note.artifact.previous, body: "" } },
+  if (known?.rev === rev) return known.shown;
+  const counted = pages !== undefined && board.notes.some((note) => isBoardPage(note));
+  const shown =
+    counted || board.notes.some((note) => (note.artifact?.previous?.body ?? "") !== "")
+      ? {
+          ...board,
+          notes: board.notes.map((note) => {
+            const artifact = note.artifact;
+            if (artifact === undefined) return note;
+            const versions =
+              pages !== undefined && isBoardPage(note)
+                ? (pages.count(note.id) ?? (artifact.previous === undefined ? 1 : 2))
+                : undefined;
+            const hidden = artifact.previous !== undefined && artifact.previous.body !== "";
+            if (versions === undefined && !hidden) return note;
+            return {
+              ...note,
+              artifact: {
+                ...artifact,
+                ...(hidden ? { previous: { ...artifact.previous, body: "" } } : {}),
+                ...(versions === undefined ? {} : { versions }),
               },
-        ),
-      }
-    : board;
-  shownBoards.set(board, shown);
+            };
+          }),
+        }
+      : board;
+  shownBoards.set(board, { rev, shown });
   return shown;
 }
 
@@ -869,6 +904,7 @@ export function viewFor(
   room: CloudRoom,
   guest: CloudGuest | null,
   manages = false,
+  pages?: PageVersionCounts,
 ): GuestShareView {
   const edits = guest !== null && canChange(guest);
   const viewers = room.guests.flatMap((person) => (canChange(person) ? [] : [person.id]));
@@ -900,7 +936,7 @@ export function viewFor(
     expiresAt: FAR_EXPIRY,
     messages: [],
     turns: room.turns ?? [],
-    ...(room.board === undefined ? {} : { board: boardShown(room.board) }),
+    ...(room.board === undefined ? {} : { board: boardShown(room.board, pages) }),
     cloud: true,
     ...(edits ? { machines: true } : { viewOnly: true }),
     ...(room.maker === undefined ? {} : { maker: room.maker }),
@@ -1029,8 +1065,9 @@ export const openingEvents = (
   guest: CloudGuest | null,
   presence: { readonly online: ReadonlyArray<GuestId>; readonly viewing: number },
   manages = false,
+  pages?: PageVersionCounts,
 ): ReadonlyArray<CloudStreamEvent> => [
-  { type: "view", view: viewFor(room, guest, manages) },
+  { type: "view", view: viewFor(room, guest, manages, pages) },
   { type: "thread", item: emptyThreadSnapshot(room) },
   { type: "presence", ...presence },
 ];

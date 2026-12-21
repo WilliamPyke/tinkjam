@@ -37,6 +37,7 @@ import {
   voiceHeard,
   voiceLoud,
   voicePending,
+  voiceRequestPaused,
   voiceTick,
   voiceWaiting,
 } from "./boardVoiceClauses.logic";
@@ -54,7 +55,7 @@ import {
   openBoardSpeech,
   openBrowserSpeech,
 } from "./boardVoiceSpeech";
-import type { BoardPoint, BoardRect } from "./roomBoard.logic";
+import { type BoardPoint, type BoardRect, boardAgentTurnLine } from "./roomBoard.logic";
 
 /** The small model on the person's own computer, as the board reaches it. */
 export interface BoardVoiceLink {
@@ -120,6 +121,15 @@ export interface BoardVoiceHost {
   readonly onReveal?: ((rect: BoardRect) => void) | undefined;
   /** Whether the agent of this box is at work now. */
   readonly boxWorking?: ((boxId: string) => boolean) | undefined;
+  /** How this box's last run ended and when, where the board can read it; null: none ended yet. */
+  readonly boxEnd?:
+    | ((
+        boxId: string,
+      ) =>
+        | { readonly outcome: "done" | "stopped" | "failed"; readonly at: string }
+        | null
+        | undefined)
+    | undefined;
   /** Presents a deck: the one named, else the selected one, else the board's first. */
   readonly onPresent?: ((id?: string) => boolean) | undefined;
   /** This person's own agent box, or null when they have none on the board. */
@@ -201,8 +211,14 @@ export interface BoardVoiceSnapshot {
   readonly line: VoiceLine | null;
   readonly running: string | null;
   readonly waiting: string | null;
-  /** Their agent box was sent something they said, which Stop also stops. */
-  readonly handed: boolean;
+  /** Words for their agent box, gathered while they talk: the one request about to go. */
+  readonly gathering: string | null;
+  /** The request their agent box works on, which Stop also stops, and for how long. */
+  readonly asked: { readonly text: string; readonly seconds: number } | null;
+  /** What they said while it worked: one request more, sent when that one ends. */
+  readonly later: string | null;
+  /** The cards their agent box's last request changed, which Show brings into view. */
+  readonly landed: ReadonlyArray<string>;
   readonly canUndo: boolean;
   /** `fast`: the small model. `slow`: their agent box. `none`: simple commands only. */
   readonly model: "starting" | "fast" | "slow" | "none";
@@ -223,7 +239,10 @@ const OFF: BoardVoiceSnapshot = {
   line: null,
   running: null,
   waiting: null,
-  handed: false,
+  gathering: null,
+  asked: null,
+  later: null,
+  landed: [],
   canUndo: false,
   model: "none",
   modelNote: null,
@@ -241,6 +260,16 @@ const DRAWN_MS = 400;
 const TIMINGS_KEPT = 12;
 /** How long after Stop a sentence their computer has not ended is let go of here. */
 export const STOP_GIVE_UP_MS = 5_000;
+const BOX_WATCH_MS = 250;
+const STOP_AGAIN_MS = 1_000;
+const STOP_WINDOW_MS = 15_000;
+/** How long a request waits for any sign of its run, as from a computer that reports none. */
+const BOX_SILENT_MS = 20_000;
+const NO_REFS: ReadonlyArray<string> = [];
+const joined = (before: string | undefined, text: string) =>
+  before === undefined || before === ""
+    ? text
+    : `${before}${/[.!?:;,]$/.test(before) ? "" : "."} ${text}`;
 const ERRORS: Readonly<Record<string, string>> = {
   no_session: "Your agent had gone quiet. It is starting again: say that once more.",
   busy: "Still working on the last thing you said.",
@@ -256,6 +285,20 @@ const NEW_CARD = { width: 200, height: 150 };
 const noteRef = (id: string) => `note:${id}`;
 const noteIdOf = (ref: string) => (ref.startsWith("note:") ? ref.slice("note:".length) : null);
 
+/** One request their agent box works on. */
+interface BoxRequest {
+  readonly boxId: string;
+  readonly text: string;
+  readonly at: number;
+  /** The work this box had done before, so what is new is this request's. */
+  readonly turns: ReadonlySet<string>;
+  readonly endedAt: string | undefined;
+  sentAt: number | null;
+  began: boolean;
+  idle: number;
+  stopped: boolean;
+}
+
 export interface BoardVoiceStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => BoardVoiceSnapshot;
@@ -266,6 +309,8 @@ export interface BoardVoiceStore {
   readonly type: (text: string) => void;
   readonly stop: () => void;
   readonly undo: () => void;
+  /** Brings the cards their agent box's last request changed into view. */
+  readonly show: () => void;
   /** They allowed their voice to go to their computer: tries to listen again. */
   readonly listen: () => void;
   readonly download: () => void;
@@ -293,6 +338,17 @@ export function createBoardVoice(deps: {
   let ticker: ReturnType<typeof setInterval> | null = null;
   let session: { readonly id: string; readonly boxId: string } | null = null;
   let slowBox: string | null = null;
+  let gathered: { readonly text: string; readonly at: number } | null = null;
+  // A stop asked for before the run began does nothing there, so it is asked again once it has.
+  let stopping: {
+    readonly boxId: string;
+    readonly until: number;
+    at: number;
+    seen: boolean;
+  } | null = null;
+  let asked: BoxRequest | null = null;
+  let later: { readonly text: string; readonly at: number; readonly typed: boolean } | null = null;
+  let watchedAt = 0;
   let givingUp: ReturnType<typeof setTimeout> | null = null;
   /** Bumped whenever the microphone goes on or off, so late answers of an older go are dropped. */
   let turn = 0;
@@ -303,6 +359,7 @@ export function createBoardVoice(deps: {
     readonly depth: number;
     readonly lastWordAt: number;
     readonly dispatchedAt: number;
+    readonly typed: boolean;
     stopped: boolean;
     /** Their computer no longer had the session: the words go to a fresh one, once. */
     lost: boolean;
@@ -417,7 +474,7 @@ export function createBoardVoice(deps: {
     window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
   /** Runs a command with the board's own functions and says what it did, or why it did not. */
-  const run = (command: VoiceCommand): void => {
+  const run = (command: VoiceCommand, typed: boolean): void => {
     const board = host();
     switch (command.type) {
       case "stop":
@@ -540,7 +597,7 @@ export function createBoardVoice(deps: {
         pressKey(command.direction === 1 ? "ArrowRight" : "ArrowLeft");
         return;
       case "ask-agent":
-        return void handOff(command.text);
+        return handOff(command.text, typed);
     }
   };
 
@@ -549,21 +606,135 @@ export function createBoardVoice(deps: {
     return board.ownBox ?? board.onAddOwnBox?.() ?? null;
   };
 
-  /** Sends words to the person's own agent box, as their own prompt. */
-  const handOff = async (text: string) => {
+  /**
+   * Words for the person's own agent box. They are gathered into one request, which goes once the
+   * person pauses, or at once when typed. A box at work takes nothing more until it ends, so what
+   * is said meanwhile is gathered into the one request after it.
+   */
+  const handOff = (text: string, typed: boolean) => {
     const board = host();
     const boxId = slowBox ?? session?.boxId ?? ownBox();
     if (board.onAsk === undefined || boxId === null) {
-      say("That needs your agent. Bring your agent to this board first.", "problem");
-      return;
+      return say("That needs your agent. Bring your agent to this board first.", "problem");
     }
     slowBox = boxId;
-    set({ handed: true });
-    say("Sent to your agent box. It takes longer than the board's own commands.");
-    const sent = await board.onAsk(boxId, text);
-    if (sent) return;
-    set({ handed: false });
-    say("Your agent box did not take it. Try again.", "problem");
+    const at = Date.now();
+    if (asked !== null) {
+      later = { text: joined(later?.text, text), at, typed: typed || later?.typed === true };
+      return set({ later: later.text });
+    }
+    gathered = { text: joined(gathered?.text, text), at };
+    set({ gathering: gathered.text, line: null, landed: NO_REFS });
+    if (typed) void sendRequest();
+  };
+
+  const turnsOf = (boxId: string) =>
+    (host().board.agentTurns ?? []).filter((turn) => turn.boxId === boxId);
+
+  const sendRequest = async () => {
+    const request = gathered;
+    const boxId = slowBox;
+    const ask = host().onAsk;
+    if (request === null || boxId === null || ask === undefined || asked !== null) return;
+    gathered = null;
+    stopping = null;
+    const work: BoxRequest = {
+      boxId,
+      text: request.text,
+      at: Date.now(),
+      turns: new Set(turnsOf(boxId).map((turn) => turn.id)),
+      endedAt: host().boxEnd?.(boxId)?.at,
+      sentAt: null,
+      began: false,
+      idle: 0,
+      stopped: false,
+    };
+    asked = work;
+    // Their agent's own cursor on the board shows this work.
+    quiet(null, true);
+    set({
+      gathering: null,
+      asked: { text: work.text, seconds: 0 },
+      line: null,
+      canUndo: false,
+      landed: NO_REFS,
+    });
+    const sent = await ask(boxId, work.text).catch(() => false);
+    // Stopped before their computer had it: it is stopped there now.
+    if (work.stopped && sent) host().onStopBox?.(boxId);
+    if (asked !== work) return;
+    if (sent) {
+      work.sentAt = Date.now();
+      return;
+    }
+    asked = null;
+    later = null;
+    set({ asked: null, later: null });
+    say(
+      "Your agent did not take that. Check that Tinkjam Sync is running on your computer, then say it again.",
+      "problem",
+    );
+  };
+
+  /** Watches the request their agent box works on: how long, and when its run ended. */
+  const keepStopping = (now: number) => {
+    const stop = stopping;
+    if (stop === null) return;
+    const working = host().boxWorking?.(stop.boxId) === true;
+    if (now > stop.until || (stop.seen && !working)) {
+      stopping = null;
+      return;
+    }
+    if (!working || now - stop.at < STOP_AGAIN_MS) return;
+    stop.seen = true;
+    stop.at = now;
+    host().onStopBox?.(stop.boxId);
+  };
+
+  const watchBox = (now: number) => {
+    const work = asked;
+    if (work === null || now - watchedAt < BOX_WATCH_MS) return;
+    watchedAt = now;
+    const seconds = Math.floor((now - work.at) / 1_000);
+    if (snapshot.asked?.seconds !== seconds) set({ asked: { text: work.text, seconds } });
+    if (work.sentAt === null) return;
+    const board = host();
+    if (board.boxWorking?.(work.boxId) === true) {
+      work.began = true;
+      work.idle = 0;
+      return;
+    }
+    const end = board.boxEnd?.(work.boxId) ?? null;
+    const ended = end !== null && end.at !== work.endedAt ? end : null;
+    work.idle += 1;
+    // Seen at work and now not, twice over: one run can end as the next begins.
+    if (ended === null && !(work.began && work.idle > 1) && now - work.sentAt < BOX_SILENT_MS) {
+      return;
+    }
+    asked = null;
+    const turn = turnsOf(work.boxId).findLast(
+      (candidate) => !work.turns.has(candidate.id) && candidate.undone !== true,
+    );
+    const changed = turn === undefined ? "" : boardAgentTurnLine(turn);
+    // Their own edits made while it worked stay out of this Undo: it takes back the agent's work.
+    if (turn !== undefined) did(board.undoDepth, turn.id);
+    set({
+      asked: null,
+      canUndo: turn !== undefined,
+      landed: turn === undefined ? NO_REFS : turn.cards.map((card) => noteRef(card.id)),
+    });
+    if (ended?.outcome === "failed") {
+      say("Your agent could not finish that. Open your agent box to see why.", "problem");
+    } else if (ended?.outcome === "stopped") say("Stopped.");
+    else if (changed !== "") say(`${changed}.`);
+    else if (ended === null && !work.began) say("Sent. The reply will be in your agent box.");
+    else say("Done. The reply is in your agent box.");
+    const next = later;
+    if (next === null) return;
+    later = null;
+    gathered = { text: next.text, at: next.at };
+    set({ later: null, gathering: next.text });
+    if (next.typed) void sendRequest();
   };
 
   const sayInput = (sessionId: string, clauseId: string, text: string): BoardVoiceSayInput => {
@@ -737,7 +908,7 @@ export function createBoardVoice(deps: {
       case "ask":
         return say(event.text, "asked");
       case "handoff":
-        return void handOff(event.prompt);
+        return handOff(event.prompt, clause.typed);
       case "error":
         if (event.reason === "no_session") {
           if (retried !== clause.text) {
@@ -775,6 +946,7 @@ export function createBoardVoice(deps: {
       depth: host().undoDepth,
       lastWordAt: clause.lastWordAt,
       dispatchedAt: Date.now(),
+      typed: clause.reason === "typed",
       stopped: false,
       lost: false,
       edited: false,
@@ -786,8 +958,9 @@ export function createBoardVoice(deps: {
       path: "model",
       dispatched: mine.dispatchedAt - clause.lastWordAt,
     });
-    set({ running: clause.text, waiting: null, line: null, canUndo: false });
-    quiet(active.boxId);
+    set({ running: clause.text, waiting: null, line: null, canUndo: false, landed: NO_REFS });
+    // While their agent box works for them, its own cursor shows that work.
+    if (asked === null) quiet(active.boxId);
     const ran = await link
       .say(sayInput(active.id, mine.id, clause.text), (event) => heardEvent(mine, event))
       .catch(() => false);
@@ -821,8 +994,8 @@ export function createBoardVoice(deps: {
     if (command !== null) {
       const depth = host().undoDepth;
       const id = randomUUID();
-      set({ line: null });
-      run(command);
+      set({ line: null, landed: NO_REFS });
+      run(command, clause.reason === "typed");
       timing({
         id,
         text,
@@ -841,6 +1014,10 @@ export function createBoardVoice(deps: {
         set({ canUndo: true });
       } else set({ canUndo: last !== null });
       return;
+    }
+    // While a request is being gathered or worked on, what is said next belongs to it.
+    if ((asked !== null || gathered !== null) && host().onAsk !== undefined) {
+      return handOff(text, clause.reason === "typed");
     }
     if (snapshot.model === "fast") {
       if (running === null && session !== null) return void dispatch(clause);
@@ -861,7 +1038,7 @@ export function createBoardVoice(deps: {
         path: "agent box",
         dispatched: Date.now() - clause.lastWordAt,
       });
-      return void handOff(text);
+      return handOff(text, clause.reason === "typed");
     }
     say("I can only do simple things here, like add a note or zoom in.", "problem");
   };
@@ -952,6 +1129,17 @@ export function createBoardVoice(deps: {
       showHeard();
       speech?.rest();
     }
+    if (
+      gathered !== null &&
+      asked === null &&
+      running === null &&
+      waiting === null &&
+      voiceRequestPaused(clauses, gathered.at, now)
+    ) {
+      void sendRequest();
+    }
+    keepStopping(now);
+    watchBox(now);
   };
 
   const handlers = (mine: number) => ({
@@ -1023,7 +1211,9 @@ export function createBoardVoice(deps: {
       if (next !== null) take(next);
     };
     if (env.link === null) {
-      return slow("Anything past simple commands goes to your agent box, which takes longer.");
+      return slow(
+        "Anything past simple commands goes to your agent as one request when you pause.",
+      );
     }
     set({ model: "starting", modelNote: null });
     const started = await env.link.start(boxId).catch(() => null);
@@ -1036,7 +1226,7 @@ export function createBoardVoice(deps: {
     }
     if (started === "unsupported") {
       return slow(
-        "Your computer runs an older Tinkjam Sync, so anything past simple commands goes to your agent box, which takes longer.",
+        "Your computer runs an older Tinkjam Sync, so anything past simple commands goes to your agent as one request when you pause.",
       );
     }
     if (started === null) {
@@ -1065,8 +1255,8 @@ export function createBoardVoice(deps: {
     }
     slow(
       started.reason === "signed_out"
-        ? "Your agent is signed out on your computer, so only simple commands are quick. The rest goes to your agent box."
-        : "Your agent has no fast model here, so anything past simple commands goes to your agent box, which takes longer.",
+        ? "Your agent is signed out on your computer, so only simple commands are quick. The rest goes to your agent as one request when you pause."
+        : "Your agent has no fast model here, so anything past simple commands goes to your agent as one request when you pause.",
     );
   };
 
@@ -1240,14 +1430,28 @@ export function createBoardVoice(deps: {
       void env.link?.stop(session.id).catch(() => {});
       giveUpOn(running);
     }
-    // Their agent box is stopped only when it was sent something they said here.
-    if (snapshot.handed && slowBox !== null) host().onStopBox?.(slowBox);
+    const stopped = running !== null || asked !== null;
+    const dropped = gathered !== null || later !== null;
+    gathered = null;
+    later = null;
+    // Their agent box is stopped only while it works on something they said here.
+    if (asked !== null) {
+      asked.stopped = true;
+      // Not with their computer yet: it is stopped once it is, so no other run in the box is.
+      if (asked.sentAt !== null) host().onStopBox?.(asked.boxId);
+      const now = Date.now();
+      stopping = { boxId: asked.boxId, until: now + STOP_WINDOW_MS, at: now, seen: false };
+      asked = null;
+    }
     companion.rest();
     set({
       waiting: null,
-      handed: false,
+      gathering: null,
+      asked: null,
+      later: null,
+      landed: NO_REFS,
       heard: { settled: "", tentative: "" },
-      line: { text: "Stopped.", tone: "did" },
+      line: { text: dropped && !stopped ? "Not sent." : "Stopped.", tone: "did" },
       canUndo: last !== null,
     });
   };
@@ -1303,6 +1507,9 @@ export function createBoardVoice(deps: {
     waiting = null;
     session = null;
     slowBox = null;
+    gathered = null;
+    asked = null;
+    later = null;
     last = null;
     clauses = NO_VOICE_CLAUSES;
     companion.hide();
@@ -1347,6 +1554,7 @@ export function createBoardVoice(deps: {
       const { untouched, done } = takeBack(taken);
       set({
         canUndo: false,
+        landed: NO_REFS,
         line: done
           ? { text: "Undone.", tone: "did" }
           : untouched
@@ -1356,6 +1564,9 @@ export function createBoardVoice(deps: {
                 tone: "asked",
               },
       });
+    },
+    show: () => {
+      if (snapshot.landed.length > 0) host().onFrame(snapshot.landed);
     },
     listen: () => {
       if (snapshot.on && speech === null) void listen(turn);
@@ -1370,7 +1581,9 @@ export function createBoardVoice(deps: {
       running !== null ||
       waiting !== null ||
       dictating !== null ||
-      (snapshot.handed && slowBox !== null && host().boxWorking?.(slowBox) === true),
+      gathered !== null ||
+      asked !== null ||
+      later !== null,
     dispose: () => {
       off();
       companion.hide();

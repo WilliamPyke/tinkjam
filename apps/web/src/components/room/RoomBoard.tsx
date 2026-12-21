@@ -54,11 +54,9 @@ import {
 } from "@t3tools/contracts";
 import {
   AppWindowIcon,
-  FileCode2Icon,
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   BotIcon,
-  BotMessageSquareIcon,
   ChevronDownIcon,
   CircleCheckIcon,
   CircleHelpIcon,
@@ -79,7 +77,6 @@ import {
   MicIcon,
   MessageSquareShareIcon,
   MessageSquareTextIcon,
-  MessagesSquareIcon,
   MinusIcon,
   MousePointer2Icon,
   PencilIcon,
@@ -244,7 +241,6 @@ import {
   boardArtifactViewSource,
   boardArtifactWriting,
   boardAgentWorkLabel,
-  boardBoxAgentLabel,
   boardBoxName,
   boardAgentTurnLine,
   boardBoxRef,
@@ -629,6 +625,15 @@ import {
   BoxTurns,
 } from "./RoomBoardThreadBox";
 import {
+  BOARD_BOX_CLASS,
+  BOARD_BOX_HEADER_CLASS,
+  BoxAgent,
+  BoxHeaderEnd,
+  BoxMenu,
+  BoxNameField,
+} from "./RoomBoardBoxCard";
+import { boardBoxOnlyLine, boardBoxWhose } from "./boardBoxCard.logic";
+import {
   type BoardAgentEntry,
   type BoardAgentRecent,
   BoardAgents,
@@ -838,7 +843,6 @@ const altShortcutHere = (target: EventTarget | null) =>
   boardAltShortcutAllowed(boardKeyFocus(target), isMacPlatform(navigator.platform));
 // About what three clamped lines of a quote hold on a note of the default width.
 const QUOTE_CLAMP_LENGTH = 90;
-const BOARD_CODE_WINDOW_HINT = "Shows everyone the files its agent changes.";
 
 /**
  * What a line does: carries a card into a box's next prompt (`context`), every prompt (`pinned`),
@@ -4391,10 +4395,12 @@ export function RoomBoard({
   const typeIn = (id: string) => {
     holdCaretIn(() => {
       const item = drawnItem(noteRef(id));
-      // The text first: a task's checkbox comes before its text.
+      // The text first: a task's checkbox comes before its text. A new agent box has no name to
+      // type, so its caret goes where it is asked.
       return (
         item?.querySelector<HTMLElement>("textarea:not([data-box-prompt])") ??
         item?.querySelector<HTMLElement>("input:not([type=checkbox])") ??
+        item?.querySelector<HTMLElement>("[data-box-prompt]") ??
         null
       );
     });
@@ -6118,6 +6124,8 @@ export function RoomBoard({
     ask: Pick<BoardAsking, "refs" | "newBoxId">,
     // An ask from the slide editor or Chats: the card it edits, not the board's selection.
     about?: Pick<SlideAskAbout, "artifactId" | "focus">,
+    // Said to the board: the view stays where the person has it.
+    stay = false,
   ): Promise<boolean> => {
     if (onPromptBox === undefined || onChange === undefined) return false;
     const made = target === BOARD_ASK_NEW_BOX;
@@ -6184,7 +6192,7 @@ export function RoomBoard({
       return false;
     }
     rememberBoardAskTarget(askKey, boxId);
-    revealItem(boxRef);
+    if (!stay) revealItem(boxRef);
     return true;
   };
   // Send from a Chats composer a card was opened into: Ask on that card alone, as the board is now.
@@ -8298,6 +8306,8 @@ export function RoomBoard({
       !canPromptBoardBox(box, viewer) ? undefined : (
       <BoardPromptBox
         autoFocus={autoFocus}
+        boxId={box.id}
+        onStop={stopBox?.(box.id)}
         cards={context.cards}
         artifact={
           context.artifact === null
@@ -8346,7 +8356,6 @@ export function RoomBoard({
       : threadBoxes.find((box) => box.id === conversationStart.boxId);
   /** What a thread box shows below its title, and its prompt box for the person it belongs to. */
   const boxParts = (box: BoardThreadBox, tail: ReactNode, fallback?: ReactNode) => {
-    const actions = boxActions(box);
     const work = shown.agentTurns?.findLast((turn) => turn.boxId === box.id);
     const prompt = boxPrompt(box);
     const body = (
@@ -8354,6 +8363,8 @@ export function RoomBoard({
         {tail}
         <BoxProgress
           boxId={box.id}
+          headed
+          stopInField={prompt !== undefined}
           fallback={fallback}
           approval={renderBoxApproval?.(box.id)}
           onStop={stopBox?.(box.id)}
@@ -8375,81 +8386,32 @@ export function RoomBoard({
           resolving={resolvingRequests}
           model={renderRequestModel?.(box.id)}
         />
-        {actions.artifact ||
-        actions.code ||
-        actions.pullRequest !== null ||
-        actions.conversation !== undefined ||
-        actions.inCode !== undefined ? (
-          <div className="flex flex-wrap gap-1">
-            {actions.artifact ? (
-              <Button
-                size="micro"
-                variant="ghost-muted"
-                onPointerDown={stopPointer}
-                onClick={() => addBoxArtifact(actions.from)}
-              >
-                <AppWindowIcon />
-                New page
-              </Button>
-            ) : null}
-            {actions.code ? (
-              <WhatItDoes hint={BOARD_CODE_WINDOW_HINT}>
-                <Button
-                  size="micro"
-                  variant="ghost-muted"
-                  onPointerDown={stopPointer}
-                  onClick={() => addBeside(actions.from, "code", "from")}
-                >
-                  <FileCode2Icon />
-                  New code window
-                </Button>
-              </WhatItDoes>
-            ) : null}
-            {actions.pullRequest === null ? null : (
-              <Button
-                size="micro"
-                variant="ghost-muted"
-                onPointerDown={stopPointer}
-                onClick={() => {
-                  if (actions.pullRequest !== null) {
-                    addBeside(actions.from, "pull-request", "from", actions.pullRequest);
-                  }
-                }}
-              >
-                <PullRequestGlyph.pullRequest />
-                Show pull request
-              </Button>
-            )}
-            {actions.conversation === undefined ? null : (
-              <Button
-                size="micro"
-                variant="ghost-muted"
-                onPointerDown={stopPointer}
-                onClick={actions.conversation}
-              >
-                <MessagesSquareIcon />
-                Open chat
-              </Button>
-            )}
-            {actions.inCode === undefined ? null : (
-              <Button
-                size="micro"
-                variant="ghost-muted"
-                onPointerDown={stopPointer}
-                onClick={actions.inCode}
-              >
-                <BotMessageSquareIcon />
-                Open in Chats
-              </Button>
-            )}
-          </div>
-        ) : null}
       </>
     );
+    const note = shown.notes.find((candidate) => candidate.id === box.id);
+    const own = canPromptBoardBox(box, viewer);
+    const isRoom = box.id === ROOM_BOARD_ROOM_BOX;
+    const picked = isRoom ? shown.roomBoxModel : note?.boxModel;
+    const model = isRoom
+      ? (picked?.name ?? roomModel ?? work?.model)
+      : boardAgentModel([
+          note?.thread?.turns.at(-1),
+          work,
+          picked === undefined ? undefined : { model: picked.name, at: picked.at },
+        ]);
     return {
       body,
       prompt,
       onOpen: onOpenConversation === undefined ? undefined : () => openBoxConversation(box),
+      // The header: which agent, whose, and what the box offers, all in its one menu.
+      names: [picked?.selection.instanceId, model],
+      model,
+      whose: boardBoxWhose(box, people, note?.thread?.turns.at(-1)),
+      actionsOf: () => boxMenuActions(box),
+      // Their own they can fix, so it is said in full by the field; anyone else's is just away.
+      offline: boxOffline(box) && !own ? "Offline" : undefined,
+      fieldNote: own ? boxOfflineNote(box) : undefined,
+      only: own ? undefined : boardBoxOnlyLine(box, people),
     };
   };
   const roomBox = threadBoxes.find((box) => box.id === ROOM_BOARD_ROOM_BOX);
@@ -8458,10 +8420,7 @@ export function RoomBoard({
       ? null
       : boxParts(
           roomBox,
-          <>
-            <p className="text-2xs text-muted-foreground">{boardBoxAgentLabel(roomBox, people)}</p>
-            <ThreadMessages messages={messages} />
-          </>,
+          <ThreadMessages messages={messages} />,
           hasProgress ? undefined : needsApproval ? (
             <div className="flex flex-wrap items-center gap-2">
               <p role="status" className="min-w-0 flex-1 text-xs font-medium text-warning">
@@ -8805,6 +8764,7 @@ export function RoomBoard({
             ) : (
               <BoxTurns
                 boxId={box.id}
+                box={box}
                 turns={shown.notes.find((note) => note.id === box.id)?.thread?.turns ?? []}
                 setAside={setAsideTurns}
                 people={people}
@@ -8812,6 +8772,7 @@ export function RoomBoard({
             )}
             <BoxProgress
               boxId={box.id}
+              stopInField={prompt !== undefined}
               approval={renderBoxApproval?.(box.id)}
               onStop={stopBox?.(box.id)}
               onResume={resumeBox?.(box.id)}
@@ -9336,6 +9297,7 @@ export function RoomBoard({
         reveal(rect, true, Math.max(BOARD_TOOLBAR_BAND, under));
       },
       boxWorking: (boxId) => liveStore.box(boxId) !== undefined,
+      boxEnd: boxRunEnd,
       onPresent: (id) => {
         const deck =
           id === undefined
@@ -9381,7 +9343,8 @@ export function RoomBoard({
       onAsk:
         onPromptBox === undefined
           ? undefined
-          : (boxId, text) => askAgent(boxId, text, { refs: selected, newBoxId: boxId }),
+          : (boxId, text) =>
+              askAgent(boxId, text, { refs: selected, newBoxId: boxId }, undefined, true),
       onStopBox: (boxId) => void stopBox?.(boxId)?.(),
       onUndoAgent: (turnId) => {
         const turns = shown.agentTurns ?? NO_AGENT_TURNS;
@@ -10889,6 +10852,32 @@ export function RoomBoard({
                         ? undefined
                         : { boxId: roomBox.id, begun: messages.length > 0 || agentWorking }
                     }
+                    box={{
+                      agent: (
+                        <BoxAgent
+                          boxId={ROOM_BOARD_ROOM_BOX}
+                          names={roomParts.names}
+                          model={roomParts.model}
+                        />
+                      ),
+                      whose: roomParts.whose,
+                      // From a computer whose Tinkjam Sync does not report its runs.
+                      note: hasProgress
+                        ? undefined
+                        : needsApproval
+                          ? "Needs approval"
+                          : agentWorking
+                            ? "Working"
+                            : undefined,
+                      menu: (
+                        <BoxMenu
+                          cardName={MAIN_BOX_TITLE}
+                          menuOf={() => ({
+                            actions: fixedCardActions(cardRef(ROOM_BOARD_THREAD_CARD)),
+                          })}
+                        />
+                      ),
+                    }}
                   >
                     {roomParts.body}
                     <RoomCode
@@ -10896,13 +10885,10 @@ export function RoomBoard({
                       onOpenPullRequest={viewer === null ? onOpenPullRequest : undefined}
                       openingPullRequest={openingPullRequest}
                     />
-                    {!hasProgress && needsApproval ? null : (
-                      <div>
-                        <Button size="micro" variant="ghost-muted" onClick={onOpenThread}>
-                          <MessagesSquareIcon />
-                          Open chat
-                        </Button>
-                      </div>
+                    {roomParts.prompt !== undefined || roomParts.only === undefined ? null : (
+                      <p className="text-xs text-muted-foreground" data-box-only>
+                        {roomParts.only}
+                      </p>
                     )}
                   </BoardCard>
                 ) : null}
@@ -11040,6 +11026,7 @@ export function RoomBoard({
                           threadBox,
                           <BoxTurns
                             boxId={note.id}
+                            box={threadBox}
                             turns={note.thread?.turns ?? []}
                             setAside={setAsideTurns}
                             people={people}
@@ -11208,10 +11195,9 @@ export function RoomBoard({
                         box === undefined
                           ? undefined
                           : {
-                              label: `${boardBoxAgentLabel(note, people, note.thread?.turns.at(-1))}${boxOffline(note) ? ` · ${boxOfflineNote(note)}` : ""}`,
-                              body: box.body,
+                              ...box,
                               footer: box.prompt,
-                              onOpen: box.onOpen,
+                              requests: (note.thread?.turns ?? []).map((turn) => turn.prompt),
                             }
                       }
                       codeWindow={
@@ -12707,7 +12693,21 @@ function BoardNote({
   /** A thread box's agent, conversation and prompt box, and how a double-click opens it. */
   readonly box:
     | {
-        readonly label: string;
+        /** What the board knows of its model, to say which agent it is, and that model's name. */
+        readonly names: ReadonlyArray<string | undefined>;
+        readonly model: string | undefined;
+        /** "yours", "Maya's". */
+        readonly whose: string;
+        /** What was asked of it lately: a name that only repeats one is no name. */
+        readonly requests: ReadonlyArray<string>;
+        /** What it offers, in its menu after Rename. */
+        readonly actionsOf: () => ReadonlyArray<CardAction>;
+        /** A quiet word where its header ends, such as "Offline". */
+        readonly offline: string | undefined;
+        /** Why their own box cannot run now, said by its field. */
+        readonly fieldNote: string | undefined;
+        /** Who alone can ask it, for everyone else. */
+        readonly only: string | undefined;
         readonly body: ReactNode;
         readonly footer: ReactNode;
         readonly onOpen: (() => void) | undefined;
@@ -12755,6 +12755,9 @@ function BoardNote({
   const size = boardNoteSize(note);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [slideLayoutsOpen, setSlideLayoutsOpen] = useState(false);
+  // An agent box's name: its field shows once a person named it, or while Rename has it open.
+  const [naming, setNaming] = useState(false);
+  const boxNameRef = useRef<HTMLTextAreaElement | null>(null);
   // The day the card was drawn on, which its due day is read against.
   const [today] = useState(() => boardPlanToday(new Date()));
   // The board renders every card again as it pans: handlers that keep their identity let each
@@ -12866,9 +12869,11 @@ function BoardNote({
               "has-[textarea[data-board-keyboard-focus]]:ring-2 has-[textarea[data-board-keyboard-focus]]:ring-primary has-[textarea[data-board-keyboard-focus]]:ring-inset",
               noteColorClassName(note.kind === "task" ? (note.color ?? "green") : note.color),
             )
-          : titled
-            ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-xl")
-            : "rounded-xl border border-board-hairline bg-card text-card-foreground shadow-paint",
+          : box !== undefined
+            ? BOARD_BOX_CLASS
+            : titled
+              ? cn(BOARD_WINDOW_CLASS, linked !== null && "rounded-xl")
+              : "rounded-xl border border-board-hairline bg-card text-card-foreground shadow-paint",
       )}
       style={{
         left: note.x,
@@ -12908,7 +12913,7 @@ function BoardNote({
       {agentWork === undefined ? null : (
         <AgentWorkMark key={agentWork.stamp} name={agentWork.name} color={agentWork.color} />
       )}
-      {box === undefined ? null : <BoxStateEdge boxId={note.id} />}
+      {box === undefined ? null : <BoxStateEdge boxId={note.id} halo />}
       {slideCard !== undefined ? (
         <div className="flex h-[33px] shrink-0 cursor-grab items-center gap-1.5 border-b border-board-hairline ps-3 pe-1.5 text-ui-sm active:cursor-grabbing">
           <Tooltip>
@@ -12958,6 +12963,52 @@ function BoardNote({
               </button>
             ) : null}
           </div>
+        </div>
+      ) : box !== undefined ? (
+        <div
+          className={cn("cursor-grab active:cursor-grabbing", BOARD_BOX_HEADER_CLASS)}
+          data-box-header
+        >
+          <BoxAgent
+            boxId={note.id}
+            names={box.names}
+            model={box.model}
+            title={text}
+            requests={box.requests}
+            naming={naming}
+            nameField={
+              <BoxNameField
+                ref={boxNameRef}
+                value={text}
+                readOnly={!canChange}
+                maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+                onChange={(value) => {
+                  setDrafting(true);
+                  onText(note, value);
+                }}
+                onRevert={() => onRevert(target)}
+                onLeave={leaveText}
+                onFocus={() => setNaming(true)}
+                onBlur={() => {
+                  setDrafting(false);
+                  setNaming(false);
+                  onBlur(target);
+                }}
+              />
+            }
+          />
+          <span className="min-w-0 shrink-[2] truncate text-muted-foreground" data-box-whose>
+            {box.whose}
+          </span>
+          <BoxHeaderEnd boxId={note.id} note={box.offline}>
+            <BoxMenu
+              cardName={cardName}
+              menuOf={() => menuOf(note)}
+              actionsOf={box.actionsOf}
+              onRename={canChange ? () => flushSync(() => setNaming(true)) : undefined}
+              nameRef={boxNameRef}
+            />
+          </BoxHeaderEnd>
         </div>
       ) : (
         <div
@@ -13015,33 +13066,27 @@ function BoardNote({
           <span
             className={cn(
               "min-w-0 flex-1 truncate",
-              box !== undefined
-                ? "font-semibold"
-                : titled
-                  ? "font-medium text-muted-foreground"
-                  : "text-2xs opacity-60",
+              titled ? "font-medium text-muted-foreground" : "text-2xs opacity-60",
             )}
           >
-            {box !== undefined
-              ? box.label
-              : thread
-                ? "Agent box"
-                : artifact
-                  ? "Page"
-                  : code
-                    ? "Code window"
-                    : pullRequest
-                      ? "Pull request"
-                      : linked !== null
-                        ? linked.kind
-                        : note.pinnedTo === undefined
-                          ? paper
-                            ? null
-                            : author
-                          : `${author} on a reply`}
+            {thread
+              ? "Agent box"
+              : artifact
+                ? "Page"
+                : code
+                  ? "Code window"
+                  : pullRequest
+                    ? "Pull request"
+                    : linked !== null
+                      ? linked.kind
+                      : note.pinnedTo === undefined
+                        ? paper
+                          ? null
+                          : author
+                        : `${author} on a reply`}
           </span>
           {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
-          {box === undefined && titled && linked === null && !thread
+          {titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
             : null}
           <div
@@ -13138,7 +13183,10 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {slideCard !== undefined || image !== null || (pullRequest && note.text === "") ? null : (
+        {slideCard !== undefined ||
+        image !== null ||
+        (pullRequest && note.text === "") ||
+        box !== undefined ? null : (
           <textarea
             aria-label={
               note.kind === "task"
@@ -13339,7 +13387,7 @@ function BoardNote({
         (onAttachAgent !== undefined || (onAsk !== undefined && !selected)) ? (
           <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
             {onAsk === undefined || selected ? null : (
-              <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone; Restore previous brings this version back.">
+              <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone. You can go back to this version.">
                 <Button
                   size="micro-touch"
                   variant="ghost-muted"
@@ -13426,15 +13474,23 @@ function BoardNote({
         {box === undefined ? null : (
           <>
             <BoardScrollTail
-              className={cn("px-3 pt-2 pb-2", size === undefined ? "max-h-80" : "flex-1")}
+              className={cn("px-3 pt-1 pb-2", size === undefined ? "max-h-80" : "flex-1")}
             >
               {box.body}
             </BoardScrollTail>
-            {box.footer === undefined ? null : (
-              <div
-                data-board-controls
-                className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
-              >
+            {box.fieldNote === undefined ? null : (
+              <p className="shrink-0 px-3.5 pb-1.5 text-xs text-muted-foreground">
+                {box.fieldNote}
+              </p>
+            )}
+            {box.footer === undefined ? (
+              box.only === undefined ? null : (
+                <p className="shrink-0 px-3 pb-3 text-xs text-muted-foreground" data-box-only>
+                  {box.only}
+                </p>
+              )
+            ) : (
+              <div data-board-controls className="shrink-0 px-2 pb-2">
                 {box.footer}
               </div>
             )}
@@ -13666,8 +13722,18 @@ function BoardCard({
   color,
   steadyFor,
   onOpen,
+  box,
   children,
 }: {
+  /** The board's own agent box, drawn as every agent box is: its title names it only aloud. */
+  readonly box?:
+    | {
+        readonly agent: ReactNode;
+        readonly whose: string;
+        readonly note: string | undefined;
+        readonly menu: ReactNode;
+      }
+    | undefined;
   readonly at: BoardPoint;
   readonly title: string;
   readonly kind: string;
@@ -13709,7 +13775,7 @@ function BoardCard({
     <section
       className={cn(
         "group/item absolute flex flex-col",
-        BOARD_WINDOW_CLASS,
+        box === undefined ? BOARD_WINDOW_CLASS : BOARD_BOX_CLASS,
         dashed && "border-dashed border-foreground/20",
         (dropLabel !== undefined || selected) && "ring-2 ring-primary",
         selected && BOARD_SELECTED_CHROME_CLASS,
@@ -13733,29 +13799,57 @@ function BoardCard({
         if (opensOnDoubleClick(under, event.currentTarget)) onOpen?.();
       }}
     >
-      {steadyFor === undefined ? null : <BoxStateEdge boxId={steadyFor.boxId} />}
+      {steadyFor === undefined ? null : (
+        <BoxStateEdge boxId={steadyFor.boxId} halo={box !== undefined} />
+      )}
       {dropLabel === undefined ? null : (
         <span className="pointer-events-none absolute -top-8 left-0 rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground shadow-board">
           {dropLabel}
         </span>
       )}
-      <header className={cn("cursor-grab active:cursor-grabbing", BOARD_TITLE_BAR_CLASS)}>
-        {color === undefined ? null : <PersonDot color={color} className="size-2" />}
-        <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
-        {action}
-        {boardCardKindTone(kind) === "neutral" ? (
-          <span className="shrink-0 text-xs text-muted-foreground">{kind}</span>
-        ) : (
-          <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
-        )}
-      </header>
+      {box === undefined ? (
+        <header className={cn("cursor-grab active:cursor-grabbing", BOARD_TITLE_BAR_CLASS)}>
+          {color === undefined ? null : <PersonDot color={color} className="size-2" />}
+          <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
+          {action}
+          {boardCardKindTone(kind) === "neutral" ? (
+            <span className="shrink-0 text-xs text-muted-foreground">{kind}</span>
+          ) : (
+            <BoardChip tone={boardCardKindTone(kind)}>{kind}</BoardChip>
+          )}
+        </header>
+      ) : (
+        <header
+          className={cn("cursor-grab active:cursor-grabbing", BOARD_BOX_HEADER_CLASS)}
+          data-box-header
+        >
+          {box.agent}
+          <h2 className="sr-only">{title}</h2>
+          <span className="min-w-0 shrink-[2] truncate text-muted-foreground" data-box-whose>
+            {box.whose}
+          </span>
+          <BoxHeaderEnd boxId={steadyFor?.boxId ?? id} note={box.note}>
+            {box.menu}
+          </BoxHeaderEnd>
+        </header>
+      )}
       <BoardScrollTail
-        className={cn("p-3", size !== undefined ? "flex-1" : steady ? "h-80" : "max-h-80")}
+        className={cn(
+          box === undefined ? "p-3" : "px-3 pt-1 pb-2",
+          size !== undefined ? "flex-1" : steady ? "h-80" : "max-h-80",
+        )}
       >
         {children}
       </BoardScrollTail>
       {footer === undefined ? null : (
-        <div data-board-controls className="shrink-0 border-t border-board-hairline px-3 pt-2 pb-3">
+        <div
+          data-board-controls
+          className={
+            box === undefined
+              ? "shrink-0 border-t border-board-hairline px-3 pt-2 pb-3"
+              : "shrink-0 px-2 pb-2"
+          }
+        >
           {footer}
         </div>
       )}
@@ -13857,31 +13951,32 @@ function ThreadMessages({ messages }: { readonly messages: ReadonlyArray<BoardMe
     ...(running?.phase === "queued" ? [running] : []),
     ...useBoxQueued(ROOM_BOARD_ROOM_BOX),
   ].filter((run) => (run.prompt ?? "") !== "");
-  if (messages.length === 0 && queued.length === 0) {
-    return running !== undefined ? null : (
-      <p className="text-sm text-muted-foreground">No prompts yet.</p>
-    );
-  }
+  if (messages.length === 0 && queued.length === 0) return null;
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="flex flex-col gap-1.5">
       {messages.map((message) => (
-        <li key={message.id} className="flex flex-col gap-1 text-sm">
-          <span className="text-2xs font-medium text-muted-foreground">
-            {message.author ?? "Agent"}
-          </span>
-          {message.markdown === undefined ? (
-            <p className="line-clamp-3 border-s-2 border-primary/40 ps-2 [overflow-wrap:anywhere]">
+        <li key={message.id} className="text-sm">
+          {message.markdown !== undefined ? (
+            <BoxMarkdown text={message.markdown} />
+          ) : message.author === null ? (
+            <p className="line-clamp-3 [overflow-wrap:anywhere]">{message.text}</p>
+          ) : (
+            // What was asked, once, in the quiet tone; whose it was only where it was not theirs.
+            <p className="mt-1.5 line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]">
+              {message.author === "You" ? null : (
+                <span className="font-medium">{message.author} asked: </span>
+              )}
               {message.text}
             </p>
-          ) : (
-            <BoxMarkdown text={message.markdown} />
           )}
         </li>
       ))}
       {queued.map((run) => (
-        <li key={run.startedAt} className="text-xs text-muted-foreground">
-          <span className="font-medium">Queued</span>
-          <p className="line-clamp-2 [overflow-wrap:anywhere]">{run.prompt}</p>
+        <li key={run.startedAt} className="text-sm text-muted-foreground">
+          <p className="line-clamp-2 [overflow-wrap:anywhere]">
+            <span className="font-medium">Queued: </span>
+            {run.prompt}
+          </p>
         </li>
       ))}
     </ol>

@@ -476,10 +476,11 @@ the popup names the one it edits, and the others go along as cards. A box with l
 the one an ask names, and otherwise the first one it has a line to.
 
 Several boxes can point at one page, and the last turn to finish wins. The page says which
-box wrote it, from which prompt and cards, on which model, and for whom. Each page keeps the
-version it replaced. The owner, whoever added the page, and whoever asked for or whose agent
-wrote either version can go back to it with **Restore previous**, and forward again with **Back to
-latest**. A board holds up to 24 pages of up to 16,000 characters each, and 200 slides of up to
+box wrote it, from which prompt and cards, on which model, and for whom. Each page keeps its
+earlier versions. **History** on the page's toolbar steps back through them, up to 50 a page:
+anyone on the board can look, and anyone who can edit can choose **Restore this version**, which
+adds that version as the newest and removes none. A board held on your own computer keeps one
+earlier version instead, under **Restore previous**. A board holds up to 24 pages of up to 16,000 characters each, and 200 slides of up to
 100,000 characters each, with up to 1,000,000 characters across all of them. A longer reply is cut.
 
 You can also write a page yourself: choose **Edit** on it, or **Write it yourself** while it
@@ -994,7 +995,7 @@ the button offers to bring yours first.
 The reply becomes a page beside the link card, joined to it by a line, that everyone can
 read. It says what it is a snapshot of, whose agent read it and how long ago, with **Open source**
 to go to the original. **Refresh** asks your own agent to read it again into the same card; the
-previous snapshot stays under **Restore previous**. A snapshot counts toward the board's 6
+earlier snapshots stay in its **History**. A snapshot counts toward the board's 6
 pages. A line from a snapshot, or from its link card, into an agent box sends what the
 snapshot says with that box's next prompt; a long one is cut to its start, and the agent is told
 so.

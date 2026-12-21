@@ -7,6 +7,7 @@ import {
   voiceHeard,
   voiceLoud,
   voicePending,
+  voiceRequestPaused,
   voiceSounding,
   voiceTick,
   voiceWaiting,
@@ -292,5 +293,29 @@ describe("voiceWaiting", () => {
     ],
   ] as const)("%s", (_name, waiting, next, text) => {
     expect(voiceWaiting(waiting === null ? null : clause(waiting), clause(next)).text).toBe(text);
+  });
+});
+
+describe("voiceRequestPaused", () => {
+  const said = (loudAt: number, pending = ""): VoiceClauseState => ({
+    ...NO_VOICE_CLAUSES,
+    words: pending === "" ? [] : pending.split(" "),
+    loudAt,
+  });
+  it.each([
+    [
+      "the voice stopped a second ago: a breath between sentences",
+      said(1_000),
+      1_900,
+      2_000,
+      false,
+    ],
+    ["the voice stopped two seconds ago", said(1_000), 1_900, 3_000, true],
+    ["they are speaking again", said(2_900), 1_900, 3_000, false],
+    ["words of the next sentence are still to go", said(1_000, "and keep"), 1_900, 3_500, false],
+    ["a room that never falls quiet, soon after", said(5_000), 1_900, 5_000, false],
+    ["a room that never falls quiet, four seconds on", said(5_900), 1_900, 5_900, true],
+  ] as const)("%s", (_name, state, gatheredAt, now, paused) => {
+    expect(voiceRequestPaused(state, gatheredAt, now)).toBe(paused);
   });
 });
