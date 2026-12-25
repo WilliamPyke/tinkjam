@@ -73,12 +73,12 @@ export function resolveSettingsScope(
   });
 
   if (search.checkout && !search.project) {
-    return unavailable("project-required", "Select a project to choose one of its checkouts.");
+    return unavailable("project-required", "Choose a project first, then one of its copies.");
   }
 
   const environment = environments.find((candidate) => candidate.environmentId === search.machine);
   if (search.machine && !environment) {
-    return unavailable("environment-missing", "This environment is no longer available.");
+    return unavailable("environment-missing", "This computer is no longer available.");
   }
 
   if (search.project) {
@@ -93,8 +93,8 @@ export function resolveSettingsScope(
       return unavailable(
         "checkout-missing",
         search.checkout
-          ? "This checkout is no longer available in the selected project and environment."
-          : "This project has no checkout on this environment.",
+          ? "This copy of the project is no longer on the computer you chose."
+          : "This project is not on this computer.",
       );
     }
     if (search.checkout) {
@@ -105,7 +105,7 @@ export function resolveSettingsScope(
       if (!checkoutEnvironment) {
         return unavailable(
           "environment-missing",
-          "This checkout's environment is no longer available.",
+          "The computer this copy is on is no longer available.",
         );
       }
       const sharesEnvironment = group.memberProjects.some(

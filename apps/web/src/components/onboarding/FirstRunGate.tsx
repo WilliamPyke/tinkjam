@@ -9,6 +9,7 @@ import {
   useClientSettings,
   useClientSettingsHydrationStatus,
 } from "../../hooks/useSettings";
+import { isElectron } from "../../env";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
@@ -24,6 +25,7 @@ import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { SlowWait } from "./SlowWait";
 import { Button } from "../ui/button";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
@@ -112,7 +114,9 @@ export function FirstRunGate({
       threads: soleThread === null ? [] : [soleThread],
     });
 
-  const { decision: nextDecision, persistCompletion } = hostedStatic
+  // The desktop app opens on boards as the hosted app does: setup is never offered by itself there.
+  const skipsSetup = hostedStatic || isElectron;
+  const { decision: nextDecision, persistCompletion } = skipsSetup
     ? resolveHostedFirstRunDecision(hydrated)
     : resolveFirstRunDecision({
         enabled,
@@ -175,7 +179,11 @@ export function FirstRunGate({
     return children;
   }
   if (decision !== "app") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+    return stalled ? (
+      <FirstRunRecovery reason="connection" />
+    ) : (
+      <SlowWait label="Opening Tinkjam" />
+    );
   }
   return children;
 }
@@ -197,7 +205,7 @@ function FirstRunRecovery({
         <p className="mt-2 text-sm text-muted-foreground">
           {settingsReadFailed
             ? "Your saved settings could not be loaded."
-            : "T3 Code could not confirm this workspace."}
+            : "Tinkjam is taking longer than usual to open."}
         </p>
         <Button
           className="mt-5"

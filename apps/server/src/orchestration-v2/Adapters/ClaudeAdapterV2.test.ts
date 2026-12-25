@@ -296,6 +296,95 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("keeps a turn from a call to the board's tools, whatever the thread or launch arguments allow", async () => {
+    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: "/workspace",
+      boardOnly: true,
+    });
+    const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(runtimePolicy);
+    assert.deepEqual(queryPolicy, {
+      permissionMode: "dontAsk",
+      tools: [],
+      installPermissionCallback: false,
+    });
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        environmentId: EnvironmentId.make("environment-local"),
+        threadId: ThreadId.make("thread-call-box"),
+        providerSessionId: "mcp-session-call-box",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer call-box",
+        browserToolsAvailable: true,
+      },
+      readOnlySandbox: false,
+      boardOnly: true,
+    });
+    assert.deepEqual(overrides.allowedTools, ClaudeAdapterV2.CLAUDE_BOARD_T3_MCP_ALLOWED_TOOLS);
+    assert.isTrue(overrides.allowedTools?.includes("mcp__t3-code__t3_board_add"));
+    assert.isTrue(
+      overrides.allowedTools?.every((tool) => tool.startsWith("mcp__t3-code__t3_board_")),
+    );
+    // Loaded with the prompt: the turn has no tool search to find them behind.
+    assert.include(overrides.mcpServers?.["t3-code"], { alwaysLoad: true });
+
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-call-box",
+      resume: false,
+      cwd: "/workspace",
+      settings: {
+        ...AUTO_COMPACT_CLAUDE_SETTINGS,
+        launchArgs: "--dangerously-skip-permissions --mcp-config extra.json --allowedTools Bash",
+      },
+      tools: { type: "preset", preset: "claude_code" },
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      ...(overrides.allowedTools === undefined ? {} : { allowedTools: overrides.allowedTools }),
+      ...(overrides.mcpServers === undefined ? {} : { mcpServers: overrides.mcpServers }),
+      boardOnly: true,
+    });
+    assert.deepEqual(options.tools, []);
+    assert.equal(options.permissionMode, "dontAsk");
+    assert.isUndefined(options.allowDangerouslySkipPermissions);
+    assert.isTrue(options.strictMcpConfig);
+    assert.deepEqual(Object.keys(options.mcpServers ?? {}), ["t3-code"]);
+    assert.isUndefined(options.extraArgs?.["mcp-config"]);
+    assert.isUndefined(options.extraArgs?.["allowedTools"]);
+    // Every call goes through the gate first, which only a board tool passes.
+    const gate = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    assert.isDefined(gate);
+    const decide = async (toolName: string) =>
+      (
+        (await gate?.(
+          { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: {} } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        )) as { hookSpecificOutput?: { permissionDecision?: string } } | undefined
+      )?.hookSpecificOutput?.permissionDecision ?? "pass";
+    assert.equal(await decide("mcp__t3-code__t3_board_add"), "pass");
+    for (const tool of [
+      "Bash",
+      "Read",
+      "WebFetch",
+      "mcp__t3-code__t3_thread_launch",
+      "mcp__gmail__send_email",
+    ]) {
+      assert.equal(await decide(tool), "deny", tool);
+    }
+    // A permission question that gets past the gate is refused for anything but a board tool.
+    const ask = (toolName: string) =>
+      options.canUseTool?.(toolName, {}, {
+        signal: new AbortController().signal,
+        toolUseID: "tool-1",
+      } as never);
+    assert.include(await ask("Bash"), { behavior: "deny" });
+    assert.include(await ask("mcp__t3-code__t3_thread_send"), { behavior: "deny" });
+    assert.include(await ask("mcp__t3-code__t3_board_add"), { behavior: "allow" });
+  });
+
   it("passes every --add-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -1042,14 +1131,22 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
 });
 
 describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
-  const startTurnWithLaunchArgs = Effect.fnUntraced(function* (launchArgs: string, cwd: string) {
+  const startTurnWithLaunchArgs = Effect.fnUntraced(function* (
+    launchArgs: string,
+    cwd: string,
+    turn: { readonly boardOnly?: boolean; readonly text?: string } = {},
+  ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+    const offered: Array<unknown> = [];
+    const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "t3-claude-append-",
+    });
     const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
       environment: {},
-      attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-append-" }),
+      attachmentsDir,
       fileSystem,
       path: yield* Path.Path,
       random: yield* SecureRandom.SecureRandom,
@@ -1061,7 +1158,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
             opened.push(input.options);
             return {
               messages: Stream.never,
-              offer: () => Effect.void,
+              offer: (message: unknown) => Effect.sync(() => void offered.push(message)),
               setModel: () => Effect.void,
               applyFlagSettings: () => Effect.void,
               setPermissionMode: () => Effect.void,
@@ -1084,6 +1181,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd,
+      ...(turn.boardOnly === true ? { boardOnly: true as const } : {}),
     });
     const threadId = ThreadId.make("thread-claude-append-file");
     const runtime = yield* adapter.openSession({
@@ -1104,13 +1202,13 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
           providerThread,
           now: yield* DateTime.now,
           attemptId: RunAttemptId.make("attempt-claude-append-file"),
-          text: "What is the sentinel?",
+          text: turn.text ?? "What is the sentinel?",
           attachments: [],
           runtimePolicy,
         }),
       )
       .pipe(Effect.exit);
-    return { exit, opened };
+    return { exit, opened, offered, attachmentsDir };
   });
 
   const appendSystemPrompt = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined) =>
@@ -1147,6 +1245,81 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "runs a board-only turn in an empty folder of its own, with none of the person's settings, and its prompt as written",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-board-" });
+          yield* fileSystem.writeFileString(NodePath.join(cwd, ".env"), "SECRET=1\n");
+          yield* fileSystem.writeFileString(NodePath.join(cwd, "rules.md"), "File sentinel\n");
+          // A prompt shaped to expand a file, a command and a skill, were it read as typed.
+          const text = "/review @.env $lint !`cat .env`";
+          const { exit, opened, offered, attachmentsDir } = yield* startTurnWithLaunchArgs(
+            `--append-system-prompt-file rules.md --settings '{"apiKeyHelper":"helper.sh"}' --mcp-config extra.json`,
+            cwd,
+            { boardOnly: true, text },
+          );
+          assert.isTrue(Exit.isSuccess(exit));
+          const options = opened[0]!;
+          // Not the project: an empty folder under T3's own data, named for the thread.
+          assert.notEqual(options.cwd, cwd);
+          assert.equal(
+            options.cwd,
+            NodePath.join(
+              NodePath.dirname(attachmentsDir),
+              "board-only-turns",
+              "thread-claude-append-file",
+            ),
+          );
+          assert.deepEqual(yield* fileSystem.readDirectory(options.cwd ?? ""), []);
+          assert.deepEqual(options.additionalDirectories, [options.cwd]);
+          assert.deepEqual(options.settingSources, []);
+          assert.deepEqual(options.skills, []);
+          assert.isTrue(options.verbatimPrompts);
+          assert.isTrue(options.strictMcpConfig);
+          // No tool search and no claude.ai connectors, in settings and in its environment.
+          assert.deepEqual(options.settings, {
+            disableSkillShellExecution: true,
+            env: { ENABLE_TOOL_SEARCH: "false", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+            showThinkingSummaries: true,
+          });
+          assert.equal(options.env?.ENABLE_TOOL_SEARCH, "false");
+          assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+          // A fixed system prompt of its own: nothing of this computer's folders or platform,
+          // and no launch argument's text.
+          assert.deepEqual(options.systemPrompt, {
+            type: "custom",
+            prompt: ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT,
+          });
+          for (const detail of [
+            cwd,
+            NodePath.basename(cwd),
+            "win32",
+            "darwin",
+            "linux",
+            "File sentinel",
+          ]) {
+            assert.notInclude(ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT, detail);
+          }
+          assert.include(ClaudeAdapterV2.BOARD_ONLY_SYSTEM_PROMPT, "shared Tinkjam whiteboard");
+          assert.deepEqual(Object.keys(options.extraArgs ?? {}), ["thinking-display"]);
+          // Sent as written, never split into a skill or command call.
+          assert.equal((offered[0] as { message: { content: unknown } }).message.content, text);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
   );
 
   // regression: #15073 the SDK replaced the --settings launch argument with T3's settings

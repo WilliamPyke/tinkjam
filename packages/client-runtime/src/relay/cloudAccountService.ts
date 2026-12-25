@@ -7,8 +7,27 @@ import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
  */
 export interface CloudAccountSource {
   readonly addListener: (
-    listener: (resources: { readonly user?: { readonly id: string } | null | undefined }) => void,
+    listener: (resources: {
+      readonly user?: { readonly id: string } | null | undefined;
+      readonly session?:
+        | {
+            readonly lastActiveToken?: {
+              readonly jwt?: { readonly claims?: object } | undefined;
+            } | null;
+          }
+        | null
+        | undefined;
+    }) => void,
   ) => () => void;
+}
+
+/**
+ * The account id a Clerk sign-in is stored under. An account moved to the production instance
+ * carries the id it had before as its session's `aid` claim; every other account uses its user id.
+ */
+export function cloudAccountIdOf(userId: string, claims: object | null | undefined): string {
+  const aid = claims != null && "aid" in claims ? claims.aid : undefined;
+  return typeof aid === "string" && aid !== "" ? aid : userId;
 }
 
 interface CloudAccountSignIn {
@@ -200,7 +219,15 @@ export function createCloudAccountService<S extends CloudAccountSource>(
           // Clerk reports `user: undefined` until it loads; pending sessions
           // still carry a user and count as signed in.
           if (resources.user === undefined) return;
-          observe(source, resources.user?.id ?? null);
+          observe(
+            source,
+            resources.user === null
+              ? null
+              : cloudAccountIdOf(
+                  resources.user.id,
+                  resources.session?.lastActiveToken?.jwt?.claims,
+                ),
+          );
         }),
       };
       attached = current;

@@ -201,7 +201,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       noSessionPersistence: boolean,
     ) {
       const workingDirectory =
-        operation === "generateThreadTitle"
+        operation === "generateThreadTitle" ||
+        operation === "generateSuggestions" ||
+        operation === "generateLiveNotes"
           ? yield* fileSystem
               .makeTempDirectoryScoped({ prefix: "t3code-claude-title-" })
               .pipe(
@@ -344,5 +346,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner("ClaudeTextGeneration", runClaudeJson);
+  return {
+    ...TextGenerationOperations.fromRunner("ClaudeTextGeneration", runClaudeJson),
+    // `--tools ""`, no MCP servers, no hooks and `dontAsk`: this run can only write its reply.
+    generateSuggestions: TextGenerationOperations.suggestionsFromRunner(
+      "ClaudeTextGeneration",
+      runClaudeJson,
+    ),
+    generateLiveNotes: TextGenerationOperations.liveNotesFromRunner(
+      "ClaudeTextGeneration",
+      runClaudeJson,
+    ),
+  };
 });

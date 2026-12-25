@@ -8,7 +8,7 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   private readonly resampler = new PcmResampler(sampleRate);
-  private chunk = new Float32Array(8_000);
+  private readonly chunk: Float32Array;
   private length = 0;
   private recording = false;
   private flushed = false;
@@ -18,9 +18,14 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private level = 0;
   private readonly meterOnly: boolean;
 
-  constructor(options?: { readonly processorOptions?: { readonly meterOnly?: boolean } }) {
+  constructor(options?: {
+    readonly processorOptions?: { readonly meterOnly?: boolean; readonly chunkSamples?: number };
+  }) {
     super();
     this.meterOnly = options?.processorOptions?.meterOnly === true;
+    // Half a second suits dictation; speech that is acted on as it is said asks for less.
+    const chunkSamples = Math.round(options?.processorOptions?.chunkSamples ?? 8_000);
+    this.chunk = new Float32Array(Math.min(8_000, Math.max(320, chunkSamples || 8_000)));
     this.port.onmessage = ({ data }) => {
       if (data === "start") this.recording = true;
       if (data === "stop") {
@@ -61,7 +66,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     const mono = new Float32Array(channels[0].length);
     for (const channel of channels)
       for (let i = 0; i < mono.length; i++) mono[i]! += channel[i]! / channels.length;
-    // Metering must not wait for the half-second transcription chunks.
+    // Metering must not wait for the transcription chunks.
     for (const sample of mono) {
       this.levelEnergy += sample * sample;
       this.levelSamples++;

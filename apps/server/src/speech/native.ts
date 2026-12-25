@@ -16,6 +16,7 @@ let stream;
 let audio;
 let options;
 let nativeStreaming;
+let shortWindow;
 let useVad;
 let scored;
 let revision;
@@ -31,15 +32,24 @@ const newAudio = (filterSilence) => createSpeechAudio({
   frameSamples: 512, filterSilence, nativeStreaming: model.capabilities.supportsStreaming,
   longForm: model.supports("long_form"), maxAudioMs: model.capabilities.maxAudioMs,
 });
+// Parakeet Unified's short windows: words 0.6 s behind the voice, not 2 s. A CPU cannot keep up
+// with the 160 ms one, so it takes 560 ms. Other models refuse both and keep their own.
+const liveWindow = () => ({
+  kind: "parakeet_buffered",
+  chunkMs: /^cpu$/i.test(model.backend ?? "") ? 560 : 160,
+  rightMs: 320,
+});
 const openAsr = async () => {
   if (nativeStreaming) {
     session = model.createSession();
-    stream = await session.stream(options);
+    stream = shortWindow
+      ? await session.stream({ ...options, family: liveWindow() }).catch(() => session.stream(options))
+      : await session.stream(options);
   }
 };
 const begin = async (message, live) => {
   resetAsr();
-  options = message.options;
+  ({ live: shortWindow = false, ...options } = message.options);
   nativeStreaming = live && model.capabilities.supportsStreaming;
   texts = [];
   scored = revision = 0;
@@ -450,6 +460,8 @@ async function loadNativeSpeechModelOnce(
 
 type NativeSpeechOptions = {
   readonly timestamps: "none";
+  /** Streaming only: show words sooner, with less audio after each to judge it by. */
+  readonly live?: boolean;
   readonly task?: "translate";
   readonly targetLanguage?: "en";
   readonly language?: string;

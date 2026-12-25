@@ -142,6 +142,50 @@ it("returns streaming previews and final text from an isolated process", async (
   }
 });
 
+it("asks a live stream for the window its hardware keeps up with, and falls back where the model refuses it", async () => {
+  const fixture = (refuses: boolean, backend: string) =>
+    `data:text/javascript,${encodeURIComponent(`
+    export const TranscribeModel = { load: async () => ({
+      backend: "${backend}",
+      capabilities: { supportsStreaming: true },
+      supports: () => false,
+      createSession: () => ({
+        dispose() {},
+        stream: async (opts) => {
+          if (${refuses} && opts.family) throw new Error("unsupported extension");
+          return {
+            feed: async () => ({ revision: 1, committedChanged: true, tentativeChanged: false }),
+            finalize: async () => {},
+            text: { full: JSON.stringify(opts), committed: "", tentative: "" },
+            reset() {},
+          };
+        },
+      }),
+    }) };
+  `)}`;
+  for (const [refuses, backend, chunkMs] of [
+    [false, "Vulkan0", 160],
+    [false, "CPU", 560],
+    [true, "Vulkan0", 0],
+  ] as const) {
+    const model = await loadNativeSpeechModel(
+      "unused.gguf",
+      new AbortController().signal,
+      fixture(refuses, backend),
+    );
+    try {
+      await model.begin({ timestamps: "none", live: true }, false);
+      await model.feed(new Float32Array(512).fill(0.25));
+      expect(JSON.parse(await model.finish())).toEqual({
+        timestamps: "none",
+        ...(refuses ? {} : { family: { kind: "parakeet_buffered", chunkMs, rightMs: 320 } }),
+      });
+    } finally {
+      await model.dispose();
+    }
+  }
+});
+
 it("kills a hung streaming feed without waiting for native cleanup", async () => {
   const controller = new AbortController();
   const model = await loadNativeSpeechModel(

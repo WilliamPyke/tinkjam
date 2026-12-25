@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as RelayDb from "../db.ts";
 import { relayEnvironmentCredentials } from "../persistence/schema.ts";
@@ -191,6 +192,87 @@ describe("EnvironmentCredentials", () => {
         "env_test",
         "environment-public-key",
       ]);
+    }).pipe(
+      Effect.provide(
+        EnvironmentCredentials.layer.pipe(
+          Layer.provide(NodeCryptoLayer.layer),
+          Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)),
+        ),
+      ),
+    );
+  });
+
+  it.effect.each([
+    { name: "a credential that signs in", revokedAt: null, links: 1, active: true },
+    {
+      name: "a revoked credential",
+      revokedAt: "2026-12-17T00:00:00.000Z",
+      links: 1,
+      active: false,
+    },
+    { name: "a credential whose key has no link left", revokedAt: null, links: 0, active: false },
+  ])("finds $name for recovery and says whether it is active", ({ revokedAt, links, active }) => {
+    const linkConditions: Array<unknown> = [];
+    const fakeDb = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: (condition: unknown) => ({
+            limit: () => {
+              if (table === relayEnvironmentCredentials) {
+                return Effect.succeed([
+                  {
+                    credentialId: "credential-1",
+                    environmentId: "env_test",
+                    environmentPublicKey: "environment-public-key",
+                    revokedAt,
+                  },
+                ]);
+              }
+              linkConditions.push(condition);
+              return Effect.succeed(Array.from({ length: links }, () => ({ userId: "user-1" })));
+            },
+          }),
+        }),
+      }),
+    } as unknown as RelayDb.RelayDb["Service"];
+
+    return Effect.gen(function* () {
+      const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+      expect(yield* credentials.authenticateForRecovery("t3env_token")).toEqual(
+        Option.some({
+          credentialId: "credential-1",
+          environmentId: "env_test",
+          environmentPublicKey: "environment-public-key",
+          active,
+        }),
+      );
+      // A revoked credential is inactive whatever its links say.
+      expect(linkConditions).toHaveLength(revokedAt === null ? 1 : 0);
+      if (linkConditions[0] !== undefined) {
+        const query = new PgDialect().sqlToQuery(linkConditions[0] as never);
+        expect(query.sql).toContain('"relay_environment_links"."revoked_at" is null');
+        expect(query.params).toEqual(["env_test", "environment-public-key"]);
+      }
+    }).pipe(
+      Effect.provide(
+        EnvironmentCredentials.layer.pipe(
+          Layer.provide(NodeCryptoLayer.layer),
+          Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)),
+        ),
+      ),
+    );
+  });
+
+  it.effect("finds nothing for recovery when the credential was never issued", () => {
+    const fakeDb = {
+      select: () => ({
+        from: () => ({ where: () => ({ limit: () => Effect.succeed([]) }) }),
+      }),
+    } as unknown as RelayDb.RelayDb["Service"];
+
+    return Effect.gen(function* () {
+      const credentials = yield* EnvironmentCredentials.EnvironmentCredentials;
+      expect(yield* credentials.authenticateForRecovery("t3env_unknown")).toEqual(Option.none());
     }).pipe(
       Effect.provide(
         EnvironmentCredentials.layer.pipe(

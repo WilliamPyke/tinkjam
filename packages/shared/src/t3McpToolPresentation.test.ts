@@ -19,6 +19,8 @@ describe("resolveT3McpToolPresentation", () => {
         "t3code.",
         "t3-code-direct.",
         "mcp__t3_code_direct__",
+        "t3-code-board.",
+        "mcp__t3_code_board__",
         "t3_code/",
         "t3code:",
         "mcp_t3-code_",

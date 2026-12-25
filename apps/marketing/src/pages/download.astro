@@ -1,0 +1,199 @@
+---
+import Layout from "../layouts/Layout.astro";
+import {
+  CHECKSUMS_PUBLISHED,
+  CHECKSUMS_URL,
+  SYNC_AGENT_HINT,
+  SYNC_AGENT_PROMPT,
+  SYNC_APPROVAL,
+  SYNC_APPROVAL_ELSEWHERE,
+  SYNC_SOURCE_URL,
+  SYNC_SYSTEMS,
+} from "../lib/site";
+---
+
+<Layout
+  title="Download Tinkjam Sync | Tinkjam"
+  description="Tinkjam Sync connects the agents on your computer to your boards. For Mac, Windows and Linux."
+>
+  <div class="page">
+    <article class="prose download" data-download>
+      <h1>Download Tinkjam Sync</h1>
+      <p>Tinkjam Sync connects the agents on your computer to your boards.</p>
+
+      <p class="sync__phone" data-phone hidden>
+        Tinkjam Sync is installed on a computer, not on a phone or tablet.
+      </p>
+
+      <div class="sync-switch" role="group" aria-label="Choose your computer" data-switch hidden>
+        {
+          SYNC_SYSTEMS.map((system) => (
+            <button type="button" data-show={system.os}>
+              {system.name}
+            </button>
+          ))
+        }
+      </div>
+
+      {
+        SYNC_SYSTEMS.map((system) => (
+          <section class="sync" data-os={system.os} aria-label={system.name}>
+            <h2 class="sync__name">{system.name}</h2>
+            <ul class="sync__ways">
+              {system.files.length === 0 ? null : (
+                <li class="sync__way">
+                  <h3>Download the app</h3>
+                  <p>{system.downloadHint}</p>
+                  <div class="sync__files">
+                    {system.files.map((file, index) => (
+                      <a class:list={index === 0 ? "btn" : "sync__more"} href={file.href}>
+                        {file.label}
+                      </a>
+                    ))}
+                  </div>
+                </li>
+              )}
+              <li class="sync__way">
+                <h3>Run one command</h3>
+                <p>{system.commandHint}</p>
+                <div class="sync__copy">
+                  <code class="sync__line" tabindex="0">
+                    {system.command}
+                  </code>
+                  <button
+                    type="button"
+                    class="btn"
+                    data-copy
+                    aria-label="Copy the install command"
+                    aria-live="polite"
+                    hidden
+                  >
+                    Copy
+                  </button>
+                </div>
+              </li>
+              <li class="sync__way">
+                <h3>Ask your coding agent</h3>
+                <p data-agent-hint>{SYNC_AGENT_HINT}</p>
+                <div class="sync__copy">
+                  <p class="sync__line sync__line--text" tabindex="0">
+                    {SYNC_AGENT_PROMPT}
+                  </p>
+                  <button
+                    type="button"
+                    class="btn"
+                    data-copy
+                    aria-label="Copy the prompt"
+                    aria-live="polite"
+                    hidden
+                  >
+                    Copy
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </section>
+        ))
+      }
+
+      <p class="sync__after" data-approval data-elsewhere={SYNC_APPROVAL_ELSEWHERE}>
+        {SYNC_APPROVAL}
+      </p>
+
+      {
+        CHECKSUMS_PUBLISHED ? (
+          <p class="sync__more-row">
+            <a class="sync__more" href={CHECKSUMS_URL}>
+              Checksums (SHA-256)
+            </a>
+          </p>
+        ) : null
+      }
+      <p class="sync__more-row">
+        <a class="sync__more" href={SYNC_SOURCE_URL}>Source code</a>
+      </p>
+      <p class="download__soon">The full Tinkjam desktop app is coming soon.</p>
+    </article>
+  </div>
+  <script is:inline>
+    // Runs before paint. Without it every system is listed in full and each text is selectable.
+    (function () {
+      var root = document.querySelector("[data-download]");
+      var ua = navigator.userAgent;
+      // iPadOS reports itself as a Mac; touch tells them apart.
+      var phone =
+        /iPhone|iPad|iPod|Android|Mobile/.test(ua) ||
+        (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+      if (phone) {
+        // No main download on a phone: one line, then every system listed in full.
+        root.classList.add("is-phone");
+        root.querySelector("[data-phone]").hidden = false;
+        return;
+      }
+      var os = /Mac/.test(ua)
+          ? "mac"
+          : /Linux|X11|CrOS/.test(ua)
+            ? "linux"
+            : "windows";
+      var buttons = root.querySelectorAll("[data-show]");
+      var hints = root.querySelectorAll("[data-agent-hint]");
+      var hint = hints.length > 0 ? hints[0].textContent : "";
+      var approval = root.querySelector("[data-approval]");
+      var approvalHere = approval.textContent;
+      function show(next) {
+        // Another system than this one's was picked: the agent to ask is on that computer.
+        hints.forEach(function (line) {
+          line.textContent =
+            next === os ? hint : hint.replace("on this computer", "on that computer");
+        });
+        approval.textContent =
+          next === os ? approvalHere : approval.getAttribute("data-elsewhere");
+        root.querySelectorAll(".sync").forEach(function (block) {
+          block.hidden = block.getAttribute("data-os") !== next;
+        });
+        buttons.forEach(function (button) {
+          button.setAttribute("aria-pressed", String(button.getAttribute("data-show") === next));
+        });
+      }
+      root.classList.add("is-enhanced");
+      root.querySelector("[data-switch]").hidden = false;
+      buttons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          show(button.getAttribute("data-show"));
+        });
+      });
+      root.querySelectorAll("[data-copy]").forEach(function (button) {
+        var line = button.parentNode.querySelector(".sync__line");
+        var label = button.textContent;
+        // Two of these show at once: the name says which text each one copies.
+        var name = button.getAttribute("aria-label");
+        var timer;
+        button.hidden = false;
+        button.addEventListener("click", function () {
+          var done = function () {
+            button.textContent = "Copied";
+            button.setAttribute("aria-label", name.replace("Copy", "Copied"));
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+              button.textContent = label;
+              button.setAttribute("aria-label", name);
+            }, 1800);
+          };
+          var select = function () {
+            var range = document.createRange();
+            range.selectNodeContents(line);
+            var selection = getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(line.textContent.trim()).then(done, select);
+          } else {
+            select();
+          }
+        });
+      });
+      show(os);
+    })();
+  </script>
+</Layout>

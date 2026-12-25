@@ -17,8 +17,7 @@ import {
 } from "~/components/ui/autocomplete";
 import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "~/components/ui/dialog-styles";
 import { Button } from "~/components/ui/button";
-
-const CommandDialog = CommandDialogPrimitive.Root;
+import { CommandDialog } from "~/components/ui/command-dialog";
 
 const CommandDialogPortal = CommandDialogPrimitive.Portal;
 
@@ -212,7 +211,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
       className={cn(
-        "ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest",
+        "ms-auto font-medium font-sans text-secondary-label text-xs tracking-widest [@media(hover:none)_and_(pointer:coarse)]:hidden",
         className,
       )}
       data-slot="command-shortcut"

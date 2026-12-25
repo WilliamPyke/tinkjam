@@ -10,6 +10,7 @@ import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as StartAtLogin from "../background/StartAtLogin.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
@@ -64,7 +65,9 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
   yield* desktopWindow.runMainContentsCommand(command);
 });
 
-const checkForUpdatesFromMenu = Effect.gen(function* () {
+const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(function* (
+  appName: string,
+) {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const result = yield* updates.check("menu");
@@ -73,8 +76,8 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   if (updateState.status === "up-to-date") {
     yield* electronDialog.showMessageBox({
       type: "info",
-      title: "You're up to date!",
-      message: `T3 Code ${updateState.currentVersion} is currently the newest version available.`,
+      title: "Up to date",
+      message: `${appName} ${updateState.currentVersion} is the newest version.`,
       buttons: ["OK"],
     });
   } else if (updateState.status === "error") {
@@ -82,35 +85,37 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       type: "warning",
       title: "Update check failed",
       message: "Could not check for updates.",
-      detail: updateState.message ?? "An unknown error occurred. Please try again later.",
+      detail: updateState.message ?? "Try again later.",
       buttons: ["OK"],
     });
   }
-}).pipe(Effect.withSpan("desktop.menu.checkForUpdates"));
+});
 
-const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
-  const updates = yield* DesktopUpdates.DesktopUpdates;
-  const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const disabledReason = yield* updates.disabledReason;
-  if (Option.isSome(disabledReason)) {
-    yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
-      disabledReason: disabledReason.value,
-    });
-    yield* electronDialog.showMessageBox({
-      type: "info",
-      title: "Updates unavailable",
-      message: "Automatic updates are not available right now.",
-      detail: disabledReason.value,
-      buttons: ["OK"],
-    });
-    return;
-  }
+const handleCheckForUpdatesMenuClick = Effect.fn("desktop.menu.handleCheckForUpdatesClick")(
+  function* (appName: string) {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    const electronDialog = yield* ElectronDialog.ElectronDialog;
+    const disabledReason = yield* updates.disabledReason;
+    if (Option.isSome(disabledReason)) {
+      yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
+        disabledReason: disabledReason.value,
+      });
+      yield* electronDialog.showMessageBox({
+        type: "info",
+        title: "Updates unavailable",
+        message: "This copy of Tinkjam does not update itself.",
+        detail: disabledReason.value,
+        buttons: ["OK"],
+      });
+      return;
+    }
 
-  // Opening a window before backend confirmation can strand it on failed auth bootstrap.
-  const desktopWindow = yield* DesktopWindow.DesktopWindow;
-  yield* desktopWindow.activate;
-  yield* checkForUpdatesFromMenu;
-}).pipe(Effect.withSpan("desktop.menu.handleCheckForUpdatesClick"));
+    // Opening a window before backend confirmation can strand it on failed auth bootstrap.
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    yield* desktopWindow.activate;
+    yield* checkForUpdatesFromMenu(appName);
+  },
+);
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -137,7 +142,10 @@ export const make = Effect.gen(function* () {
 
   const configure = Effect.gen(function* () {
     const checkForUpdatesClick = () => {
-      runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
+      runMenuEffect(
+        "check-for-updates",
+        handleCheckForUpdatesMenuClick(environment.branding.baseName),
+      );
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
@@ -174,6 +182,19 @@ export const make = Effect.gen(function* () {
             accelerator: "CmdOrCtrl+,",
             click: settingsClick,
           },
+          // Windows and Linux have this switch on the tray icon; a Mac has no tray icon.
+          ...(StartAtLogin.isSupported(environment)
+            ? [
+                {
+                  label: StartAtLogin.START_AT_LOGIN_LABEL,
+                  type: "checkbox" as const,
+                  checked: StartAtLogin.readSystemLoginItem(),
+                  click: (item: Electron.MenuItem) => {
+                    StartAtLogin.writeSystemLoginItem(item.checked);
+                  },
+                },
+              ]
+            : []),
           { type: "separator" },
           { role: "services" },
           { type: "separator" },
@@ -249,18 +270,6 @@ export const make = Effect.gen(function* () {
         label: "View",
         submenu: [
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
-          { label: "Reload", accelerator: "CmdOrCtrl+R", click: mainContentsClick("reload") },
-          {
-            label: "Force Reload",
-            accelerator: "Shift+CmdOrCtrl+R",
-            click: mainContentsClick("forceReload"),
-          },
-          {
-            label: "Toggle Developer Tools",
-            accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
-            click: mainContentsClick("toggleDevTools"),
-          },
-          { type: "separator" },
           { label: "Actual Size", accelerator: "CmdOrCtrl+0", click: zoomClick("reset") },
           { label: "Zoom In", accelerator: "CmdOrCtrl+=", click: zoomClick("in") },
           {
@@ -301,6 +310,23 @@ export const make = Effect.gen(function* () {
           },
           { type: "separator" },
           { role: "togglefullscreen" },
+          { type: "separator" },
+          { label: "Reload", accelerator: "CmdOrCtrl+R", click: mainContentsClick("reload") },
+          {
+            label: "Developer",
+            submenu: [
+              {
+                label: "Force Reload",
+                accelerator: "Shift+CmdOrCtrl+R",
+                click: mainContentsClick("forceReload"),
+              },
+              {
+                label: "Toggle Developer Tools",
+                accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
+                click: mainContentsClick("toggleDevTools"),
+              },
+            ],
+          },
         ],
       },
       {
@@ -321,6 +347,12 @@ export const make = Effect.gen(function* () {
             label: "Check for Updates...",
             click: checkForUpdatesClick,
           },
+          ...(environment.platform === "darwin"
+            ? []
+            : [
+                { type: "separator" as const },
+                { role: "about" as const, label: `About ${environment.displayName}` },
+              ]),
         ],
       },
     );

@@ -1,13 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import { isGuestEnvironment } from "@t3tools/client-runtime/environment";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -39,7 +42,6 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
-import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -112,6 +114,9 @@ function readWindowFullscreen(): boolean {
   }
   return windowFullscreenSnapshot;
 }
+
+// Not loaded where the sidebar is hidden: a new account's first screen and the Welcome page.
+const ThreadSidebar = lazy(() => import("./Sidebar"));
 
 function readInitialThreadSidebarWidth(): number {
   try {
@@ -258,9 +263,12 @@ function registerThreadUndoCommands(
               terminalFocus: isTerminalFocused(),
               previewFocus: isPreviewFocused(),
               ...readRoutePanelsOpen(router),
-              // A collapsed sidebar hides the notice, so text fields keep their own undo.
+              // A collapsed sidebar hides the notice, so text fields keep their own undo, as
+              // does a widget that takes its own keys, such as a board.
               editableFocus:
-                isEditableFocused(event.target) &&
+                (isEditableFocused(event.target) ||
+                  (event.target instanceof Element &&
+                    event.target.closest('[role="application"]') !== null)) &&
                 !(readSidebarVisible() && threadUndoClaimsShortcut()),
               modelPickerOpen: isModelPickerOpen(),
             },
@@ -412,7 +420,19 @@ export function AppSidebarLayout({
   children: ReactNode;
   showSidebar?: boolean;
 }) {
-  const sidebarArea = workspaceAreaProps("sidebar", 0, "Threads");
+  const sidebarLabel = useMatches({
+    select: (matches) => {
+      const page = matches.at(-1);
+      return page?.routeId === "/_chat/" ||
+        page?.routeId === "/_chat/b/$shareId" ||
+        page?.routeId === "/_chat/board/$roomEnvironmentId/$roomThreadId" ||
+        (page?.routeId === "/_chat/$environmentId/$threadId" &&
+          isGuestEnvironment(page.params.environmentId))
+        ? "Boards"
+        : "Threads";
+    },
+  });
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -469,7 +489,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label="Threads"
+              aria-label={sidebarLabel}
               resizable={{
                 maxWidth: sidebarMaximumWidth,
                 minWidth: sidebarMinimumWidth,
@@ -481,7 +501,9 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <Suspense fallback={null}>
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              </Suspense>
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

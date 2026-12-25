@@ -31,6 +31,18 @@ export class RelayClientTracer extends Context.Reference(
   },
 ) {}
 
+/** Read on every relay operation, so switching relay tracing off stops new spans at once. */
+export class RelayClientTracingOn extends Context.Reference(
+  "@t3tools/shared/relayTracing/RelayClientTracingOn",
+  { defaultValue: () => (): boolean => true },
+) {}
+
+/** The relay tracer while relay tracing is on. */
+export const currentRelayClientTracer: Effect.Effect<Option.Option<Tracer.Tracer>> = Effect.all([
+  RelayClientTracer,
+  RelayClientTracingOn,
+]).pipe(Effect.map(([tracer, isOn]) => (isOn() ? tracer : Option.none())));
+
 class LocalTracer extends Context.Reference("@t3tools/shared/relayTracing/LocalTracer", {
   defaultValue: () => Option.none<Tracer.Tracer>(),
 }) {}
@@ -39,7 +51,7 @@ class LocalTracer extends Context.Reference("@t3tools/shared/relayTracing/LocalT
 export const withRelayClientTracing = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
-  RelayClientTracer.pipe(
+  currentRelayClientTracer.pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => effect,

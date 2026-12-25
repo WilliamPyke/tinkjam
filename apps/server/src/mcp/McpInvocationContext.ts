@@ -131,6 +131,8 @@ export interface McpInvocationScope {
   readonly client: McpClientCaller | undefined;
   /** False while the Linked environments beta is off here; `/mcp` reads it per request. */
   readonly linkedEnvironments?: boolean;
+  /** A thread that runs requests from a call: every tool but the board's is refused. */
+  readonly boardOnly?: boolean;
 }
 
 /**

@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,7 +13,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse, HttpServer, type HttpClientRequest } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as EnvironmentKeys from "./environmentKeys.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -32,6 +33,8 @@ import { RelayManagedEndpointRecoveryRegistrationRequest } from "@t3tools/contra
 import {
   CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_FAILURE,
+  CLOUD_LINK_FRESH_APPROVAL,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   decodeRuntimeConfig,
@@ -136,6 +139,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
     readonly store: ServerSecretStore.ServerSecretStore["Service"];
     readonly applyConfigCalls: Array<unknown>;
     readonly requests: Array<HttpClientRequest.HttpClientRequest>;
+    readonly presentation?: "sync";
     readonly onRequest?: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<void>;
     readonly respond?: () => Response;
     readonly address?: HttpServer.HttpServer["Service"]["address"];
@@ -158,6 +162,14 @@ describe("releaseManagedTunnelOnShutdown", () => {
         }),
       );
     });
+
+  const testDescriptor: ExecutionEnvironmentDescriptor = {
+    environmentId: EnvironmentId.make("env_123"),
+    label: "Test computer",
+    platform: { os: "darwin", arch: "arm64" },
+    serverVersion: "0.0.0-test",
+    capabilities: { repositoryIdentity: true },
+  };
 
   const provideReleaseHarness =
     (harness: ReleaseHarness) =>
@@ -186,7 +198,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
           ServerEnvironment.ServerEnvironment,
           ServerEnvironment.ServerEnvironment.of({
             getEnvironmentId: Effect.succeed(EnvironmentId.make("env_123")),
-            getDescriptor: Effect.die("unused"),
+            getDescriptor: Effect.succeed(testDescriptor),
           }),
         ),
         Effect.provideService(
@@ -245,7 +257,17 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ),
 
         Effect.provide(
-          ServerConfigModule.layerTest("/", { prefix: "t3-http-release-test-" }).pipe(
+          Layer.effect(
+            ServerConfigModule.ServerConfig,
+            Effect.gen(function* () {
+              const config = yield* ServerConfigModule.ServerConfig;
+              return {
+                ...config,
+                startupPresentation: harness.presentation ?? config.startupPresentation,
+              };
+            }),
+          ).pipe(
+            Layer.provide(ServerConfigModule.layerTest("/", { prefix: "t3-http-release-test-" })),
             Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         ),
@@ -274,6 +296,66 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect(applyConfigCalls).toEqual([]);
     }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
   });
+
+  it.effect(
+    "asks for approval again when its account removed it, and says so once approved",
+    () => {
+      const { store, values } = makeMemorySecretStore(managedLinkSecrets);
+      const applyConfigCalls: Array<unknown> = [];
+      const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+      const sent = (request: HttpClientRequest.HttpClientRequest, text: string) =>
+        request.body._tag === "Uint8Array" &&
+        new TextDecoder().decode(request.body.body).includes(text);
+      const sentFreshApproval = (request: HttpClientRequest.HttpClientRequest) =>
+        sent(request, '"freshApproval":true');
+
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+
+        const refused = yield* Effect.flip(
+          link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"),
+        );
+        expect(refused).toMatchObject({ _tag: "RelayRequestError", rejection: "forbidden" });
+        expect(CloudLink.shouldRetryCloudLink(refused)).toBe(false);
+        expect(sentFreshApproval(requests[1]!)).toBe(false);
+        expect(values.has(CLOUD_LINK_REVOKED)).toBe(true);
+        expect(values.has(CLOUD_LINK_FAILURE)).toBe(true);
+
+        yield* store.set(CLOUD_LINK_FRESH_APPROVAL, new TextEncoder().encode("true"));
+        yield* Effect.flip(link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"));
+        expect(sentFreshApproval(requests[3]!)).toBe(true);
+        expect(sent(requests[3]!, "approvalVerifier")).toBe(false);
+
+        // The relay redeems an approval only with the verifier of the sign-in it was given for.
+        yield* store.set(CLOUD_LINK_FRESH_APPROVAL, new TextEncoder().encode("verifier-1"));
+        yield* Effect.flip(link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773"));
+        expect(sent(requests[5]!, '"approvalVerifier":"verifier-1"')).toBe(true);
+      }).pipe(
+        provideReleaseHarness({
+          store,
+          applyConfigCalls,
+          requests,
+          respondEffect: Effect.sync(() =>
+            requests.length % 2 === 1
+              ? Response.json({ challenge: "challenge", expiresAt: "2026-10-19T00:05:00.000Z" })
+              : Response.json(
+                  {
+                    _tag: "RelayEnvironmentLinkRemovedError",
+                    code: "environment_link_removed",
+                    traceId: "trace-removed",
+                  },
+                  { status: 403 },
+                ),
+          ),
+        }),
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { T3CODE_RELAY_URL: "https://relay.example.test" } }),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("stops the connector, releases the relay tunnel, and drops the dead token", () => {
     const { store, values } = makeMemorySecretStore(managedLinkSecrets);
@@ -390,6 +472,19 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect(requests).toHaveLength(1);
       expect(values.has(CLOUD_ENDPOINT_RUNTIME_CONFIG)).toBe(false);
     }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
+  });
+
+  it.effect("keeps Tinkjam Sync's tunnel, so its next start is reachable at once", () => {
+    const { store, values } = makeMemorySecretStore(managedLinkSecrets);
+    const applyConfigCalls: Array<unknown> = [];
+    const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      expect(yield* link.releaseManagedTunnelOnShutdown()).toBe(false);
+      expect(requests).toHaveLength(0);
+      expect(values.has(CLOUD_ENDPOINT_RUNTIME_CONFIG)).toBe(true);
+    }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests, presentation: "sync" }));
   });
 
   it.effect("keeps a runtime config that a fast restart replaced mid-release", () => {
@@ -572,7 +667,10 @@ describe("releaseManagedTunnelOnShutdown", () => {
     );
   });
 
-  it.effect("does not mark a link that was replaced while its rejection was in flight", () => {
+  it.effect.each([
+    { name: "rejection", status: 401, tag: "RelayAuthInvalidError" },
+    { name: "removed answer", status: 403, tag: "RelayEnvironmentLinkRemovedError" },
+  ])("does not mark a link that was replaced while its $name was in flight", (refusal) => {
     const { store, values } = makeMemorySecretStore([
       [
         CLOUD_ENDPOINT_RUNTIME_CONFIG,
@@ -589,6 +687,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         status: "superseded",
       });
       expect(values.has(CLOUD_LINK_REVOKED)).toBe(false);
+      expect(values.has(CLOUD_LINK_FAILURE)).toBe(false);
     }).pipe(
       provideReleaseHarness({
         store,
@@ -601,14 +700,182 @@ describe("releaseManagedTunnelOnShutdown", () => {
           );
           return Response.json(
             {
-              _tag: "RelayAuthInvalidError",
-              code: "auth_invalid",
+              _tag: refusal.tag,
+              code: refusal.status === 401 ? "auth_invalid" : "environment_link_removed",
               reason: "not_authorized",
               traceId: "trace-stale",
             },
-            { status: 401 },
+            { status: refusal.status },
           );
         },
+      }),
+    );
+  });
+
+  const linkedTunnelSecrets = [
+    [
+      CLOUD_ENDPOINT_RUNTIME_CONFIG,
+      '{"providerKind":"cloudflare_tunnel","connectorToken":"existing-token","tunnelId":"existing-tunnel"}',
+    ],
+    [RELAY_URL_SECRET, "https://relay.example.test"],
+    [CLOUD_LINKED_USER_ID, "user-123"],
+    [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, "environment-credential"],
+  ] as const;
+  const removedByAccount = () =>
+    Response.json(
+      {
+        _tag: "RelayEnvironmentLinkRemovedError",
+        code: "environment_link_removed",
+        traceId: "trace-removed",
+      },
+      { status: 403 },
+    );
+  const notAuthorized = () =>
+    Response.json(
+      {
+        _tag: "RelayAuthInvalidError",
+        code: "auth_invalid",
+        reason: "not_authorized",
+        traceId: "trace-revoked",
+      },
+      { status: 401 },
+    );
+  const askRelay = (link: CloudLink.CloudLink["Service"], route: "register" | "recover") =>
+    route === "register"
+      ? link
+          .registerManagedTunnelRecovery("http://127.0.0.1:3773")
+          .pipe(Effect.map((registration) => registration.status))
+      : link.recoverManagedTunnel("http://127.0.0.1:3773").pipe(Effect.as("recovered" as const));
+  const readLinkStopped = (store: ServerSecretStore.ServerSecretStore["Service"]) =>
+    ConnectReachability.readLinkStopped.pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, store),
+    );
+
+  it.effect.each(["register", "recover"] as const)(
+    "records that the account removed this computer when tunnel recovery says so (%s)",
+    (route) => {
+      const { store, values } = makeMemorySecretStore(linkedTunnelSecrets);
+      const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        const answer = yield* Effect.result(askRelay(link, route));
+        if (route === "register") {
+          expect(answer).toMatchObject({ _tag: "Success", success: "revoked" });
+        } else {
+          expect(answer).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "RelayRequestError", rejection: "forbidden" },
+          });
+        }
+        // Only a relay that is asked answers "removed" on these routes.
+        const body = requests[0]?.body;
+        expect(
+          body?._tag === "Uint8Array" && JSON.parse(new TextDecoder().decode(body.body)),
+        ).toMatchObject({ acceptsLinkRemoved: true });
+        expect(yield* readLinkStopped(store)).toMatchObject({ kind: "removed" });
+        expect(values.has(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)).toBe(true);
+      }).pipe(
+        provideReleaseHarness({
+          store,
+          applyConfigCalls: [],
+          requests,
+          respond: removedByAccount,
+        }),
+      );
+    },
+  );
+
+  it.effect.each(["register", "recover"] as const)(
+    "does not read a 401 as removed when an earlier removed record was left behind (%s)",
+    (route) => {
+      // A link made again clears the record; this is the record that failed to clear.
+      const staleRemoved = [
+        CLOUD_LINK_FAILURE,
+        '{"reason":"This computer was removed from your Tinkjam account.","fix":"Connect it again to use it.","kind":"removed"}',
+      ] as const;
+      const { store, values } = makeMemorySecretStore([...linkedTunnelSecrets, staleRemoved]);
+      const stuck = makeMemorySecretStore([...linkedTunnelSecrets, staleRemoved]);
+      const stuckStore: ServerSecretStore.ServerSecretStore["Service"] = {
+        ...stuck.store,
+        remove: (name) =>
+          name === CLOUD_LINK_FAILURE
+            ? Effect.fail(
+                new ServerSecretStore.SecretStoreRemoveError({
+                  resource: name,
+                  cause: new Error("locked"),
+                }),
+              )
+            : stuck.store.remove(name),
+      };
+
+      return Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          yield* Effect.result(askRelay(yield* CloudLink.CloudLink, route));
+          expect(values.has(CLOUD_LINK_REVOKED)).toBe(true);
+          expect(yield* readLinkStopped(store)).toMatchObject({ kind: "revoked" });
+        }).pipe(
+          provideReleaseHarness({
+            store,
+            applyConfigCalls: [],
+            requests: [],
+            respond: notAuthorized,
+          }),
+        );
+
+        // The record cannot be taken away, so the mark that would complete "removed" is not set.
+        yield* Effect.gen(function* () {
+          yield* Effect.result(askRelay(yield* CloudLink.CloudLink, route));
+          expect(stuck.values.has(CLOUD_LINK_REVOKED)).toBe(false);
+          expect(yield* readLinkStopped(stuckStore)).toMatchObject({ kind: "revoked" });
+        }).pipe(
+          provideReleaseHarness({
+            store: stuckStore,
+            applyConfigCalls: [],
+            requests: [],
+            respond: notAuthorized,
+          }),
+        );
+      });
+    },
+  );
+
+  it.effect("clears the removed record when the environment is linked again", () => {
+    const { store } = makeMemorySecretStore(linkedTunnelSecrets);
+    let respond = removedByAccount;
+    const cloudMintPublicKey =
+      "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqZ2u2LjMoAyG2QTHXmITJ9w6RzZtVUAv394XCcPV0zE=\n-----END PUBLIC KEY-----";
+
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773");
+      expect(yield* readLinkStopped(store)).toMatchObject({ kind: "removed" });
+
+      yield* link.applyRelayConfig({
+        relayUrl: "https://relay.example.test",
+        cloudUserId: "user-123",
+        environmentCredential: "fresh-credential",
+        cloudMintPublicKey,
+        endpointRuntime: null,
+      });
+      expect(yield* readLinkStopped(store)).toBeNull();
+
+      // The fresh link's own 401 is a revoked link, never the removal that came before it.
+      yield* store.set(
+        CLOUD_ENDPOINT_RUNTIME_CONFIG,
+        new TextEncoder().encode(linkedTunnelSecrets[0][1]),
+      );
+      respond = notAuthorized;
+      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773")).toEqual({
+        status: "revoked",
+      });
+      expect(yield* readLinkStopped(store)).toMatchObject({ kind: "revoked" });
+    }).pipe(
+      provideReleaseHarness({
+        store,
+        applyConfigCalls: [],
+        requests: [],
+        respond: () => respond(),
       }),
     );
   });

@@ -14,10 +14,11 @@ import type {
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import type * as Stream from "effect/Stream";
 
 import type * as ProviderAdapter from "./ProviderAdapter.ts";
 import type { ProviderAuthController } from "./auth.ts";
-import type { ProviderDriverError } from "./errors.ts";
+import type { ProviderDriverError, ProviderTextSessionError } from "./errors.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import type { ProviderUsageReader } from "./usage.ts";
@@ -31,6 +32,17 @@ export interface ProviderDriverMetadata {
 
 export type ProviderWorkspaceSnapshot = ServerProvider &
   Pick<ServerProviderWorkspaceSnapshot, "slashCommandsPending" | "optionDescriptors">;
+
+/**
+ * A conversation that stays open and only writes text: no tools, none of the person's settings,
+ * each reply given as it is written. The first reply pays for the start; later ones do not.
+ */
+export interface ProviderTextSession {
+  /** Sends one message and gives the reply's text as it streams. One at a time. */
+  readonly send: (text: string) => Stream.Stream<string, ProviderTextSessionError>;
+  /** Stops the reply being written now, which ends its stream. */
+  readonly interrupt: Effect.Effect<void>;
+}
 
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
@@ -51,6 +63,11 @@ export interface ProviderInstance {
   >;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  /** Opens a text-only session with this instance's own sign-in, closed with the scope. */
+  readonly openTextSession?: (input: {
+    readonly model: string;
+    readonly systemPrompt: string;
+  }) => Effect.Effect<ProviderTextSession, ProviderTextSessionError, Scope.Scope>;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

@@ -18,3 +18,24 @@ export function useStableCallback<Args extends ReadonlyArray<unknown>, Result>(
   );
   return stable;
 }
+
+/** `useStableCallback` for several at once, by name. The names stay the same at every render. */
+export function useStableCallbacks<
+  Fns extends Readonly<Record<string, (...args: never[]) => unknown>>,
+>(fns: Fns): Fns {
+  const latest = useRef(fns);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the ref during commit, before any layout effect can call a stable callback
+  useInsertionEffect(() => {
+    latest.current = fns;
+  });
+  const [stable] = useState(
+    () =>
+      Object.fromEntries(
+        Object.keys(fns).map((name) => [
+          name,
+          (...args: never[]) => latest.current[name]?.(...args),
+        ]),
+      ) as Fns,
+  );
+  return stable;
+}

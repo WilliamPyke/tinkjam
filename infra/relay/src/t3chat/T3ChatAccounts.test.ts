@@ -12,10 +12,18 @@ import * as RelayConfiguration from "../Config.ts";
 import * as T3ChatAccounts from "./T3ChatAccounts.ts";
 
 const clerk = vi.hoisted(() => ({
+  asked: [] as Array<string>,
   getUser: async (): Promise<unknown> => ({ primaryEmailAddress: { emailAddress: "a@b.co" } }),
 }));
 vi.mock("@clerk/backend", () => ({
-  createClerkClient: () => ({ users: { getUser: () => clerk.getUser() } }),
+  createClerkClient: () => ({
+    users: {
+      getUser: (userId: string) => {
+        clerk.asked.push(userId);
+        return clerk.getUser();
+      },
+    },
+  }),
 }));
 
 const SECRET = "shared-link-secret";
@@ -77,8 +85,13 @@ const provide = (
 describe("T3ChatAccounts", () => {
   it.effect("signs link tokens in the format T3 Chat verifies", () =>
     Effect.gen(function* () {
+      clerk.asked.length = 0;
       const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      const url = new URL(yield* accounts.createLinkUrl({ userId: "user_1" }));
+      const url = new URL(
+        yield* accounts.createLinkUrl({ userId: "user_1", clerkUserId: "user_prod_1" }),
+      );
+      // The email comes from the Clerk user; the link is for the account id.
+      expect(clerk.asked).toEqual(["user_prod_1"]);
       expect(`${url.origin}${url.pathname}`).toBe("https://chat.example.test/link/t3code");
 
       const [payload = "", signature = ""] = (url.searchParams.get("token") ?? "").split(".");
@@ -156,7 +169,9 @@ describe("T3ChatAccounts", () => {
       const getUser = clerk.getUser;
       clerk.getUser = () => new Promise(() => {});
       const accounts = yield* T3ChatAccounts.T3ChatAccounts;
-      const fiber = yield* Effect.forkChild(Effect.flip(accounts.createLinkUrl({ userId: "u" })));
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(accounts.createLinkUrl({ userId: "u", clerkUserId: "u" })),
+      );
       yield* TestClock.adjust("5 seconds");
       const error = yield* Fiber.join(fiber).pipe(
         Effect.ensuring(Effect.sync(() => (clerk.getUser = getUser))),

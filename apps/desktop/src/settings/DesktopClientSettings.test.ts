@@ -30,6 +30,7 @@ const clientSettings: ClientSettings = {
   browserAutoShowFloatingPreview: false,
   browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
   browserDefaultProfileId: "work",
+  boardDock: "left",
   confirmQuit: "double-click",
   confirmThreadArchive: true,
   confirmThreadDelete: false,

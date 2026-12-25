@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 
 import {
   filterAvailableSettingsSearchItems,
+  isSettingShownInMode,
   getSettingsSearchTargetScope,
   getThreadAutoSettlementSearchAvailability,
   isSettingsSearchScopeAvailable,
@@ -141,6 +142,37 @@ describe("searchSettings", () => {
       "linked-environments",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
+  });
+
+  it("leaves out of Simple's search the rows Simple's pages leave out", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: false,
+      hasProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    const hidden = [
+      "effort-display",
+      "panel-animations",
+      "environment-identification",
+      "composer-context",
+    ] as const;
+    const ids = (simpleMode: boolean) =>
+      filterAvailableSettingsSearchItems({ ...availability, simpleMode }).map((item) => item.id);
+
+    expect(ids(true).filter((id) => hidden.some((hiddenId) => hiddenId === id))).toEqual([]);
+    expect(ids(false)).toEqual(expect.arrayContaining([...hidden]));
+    expect(hidden.map((id) => isSettingShownInMode(id, true))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(isSettingShownInMode("effort-display", false)).toBe(true);
+    expect(isSettingShownInMode("math-rendering", true)).toBe(true);
+    expect(ids(true)).toContain("math-rendering");
   });
 
   it("finds linked environments on a remote host without local maintenance access", () => {

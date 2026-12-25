@@ -65,3 +65,11 @@ is instead rendered from the same Icon Composer SVG sources by `vp run icons:exp
 
 Rerun the export after changing a layer SVG. `android-icon-mark.png` remains a flat silhouette for
 Android's monochrome themed icon.
+
+## Tinkjam desktop app icons
+
+The desktop build uses the `tinkjam-*` files (`DESKTOP_ICON_PATHS` in `scripts/lib/brand-assets.ts`), not the Icon Composer exports above. `icons:export` does not write them.
+
+- `*-windows.ico` and `*-macos-1024.png` are copies of Tinkjam Sync's app icon (`windows/assets/TinkjamSync.ico`, `mac/Resources/AppIcon.iconset/icon_512x512@2x.png` in WilliamPyke/tinkjam-sync).
+- `*-universal-1024.png` is the mark in `apps/web/public/tinkjam-mark.svg` drawn at 1024.
+- The `dev` and `nightly` files are plain copies of `prod` until they get their own artwork.

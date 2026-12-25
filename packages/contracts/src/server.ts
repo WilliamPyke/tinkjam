@@ -296,6 +296,8 @@ export const ServerObservability = Schema.Struct({
   otlpLogsSource: Schema.optional(OtlpEndpointSource),
   otlpLogsVariable: Schema.optional(TrimmedNonEmptyString),
   otlpLogsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** This build has somewhere to send connection timings and its environment allows it; older servers omit it. */
+  relayTracingAvailable: Schema.optional(Schema.Boolean),
 });
 export type ServerObservability = typeof ServerObservability.Type;
 
