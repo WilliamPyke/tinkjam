@@ -107,8 +107,13 @@ function CardMenuItems({ actions, assign, onReact, color }: CardMenu) {
 export function CardActionsMenu({
   cardName,
   boardFocusTarget,
+  onShow,
   ...menu
-}: CardMenu & { readonly cardName?: string | undefined }) {
+}: CardMenu & {
+  readonly cardName?: string | undefined;
+  /** Told as its items show and as they go. */
+  readonly onShow?: ((showing: boolean) => void) | undefined;
+}) {
   // Every card on a zoomed-out board has one, and the board renders them all as it pans: closed,
   // the menu holds no items, so it renders again only when it opens.
   const [open, setOpen] = useState(false);
@@ -121,10 +126,16 @@ export function CardActionsMenu({
       onOpenChange={(next, details) => {
         setChoseAction(!next && details.reason === "item-press");
         setOpen(next);
-        if (next) setShowing(true);
+        if (next) {
+          setShowing(true);
+          onShow?.(true);
+        }
       }}
       onOpenChangeComplete={(isOpen) => {
-        if (!isOpen) setShowing(false);
+        if (!isOpen) {
+          setShowing(false);
+          onShow?.(false);
+        }
       }}
     >
       <MenuTrigger

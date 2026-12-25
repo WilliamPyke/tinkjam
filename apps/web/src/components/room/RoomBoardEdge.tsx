@@ -27,6 +27,7 @@ import {
   type BoardPoint,
   type BoardSide,
   boardConnector,
+  type boardFarText,
   boardGripScale,
   boardLineEnds,
   boardLineScale,
@@ -69,6 +70,8 @@ export const boardStroke = (width: number) => `calc(${width}px * var(--board-lin
 // Set only on the parts that read them: set on the whole board, they restyled every card on each
 // frame of a zoom. The zoom is held clamped to where the scales change, so past it nothing renders.
 export const BoardScaleContext = createContext(1);
+/** `boardFarText` of the board's zoom: a note fits its words anew when it changes. */
+export const BoardFarContext = createContext<ReturnType<typeof boardFarText>>(null);
 export const boardScaleZoom = (zoom: number) => Math.min(2, Math.max(0.25, zoom));
 export const boardScaleStyle = (zoom: number) =>
   ({

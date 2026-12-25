@@ -302,6 +302,8 @@ interface BoxRequest {
 export interface BoardVoiceStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => BoardVoiceSnapshot;
+  /** The microphone's level as it is heard, many times a second, so never in the snapshot. */
+  readonly onLevels: (listener: (levels: ReadonlyArray<number>) => void) => () => void;
   readonly companion: VoiceCompanion;
   readonly toggle: () => void;
   readonly off: () => void;
@@ -331,6 +333,7 @@ export function createBoardVoice(deps: {
   readonly env: () => BoardVoiceEnv;
 }): BoardVoiceStore {
   const listeners = new Set<() => void>();
+  const levelListeners = new Set<(levels: ReadonlyArray<number>) => void>();
   const companion = createVoiceCompanion();
   let snapshot = OFF;
   let clauses: VoiceClauseState = NO_VOICE_CLAUSES;
@@ -1167,6 +1170,10 @@ export function createBoardVoice(deps: {
       if (loud) clauses = voiceLoud(clauses, Date.now());
       if (loud !== snapshot.speaking) set({ speaking: loud });
     },
+    onLevels: (levels: ReadonlyArray<number>) => {
+      if (mine !== turn) return;
+      for (const listener of levelListeners) listener(levels);
+    },
     onEnded: (problem: string) => {
       if (mine !== turn) return;
       speech = null;
@@ -1524,6 +1531,10 @@ export function createBoardVoice(deps: {
       return () => listeners.delete(listener);
     },
     snapshot: () => snapshot,
+    onLevels: (listener) => {
+      levelListeners.add(listener);
+      return () => levelListeners.delete(listener);
+    },
     companion,
     toggle: () => {
       if (snapshot.on) return off();

@@ -2,7 +2,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { useFoldSidebarOnNarrowBoard } from "../room/BoardChrome";
+import { useFoldSidebarOnBoard } from "../room/BoardChrome";
 import { Sidebar, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar } from "./sidebar";
 
 function CollapseFromInside() {
@@ -137,7 +137,7 @@ it("folds for a narrow board without saving the fold", async () => {
   const storageKey = "sidebar_board_fold_test";
   localStorage.removeItem(storageKey);
   function Board() {
-    useFoldSidebarOnNarrowBoard();
+    useFoldSidebarOnBoard();
     return null;
   }
   const layout = (board: boolean) => (

@@ -1154,14 +1154,12 @@ const BOARD_COMMENT_PANEL_WIDTH = 288;
 const PANEL_GAP = 8;
 
 /**
- * Where an open comment thread sits on the board's surface, in screen pixels from its top-left:
- * beside its pin, on whichever side has room, growing down from a pin in the top half and up from
- * one in the bottom half, and never past the surface's edges. With room on neither side, it goes
- * below a pin in the top half and above one in the bottom half.
+ * Where an open comment thread sits, in screen pixels from the surface's top-left: beside its pin
+ * where a side has room, else above or below it, and below `area.top`, where the header ends.
  */
 export function boardCommentPanelSpot(
   pin: BoardRect,
-  area: BoardSize,
+  area: BoardSize & { readonly top?: number },
 ): {
   readonly left: number;
   readonly top?: number;
@@ -1178,15 +1176,16 @@ export function boardCommentPanelSpot(
         : null;
   const left = beside ?? Math.max(PANEL_GAP, Math.min(right, area.width - PANEL_GAP - width));
   const stacked = beside === null;
+  const highest = (area.top ?? 0) + PANEL_GAP;
   if (pin.y + pin.height / 2 <= area.height / 2) {
-    const top = Math.max(PANEL_GAP, stacked ? pin.y + pin.height + PANEL_GAP : pin.y);
+    const top = Math.max(highest, stacked ? pin.y + pin.height + PANEL_GAP : pin.y);
     return { left, top, maxHeight: area.height - top - PANEL_GAP };
   }
   const bottom = Math.max(
     PANEL_GAP,
     stacked ? area.height - pin.y + PANEL_GAP : area.height - pin.y - pin.height,
   );
-  return { left, bottom, maxHeight: area.height - bottom - PANEL_GAP };
+  return { left, bottom, maxHeight: area.height - bottom - highest };
 }
 
 export type BoardSide = "left" | "right" | "top" | "bottom";
@@ -1586,6 +1585,13 @@ export function boardConnectorCurve(
   };
 }
 
+/**
+ * How large a card's main words are drawn, in board pixels, once the board is too far out to read
+ * them at their own size; null while it is not. Two steps, so words wrap anew only at a step.
+ */
+export const boardFarText = (zoom: number): 20 | 26 | null =>
+  zoom >= 0.55 ? null : zoom >= 0.4 ? 20 : 26;
+
 /** Lines stay thick enough to follow when zoomed out: drawn this much thicker, up to 4 times. */
 export const boardLineScale = (zoom: number): number => Math.min(4, Math.max(1, 1 / zoom));
 
@@ -1632,14 +1638,15 @@ const LINE_CONTROL_MARGIN = 8;
 /**
  * Where the selected line's controls go, in board pixels: across the line, clear of it, its `ends`
  * and the cards it joins, inside the visible board. Where that is out of view, as on a line
- * between big cards, just above where the line was `pressed`. Sized as lines scale.
+ * between big cards, just above where the line was `pressed`. Sized as lines scale. `area.top` is
+ * how far the header floats into the board, in screen pixels.
  */
 export function boardLineControlSpot(
   from: BoardRect,
   to: BoardRect,
   middle: BoardPoint,
   view: BoardView,
-  area: { readonly width: number; readonly height: number },
+  area: BoardSize & { readonly top?: number },
   ends?: { readonly start: BoardPoint; readonly end: BoardPoint },
   pressed?: BoardPoint,
 ): BoardPoint {
@@ -1650,7 +1657,7 @@ export function boardLineControlSpot(
   const margin = LINE_CONTROL_MARGIN * scale;
   const visible = {
     left: (0 - view.x) / view.zoom,
-    top: (0 - view.y) / view.zoom,
+    top: ((area.top ?? 0) - view.y) / view.zoom,
     right: (area.width - view.x) / view.zoom,
     bottom: (area.height - view.y) / view.zoom,
   };

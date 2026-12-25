@@ -55,18 +55,15 @@ export const BOARD_ICON_BUTTON_CLASS =
  */
 export const BOARD_CARD_TOUCH_CLASS = "pointer-coarse:[zoom:var(--board-card-touch-scale,1)]";
 
-/** Below this window width a board opens with the app's sidebar folded away. */
-const BOARD_ROOMY_WIDTH = 1100;
-
 /**
- * On a window narrower than 1100px a board opens with the app's sidebar folded, one click from its
- * toggle. The fold is never saved, so the rest of the app, and a reload, keep the person's choice.
+ * A board opens on the whole window: the app's sidebar is folded, one click from its toggle. The
+ * fold is never saved, so the rest of the app keeps the person's choice. The page is marked while
+ * it is open, which menus read to go opaque (index.css).
  */
-export function useFoldSidebarOnNarrowBoard() {
+export function useFoldSidebarOnBoard() {
   const sidebar = useOptionalSidebar();
   const fold = useEffectEvent(() => {
     if (sidebar === null || sidebar.isMobile || !sidebar.open) return false;
-    if (window.innerWidth >= BOARD_ROOMY_WIDTH) return false;
     sidebar.setOpenUnsaved(false);
     return true;
   });
@@ -74,7 +71,9 @@ export function useFoldSidebarOnNarrowBoard() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sidebar's open state lives in its own store, shared by every page.
   useEffect(() => {
     const folded = fold();
+    document.documentElement.toggleAttribute("data-board-open", true);
     return () => {
+      document.documentElement.toggleAttribute("data-board-open", false);
       if (folded) unfold();
     };
   }, []);
@@ -150,6 +149,8 @@ export function BoardScrollTail({ className, children }: ComponentProps<"div">) 
         className={cn(
           // Text scrolled under the top edge fades out there instead of showing a sliced line.
           "flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_0.5rem)]",
+          // Too far out to scroll or read it all: how the reply starts, fading where it goes on.
+          "board-far:flex-col board-far:overflow-hidden board-far:mask-none board-far:mask-b-from-70%",
           className,
         )}
         // `column-reverse` counts scrollTop down from 0 at the bottom.

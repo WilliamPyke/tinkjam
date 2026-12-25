@@ -4,6 +4,7 @@ import { createContext, type KeyboardEvent, type ReactNode, use, useState } from
 import { createPortal } from "react-dom";
 
 import { useWorkspaces } from "~/guest/workspaces";
+import { useSameValue } from "~/hooks/useSameValue";
 import { cn } from "~/lib/utils";
 
 import {
@@ -37,7 +38,7 @@ const BoardMentionsContext = createContext<BoardMentions | null>(null);
  */
 export function BoardMentionsProvider({
   shareId,
-  guests,
+  guests: given,
   viewer,
   children,
 }: {
@@ -51,6 +52,8 @@ export function BoardMentionsProvider({
   readonly viewer: string | null;
   readonly children: ReactNode;
 }) {
+  // Every card reads this, and the guests arrive anew with each change anyone makes.
+  const guests = useSameValue(given);
   const workspaces = useWorkspaces();
   const members =
     workspaces?.find((workspace) => workspace.boards.some((board) => board.shareId === shareId))

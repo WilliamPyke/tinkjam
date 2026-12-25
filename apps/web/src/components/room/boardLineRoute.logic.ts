@@ -378,6 +378,48 @@ export function boardLineSides(
   return best;
 }
 
+const boxKey = (box: BoardBox) => `${box.x},${box.y},${box.width},${box.height}`;
+
+/**
+ * `boardLineSides` for every line on a board, by line id. Each is kept until its shape, one of its
+ * cards or a card near it changes: working one out is slow, and most renders move no card.
+ */
+export function createBoardLineSides() {
+  type Sides = ReturnType<typeof boardLineSides>;
+  let kept: ReadonlyMap<string, { readonly key: string; readonly sides: Sides }> = new Map();
+  return (
+    lines: ReadonlyArray<{
+      readonly id: string;
+      readonly from: string;
+      readonly to: string;
+      readonly shape?: "elbow" | undefined;
+    }>,
+    boxes: ReadonlyMap<string, BoardBox>,
+    obstacles: ReadonlyArray<BoardBox & { readonly ref: string }>,
+  ): ReadonlyMap<string, Sides> => {
+    const next = new Map<string, { readonly key: string; readonly sides: Sides }>();
+    for (const line of lines) {
+      const from = boxes.get(line.from);
+      const to = boxes.get(line.to);
+      if (from === undefined || to === undefined) continue;
+      const near = boardLineObstaclesNear(
+        from,
+        to,
+        obstacles.filter((box) => box.ref !== line.from && box.ref !== line.to),
+      );
+      const shape = line.shape ?? "curve";
+      const key = [shape, ...[from, to, ...near].map(boxKey)].join(" ");
+      const was = kept.get(line.id);
+      next.set(
+        line.id,
+        was?.key === key ? was : { key, sides: boardLineSides(shape, from, to, near) },
+      );
+    }
+    kept = next;
+    return new Map([...next].map(([id, { sides }]) => [id, sides]));
+  };
+}
+
 /** A line's shape as an edge keeps it: absent is a curve. */
 export type BoardLineShape = "curve" | "elbow";
 

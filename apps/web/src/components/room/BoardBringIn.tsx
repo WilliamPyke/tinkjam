@@ -201,18 +201,11 @@ export function useBoardBringIn(input: {
     );
   };
 
-  /** What a card shows of it: a link card's button, or a snapshot's mark. */
-  const partOf = (note: RoomBoardNote) => {
-    if (note.kind !== "link") return snapshotOf(note);
-    const action = bringInOf(note);
-    return action === null ? null : <BoardBringInButton action={action} />;
-  };
-
-  return { bringInOf, draftFor, partOf };
+  return { bringInOf, draftFor, snapshotOf };
 }
 
 /** A link card's or a snapshot's "Bring in" button. */
-function BoardBringInButton({
+export function BoardBringInButton({
   action,
   compact = false,
 }: {

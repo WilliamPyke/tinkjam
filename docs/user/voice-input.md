@@ -13,14 +13,14 @@ to a named environment on that phone, open **Settings → Voice → Transcribe o
 ## Talk to the board
 
 On a board you can say what you want instead of clicking. Press the microphone in
-the left rail, or **M**, and talk. You do not hold anything down: the microphone
+the tool bar, or **M**, and talk. You do not hold anything down: the microphone
 stays on until you press it again, and a strip at the bottom of the board shows
 your words as they are heard.
 
 The first time, the strip asks to send your voice to your own computer, which
 turns it into text and does not keep it. If your computer has no speech model yet,
-the strip offers to download one. You can also type in the strip and press Enter;
-that does the same as saying it.
+the strip offers to download one. To type instead, press the keyboard button in
+the strip, write what you want and press Enter; that does the same as saying it.
 
 - **Simple commands happen about a second after you stop speaking**, with no
   agent: "zoom in", "fit everything",

@@ -29,6 +29,7 @@ import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BOARD_ICON_BUTTON_CLASS, BOARD_SELECTED_CHROME_CLASS } from "./BoardChrome";
+import { BoardDockButton } from "./BoardDock";
 import {
   BOARD_SHAPE_NAMES,
   BOARD_SHAPE_ORDER,
@@ -46,7 +47,6 @@ import {
 } from "./roomBoard.logic";
 import { boardLiveRect, boardLiveStyle, boardLiveText, useBoardLiveDrag } from "./roomBoardLive";
 import { dragHandlers, focusTextAt, holdPointer, leaveText, pressSlop } from "./roomBoardPointer";
-import { useBoardSelected, useBoardSelectedAlone } from "./RoomBoardSelection";
 
 const FILL_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
   yellow: "fill-paint-yellow stroke-paint-yellow-deep",
@@ -176,6 +176,8 @@ function GrowingText({
  */
 export function BoardShapeCard({
   note,
+  selected,
+  alone,
   canEdit,
   handles,
   onMove,
@@ -185,6 +187,9 @@ export function BoardShapeCard({
   onText,
 }: {
   readonly note: RoomBoardNote;
+  readonly selected: boolean;
+  /** Whether it is the whole selection. */
+  readonly alone: boolean;
   readonly canEdit: boolean;
   /** Its resize grips and line handles, as every card has them. */
   readonly handles: ReactNode;
@@ -201,8 +206,6 @@ export function BoardShapeCard({
 }) {
   const target = { kind: "note", id: note.id } as const;
   const ref = boardEditKey(target);
-  const selected = useBoardSelected(ref);
-  const alone = useBoardSelectedAlone(ref);
   const liveDrag = useBoardLiveDrag(ref);
   const style = note.textStyle;
   const size = boardNoteSize(note);
@@ -266,7 +269,7 @@ export function BoardShapeCard({
       className={cn(
         "group/item absolute",
         style === undefined
-          ? "text-ui-md leading-snug font-medium text-paint-ink"
+          ? "board-paper text-ui-md leading-snug font-medium"
           : cn(
               "leading-snug",
               style.bold === true ? "font-bold" : "font-normal",
@@ -358,9 +361,7 @@ export function BoardShapeTool({
             <PopoverTrigger
               disabled={disabled}
               render={
-                <Button
-                  size="icon"
-                  variant={armed === null ? "ghost-strong" : "default"}
+                <BoardDockButton
                   aria-label="Shape"
                   aria-pressed={armed !== null}
                   data-board-tool="shape"

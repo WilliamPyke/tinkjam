@@ -26,12 +26,6 @@ export const BoardSelectionContext = createContext(NOTHING_SELECTED);
 
 export const useBoardSelected = (ref: string) => use(BoardSelectionContext).has(ref);
 
-/** Whether this item is the whole selection. */
-export const useBoardSelectedAlone = (ref: string) => {
-  const selected = use(BoardSelectionContext);
-  return selected.size === 1 && selected.has(ref);
-};
-
 /** A key the board takes as its own: not one typed into a field. */
 export const isBoardKey = (target: EventTarget | null) =>
   !(target instanceof Element) ||
@@ -264,12 +258,16 @@ export function SelectionBar({
       data-selection-bar
       data-selection-docked={docked ? "" : undefined}
       className={cn(
-        "absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-hairline bg-card py-1 ps-3 pe-1 text-ui-sm text-card-foreground shadow-board",
+        "board-ink absolute top-2 left-2 z-20 flex items-center gap-1 rounded-xl border border-board-hairline bg-card p-1 text-ui-sm text-card-foreground shadow-board",
         hidden && "invisible",
       )}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <span role="status" className="whitespace-nowrap tabular-nums">
+      <span
+        role="status"
+        // One card shows it is selected by its own ring.
+        className={count === 1 ? "sr-only" : "ps-2 pe-1 whitespace-nowrap tabular-nums"}
+      >
         {count} selected
       </span>
       {children}

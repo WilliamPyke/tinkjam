@@ -1,4 +1,4 @@
-import type { BoardToolsPlacement, ClientSettings, EnvironmentId } from "@t3tools/contracts";
+import type { BoardDockPlacement, ClientSettings, EnvironmentId } from "@t3tools/contracts";
 import { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME } from "@t3tools/shared/themePalettes";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -402,14 +402,13 @@ const selectFontSizes = (settings: ClientSettings) => ({
   fontSizeTerminal: settings.fontSizeTerminal,
 });
 
-const BOARD_TOOLS: ReadonlyArray<{ readonly value: BoardToolsPlacement; readonly label: string }> =
-  [
-    { value: "left", label: "Left" },
-    { value: "bottom", label: "Bottom" },
-  ];
+const BOARD_TOOLS: ReadonlyArray<{ readonly value: BoardDockPlacement; readonly label: string }> = [
+  { value: "bottom", label: "Bottom" },
+  { value: "left", label: "Left" },
+];
 
 function BoardSection() {
-  const placement = useClientSettings((settings) => settings.boardToolsPlacement);
+  const placement = useClientSettings((settings) => settings.boardDock);
   return (
     <Card id="board" title="Boards">
       <div className="flex flex-col gap-3">
@@ -427,7 +426,7 @@ function BoardSection() {
             onValueChange={(next) => {
               const picked = BOARD_TOOLS.find((option) => option.value === next[0]);
               if (picked !== undefined) {
-                void updateClientSettings({ boardToolsPlacement: picked.value });
+                void updateClientSettings({ boardDock: picked.value });
               }
             }}
             data-board-tools-placement

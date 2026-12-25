@@ -21,15 +21,18 @@ const NOTE_COLOR_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
 };
 
 /**
- * A section's background in each colour: the notes' own paint, a little see-through so the board
- * shows under it, behind a hairline frame. Grey is "None": the plain frame, as before any colour.
+ * A section's background in each colour: a wash of the notes' own paint, light enough that notes
+ * in the same colour stand out on it, behind a hairline frame. Grey is "None": the plain frame, as before any colour.
  */
 const SECTION_COLOR_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
-  yellow: "border-foreground/8 bg-paint-yellow/70",
-  green: "border-foreground/8 bg-paint-green/70",
-  blue: "border-foreground/8 bg-paint-blue/70",
-  pink: "border-foreground/8 bg-paint-pink/70",
-  purple: "border-foreground/8 bg-paint-purple/70",
+  yellow:
+    "border-paint-yellow/70 bg-paint-yellow/30 dark:border-paint-yellow/30 dark:bg-paint-yellow/10",
+  green:
+    "border-paint-green/70 bg-paint-green/30 dark:border-paint-green/30 dark:bg-paint-green/10",
+  blue: "border-paint-blue/70 bg-paint-blue/30 dark:border-paint-blue/30 dark:bg-paint-blue/10",
+  pink: "border-paint-pink/70 bg-paint-pink/30 dark:border-paint-pink/30 dark:bg-paint-pink/10",
+  purple:
+    "border-paint-purple/70 bg-paint-purple/30 dark:border-paint-purple/30 dark:bg-paint-purple/10",
   grey: "border-foreground/18 bg-foreground/2",
 };
 
@@ -42,8 +45,11 @@ const SECTION_COLORS: ReadonlyArray<RoomBoardNoteColor> = [
 export const sectionColorClassName = (color: RoomBoardNoteColor | undefined) =>
   SECTION_COLOR_CLASSES[color ?? "grey"];
 
-/** A section's title in its top corner, in the paper's ink so it reads on every paint and theme. */
-export const sectionLabelClassName = (_color: RoomBoardNoteColor | undefined) => "text-paint-ink";
+/** A section's title in its top corner: a label in its paint, or plain words where it has none. */
+export const sectionLabelClassName = (color: RoomBoardNoteColor | undefined) =>
+  color === undefined || color === "grey"
+    ? "text-foreground"
+    : cn("text-paint-ink", SWATCH_CLASSES[color]);
 
 const SWATCH_CLASSES: Readonly<Record<RoomBoardNoteColor, string>> = {
   yellow: "bg-paint-yellow",
@@ -104,14 +110,24 @@ export function NoteColorPicker({
                 <button
                   type="button"
                   aria-label={`${label}: ${colorName(color ?? (section ? "grey" : "yellow"), section)}`}
-                  className={BOARD_ICON_BUTTON_CLASS}
+                  className={cn(BOARD_ICON_BUTTON_CLASS, !section && "opacity-100")}
                   onPointerDown={stopPointer}
                 />
               }
             />
           }
         >
-          <PaletteIcon className="size-3.5" />
+          {section ? (
+            <PaletteIcon className="size-3.5" />
+          ) : (
+            <span
+              aria-hidden
+              className={cn(
+                "size-4 rounded-full ring-1 ring-current/30",
+                SWATCH_CLASSES[color ?? "yellow"],
+              )}
+            />
+          )}
         </TooltipTrigger>
         <TooltipPopup side="top">{label}</TooltipPopup>
       </Tooltip>
@@ -146,7 +162,7 @@ export function NoteColorChoices({
             <span
               aria-hidden
               className={cn(
-                "size-3 rounded-sm ring-1 ring-foreground/10",
+                "size-4 rounded-full ring-1 ring-foreground/10",
                 // No background is an empty swatch; the others show their paint.
                 section && choice === "grey" ? "bg-transparent" : SWATCH_CLASSES[choice],
               )}

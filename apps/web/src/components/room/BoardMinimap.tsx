@@ -27,18 +27,12 @@ import {
 import { useBoardPointers } from "./roomBoardLive";
 
 const MINIMAP_SIZE: BoardSize = { width: 168, height: 104 };
-/** Below this window width the minimap starts hidden, until someone shows it. */
-const MINIMAP_MIN_WINDOW_WIDTH = 900;
-
 const MinimapChoice = Schema.NullOr(Schema.Boolean);
 
-/** Whether this browser shows the minimap: its own choice, else only on a wide enough window. */
+/** Whether this browser shows the minimap: hidden until someone shows it. */
 export function useBoardMinimap(): readonly [boolean, () => void] {
   const [choice, setChoice] = useLocalStorage("t3code.roomBoardMinimap", null, MinimapChoice);
-  const [wide] = useState(
-    () => typeof window === "undefined" || window.innerWidth >= MINIMAP_MIN_WINDOW_WIDTH,
-  );
-  const shown = choice ?? wide;
+  const shown = choice ?? false;
   return [shown, () => setChoice(!shown)];
 }
 

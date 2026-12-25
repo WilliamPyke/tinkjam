@@ -2053,6 +2053,13 @@ describe("boardLineControlSpot", () => {
     const from = { x: 100, y: 0, width: 100, height: 40 };
     const to = { x: 300, y: 0, width: 100, height: 40 };
     expect(boardLineControlSpot(from, to, { x: 250, y: 20 }, view, area).y).toBe(68);
+    // A line with room above on the board alone, but not below the header floating over it.
+    expect(
+      boardLineControlSpot(horizontalFrom, horizontalTo, { x: 250, y: 190 }, view, {
+        ...area,
+        top: 120,
+      }).y,
+    ).toBe(258);
   });
 
   it("sits beside a vertical line, clear of its whole width", () => {
@@ -3936,6 +3943,9 @@ describe("comment pins", () => {
     for (const [rect, spot] of rows) {
       expect(boardCommentPanelSpot(rect, area)).toEqual(spot);
     }
+    // The header floats over the board's top: the thread starts, or stops growing, below it.
+    expect(boardCommentPanelSpot(pin(100, 20), { ...area, top: 54 }).top).toBe(62);
+    expect(boardCommentPanelSpot(pin(100, 500), { ...area, top: 54 }).maxHeight).toBe(470);
     // Too narrow for either side: below a pin in the top half, above one in the bottom half.
     const narrow = { width: 300, height: 600 };
     const narrowRows = [

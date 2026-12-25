@@ -22,7 +22,7 @@ import { NoteColorPicker, sectionColorClassName, sectionLabelClassName } from ".
 
 const stopPointer = (event: PointerEvent) => event.stopPropagation();
 
-const SECTION_TITLE_SIZE = "calc(17px * min(var(--board-line-scale, 1), 2.5))";
+const SECTION_TITLE_SIZE = "calc(17px * min(var(--board-line-scale, 1), 2.1))";
 
 /** A section's first words, short enough to be part of a control's accessible name. */
 const sectionExcerpt = (text: string) => {
@@ -129,7 +129,7 @@ export function BoardSection({
     >
       <div
         className={cn(
-          "pointer-events-auto relative isolate flex h-9 shrink-0 items-center gap-1 rounded-t-2xl bg-board-canvas ps-2.5 pe-1",
+          "pointer-events-auto relative isolate flex h-9 shrink-0 items-center gap-1 rounded-t-2xl bg-board-canvas ps-1.5 pe-1",
           grab !== undefined && "cursor-move",
         )}
         data-board-selected={marked}
@@ -152,11 +152,11 @@ export function BoardSection({
           maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
           placeholder={canRename ? "Name this section" : "Untitled section"}
           className={cn(
-            "field-sizing-content h-[1.6em] min-w-0 truncate rounded-sm bg-transparent px-1 font-heading font-semibold tracking-tight outline-none placeholder:font-semibold placeholder:text-paint-ink-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            "field-sizing-content h-[1.6em] min-w-0 truncate rounded-lg px-2 font-heading font-semibold tracking-tight outline-none placeholder:font-semibold placeholder:text-current/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             sectionLabelClassName(note.color),
             grab !== undefined ? "cursor-move focus:cursor-text" : "cursor-default",
           )}
-          // The board's heading: large, and larger as the board zooms out, up to 2.5 times.
+          // The board's heading: large, and larger as the board zooms out, up to 2.1 times.
           style={{ fontSize: SECTION_TITLE_SIZE }}
           {...grab}
           onChange={(event) => {
@@ -179,10 +179,7 @@ export function BoardSection({
           <span
             aria-label="Locked"
             role="img"
-            className={cn(
-              "grid size-6 shrink-0 place-items-center",
-              sectionLabelClassName(note.color),
-            )}
+            className={cn("grid size-6 shrink-0 place-items-center", "text-foreground")}
           >
             <LockIcon className="size-4" />
           </span>
@@ -190,11 +187,7 @@ export function BoardSection({
           <button
             type="button"
             aria-label={`Unlock ${sectionName}`}
-            className={cn(
-              BOARD_ICON_BUTTON_CLASS,
-              "opacity-100",
-              sectionLabelClassName(note.color),
-            )}
+            className={cn(BOARD_ICON_BUTTON_CLASS, "opacity-100", "text-foreground")}
             onPointerDown={stopPointer}
             onClick={onUnlock}
           >

@@ -343,20 +343,34 @@ export function ArtifactPage({
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [on, leave]);
+  const page = (
+    <iframe
+      ref={frameRef}
+      aria-label={frameName}
+      title={frameName}
+      sandbox="allow-scripts"
+      srcDoc={boardPageWithMarks(slide ? boardSlidePage(body) : body)}
+      className={cn(
+        "border-0 [[data-board-busy]_&]:pointer-events-none",
+        slide
+          ? "min-h-0 w-full flex-1 rounded-b-board"
+          : // Pages are written for a whole window, larger than a card's own words. Laid out an
+            // eighth wider and drawn that much smaller, they match; a phone page keeps its width.
+            "absolute top-0 left-0 size-full origin-top-left @min-[480px]/page:size-[calc(100%/0.875)] @min-[480px]/page:scale-[0.875]",
+        !active && !on && "pointer-events-none",
+      )}
+      tabIndex={active || on ? 0 : -1}
+    />
+  );
   return (
     <>
-      <iframe
-        ref={frameRef}
-        aria-label={frameName}
-        title={frameName}
-        sandbox="allow-scripts"
-        srcDoc={boardPageWithMarks(slide ? boardSlidePage(body) : body)}
-        className={cn(
-          "min-h-0 w-full flex-1 rounded-b-board border-0 [[data-board-busy]_&]:pointer-events-none",
-          !active && !on && "pointer-events-none",
-        )}
-        tabIndex={active || on ? 0 : -1}
-      />
+      {slide ? (
+        page
+      ) : (
+        <div className="@container/page relative min-h-0 w-full flex-1 overflow-hidden rounded-b-board">
+          {page}
+        </div>
+      )}
       {marking === undefined ? null : (
         <ArtifactMarkField
           frameRef={frameRef}
@@ -503,7 +517,23 @@ function ArtifactMarkField({
       // that only changes what this person sees in their own field before they add it.
       if (event.source === null || event.source !== frameRef.current?.contentWindow) return;
       const message = boardMarkMessage(event.data);
-      if (message?.type === "pick") setPicked({ pick: message.pick, words: "" });
+      if (message?.type !== "pick") return;
+      // The page may be drawn smaller than it is laid out, and says where in its own pixels.
+      const frame = frameRef.current;
+      const drawn = (frame.parentElement?.offsetWidth ?? frame.offsetWidth) / frame.offsetWidth;
+      const { rect } = message.pick;
+      setPicked({
+        pick: {
+          ...message.pick,
+          rect: {
+            x: rect.x * drawn,
+            y: rect.y * drawn,
+            width: rect.width * drawn,
+            height: rect.height * drawn,
+          },
+        },
+        words: "",
+      });
     };
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
@@ -1276,19 +1306,17 @@ function RoomArtifactMeta({
         : `${relative.value} ${relative.suffix}`;
   const cards = artifact.cards ?? [];
   return (
-    <div className="flex shrink-0 flex-col gap-0.5 px-3 py-2">
-      <p className="min-w-0 truncate text-2xs text-muted-foreground">
+    <div className="flex shrink-0 flex-col gap-0.5 px-3 py-2 board-far:hidden">
+      <p className="min-w-0 truncate text-xs text-muted-foreground">
         {[author, artifact.model, updated]
           .filter((part) => part !== undefined && part !== "")
           .join(" · ")}
       </p>
       {artifact.prompt === undefined || artifact.prompt.trim() === "" ? null : (
-        <p className="line-clamp-2 border-s-2 border-foreground/15 ps-2 text-2xs [overflow-wrap:anywhere]">
-          {artifact.prompt}
-        </p>
+        <p className="truncate border-s-2 border-foreground/15 ps-2 text-xs">{artifact.prompt}</p>
       )}
       {cards.length === 0 ? null : (
-        <p className="truncate text-2xs text-muted-foreground">
+        <p className="truncate text-xs text-muted-foreground">
           With {boardCardsLine(cards, people)}
         </p>
       )}
