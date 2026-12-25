@@ -9482,7 +9482,8 @@ export function RoomBoard({
               </div>
             ) : null}
             <div className="flex min-w-max flex-1 basis-0 justify-end @max-[41rem]/board:flex-none">
-              <BoardIsland className="gap-1.5">
+              {/* A phone hides the wide-only controls; with no other to hold, the group goes too. */}
+              <BoardIsland className="gap-1.5 @max-xl/board:not-has-[button:not([data-board-wide-only],[data-board-wide-only]_*)]:hidden">
                 {boardMeetings.control}
                 {workshopLink === undefined ? null : (
                   <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
@@ -9552,6 +9553,7 @@ export function RoomBoard({
                       {sharing}
                     </div>
                     <div
+                      data-board-wide-only={sharingFolds ? "" : undefined}
                       className={
                         sharingFolds
                           ? "hidden @xl/board:@max-[62rem]/board:flex"

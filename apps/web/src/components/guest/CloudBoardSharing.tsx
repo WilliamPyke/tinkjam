@@ -335,6 +335,7 @@ export function CloudBoardSharing({
         label={peopleLabel}
         className="flex @max-[62rem]/board:hidden"
         data-cloud-board-faces
+        data-board-wide-only
       >
         {here
           .slice(0, 4)

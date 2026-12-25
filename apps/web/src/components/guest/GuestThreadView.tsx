@@ -1505,7 +1505,7 @@ function GuestThreadSession({
                       ),
                       sharing: (
                         <>
-                          <span className="contents @max-[62rem]/board:hidden">
+                          <span className="contents @max-[62rem]/board:hidden" data-board-wide-only>
                             <InboxBell nudge={view.inboxAt} />
                           </span>
                           {sharing}

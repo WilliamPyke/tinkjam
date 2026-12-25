@@ -576,7 +576,7 @@ export function BoardAgents({
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <span className="flex shrink-0 @max-xl/board:hidden">
+      <span className="flex shrink-0 @max-xl/board:hidden" data-board-wide-only>
         <Tooltip>
           <TooltipTrigger
             render={

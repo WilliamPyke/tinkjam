@@ -17,6 +17,7 @@ export function BoardDockButton({ className, ...props }: ComponentProps<"button"
         "relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-foreground/80 outline-none transition-colors duration-100",
         "hover:bg-foreground/6 hover:text-foreground data-popup-open:bg-foreground/6 aria-pressed:bg-primary aria-pressed:text-primary-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-40",
+        "pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11",
         "[&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:stroke-2",
         className,
       )}
