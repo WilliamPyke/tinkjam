@@ -2,6 +2,10 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 
+/* The board is zoomed out too far to read small text (`boardFarText`): cards show what matters,
+   larger, and leave out the rest. */
+@custom-variant board-far (&:where([data-board-far] *));
+
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
@@ -557,6 +561,50 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* What sits on a painted card reads in the paper's ink, whatever the theme's own text colour is. */
+@utility board-paper {
+  color: var(--paint-ink);
+  --card: color-mix(in srgb, white 62%, transparent);
+  --contrast-card-foreground: var(--paint-ink);
+  --contrast-foreground: var(--paint-ink);
+  --contrast-muted-foreground: var(--paint-ink-muted);
+  --contrast-icon-muted: var(--paint-ink-muted);
+  --accent: color-mix(in srgb, var(--paint-ink) 9%, transparent);
+  --contrast-accent-foreground: var(--paint-ink);
+  --error-foreground: #9f1d1d;
+  --success-foreground: #14532d;
+  --warning-foreground: #7c3a06;
+}
+
+/* The bar for what is selected: dark over the board in both modes, so it never reads as a card. */
+@utility board-ink {
+  --card: color-mix(in srgb, var(--foreground) 92%, var(--background));
+  --contrast-card-foreground: var(--background);
+  --contrast-foreground: var(--background);
+  --contrast-muted-foreground: color-mix(in srgb, var(--background) 76%, transparent);
+  --accent: color-mix(in srgb, var(--background) 16%, transparent);
+  --contrast-accent-foreground: var(--background);
+
+  @variant dark {
+    --card: color-mix(in srgb, var(--background) 80%, var(--foreground));
+    --contrast-card-foreground: var(--foreground);
+    --contrast-foreground: var(--foreground);
+    --contrast-muted-foreground: color-mix(in srgb, var(--foreground) 76%, transparent);
+    --accent: color-mix(in srgb, var(--foreground) 14%, transparent);
+    --contrast-accent-foreground: var(--foreground);
+  }
+}
+
+/* Talk to the board, on `board-ink`: the brand and problem colours, never too dark for it. */
+@utility board-voice-ink {
+  --ring: oklch(from var(--primary) max(l, 0.68) c h);
+  --error-foreground: oklch(from var(--destructive) max(l, 0.7) c h);
+
+  @variant dark {
+    --card: color-mix(in srgb, var(--background) 88%, var(--foreground));
+  }
+}
+
 @utility dropdown-glass {
   background: color-mix(
     in srgb,
@@ -569,6 +617,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
+  }
+
+  /* Over a board the paints would show through and tint the words. */
+  :root[data-board-open] & {
+    background: var(--popover);
   }
 }
 
@@ -1452,20 +1505,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 /* The board. Chrome stays quiet and follows the theme; colour comes from paints (sticky notes and
-   sections, ~10% toward the theme's card so every theme tints them) and person colours (cursors,
+   sections, ~6% toward the theme's card so every theme tints them) and person colours (cursors,
    avatars, pins, their agents). Person colours keep 4.5:1 under white text in both modes. */
 :root {
-  --board-canvas: color-mix(in srgb, var(--background) 96%, var(--foreground));
+  --board-canvas: color-mix(in srgb, var(--background) 97%, var(--foreground));
   --board-dot: color-mix(in srgb, var(--foreground) 14%, transparent);
   --board-hairline: color-mix(in srgb, var(--foreground) 8%, transparent);
-  --board-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px -10px rgb(0 0 0 / 16%);
-  --paint-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 10px -4px rgb(0 0 0 / 14%);
-  --paint-yellow: color-mix(in srgb, #ffe58a 90%, var(--card));
-  --paint-green: color-mix(in srgb, #bfebc9 90%, var(--card));
-  --paint-blue: color-mix(in srgb, #bfdfff 90%, var(--card));
-  --paint-pink: color-mix(in srgb, #ffc9e0 90%, var(--card));
-  --paint-purple: color-mix(in srgb, #dcceff 90%, var(--card));
-  --paint-grey: color-mix(in srgb, #e6e5e1 90%, var(--card));
+  --board-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 6px 20px -6px rgb(0 0 0 / 14%);
+  --paint-shadow: 0 1px 1px rgb(0 0 0 / 7%), 0 10px 14px -8px rgb(0 0 0 / 24%);
+  --paint-yellow: color-mix(in srgb, #ffd966 94%, var(--card));
+  --paint-green: color-mix(in srgb, #a3e4b1 94%, var(--card));
+  --paint-blue: color-mix(in srgb, #a5d3ff 94%, var(--card));
+  --paint-pink: color-mix(in srgb, #ffb3d1 94%, var(--card));
+  --paint-purple: color-mix(in srgb, #cdb8ff 94%, var(--card));
+  --paint-grey: color-mix(in srgb, #e3e1dc 94%, var(--card));
   /* Section frames and labels: a paint's hue deep enough to read on the canvas. */
   --paint-yellow-deep: #925808;
   --paint-green-deep: #14733a;
@@ -1486,26 +1539,24 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --person-8: #5f6b12;
 
   @variant dark {
-    --board-canvas: color-mix(in srgb, var(--background) 95%, var(--foreground));
+    --board-canvas: color-mix(in srgb, var(--background) 99%, var(--foreground));
     --board-dot: color-mix(in srgb, var(--foreground) 16%, transparent);
-    --board-hairline: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --board-hairline: color-mix(in srgb, var(--foreground) 13%, transparent);
     --board-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -10px rgb(0 0 0 / 70%);
     --paint-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 14px -6px rgb(0 0 0 / 60%);
-    /* The design's muted dark paints (Doop "Board — dark"); light ink keeps well over 7:1. */
-    --paint-yellow: color-mix(in srgb, #3a3018 90%, var(--card));
-    --paint-green: color-mix(in srgb, #16342a 90%, var(--card));
-    --paint-blue: color-mix(in srgb, #1c2550 90%, var(--card));
-    --paint-pink: color-mix(in srgb, #3d1c27 90%, var(--card));
-    --paint-purple: color-mix(in srgb, #2c2142 90%, var(--card));
-    --paint-grey: color-mix(in srgb, #2a2730 90%, var(--card));
+    /* Paper stays paper in the dark: bright, a little dimmed, under the same dark ink. */
+    --paint-yellow: color-mix(in srgb, #edc653 94%, var(--card));
+    --paint-green: color-mix(in srgb, #86cd97 94%, var(--card));
+    --paint-blue: color-mix(in srgb, #86b9ee 94%, var(--card));
+    --paint-pink: color-mix(in srgb, #ec94b9 94%, var(--card));
+    --paint-purple: color-mix(in srgb, #b39df0 94%, var(--card));
+    --paint-grey: color-mix(in srgb, #c4c1ba 94%, var(--card));
     --paint-yellow-deep: #e5c453;
     --paint-green-deep: #6fcf8e;
     --paint-blue-deep: #7cb4f5;
     --paint-pink-deep: #f08bb8;
     --paint-purple-deep: #b9a2f7;
     --paint-grey-deep: #a8a29e;
-    --paint-ink: #f7f6f3;
-    --paint-ink-muted: color-mix(in srgb, var(--paint-ink) 78%, transparent);
   }
 }
 

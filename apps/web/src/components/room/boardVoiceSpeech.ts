@@ -17,12 +17,17 @@ const SEGMENT_MAX_MS = 270_000;
 const FINISH_WAIT_MS = 2_500;
 /** 16 kHz samples sent at a time: 80 ms, half of the 160 ms the computer reads speech in. */
 const CHUNK_SAMPLES = 1_280;
+/** How much sound one reading of the level covers, and that in 16 kHz samples. */
+export const VOICE_LEVEL_MS = 40;
+const LEVEL_SAMPLES = 640;
 
 export interface BoardSpeechHandlers {
   /** The words of the stretch of listening so far. `fresh`: a new stretch began, from no words. */
   readonly onHeard: (heard: VoiceHeard, fresh: boolean) => void;
   /** The microphone hears a voice, or stopped hearing one. */
   readonly onVoice: (loud: boolean) => void;
+  /** How loud each `VOICE_LEVEL_MS` just heard was, 0 to 1, to draw. */
+  readonly onLevels?: (levels: ReadonlyArray<number>) => void;
   /** Listening ended by itself, and why, in words for the person. */
   readonly onEnded: (problem: string) => void;
 }
@@ -31,6 +36,18 @@ export interface BoardSpeech {
   /** Says nothing is waiting to be said, so a long stretch of listening may be handed over now. */
   readonly rest: () => void;
   readonly close: () => void;
+}
+
+/** The level of each `VOICE_LEVEL_MS` of 16 kHz sound, on the scale the microphone's meter uses. */
+export function voiceLevels(pcm: Float32Array): Array<number> {
+  const levels: Array<number> = [];
+  for (let from = 0; from < pcm.length; from += LEVEL_SAMPLES) {
+    const part = pcm.subarray(from, from + LEVEL_SAMPLES);
+    let energy = 0;
+    for (const sample of part) energy += sample * sample;
+    levels.push(Math.min(1, Math.sqrt(energy / part.length) * 4));
+  }
+  return levels;
 }
 
 export function microphoneProblem(error: unknown): string {
@@ -122,6 +139,7 @@ export async function openBoardSpeech(input: {
         }
         return;
       }
+      handlers.onLevels?.(voiceLevels(data));
       if (mine.stream === null) mine.waiting.push(data);
       else mine.stream.feed(data);
     };

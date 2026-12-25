@@ -12,6 +12,19 @@ export interface WhatsNewEntry {
 /** Newest first. Shortcuts are written for Windows and Linux with the Mac key in brackets. */
 export const WHATS_NEW: ReadonlyArray<WhatsNewEntry> = [
   {
+    date: "2026-12-24",
+    title: "A new look for the board",
+    items: [
+      "The board takes the whole window. Its name, views and people float in three groups over it, and the sidebar stays folded until you open it.",
+      "The tools sit in one bar along the bottom, with Undo and Redo beside the zoom. To put the tools back on the left, open Settings and choose Left under Boards.",
+      "Notes have larger words and stronger colours, and stay bright in dark mode. A small tick shows that an agent is done with a note. Sections have a coloured title on a light background.",
+      "A page has one bar with its name, and its buttons show when you point at it. The bar for selected cards is dark, so it stands out from the cards. The minimap is off until you turn it on.",
+      "Text is easier to read at every zoom. Agent replies are larger, pages are drawn a little smaller, and when you zoom out, notes, titles and the latest reply grow while small details hide.",
+      "When you talk to the board, a dark bar above the tools shows the sound of your voice and your words as they are heard. It says what goes to your agent, how long it has worked and what changed, with Stop and Undo. Press the keyboard button to type instead.",
+      "Big boards are faster: they open sooner, and typing, dragging and other people's edits are smoother.",
+    ],
+  },
+  {
     date: "2026-12-21",
     title: "A simpler agent box, one request when you talk, and page history",
     items: [

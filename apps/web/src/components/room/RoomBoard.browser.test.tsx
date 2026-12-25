@@ -370,6 +370,24 @@ describe("RoomBoard view", () => {
     await expect.element(screen.getByText("50%", { exact: true })).not.toBeInTheDocument();
   });
 
+  it("keeps every card the same size on the board when its words grow zoomed out", async () => {
+    const notes: ReadonlyArray<RoomBoardNote> = [
+      { id: "note", text: "Halve the drop-off", x: 0, y: 0 },
+      { id: "task", text: "Write the copy", x: 240, y: 0, kind: "task" },
+      { id: "sized", text: "Decided", x: 480, y: 0, size: { w: 240, h: 200 } },
+    ];
+    const sizesAt = async (zoom: number) => {
+      rememberRoomBoardView(`view-test:size-${zoom}`, { x: 80, y: 120, zoom });
+      await using screen = await renderBoard(notes, `view-test:size-${zoom}`).screen;
+      await expect.element(screen.getByText(`${zoom * 100}%`, { exact: true })).toBeVisible();
+      return notes.map(({ id }) => {
+        const card = screen.container.querySelector<HTMLElement>(`[data-board-item="note:${id}"]`);
+        return [id, card?.offsetWidth, card?.offsetHeight];
+      });
+    };
+    expect(await sizesAt(0.4)).toEqual(await sizesAt(1));
+  });
+
   it("fits again when the board widens as it opens, as when the app's sidebar folds", async () => {
     const board = renderBoard([{ id: "a", text: "First", x: 0, y: 0 }], undefined, {
       containerSize: { width: 700, height: 500 },
@@ -389,11 +407,15 @@ describe("RoomBoard view", () => {
   });
 
   it("fits above the minimap on open and when fitting again with Shift+1", async () => {
+    localStorage.setItem("t3code.roomBoardMinimap", "true");
+    using _stored = {
+      [Symbol.dispose]: () => localStorage.removeItem("t3code.roomBoardMinimap"),
+    };
     await using _viewport = await boardSizedViewport();
     const board = renderBoard([
       { id: "top", text: "First", x: 0, y: 0 },
       // Short enough to open whole, tall enough to reach the minimap unless the fit clears it.
-      { id: "bottom", text: "Last", x: 0, y: 400 },
+      { id: "bottom", text: "Last", x: 0, y: 260 },
     ]);
     await using screen = await board.screen;
     const surface = screen.getByRole("application", { name: "Board", exact: true });
@@ -2426,7 +2448,7 @@ describe("RoomBoard keys and pointer", () => {
     const { onChange } = board;
     await using screen = await board.screen;
     await userEvent.dblClick(screen.getByRole("application", { name: "Board", exact: true }), {
-      position: { x: 300, y: 600 },
+      position: { x: 300, y: 500 },
     });
     await vi.waitFor(() => expect(puts(onChange)).toHaveLength(1));
     const [added] = puts(onChange);
@@ -3786,6 +3808,7 @@ describe("RoomBoard slides", () => {
   });
 
   it("loads only the slides near the view of a 200-slide board, and at most 40 zoomed out", async () => {
+    await using _viewport = await boardSizedViewport();
     const slides = Array.from({ length: 200 }, (_, index) => ({
       ...slide(`s${index}`, `Slide ${index + 1}`, (index % 20) * (BOARD_SLIDE_CARD_SIZE.w + 24)),
       y: Math.floor(index / 20) * (BOARD_SLIDE_CARD_SIZE.h + 24),
@@ -3802,8 +3825,8 @@ describe("RoomBoard slides", () => {
       await vi.waitFor(() => expect(frames()).toBe(live));
       expect(frames() + standIns()).toBe(200);
     };
-    // Within one screen of the view at full size: the first 4 columns of 4 rows.
-    await liveAt(1, 16);
+    // Within one screen of the view at full size: the first 4 columns of 5 rows.
+    await liveAt(1, 20);
     await liveAt(0.5, 40);
     await liveAt(0.2, 40);
   });
@@ -4834,6 +4857,12 @@ describe("RoomBoard link cards", () => {
       (element) => element.offsetHeight > element.offsetWidth,
     );
     const left = rail?.getBoundingClientRect().right ?? area.left;
+    const top = Math.max(
+      area.top,
+      ...[...document.querySelectorAll<HTMLElement>('[data-board-chrome="top"]')].map(
+        (element) => element.getBoundingClientRect().bottom,
+      ),
+    );
     const bottom = Math.min(
       area.bottom,
       ...[...document.querySelectorAll<HTMLElement>('[data-board-chrome="bottom"]')].map(
@@ -4842,7 +4871,7 @@ describe("RoomBoard link cards", () => {
     );
     const centre = middleOf(card);
     expect(Math.abs(centre.x - (left + area.right) / 2)).toBeLessThan(2);
-    expect(Math.abs(centre.y - (area.top + bottom) / 2)).toBeLessThan(2);
+    expect(Math.abs(centre.y - (top + bottom) / 2)).toBeLessThan(2);
   });
 
   it("opens an artifact's page from the keyboard", async () => {

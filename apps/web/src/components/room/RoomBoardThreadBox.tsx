@@ -68,6 +68,7 @@ export function BoxMarkdown({ text }: { readonly text: string }) {
     <LazyChatMarkdown
       text={text}
       cwd={undefined}
+      className="text-ui-md/normal board-far:text-(length:--board-far-text)/snug"
       lineBreaks={shouldPreserveAssistantLineBreaks(text)}
       parseRawHtml={false}
     />
@@ -163,12 +164,12 @@ export function BoxTurns({
       : who;
   };
   return (
-    <ol className="flex flex-col gap-3">
+    <ol className="flex flex-col gap-3 text-ui-md/normal board-far:text-(length:--board-far-text) board-far:leading-snug">
       {turns.map((turn, index) => (
-        <li key={turn.id} className="flex flex-col gap-1 text-sm" data-box-turn>
+        <li key={turn.id} className="flex flex-col gap-1.5 board-far:not-last:hidden" data-box-turn>
           <BoxRequest who={asker(turn.askedBy ?? turn.guestId)} text={turn.prompt} />
           {turn.cards === undefined || turn.cards.length === 0 ? null : (
-            <p className="truncate text-2xs text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground board-far:hidden">
               With {boardCardsLine(turn.cards, people)}
             </p>
           )}
@@ -184,7 +185,11 @@ export function BoxTurns({
         </li>
       ))}
       {asked.map((run) => (
-        <li key={run.startedAt} className="flex flex-col gap-1 text-sm" data-box-turn>
+        <li
+          key={run.startedAt}
+          className="flex flex-col gap-1.5 board-far:not-last:hidden"
+          data-box-turn
+        >
           <BoxRequest
             who={asker(run.askedBy ?? run.guestId)}
             waiting={run.phase !== "queued" ? undefined : run.held === true ? "Paused" : "Queued"}
@@ -212,7 +217,10 @@ function BoxRequest({
     (part) => part !== undefined,
   );
   return (
-    <p className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]" data-box-request>
+    <p
+      className="line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere] board-far:not-last:hidden board-far:text-(length:--board-far-text)"
+      data-box-request
+    >
       {lead.length === 0 ? null : <span className="font-medium">{lead.join(" · ")}: </span>}
       {text}
     </p>
@@ -397,7 +405,7 @@ export function BoxProgress({
     <div className="flex flex-col gap-1.5" data-box-progress>
       {preview === "" ? null : (
         // The reply so far, in the reply's own place: no block stands in before its first words.
-        <p className="line-clamp-4 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <p className="line-clamp-4 text-ui-md whitespace-pre-wrap [overflow-wrap:anywhere] board-far:text-(length:--board-far-text)">
           {preview}
         </p>
       )}

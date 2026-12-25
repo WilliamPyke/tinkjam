@@ -147,7 +147,7 @@ export function BoardGuide({
   };
   const open = !state.collapsed && (!narrow || openedHere);
   // Clear of the toolbar until the board is wide enough for both on one row.
-  const corner = "absolute right-3 bottom-16 z-30 @5xl/board:bottom-3";
+  const corner = "absolute right-2 bottom-20 z-30 @max-md/board:bottom-34 @7xl/board:bottom-2";
   return (
     <>
       {/* Always there while the guide is not hidden: a selection docked over the open guide's

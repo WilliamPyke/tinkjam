@@ -65,28 +65,30 @@ import {
   EllipsisIcon,
   ExternalLinkIcon,
   EyeOffIcon,
+  FileTextIcon,
   FrameIcon,
   GitBranchIcon,
-  LayoutGridIcon,
   ImageIcon,
+  LayoutGridIcon,
   LinkIcon,
   ListOrderedIcon,
   ListTodoIcon,
   MapIcon,
-  MessageCirclePlusIcon,
-  MicIcon,
+  MessageCircleIcon,
   MessageSquareShareIcon,
   MessageSquareTextIcon,
+  MicIcon,
   MinusIcon,
   MousePointer2Icon,
   PencilIcon,
   PlayIcon,
+  PlugIcon,
   PlusIcon,
   PresentationIcon,
   SplineIcon,
+  SquareCheckIcon,
   SquareDashedIcon,
   SquareIcon,
-  StickyNoteIcon,
   ThumbsUpIcon,
   Trash2Icon,
   TypeIcon,
@@ -102,8 +104,10 @@ import {
   type PointerEvent,
   type ReactNode,
   type Ref,
+  memo,
   startTransition,
   use,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -147,7 +151,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useHasComputer } from "~/state/environments";
 import { holdChunkReload } from "~/lib/chunkReloadGuard";
 import { observeResize } from "~/lib/observeResize";
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useStableCallback, useStableCallbacks } from "~/hooks/useStableCallback";
 
 import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
@@ -193,6 +197,7 @@ import {
   type BoardHistoryItem,
   type BoardPageStep,
   type BoardMessage,
+  type BoardNoteAgentStatus,
   type BoardPeople,
   type BoardPoint,
   type BoardPresence,
@@ -233,6 +238,7 @@ import {
   boardAddSection,
   boardAddSpot,
   boardCardTouchScale,
+  boardFarText,
   boardCopySkipped,
   boardCodeEdgeIds,
   boardAgents,
@@ -389,7 +395,7 @@ import { useBoardDrawnHeights } from "./roomBoardHeights";
 import { useBoardTextFit } from "./boardTextFit";
 import { BoardGuide } from "./BoardGuide";
 import { boardGuideStepOfChange } from "./boardGuide.logic";
-import { type BoardLineShape, boardLine, boardLineSides } from "./boardLineRoute.logic";
+import { type BoardLineShape, boardLine, createBoardLineSides } from "./boardLineRoute.logic";
 import { markBoardGuideStep, showBoardGuide } from "./boardGuideState";
 import { BoardEmbedIcon, RoomEmbedBody, useBoardSurfaceSize } from "./RoomBoardEmbed";
 import {
@@ -465,6 +471,7 @@ import {
 } from "./boardAsk.logic";
 import { type BoardRunning, BoardRunPopover, TaskRunChip, newBoardRunning } from "./BoardRun";
 import { NoteAgentChip } from "./BoardNoteAgent";
+import { BoardDockButton, BoardIsland, NoteToolMark } from "./BoardDock";
 import {
   BOARD_RUN_MAX_BOXES,
   type BoardRunMode,
@@ -490,10 +497,9 @@ import {
   isBoardKey,
   useBoardMarquee,
   useBoardSelected,
-  useBoardSelectedAlone,
 } from "./RoomBoardSelection";
 import { BoardPromptBox } from "./RoomBoardPrompt";
-import { useBoardBringIn } from "./BoardBringIn";
+import { BoardBringInButton, useBoardBringIn } from "./BoardBringIn";
 import { boardLinkTextWithSnapshot } from "./boardSnapshot.logic";
 import {
   type BoardCopy,
@@ -545,6 +551,7 @@ import {
   BoardEdgeLine,
   BoardLineLabelField,
   type BoardLinePress,
+  BoardFarContext,
   BoardScaleContext,
   BoardScaled,
   boardScaleStyle,
@@ -614,7 +621,7 @@ import {
   boardRailReach,
   BoardScrollTail,
   PersonDot,
-  useFoldSidebarOnNarrowBoard,
+  useFoldSidebarOnBoard,
 } from "./BoardChrome";
 import {
   BoxBoardWork,
@@ -693,7 +700,8 @@ import { AgentListedInCode, RegisterAgentPlaces } from "./AgentWaiting";
 import { BoardSuggestionsTray, SuggestAsIWork } from "./BoardSuggestions";
 import { suggestionCard } from "./boardSuggestions.logic";
 import type { BoardSuggestions } from "./useOwnSuggestions";
-import { SlideEditor, type SlideEditorSlide } from "./slides/SlideEditor";
+import type { SlideEditorSlide } from "./slides/SlideEditor";
+import { fetchSlidesAhead, SlideEditorLater } from "./slides/slidesLater";
 import type { SlideAskAbout } from "./slides/slideAsk.logic";
 import { dropRoomBoardCardDraft, takeRoomBoardCardToDraft } from "../chat/roomTaskDraft";
 import { SlideCommentCount } from "./slides/SlideComments";
@@ -959,8 +967,7 @@ function withFlag(flag: { current: boolean }, run: () => void) {
 }
 
 /** Whether the person keeps the board's tools along the bottom, whatever the board's width. */
-const useToolsAlongBottom = () =>
-  useClientSettings((settings) => settings.boardToolsPlacement === "bottom");
+const useToolsAlongBottom = () => useClientSettings((settings) => settings.boardDock === "bottom");
 
 // In a row a finger's extra width would cover the next tool; in a column, its extra height.
 const BOARD_TOUCH_ROW = "[&_button]:pointer-coarse:after:min-w-auto";
@@ -970,31 +977,17 @@ const BOARD_TOUCH_COLUMN_OR_ROW = cn(
   `@max-xl/board:${BOARD_TOUCH_ROW}`,
 );
 
-/** A tool on the board's rail: an icon, named on hover and to screen readers. */
+/** A tool on the board's dock: an icon, named on hover and to screen readers. */
 function BoardTool({
   label,
   hint,
   children,
-  className,
-  variant = "ghost-strong",
   ...props
-}: ComponentProps<typeof Button> & { readonly label: string; readonly hint?: string }) {
-  const buttonVariant = variant === "ghost" ? "ghost-strong" : variant;
+}: ComponentProps<typeof BoardDockButton> & { readonly label: string; readonly hint?: string }) {
   return (
     <Tooltip>
       {/* A tool's name shows soon after the pointer rests on it: the tools are icons only. */}
-      <TooltipTrigger
-        delay={200}
-        render={
-          <Button
-            size="icon"
-            variant={buttonVariant}
-            aria-label={label}
-            className={className}
-            {...props}
-          />
-        }
-      >
+      <TooltipTrigger delay={200} render={<BoardDockButton aria-label={label} {...props} />}>
         {children}
       </TooltipTrigger>
       <TooltipPopup side={useToolsAlongBottom() ? "top" : "right"}>{hint ?? label}</TooltipPopup>
@@ -1049,7 +1042,7 @@ const BoardToolDivider = () => (
   <span
     aria-hidden
     className={cn(
-      "my-1 h-px w-5.5 shrink-0 @max-xl/board:mx-1 @max-xl/board:my-0 @max-xl/board:h-5 @max-xl/board:w-px @max-md/board:hidden",
+      "my-1 h-px w-7 shrink-0 bg-board-hairline @max-xl/board:mx-1 @max-xl/board:my-0 @max-xl/board:h-5 @max-xl/board:w-px @max-md/board:hidden",
       useToolsAlongBottom() && "mx-1 my-0 h-5 w-px",
     )}
   />
@@ -1955,6 +1948,8 @@ export function RoomBoard({
   } | null>(null);
   // The layer above the cards, where each line draws a faint copy of itself.
   const [edgesOver, setEdgesOver] = useState<SVGGElement | null>(null);
+  // The card whose own menu is open.
+  const [menuOn, setMenuOn] = useState<string | null>(null);
   // The right-click menu: where it opened on screen and on the board, and the note it is for.
   const [contextMenu, setContextMenu] = useState<{
     readonly x: number;
@@ -2301,14 +2296,17 @@ export function RoomBoard({
     return () => document.removeEventListener("scroll", unscroll, true);
   }, []);
   const headerRef = useRef<HTMLElement | null>(null);
+  // How far the header floats into the canvas, which the selected line's controls keep below.
+  const [headerHeight, setHeaderHeight] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the rail starts below the header as drawn, which a narrow board wraps onto more rows
   useEffect(() => {
     const header = headerRef.current;
     const room = header?.parentElement?.parentElement;
     if (header === null || room === null || room === undefined) return;
-    return observeResize(header, () =>
-      room.style.setProperty("--board-header-height", `${header.offsetHeight}px`),
-    );
+    return observeResize(header, () => {
+      room.style.setProperty("--board-header-height", `${header.offsetHeight}px`);
+      setHeaderHeight(header.offsetHeight);
+    });
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the board's on-screen size, which a conversation opening beside it shrinks
   useEffect(() => {
@@ -2522,16 +2520,6 @@ export function RoomBoard({
   // Said on plain notes, marks among them: a task has its own status, a window its own bar.
   const noteStatusOf = (note: RoomBoardNote) =>
     note.kind === undefined ? noteStatuses.get(noteRef(note.id)) : undefined;
-  const noteStatusChip = (note: RoomBoardNote) => {
-    const status = noteStatusOf(note);
-    return status === undefined ? null : (
-      <NoteAgentChip
-        status={status}
-        boxName={boxName(status.boxId)}
-        onResend={canEdit && onChange !== undefined ? () => resendCard(status.card) : undefined}
-      />
-    );
-  };
   // The notes with a line into an artifact, a view's being those of the artifact it shows.
   const artifactNotes = (note: RoomBoardNote) => {
     const source = roomArtifactSource(shown, note.id) ?? note;
@@ -4097,7 +4085,7 @@ export function RoomBoard({
     for (const note of boardVoteToggles(notes, viewer)) reactTo(note, BOARD_VOTE);
   };
   const [minimapShown, toggleMinimap] = useBoardMinimap();
-  useFoldSidebarOnNarrowBoard();
+  useFoldSidebarOnBoard();
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const zoomBy = (factor: number) => {
@@ -4500,6 +4488,11 @@ export function RoomBoard({
   >(null);
   const [presentAsked, setPresentAsked] = useState(presentAskedInAddress);
   const slideExport = useSlideExport();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetches code once the board has shown
+  useEffect(() => {
+    const timer = setTimeout(fetchSlidesAhead, 2_000);
+    return () => clearTimeout(timer);
+  }, []);
   const slideOpen = (slideId: string): SlideOpen => ({
     slideId,
     sectionId: slidePlaces.get(slideId)?.deck.sectionId,
@@ -8496,8 +8489,50 @@ export function RoomBoard({
     },
   );
 
+  const linkBringIn = (note: RoomBoardNote) => {
+    const action = note.kind === "link" ? bringIn.bringInOf(note) : null;
+    return action === null
+      ? undefined
+      : { label: action.label, hint: action.hint, runs: action.run !== undefined };
+  };
+  // The same functions at every render, so a card whose own props did not change skips it.
+  const noteDo = useStableCallbacks({
+    move: dragNote,
+    drop: dropNote,
+    blur: leaveNoteText,
+    revert: revertText,
+    escape: escapeNoteText,
+    text: writeNote,
+    tick: tickTask,
+    resize: resizeNote,
+    pasteLink: pasteLinkInto,
+    remove: (target: BoardTarget) => deleteNotes([target.id]),
+    openReply: onOpenReply,
+    use: (note: RoomBoardNote) => messageOf(note)?.(),
+    give: (note: RoomBoardNote) => giveOf(note)?.(),
+    addNext: (note: RoomBoardNote) => addAndType(() => addNextNote(note)),
+    pickColor: (note: RoomBoardNote, color: RoomBoardNoteColor) => pickColor?.(note, color),
+    framePage: (note: RoomBoardNote, framed: boolean) => framePage?.(note, framed),
+    react: (note: RoomBoardNote, emoji: RoomBoardReactionEmoji) => reactTo?.(note, emoji),
+    menu: noteMenu,
+    bringIn: (note: RoomBoardNote) => bringIn.bringInOf(note)?.run?.(),
+    resend: (note: RoomBoardNote) => {
+      const status = noteStatusOf(note);
+      if (status !== undefined) resendCard(status.card);
+    },
+    enterEmbed: (note: RoomBoardNote) => {
+      if (note.kind === "link") return openEmbed(note.id);
+      if (view.zoom < BOARD_EMBED_MIN_ZOOM) zoomToCard(noteRef(note.id));
+      setEmbedInUse(note.id);
+    },
+    releaseEmbed: () => setEmbedInUse(null),
+  });
+  // As `pickColor`, `framePage` and `reactTo` are offered.
+  const editsRoomCards = canEdit && cards === undefined;
+  const boxNames = Object.fromEntries(threadBoxes.map(({ id }) => [id, boxName(id)]));
   const edgeArea = drawingArea([...boxes.values()]);
   const scaleZoom = boardScaleZoom(view.zoom);
+  const farText = boardFarText(view.zoom);
   const scales = boardScaleStyle(scaleZoom);
   // What a line keeps out of: every card but the sections and comment pins it may cross.
   const lineObstacles: ReadonlyArray<BoardLineObstacle> = shown.notes
@@ -8508,15 +8543,8 @@ export function RoomBoard({
       const box = boxes.get(ref);
       return box === undefined ? [] : [{ ref, ...box }];
     });
-  const lineSides = new Map(
-    edges.flatMap((edge) => {
-      const from = boxes.get(edge.from);
-      const to = boxes.get(edge.to);
-      if (from === undefined || to === undefined) return [];
-      const others = lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to);
-      return [[edge.id, boardLineSides(edge.shape ?? "curve", from, to, others)] as const];
-    }),
-  );
+  const [lineSidesOf] = useState(createBoardLineSides);
+  const lineSides = lineSidesOf(edges, boxes, lineObstacles);
   const lineSlots = boardLineSlots(
     edges.flatMap((edge) => {
       const from = boxes.get(edge.from);
@@ -9398,152 +9426,168 @@ export function RoomBoard({
             </DialogPanel>
           </DialogPopup>
         </Dialog>
-        <div className="relative z-30 shrink-0">
-          {/* One bar above the canvas and the Plan alike: the board's name, its views, its people. */}
+        <div
+          className={cn(
+            "z-30 shrink-0",
+            // Over the canvas its groups float and the board shows between them.
+            planShown ? "relative" : "pointer-events-none absolute inset-x-0 top-0",
+          )}
+        >
+          {/* The same three groups above the canvas and the Plan: the board's name, its views, its people. */}
           <header
             ref={headerRef}
             data-board-chrome="top"
             className={cn(
               // One row where it fits; a narrow board puts the views on a row of their own.
-              "relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-board-hairline bg-background pr-3 pl-4 @3xl/board:pr-4 @3xl/board:pl-5",
-              "@max-[41rem]/board:h-auto @max-[41rem]/board:flex-wrap @max-[41rem]/board:gap-x-2 @max-[41rem]/board:gap-y-2 @max-[41rem]/board:py-2 @max-[41rem]/board:pl-2",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              "relative z-30 flex shrink-0 items-start gap-3 px-2 pt-1.5 pb-2",
+              "@max-[41rem]/board:flex-wrap @max-[41rem]/board:gap-x-2 @max-[41rem]/board:gap-y-2",
             )}
           >
             {/* Never narrower than its controls and the first word or so of the title. */}
-            <div className="flex min-w-min flex-1 basis-0 items-center gap-1">
-              {backLabel === null ? null : (
-                <>
-                  <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
-                    <ArrowLeftIcon />
-                    <ToolLabel>{backLabel}</ToolLabel>
-                  </Button>
-                  <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
-                </>
-              )}
-              <h1 className="w-24 max-w-max shrink-0 grow truncate text-ui-md font-semibold text-foreground">
-                {titleEditor ?? title}
-                {sharing === undefined ? (
-                  <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
-                    {room === null ? "Not shared" : (summary ?? roomSummary(room, online.length))}
-                  </span>
-                ) : null}
-              </h1>
-              {power.menu}
+            <div className="flex min-w-44 flex-1 basis-0 @max-[41rem]/board:min-w-0">
+              {/* Folded, the sidebar's toggle rests in this group's left end. */}
+              <BoardIsland
+                className={cn("min-w-0 gap-1 pl-3", COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS)}
+              >
+                {backLabel === null ? null : (
+                  <>
+                    <Button size="sm" variant="ghost" onClick={onBack ?? onOpenThread}>
+                      <ArrowLeftIcon />
+                      <ToolLabel>{backLabel}</ToolLabel>
+                    </Button>
+                    <span aria-hidden className="me-1.5 h-4 w-px shrink-0 bg-board-hairline" />
+                  </>
+                )}
+                <h1 className="min-w-12 max-w-72 truncate text-ui-md font-semibold text-foreground">
+                  {titleEditor ?? title}
+                  {sharing === undefined ? (
+                    <span className="ms-2 text-ui-sm font-normal text-muted-foreground">
+                      {room === null ? "Not shared" : (summary ?? roomSummary(room, online.length))}
+                    </span>
+                  ) : null}
+                </h1>
+                {power.menu}
+              </BoardIsland>
             </div>
             {plannable ? (
               // A share of the row like either side; the views show their names only where it fits them.
-              // On their own row they start at the header's edge, not after the sidebar's toggle.
               <div
                 className={cn(
-                  "@container/views flex min-w-36 flex-1 basis-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full",
-                  "@max-[41rem]/board:[[data-sidebar-state=collapsed]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)] @max-[41rem]/board:max-md:[[data-sidebar-state=expanded]_&]:-ms-[calc(var(--workspace-titlebar-content-left)-0.5rem)]",
+                  "@container/views flex min-w-40 flex-1 basis-0 justify-center @max-[41rem]/board:order-last @max-[41rem]/board:basis-full",
                 )}
               >
-                <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
+                <BoardIsland className="px-1">
+                  <BoardViewSwitch view={planShown ? pickedView : "board"} onView={switchView} />
+                </BoardIsland>
               </div>
             ) : null}
-            <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-2 @max-[41rem]/board:flex-none">
-              {boardMeetings.control}
-              {workshopLink === undefined ? null : (
-                <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
-              )}
-              {cards !== undefined || room === null || suggestions === undefined ? null : (
-                <BoardSuggestionsTray
-                  suggestions={suggestions}
-                  open={suggestionsOpen}
-                  onOpenChange={setSuggestionsOpen}
-                  canAdd={canEdit && !full}
-                  canRun={askTargets.length > 0}
-                  onAdd={addSuggestion}
-                />
-              )}
-              {cards !== undefined || room === null ? null : (
-                <BoardAgents
-                  suggest={
-                    suggestions === undefined ? null : <SuggestAsIWork suggestions={suggestions} />
-                  }
-                  entries={agentEntries}
-                  viewer={viewer}
-                  open={agentsOpen}
-                  onOpenChange={setAgentsOpen}
-                  onShow={(boxId) => {
-                    if (planShown) pickView("board");
-                    showBox(boxId);
-                  }}
-                  onShowTask={(noteId) => {
-                    if (planShown) pickView("board");
-                    showCards([noteId]);
-                  }}
-                  isOnScreen={boxOnScreen}
-                  hasThreadBoxes={threadBoxes.some((box) => box.id !== ROOM_BOARD_ROOM_BOX)}
-                  cloud={!holds.agents}
-                  viewing={viewOnly}
-                  bringAgent={bringAgent}
-                  takeAgentAway={takeAgentAway}
-                  changeAgentFolder={changeAgentFolder}
-                  recent={agentRecent}
-                  onOpenInCode={openInCode}
-                  renderNeeds={(entry, need) =>
-                    need === "approval" ? (
-                      (renderBoxApproval?.(entry.id) ?? null)
-                    ) : (
-                      <BoxRequests
-                        requests={entry.requests}
-                        board={shown}
-                        people={people}
-                        onResolve={onResolveRequest}
-                        resolving={resolvingRequests}
-                        model={renderRequestModel?.(entry.id)}
-                      />
-                    )
-                  }
-                />
-              )}
-              {sharing === undefined ? null : (
-                <BoardFollowContext value={follow}>
-                  <div
-                    className={cn(
-                      "flex min-w-0 items-center justify-end gap-2 overflow-hidden @max-xl/board:gap-1",
-                      !sharingFolds && "@max-xl/board:hidden",
-                    )}
-                  >
-                    {sharing}
-                  </div>
-                  <div
-                    className={
-                      sharingFolds
-                        ? "hidden @xl/board:@max-[62rem]/board:flex"
-                        : "flex @xl/board:hidden"
+            <div className="flex min-w-max flex-1 basis-0 justify-end @max-[41rem]/board:flex-none">
+              <BoardIsland className="gap-1.5">
+                {boardMeetings.control}
+                {workshopLink === undefined ? null : (
+                  <BoardWorkshopTools link={workshopLink} selectedNotes={selectedNotes} />
+                )}
+                {cards !== undefined || room === null || suggestions === undefined ? null : (
+                  <BoardSuggestionsTray
+                    suggestions={suggestions}
+                    open={suggestionsOpen}
+                    onOpenChange={setSuggestionsOpen}
+                    canAdd={canEdit && !full}
+                    canRun={askTargets.length > 0}
+                    onAdd={addSuggestion}
+                  />
+                )}
+                {cards !== undefined || room === null ? null : (
+                  <BoardAgents
+                    suggest={
+                      suggestions === undefined ? null : (
+                        <SuggestAsIWork suggestions={suggestions} />
+                      )
                     }
-                  >
-                    <Popover>
-                      <PopoverTrigger
-                        render={
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label="Share and people"
-                            data-board-share-more
-                          />
-                        }
-                      >
-                        <EllipsisIcon />
-                      </PopoverTrigger>
-                      <PopoverPopup side="bottom" align="end" sideOffset={8}>
-                        <div className="flex flex-wrap items-center gap-1.5 [&_:is([data-board-share],[data-cloud-board-people],[data-cloud-board-faces])]:hidden">
-                          {sharing}
-                        </div>
-                      </PopoverPopup>
-                    </Popover>
-                  </div>
-                </BoardFollowContext>
-              )}
+                    entries={agentEntries}
+                    viewer={viewer}
+                    open={agentsOpen}
+                    onOpenChange={setAgentsOpen}
+                    onShow={(boxId) => {
+                      if (planShown) pickView("board");
+                      showBox(boxId);
+                    }}
+                    onShowTask={(noteId) => {
+                      if (planShown) pickView("board");
+                      showCards([noteId]);
+                    }}
+                    isOnScreen={boxOnScreen}
+                    hasThreadBoxes={threadBoxes.some((box) => box.id !== ROOM_BOARD_ROOM_BOX)}
+                    cloud={!holds.agents}
+                    viewing={viewOnly}
+                    bringAgent={bringAgent}
+                    takeAgentAway={takeAgentAway}
+                    changeAgentFolder={changeAgentFolder}
+                    recent={agentRecent}
+                    onOpenInCode={openInCode}
+                    renderNeeds={(entry, need) =>
+                      need === "approval" ? (
+                        (renderBoxApproval?.(entry.id) ?? null)
+                      ) : (
+                        <BoxRequests
+                          requests={entry.requests}
+                          board={shown}
+                          people={people}
+                          onResolve={onResolveRequest}
+                          resolving={resolvingRequests}
+                          model={renderRequestModel?.(entry.id)}
+                        />
+                      )
+                    }
+                  />
+                )}
+                {sharing === undefined ? null : (
+                  <BoardFollowContext value={follow}>
+                    <div
+                      className={cn(
+                        "flex min-w-0 items-center justify-end gap-2 overflow-hidden @max-xl/board:gap-1",
+                        !sharingFolds && "@max-xl/board:hidden",
+                      )}
+                    >
+                      {sharing}
+                    </div>
+                    <div
+                      className={
+                        sharingFolds
+                          ? "hidden @xl/board:@max-[62rem]/board:flex"
+                          : "flex @xl/board:hidden"
+                      }
+                    >
+                      <Popover>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label="Share and people"
+                              data-board-share-more
+                            />
+                          }
+                        >
+                          <EllipsisIcon />
+                        </PopoverTrigger>
+                        <PopoverPopup side="bottom" align="end" sideOffset={8}>
+                          <div className="flex flex-wrap items-center gap-1.5 [&_:is([data-board-share],[data-cloud-board-people],[data-cloud-board-faces])]:hidden">
+                            {sharing}
+                          </div>
+                        </PopoverPopup>
+                      </Popover>
+                    </div>
+                  </BoardFollowContext>
+                )}
+              </BoardIsland>
             </div>
           </header>
-          {sharingBanner}
+          {sharingBanner === undefined || sharingBanner === null ? null : (
+            <div className="pointer-events-auto">{sharingBanner}</div>
+          )}
           {/* Passing states sit under the header's right end (and any banner), never squeezing the title. */}
-          <div className="absolute end-3 top-full mt-3 flex flex-col items-end gap-2">
+          <div className="pointer-events-auto absolute end-2 top-full flex flex-col items-end gap-2">
             {firstView === null || view !== firstView || planShown || selected.size > 0 ? null : (
               <BoardFloat className="gap-2 py-1 ps-3 pe-1 text-xs" data-board-first-view>
                 Showing where to start
@@ -9609,23 +9653,23 @@ export function RoomBoard({
             className={cn(
               // A rail down the board's left, centred between the header and the zoom corner. A
               // narrow board lays it along the bottom instead, as a phone's thumb expects.
-              "pointer-events-none absolute top-[calc(var(--board-header-height,3.5rem)+0.875rem)] bottom-[8.75rem] left-3.5 z-30 flex items-center",
+              "pointer-events-none absolute top-[calc(var(--board-header-height,3.5rem)+0.875rem)] bottom-[8.75rem] left-2 z-30 flex items-center",
               "@max-xl/board:inset-x-3 @max-xl/board:top-auto @max-xl/board:bottom-3 @max-xl/board:justify-center",
-              toolsAlongBottom && "inset-x-3 top-auto bottom-3 justify-center",
+              toolsAlongBottom && "inset-x-3 top-auto bottom-2 justify-center",
               planShown && "invisible",
             )}
           >
             {/* Tighter on the narrowest phones, so the last tool stays inside it. */}
             <BoardFloat
               className={cn(
-                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto p-1.5 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
+                "pointer-events-auto max-h-full max-w-full gap-0.5 overflow-y-auto p-1 @max-xl/board:flex-row @max-xl/board:overflow-x-auto @max-xl/board:overflow-y-visible @max-sm/board:gap-0 @max-sm/board:px-0.5",
                 toolsAlongBottom || linkDraft !== null
                   ? BOARD_TOUCH_ROW
                   : BOARD_TOUCH_COLUMN_OR_ROW,
                 linkDraft === null && "flex-col",
                 toolsAlongBottom && "flex-row overflow-x-auto overflow-y-visible",
-                "@max-xl/board:[scrollbar-width:thin]",
-                toolsAlongBottom && "[scrollbar-width:thin]",
+                "[scrollbar-width:none]",
+                "pointer-fine:[scrollbar-width:thin]",
               )}
             >
               {linkDraft === null ? (
@@ -9634,24 +9678,22 @@ export function RoomBoard({
                     <BoardTool
                       label="Note"
                       hint="Note (N)"
-                      variant={armedTool === "note" ? "default" : "ghost"}
                       aria-pressed={armedTool === "note"}
                       disabled={cannotAdd !== null}
                       onClick={(event) => pickCardTool("note", event)}
                     >
-                      <StickyNoteIcon />
+                      <NoteToolMark color={noteColor} />
                     </BoardTool>
                   </WhyNot>
                   <WhyNot reason={cannotAdd}>
                     <BoardTool
                       label="Task"
                       hint="Task (T)"
-                      variant={armedTool === "task" ? "default" : "ghost"}
                       aria-pressed={armedTool === "task"}
                       disabled={cannotAdd !== null}
                       onClick={(event) => pickCardTool("task", event)}
                     >
-                      <ListTodoIcon />
+                      <SquareCheckIcon />
                     </BoardTool>
                   </WhyNot>
                   {cards === undefined ? (
@@ -9660,12 +9702,11 @@ export function RoomBoard({
                         <BoardTool
                           label="Section"
                           hint="Section (S)"
-                          variant={armedTool === "section" ? "default" : "ghost"}
                           aria-pressed={armedTool === "section"}
                           disabled={cannotAdd !== null}
                           onClick={(event) => pickCardTool("section", event)}
                         >
-                          <SquareDashedIcon />
+                          <FrameIcon />
                         </BoardTool>
                       </WhyNot>
                     </span>
@@ -9685,7 +9726,6 @@ export function RoomBoard({
                         <BoardTool
                           label="Text"
                           hint="Text (Shift+T)"
-                          variant={armedTool === "text" ? "default" : "ghost"}
                           aria-pressed={armedTool === "text"}
                           disabled={cannotAdd !== null}
                           onClick={(event) => pickCardTool("text", event)}
@@ -9695,17 +9735,30 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  <span className="contents @max-xl/board:hidden">
+                  {cards !== undefined ? null : <BoardToolDivider />}
+                  <WhyNot reason={cannotAddLine}>
+                    <BoardTool
+                      label="Line"
+                      hint="Line (L): click a card, then another"
+                      aria-pressed={lineTool}
+                      disabled={cannotAddLine !== null}
+                      onClick={startLineTool}
+                    >
+                      <SplineIcon />
+                    </BoardTool>
+                  </WhyNot>
+                  {cards === undefined ? (
                     <WhyNot reason={cannotAdd}>
                       <BoardTool
-                        label="Link"
+                        label="Comment"
+                        aria-pressed={placingComment}
                         disabled={cannotAdd !== null}
-                        onClick={startLinkDraft}
+                        onClick={() => thenBoard(startComment)}
                       >
-                        <LinkIcon />
+                        <MessageCircleIcon />
                       </BoardTool>
                     </WhyNot>
-                  </span>
+                  ) : null}
                   {cards !== undefined ? null : <BoardToolDivider />}
                   {cards !== undefined || !holds.agents ? null : onAddThread === undefined ? (
                     <WhyNot reason={cannotAddThread}>
@@ -9727,18 +9780,11 @@ export function RoomBoard({
                             render={
                               <MenuTrigger
                                 disabled={cannotAddThread !== null}
-                                render={
-                                  <Button
-                                    size="icon"
-                                    variant="ghost-strong"
-                                    aria-label="Agent box"
-                                  />
-                                }
+                                render={<BoardDockButton aria-label="Agent box" />}
                               />
                             }
                           >
                             <BotIcon />
-                            <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
                           </TooltipTrigger>
                           <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
                             Agent box: everyone sees its replies
@@ -9774,7 +9820,7 @@ export function RoomBoard({
                           disabled={cannotAddArtifact !== null}
                           onClick={() => addToolWindow("artifact")}
                         >
-                          <AppWindowIcon />
+                          <FileTextIcon />
                         </BoardTool>
                       </WhyNot>
                     </span>
@@ -9789,18 +9835,11 @@ export function RoomBoard({
                               render={
                                 <MenuTrigger
                                   disabled={cannotAddDeck !== null}
-                                  render={
-                                    <Button
-                                      size="icon"
-                                      variant="ghost-strong"
-                                      aria-label="Slides"
-                                    />
-                                  }
+                                  render={<BoardDockButton aria-label="Slides" />}
                                 />
                               }
                             >
                               <PresentationIcon />
-                              <ChevronDownIcon className="absolute end-0.5 bottom-0.5 size-2.5 opacity-60" />
                             </TooltipTrigger>
                             <TooltipPopup side={toolsAlongBottom ? "top" : "right"}>
                               Slides: a deck of slides in a section, to edit together and present
@@ -9828,6 +9867,17 @@ export function RoomBoard({
                       </Menu>
                     </span>
                   ) : null}
+                  <span className="contents @max-xl/board:hidden">
+                    <WhyNot reason={cannotAdd}>
+                      <BoardTool
+                        label="Link"
+                        disabled={cannotAdd !== null}
+                        onClick={startLinkDraft}
+                      >
+                        <LinkIcon />
+                      </BoardTool>
+                    </WhyNot>
+                  </span>
                   {machineTools ? (
                     <span className="contents @max-xl/board:hidden">
                       <WhyNot reason={cannotAddCode}>
@@ -9856,37 +9906,11 @@ export function RoomBoard({
                       </WhyNot>
                     </span>
                   ) : null}
-                  {cards !== undefined ? null : <BoardToolDivider />}
-                  <WhyNot reason={cannotAddLine}>
-                    <BoardTool
-                      label="Line"
-                      hint="Line (L): click a card, then another"
-                      variant={lineTool ? "default" : "ghost"}
-                      aria-pressed={lineTool}
-                      disabled={cannotAddLine !== null}
-                      onClick={startLineTool}
-                    >
-                      <SplineIcon />
-                    </BoardTool>
-                  </WhyNot>
-                  {cards === undefined ? (
-                    <WhyNot reason={cannotAdd}>
-                      <BoardTool
-                        label="Comment"
-                        variant={placingComment ? "default" : "ghost"}
-                        aria-pressed={placingComment}
-                        disabled={cannotAdd !== null}
-                        onClick={() => thenBoard(startComment)}
-                      >
-                        <MessageCirclePlusIcon />
-                      </BoardTool>
-                    </WhyNot>
-                  ) : null}
+                  {voice.offered ? <BoardToolDivider /> : null}
                   {voice.offered ? (
                     <BoardTool
                       label="Talk to the board"
                       hint={voice.on ? "Turn the microphone off (M)" : "Talk to the board (M)"}
-                      variant={voice.on ? "default" : "ghost"}
                       aria-pressed={voice.on}
                       onClick={() => thenBoard(voice.toggle)}
                     >
@@ -10066,19 +10090,6 @@ export function RoomBoard({
                   </Button>
                 </form>
               )}
-              <BoardToolDivider />
-              <BoardHistoryButtons
-                size="icon"
-                side={toolsAlongBottom ? "top" : "right"}
-                canUndo={
-                  canEdit &&
-                  (history.undo.length > 0 ||
-                    boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
-                }
-                canRedo={canEdit && history.redo.length > 0}
-                onUndo={() => thenBoard(() => travelTold("undo"))}
-                onRedo={() => thenBoard(() => travelTold("redo"))}
-              />
             </BoardFloat>
           </div>
         )}
@@ -10088,10 +10099,10 @@ export function RoomBoard({
           className={cn(
             // Below the rail; above the bottom bar of a narrow board, and in its corner when the
             // board has no tools to lay along the bottom.
-            "absolute bottom-3.5 left-3.5 z-30 flex flex-col items-start gap-2",
+            "absolute bottom-2 left-2 z-30 flex flex-col items-start gap-2",
             // Clear of the toolbar along the bottom, with room for its scrollbar where one shows.
-            !viewOnly && "@max-xl/board:bottom-20 @max-xl/board:left-3",
-            !viewOnly && toolsAlongBottom && "bottom-20",
+            !viewOnly && "@max-xl/board:bottom-20",
+            !viewOnly && toolsAlongBottom && "bottom-20 @7xl/board:bottom-2",
             planShown && "invisible",
           )}
         >
@@ -10105,7 +10116,7 @@ export function RoomBoard({
             />
           )}
           {/* A narrow board stacks the minimap above the zoom bar, so the bar stays on screen. */}
-          <div className="flex items-end gap-2.5 @max-xl/board:flex-col @max-xl/board:items-start">
+          <div className="flex flex-col items-start gap-2">
             {/* A selection docked above the toolbar would sit under it. */}
             {minimapShown && !dockedSelection ? (
               <BoardMinimap
@@ -10121,8 +10132,24 @@ export function RoomBoard({
             ) : null}
             <BoardFloat
               data-board-chrome="bottom"
-              className={cn("h-9 gap-0.5 px-1 pointer-coarse:[&_button]:w-10", BOARD_TOUCH_ROW)}
+              className={cn("h-10 gap-0.5 px-1.5 pointer-coarse:[&_button]:w-10", BOARD_TOUCH_ROW)}
             >
+              {viewOnly ? null : (
+                <>
+                  <BoardHistoryButtons
+                    side="top"
+                    canUndo={
+                      canEdit &&
+                      (history.undo.length > 0 ||
+                        boardAgentTurnToUndo(shown, viewer, undefined) !== undefined)
+                    }
+                    canRedo={canEdit && history.redo.length > 0}
+                    onUndo={() => thenBoard(() => travelTold("undo"))}
+                    onRedo={() => thenBoard(() => travelTold("redo"))}
+                  />
+                  <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-board-hairline" />
+                </>
+              )}
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -10244,7 +10271,7 @@ export function RoomBoard({
             "[&_[data-board-rest]:not(:focus)]:touch-none data-[board-resting]:select-none data-[board-resting]:[-webkit-touch-callout:none] [&_[data-board-resting]]:select-none [&_[data-board-resting]]:[-webkit-touch-callout:none] [&_[data-board-lifted]]:shadow-lg",
             following !== null && "transition-[background-position,background-size] duration-200",
             // Laid out still under the Plan, so Show on board finds each card where it is.
-            planShown && "absolute inset-x-0 top-14 bottom-0 invisible",
+            planShown && "absolute inset-0 invisible",
           )}
           inert={planShown}
           style={boardGridPlace(view)}
@@ -10653,764 +10680,770 @@ export function RoomBoard({
         >
           <BoardSelectionContext value={selected}>
             <BoardScaleContext value={scaleZoom}>
-              <div
-                ref={linesRef}
-                {...lineHover}
-                data-board-world
-                className={cn(
-                  // Cards are placed and sized in board pixels, so spacing inside the world is
-                  // pinned to pixels: a person's text size changes the words, never the geometry.
-                  "absolute top-0 left-0 origin-top-left [--spacing:4px] data-[board-gliding]:transition-transform data-[board-gliding]:duration-200 data-[board-gliding]:ease-out",
-                  following !== null && "transition-transform duration-200 ease-out",
-                )}
-                style={
-                  {
-                    transform: boardWorldTransform(view),
-                    "--board-card-touch-scale": boardCardTouchScale(view.zoom),
-                  } as CSSProperties
-                }
-              >
-                {shown.notes.map((note) => {
-                  if (note.section !== true) return null;
-                  const target = { kind: "note", id: note.id } as const;
-                  const own = canEdit && isRoomCardOwnedBy(note, viewer);
-                  const locked = note.locked === true;
-                  return (
-                    <BoardSection
-                      key={note.id}
-                      note={note}
-                      canRename={own}
-                      canDelete={own && !locked}
-                      canMove={canEdit && !locked}
-                      onUnlock={canEdit && locked ? () => lockSection(note, false) : undefined}
-                      onMove={(dx, dy) => dragBy(target, note, dx, dy)}
-                      onDrop={() => dropItem(target)}
-                      handles={
-                        <ItemHandles
-                          from={noteRef(note.id)}
-                          link={link}
-                          frame
-                          onResize={
-                            canEdit && !locked
-                              ? (edges, from, dx, dy) => resizeNote(note, edges, from, dx, dy)
-                              : undefined
-                          }
-                          onEnd={() => release(() => letGo(target))}
-                        />
-                      }
-                      onText={(text) => writeNote(note, text)}
-                      onBlur={() => release(() => letGo(target))}
-                      onRevert={() => revertText(target)}
-                      onDelete={() => deleteNotes([note.id])}
-                      onPickColor={
-                        canEdit && cards === undefined
-                          ? (color) => changeNote(note, (current) => ({ ...current, color }))
-                          : undefined
-                      }
-                    />
-                  );
-                })}
-                <svg
-                  aria-hidden
-                  className="pointer-events-none absolute overflow-visible"
-                  style={{ left: edgeArea.x, top: edgeArea.y, ...scales }}
-                  width={edgeArea.width}
-                  height={edgeArea.height}
+              <BoardFarContext value={farText}>
+                <div
+                  ref={linesRef}
+                  {...lineHover}
+                  data-board-world
+                  data-board-far={farText ?? undefined}
+                  className={cn(
+                    // Cards are placed and sized in board pixels, so spacing inside the world is
+                    // pinned to pixels: a person's text size changes the words, never the geometry.
+                    "absolute top-0 left-0 origin-top-left [--spacing:4px] data-[board-gliding]:transition-transform data-[board-gliding]:duration-200 data-[board-gliding]:ease-out",
+                    following !== null && "transition-transform duration-200 ease-out",
+                  )}
+                  style={
+                    {
+                      transform: boardWorldTransform(view),
+                      "--board-card-touch-scale": boardCardTouchScale(view.zoom),
+                      "--board-far-text": farText === null ? undefined : `${farText}px`,
+                    } as CSSProperties
+                  }
                 >
-                  <defs>
-                    {EDGE_STROKES.map(([state, color]) => (
-                      <marker
-                        key={state}
-                        id={`${markerId}-${state}`}
-                        viewBox="0 0 10 10"
-                        refX="9"
-                        refY="5"
-                        markerWidth="4.5"
-                        markerHeight="4.5"
-                        orient="auto"
-                      >
-                        <path d="M0 0 L10 5 L0 10 z" fill={color} />
-                      </marker>
-                    ))}
-                    {BOARD_PERSON_COLORS.map((color, index) => (
-                      <marker
-                        key={color}
-                        id={`${markerId}-person-${index}`}
-                        viewBox="0 0 10 10"
-                        refX="9"
-                        refY="5"
-                        markerWidth="4.5"
-                        markerHeight="4.5"
-                        orient="auto"
-                      >
-                        <path d="M0 0 L10 5 L0 10 z" fill={color} />
-                      </marker>
-                    ))}
-                  </defs>
-                  <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
-                    {agents.map(({ guest }) => {
-                      const from = boxes.get(cardRef(guestCardId(guest)));
-                      const to = boxes.get(cardRef(agentCardId(guest)));
-                      if (from === undefined || to === undefined) return null;
-                      return (
-                        <path
-                          key={guest.id}
-                          d={boardConnector(from, to).path}
-                          fill="none"
-                          stroke="var(--color-muted-foreground)"
-                          strokeOpacity={0.6}
-                          style={{ strokeWidth: boardStroke(2) }}
-                          strokeDasharray="4 5"
-                        />
-                      );
-                    })}
-                    {edges.map((edge) => {
-                      const from = boxes.get(edge.from);
-                      const to = boxes.get(edge.to);
-                      if (from === undefined || to === undefined) return null;
-                      if (linking?.again?.edge.id === edge.id) return null;
-                      const selected = selectedLines.has(edge.id);
-                      const state: EdgeStroke = selected ? "selected" : edgeRole(edge.id);
-                      const slots = lineSlots.get(edge.id);
-                      return (
-                        <BoardEdgeLine
-                          key={edge.id}
-                          id={edge.id}
-                          fromRef={edge.from}
-                          toRef={edge.to}
-                          from={from}
-                          to={to}
-                          fromSlot={slots?.from ?? 0.5}
-                          toSlot={slots?.to ?? 0.5}
-                          color={
-                            state === "artifact" ? lineColor(edge.from) : EDGE_STROKE_COLORS[state]
-                          }
-                          width={EDGE_STROKE_WIDTHS[state]}
-                          dashed={state === "sent"}
-                          shape={edge.shape ?? "curve"}
-                          obstacles={lineObstacles}
-                          marker={
-                            state === "artifact"
-                              ? `url(#${markerId}-person-${BOARD_PERSON_COLORS.indexOf(lineColor(edge.from))})`
-                              : `url(#${markerId}-${state})`
-                          }
-                          selectable={canEdit}
-                          onSelect={selectEdgeAt}
-                          onEditLabel={canEdit ? editEdgeLabel : undefined}
-                          label={labellingEdge === edge.id ? undefined : edge.label}
-                          onGrabEnd={selectedEdge === edge.id && canEdit ? grabEdgeEnd : undefined}
-                          onPickEnd={pickEdgeEnd}
-                          over={edgesOver}
-                        />
-                      );
-                    })}
-                  </g>
-                </svg>
-                <BoardSnapGuides store={snapStore} zoom={view.zoom} />
-                {cards?.map((card) => (
-                  <BoardCard
-                    key={card.id}
-                    at={positions[card.id]!}
-                    title={card.title}
-                    kind={card.kind}
-                    dashed={card.dashed === true}
-                    id={card.id}
-                    size={sizes[card.id]}
-                    link={link}
-                    resize={resize}
-                    onMove={dragBy}
-                    onDrop={dropItem}
-                  >
-                    {card.children}
-                  </BoardCard>
-                ))}
-                {roomParts !== null ? (
-                  <BoardCard
-                    at={positions[ROOM_BOARD_THREAD_CARD]!}
-                    title={MAIN_BOX_TITLE}
-                    kind={
-                      hasProgress
-                        ? "agent box"
-                        : needsApproval
-                          ? "needs approval"
-                          : agentWorking
-                            ? "agent working"
-                            : "agent box"
-                    }
-                    id={ROOM_BOARD_THREAD_CARD}
-                    size={sizes[ROOM_BOARD_THREAD_CARD]}
-                    dropTarget={onUseNote === undefined ? undefined : THREAD_DROP}
-                    dropLabel={dropTarget?.on === THREAD_DROP ? dropTarget.label : undefined}
-                    link={link}
-                    resize={resize}
-                    onMove={dragBy}
-                    onDrop={dropItem}
-                    footer={roomParts.prompt}
-                    onOpen={onOpenThread}
-                    steadyFor={
-                      roomBox === undefined
-                        ? undefined
-                        : { boxId: roomBox.id, begun: messages.length > 0 || agentWorking }
-                    }
-                    box={{
-                      agent: (
-                        <BoxAgent
-                          boxId={ROOM_BOARD_ROOM_BOX}
-                          names={roomParts.names}
-                          model={roomParts.model}
-                        />
-                      ),
-                      whose: roomParts.whose,
-                      // From a computer whose Tinkjam Sync does not report its runs.
-                      note: hasProgress
-                        ? undefined
-                        : needsApproval
-                          ? "Needs approval"
-                          : agentWorking
-                            ? "Working"
-                            : undefined,
-                      menu: (
-                        <BoxMenu
-                          cardName={MAIN_BOX_TITLE}
-                          menuOf={() => ({
-                            actions: fixedCardActions(cardRef(ROOM_BOARD_THREAD_CARD)),
-                          })}
-                        />
-                      ),
-                    }}
-                  >
-                    {roomParts.body}
-                    <RoomCode
-                      code={ownerCode}
-                      onOpenPullRequest={viewer === null ? onOpenPullRequest : undefined}
-                      openingPullRequest={openingPullRequest}
-                    />
-                    {roomParts.prompt !== undefined || roomParts.only === undefined ? null : (
-                      <p className="text-xs text-muted-foreground" data-box-only>
-                        {roomParts.only}
-                      </p>
-                    )}
-                  </BoardCard>
-                ) : null}
-                {guestCards.map((guest) => {
-                  const id = guestCardId(guest);
-                  const here = online.includes(guest.id);
-                  return (
-                    <BoardCard
-                      key={id}
-                      at={positions[id]!}
-                      title={guest.name}
-                      kind={here ? "viewing now" : "away"}
-                      color={boardCursorColor(guests, guest.id)}
-                      dashed
-                      id={id}
-                      size={sizes[id]}
-                      action={
-                        here && guest.id !== viewer ? followButton(guest.id, guest.name) : undefined
-                      }
-                      link={link}
-                      resize={resize}
-                      onMove={dragBy}
-                      onDrop={dropItem}
-                    >
-                      <GuestDetails
-                        guest={guest}
-                        messages={room?.messages ?? NO_GUEST_MESSAGES}
-                        boxes={threadBoxes}
-                        viewer={viewer}
-                      />
-                    </BoardCard>
-                  );
-                })}
-                {agents.map((agent) => {
-                  const { guest, turns, running: now } = agent;
-                  const id = agentCardId(guest);
-                  const latest = turns.at(-1);
-                  const own = canGive && guest.id === viewer;
-                  return (
-                    <BoardCard
-                      key={id}
-                      at={positions[id]!}
-                      title={guest.id === viewer ? "Your agent" : `${guest.name}'s agent`}
-                      color={boardCursorColor(guests, guest.id)}
-                      kind={
-                        now !== undefined
-                          ? "working"
-                          : `${turns.length} ${turns.length === 1 ? "answer" : "answers"}`
-                      }
-                      id={id}
-                      size={sizes[id]}
-                      dropTarget={own ? OWN_AGENT_DROP : undefined}
-                      dropLabel={
-                        own && dropTarget?.on === OWN_AGENT_DROP ? dropTarget.label : undefined
-                      }
-                      link={link}
-                      resize={resize}
-                      onMove={dragBy}
-                      onDrop={dropItem}
-                    >
-                      <p className="text-2xs text-muted-foreground">Runs on their computer</p>
-                      {now !== undefined ? (
-                        <p
-                          role="status"
-                          className="text-xs font-medium text-primary first-letter:uppercase"
-                        >
-                          {boardAgentName(people, guest.id)} is working
-                        </p>
-                      ) : latest !== undefined ? (
-                        <>
-                          {latest.prompt ? (
-                            <p className="line-clamp-2 border-s-2 border-foreground/15 ps-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                              {latest.prompt}
-                            </p>
-                          ) : null}
-                          <p className="line-clamp-6 text-xs [overflow-wrap:anywhere]">
-                            {roomBoxExcerpt(latest.reply, ROOM_BOX_REPLY_MAX_LENGTH)}
-                          </p>
-                        </>
-                      ) : null}
-                      <RoomCode
-                        code={boardAgentCode(agent)}
-                        onOpenPullRequest={guest.id === viewer ? onOpenPullRequest : undefined}
-                        openingPullRequest={openingPullRequest}
-                      />
-                    </BoardCard>
-                  );
-                })}
-                {shown.notes.map((note) => {
-                  if (note.kind === "comment" || note.section === true) return null;
-                  if (note.kind === undefined && isBoardShapeOrText(note)) {
+                  {shown.notes.map((note) => {
+                    if (note.section !== true) return null;
+                    const target = { kind: "note", id: note.id } as const;
+                    const own = canEdit && isRoomCardOwnedBy(note, viewer);
+                    const locked = note.locked === true;
                     return (
-                      <BoardShapeCard
+                      <BoardSection
                         key={note.id}
                         note={note}
-                        canEdit={canEdit}
+                        canRename={own}
+                        canDelete={own && !locked}
+                        canMove={canEdit && !locked}
+                        onUnlock={canEdit && locked ? () => lockSection(note, false) : undefined}
+                        onMove={(dx, dy) => dragBy(target, note, dx, dy)}
+                        onDrop={() => dropItem(target)}
                         handles={
                           <ItemHandles
                             from={noteRef(note.id)}
                             link={link}
-                            across={note.textStyle !== undefined}
+                            frame
                             onResize={
-                              canEdit
-                                ? (edges, from, dx, dy, even) =>
-                                    resizeNote(note, edges, from, dx, dy, even)
+                              canEdit && !locked
+                                ? (edges, from, dx, dy) => resizeNote(note, edges, from, dx, dy)
                                 : undefined
                             }
-                            onEnd={() => leaveNoteText({ kind: "note", id: note.id })}
+                            onEnd={() => release(() => letGo(target))}
                           />
                         }
-                        onMove={dragNote}
-                        onDrop={dropNote}
-                        onBlur={leaveNoteText}
-                        onEscape={escapeNoteText}
-                        onText={writeNote}
-                      />
-                    );
-                  }
-                  // A live view shows, restores and edits the artifact it follows.
-                  const artifactSource =
-                    note.viewOf === undefined ? undefined : roomArtifactSource(shown, note.id);
-                  const artifactOf = artifactSource ?? note;
-                  const threadBox = { id: note.id, guestId: note.guestId, title: note.text.trim() };
-                  // Like "New artifact", and only for whoever can prompt the box.
-                  const canPage =
-                    onPromptBox !== undefined &&
-                    canEdit &&
-                    !full &&
-                    !artifactsFull &&
-                    canPromptBoardBox(threadBox, viewer) &&
-                    contexts.get(note.id)?.artifact === null;
-                  const box =
-                    note.kind === "thread" && cards === undefined
-                      ? boxParts(
-                          threadBox,
-                          <BoxTurns
-                            boxId={note.id}
-                            box={threadBox}
-                            turns={note.thread?.turns ?? []}
-                            setAside={setAsideTurns}
-                            people={people}
-                            onPageToArtifact={
-                              canPage ? (title) => void pageToArtifact(note.id, title) : undefined
-                            }
-                          />,
-                        )
-                      : undefined;
-                  return (
-                    <BoardNote
-                      key={note.id}
-                      note={note}
-                      slide={slideCardOf(note)}
-                      people={people}
-                      guests={guests}
-                      canEdit={canEdit}
-                      link={link}
-                      quote={boardNoteQuote(note, messages)}
-                      onResize={canEdit ? resizeNote : undefined}
-                      embed={
-                        note.kind === "link"
-                          ? {
-                              live: liveEmbeds.has(note.id),
-                              active: embedInUse === note.id && liveEmbeds.has(note.id),
-                              zoomedOut: view.zoom < BOARD_EMBED_MIN_ZOOM,
-                              onUse: () => openEmbed(note.id),
-                              onRelease: () => setEmbedInUse(null),
-                            }
-                          : note.kind === "artifact"
-                            ? {
-                                live: liveFrames.has(note.id),
-                                active: embedInUse === note.id,
-                                onUse: () => {
-                                  if (view.zoom < BOARD_EMBED_MIN_ZOOM)
-                                    zoomToCard(noteRef(note.id));
-                                  setEmbedInUse(note.id);
-                                },
-                                onRelease: () => setEmbedInUse(null),
-                              }
+                        onText={(text) => writeNote(note, text)}
+                        onBlur={() => release(() => letGo(target))}
+                        onRevert={() => revertText(target)}
+                        onDelete={() => deleteNotes([note.id])}
+                        onPickColor={
+                          canEdit && cards === undefined
+                            ? (color) => changeNote(note, (current) => ({ ...current, color }))
                             : undefined
-                      }
-                      markNumber={marks.numbers.get(note.id)}
-                      artifactMarks={
-                        note.kind === "artifact" && canEdit && onChange !== undefined
-                          ? {
-                              pins: marks.pins.get(artifactOf.id) ?? NO_MARK_PINS,
-                              onAdd: (mark, words) => markArtifact(note, artifactOf, mark, words),
-                            }
-                          : undefined
-                      }
-                      artifactLinks={
-                        note.kind === "artifact"
-                          ? {
-                              spot: pageSpots.get(note.id),
-                              unmade:
-                                note.viewOf === undefined &&
-                                note.artifact === undefined &&
-                                edges.some(
-                                  (edge) =>
-                                    edge.to === noteRef(note.id) &&
-                                    roomBoardNoteOfRef(shown, edge.from)?.kind === "artifact",
-                                ),
-                              onOpenBeside:
-                                canEdit && onChange !== undefined
-                                  ? (link) => openLinkBeside(note, link)
-                                  : undefined,
-                            }
-                          : undefined
-                      }
-                      onAddNext={
-                        canEdit && !full && followsOn(note)
-                          ? () => addAndType(() => addNextNote(note))
-                          : undefined
-                      }
-                      onMove={dragNote}
-                      onDrop={dropNote}
-                      onBlur={leaveNoteText}
-                      onRevert={revertText}
-                      onEscape={escapeNoteText}
-                      onText={writeNote}
-                      onTick={tickTask}
-                      onPasteLink={full ? undefined : pasteLinkInto}
-                      onDelete={(target) => deleteNotes([target.id])}
-                      onOpenReply={onOpenReply}
-                      worker={running.find((agent) => agent.taskId === note.id)}
-                      taskRun={
-                        note.kind === "task" && note.run !== undefined ? (
-                          <TaskRunChip
-                            run={note.run}
-                            done={note.done === true}
-                            boxName={boxName(note.run.boxId)}
-                            color={boardCursorColor(
-                              guests,
-                              threadBoxes.find((box) => box.id === note.run?.boxId)?.guestId,
-                            )}
-                            waiting={boxWaiting(note.run.boxId)}
-                            end={boxRunEnd?.(note.run.boxId)}
-                            onShowBox={() => note.run !== undefined && showBox(note.run.boxId)}
-                            onStop={stopBox?.(note.run.boxId)}
-                            onClear={
-                              canEdit && onChange !== undefined
-                                ? () =>
-                                    void queueChange(noteRef(note.id), () =>
-                                      onChange({ type: "task.run", noteId: note.id, boxId: null }),
-                                    )
-                                : undefined
-                            }
-                          />
-                        ) : null
-                      }
-                      onUse={messageOf(note)}
-                      onGive={giveOf(note)}
-                      artifactSource={artifactSource}
-                      onKeepArtifact={keepOf(note, artifactSource)}
-                      artifactAuthor={
-                        artifactOf.artifact === undefined
-                          ? undefined
-                          : boardArtifactAuthor(artifactOf.artifact, people)
-                      }
-                      artifactWriting={
-                        note.kind === "artifact"
-                          ? boardArtifactWriting(
-                              artifactOf.id,
-                              running,
-                              hasProgress ? null : ownerWritingArtifactId,
-                              people,
-                            )
-                          : null
-                      }
-                      artifactVersionNote={
-                        note.kind === "artifact"
-                          ? boardArtifactVersionNote(shown, note, replyTargets.has(note.id))
-                          : null
-                      }
-                      boxName={boxName}
-                      onRestore={restoreOf(artifactOf)}
-                      onAttachAgent={attachAgentOf(note)}
-                      bringIn={bringIn.partOf(note)}
-                      onWrite={writeOf(artifactOf)}
-                      onAsk={
-                        note.kind === "artifact" && askTargets.length > 0
-                          ? () => askAboutArtifact(note)
-                          : undefined
-                      }
-                      onOpenInChats={
-                        note.kind === "artifact" && openInCode !== undefined
-                          ? () => {
-                              const open = chatsOpenerFor(note);
-                              open?.();
-                              return open !== undefined;
-                            }
-                          : undefined
-                      }
-                      onPickColor={pickColor}
-                      onFramePage={framePage}
-                      onReact={reactTo}
-                      changedLabel={catchUpLabels.get(note.id)}
-                      refused={refusedOf(note)}
-                      agentWork={agentsAtWork ? undefined : agentWorkOf(note.id)}
-                      agentStatus={noteStatusChip(note)}
-                      agentDone={noteStatusOf(note)?.state === "done"}
-                      compact={view.zoom < COMPACT_CARD_ZOOM}
-                      menuOf={noteMenu}
-                      box={
-                        box === undefined
-                          ? undefined
-                          : {
-                              ...box,
-                              footer: box.prompt,
-                              requests: (note.thread?.turns ?? []).map((turn) => turn.prompt),
-                            }
-                      }
-                      codeWindow={
-                        note.kind === "code"
-                          ? codeWindowOf(note)
-                          : note.kind === "pull-request"
-                            ? pullRequestWindowOf(note)
-                            : null
-                      }
-                    />
-                  );
-                })}
-                {[...commentNotes, ...(draftNote === null ? [] : [draftNote])].map((note) =>
-                  hiddenComment(note) ? null : (
-                    <CommentPin
-                      key={note.id}
-                      note={note}
-                      people={people}
-                      open={openComment === note.id}
-                      scale={pinScale}
-                      itemRef={noteRef(note.id)}
-                      handle={
-                        note === draftNote ? null : (
-                          <PinLinkHandle from={noteRef(note.id)} link={link} />
-                        )
-                      }
-                      movable={canEdit && note !== draftNote && pinFree(note)}
-                      onDrag={dragPin}
-                      onDrop={dropPin}
-                      onToggle={togglePin}
-                      unread={unread(note)}
-                    />
-                  ),
-                )}
-                {edges.map((edge) => {
-                  const from = boxes.get(edge.from);
-                  const to = boxes.get(edge.to);
-                  if (selectedEdge !== edge.id || from === undefined || to === undefined)
-                    return null;
-                  if (linking?.again?.edge.id === edge.id) return null;
-                  const shape = edge.shape ?? "curve";
-                  const ends = { sides: lineSides.get(edge.id), slots: lineSlots.get(edge.id) };
-                  const { middle } = boardLine(
-                    shape,
-                    from,
-                    to,
-                    ends,
-                    lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to),
-                  );
-                  const spot = boardLineControlSpot(
-                    from,
-                    to,
-                    middle,
-                    view,
-                    surfaceSize ?? { width: 600, height: 400 },
-                    boardLineEnds(from, to, ends),
-                    edgePress?.id === edge.id ? edgePress.at : undefined,
-                  );
-                  const flipped = edges.some(
-                    (other) => other.from === edge.to && other.to === edge.from,
-                  );
-                  if (labellingEdge === edge.id) {
-                    return (
-                      <BoardLineLabelField
-                        key={edge.id}
-                        at={middle}
-                        style={scales}
-                        initial={edge.label ?? ""}
-                        onDone={(text) => thenBoard(() => labelEdge(edge, text))}
-                        onCancel={() => thenBoard(() => setLabelling(null))}
+                        }
                       />
                     );
-                  }
-                  return (
-                    <div
-                      key={edge.id}
-                      // Kept at least its own size as the board zooms out, so it stays readable and pressable.
-                      className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 shadow-sm outline-none [scale:var(--board-line-scale,1)]"
-                      style={{ left: spot.x, top: spot.y, ...scales }}
-                      role="toolbar"
-                      aria-label="Line"
-                      tabIndex={-1}
-                      // The toolbar, not a button in it, so the keys work at once and no tooltip
-                      // opens. Without scrolling: the browser would scroll the moved board's box.
-                      ref={focusInPlace}
-                      onPointerDown={stopPointer}
-                      // On the group, so the keys work from the shape buttons too.
-                      onKeyDown={(event) => {
-                        if (event.key === "Delete" || event.key === "Backspace") {
-                          event.stopPropagation();
-                          thenBoard(() => removeEdge(edge.id));
-                        }
-                        if (event.key === "Escape") thenBoard(() => setSelectedEdge(null));
+                  })}
+                  <svg
+                    aria-hidden
+                    className="pointer-events-none absolute overflow-visible"
+                    style={{ left: edgeArea.x, top: edgeArea.y, ...scales }}
+                    width={edgeArea.width}
+                    height={edgeArea.height}
+                  >
+                    <defs>
+                      {EDGE_STROKES.map(([state, color]) => (
+                        <marker
+                          key={state}
+                          id={`${markerId}-${state}`}
+                          viewBox="0 0 10 10"
+                          refX="9"
+                          refY="5"
+                          markerWidth="4.5"
+                          markerHeight="4.5"
+                          orient="auto"
+                        >
+                          <path d="M0 0 L10 5 L0 10 z" fill={color} />
+                        </marker>
+                      ))}
+                      {BOARD_PERSON_COLORS.map((color, index) => (
+                        <marker
+                          key={color}
+                          id={`${markerId}-person-${index}`}
+                          viewBox="0 0 10 10"
+                          refX="9"
+                          refY="5"
+                          markerWidth="4.5"
+                          markerHeight="4.5"
+                          orient="auto"
+                        >
+                          <path d="M0 0 L10 5 L0 10 z" fill={color} />
+                        </marker>
+                      ))}
+                    </defs>
+                    <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
+                      {agents.map(({ guest }) => {
+                        const from = boxes.get(cardRef(guestCardId(guest)));
+                        const to = boxes.get(cardRef(agentCardId(guest)));
+                        if (from === undefined || to === undefined) return null;
+                        return (
+                          <path
+                            key={guest.id}
+                            d={boardConnector(from, to).path}
+                            fill="none"
+                            stroke="var(--color-muted-foreground)"
+                            strokeOpacity={0.6}
+                            style={{ strokeWidth: boardStroke(2) }}
+                            strokeDasharray="4 5"
+                          />
+                        );
+                      })}
+                      {edges.map((edge) => {
+                        const from = boxes.get(edge.from);
+                        const to = boxes.get(edge.to);
+                        if (from === undefined || to === undefined) return null;
+                        if (linking?.again?.edge.id === edge.id) return null;
+                        const selected = selectedLines.has(edge.id);
+                        const state: EdgeStroke = selected ? "selected" : edgeRole(edge.id);
+                        const slots = lineSlots.get(edge.id);
+                        return (
+                          <BoardEdgeLine
+                            key={edge.id}
+                            id={edge.id}
+                            fromRef={edge.from}
+                            toRef={edge.to}
+                            from={from}
+                            to={to}
+                            fromSlot={slots?.from ?? 0.5}
+                            toSlot={slots?.to ?? 0.5}
+                            color={
+                              state === "artifact"
+                                ? lineColor(edge.from)
+                                : EDGE_STROKE_COLORS[state]
+                            }
+                            width={EDGE_STROKE_WIDTHS[state]}
+                            dashed={state === "sent"}
+                            shape={edge.shape ?? "curve"}
+                            obstacles={lineObstacles}
+                            marker={
+                              state === "artifact"
+                                ? `url(#${markerId}-person-${BOARD_PERSON_COLORS.indexOf(lineColor(edge.from))})`
+                                : `url(#${markerId}-${state})`
+                            }
+                            selectable={canEdit}
+                            onSelect={selectEdgeAt}
+                            onEditLabel={canEdit ? editEdgeLabel : undefined}
+                            label={labellingEdge === edge.id ? undefined : edge.label}
+                            onGrabEnd={
+                              selectedEdge === edge.id && canEdit ? grabEdgeEnd : undefined
+                            }
+                            onPickEnd={pickEdgeEnd}
+                            over={edgesOver}
+                          />
+                        );
+                      })}
+                    </g>
+                  </svg>
+                  <BoardSnapGuides store={snapStore} zoom={view.zoom} />
+                  {cards?.map((card) => (
+                    <BoardCard
+                      key={card.id}
+                      at={positions[card.id]!}
+                      title={card.title}
+                      kind={card.kind}
+                      dashed={card.dashed === true}
+                      id={card.id}
+                      size={sizes[card.id]}
+                      link={link}
+                      resize={resize}
+                      onMove={dragBy}
+                      onDrop={dropItem}
+                    >
+                      {card.children}
+                    </BoardCard>
+                  ))}
+                  {roomParts !== null ? (
+                    <BoardCard
+                      at={positions[ROOM_BOARD_THREAD_CARD]!}
+                      title={MAIN_BOX_TITLE}
+                      kind={
+                        hasProgress
+                          ? "agent box"
+                          : needsApproval
+                            ? "needs approval"
+                            : agentWorking
+                              ? "agent working"
+                              : "agent box"
+                      }
+                      id={ROOM_BOARD_THREAD_CARD}
+                      size={sizes[ROOM_BOARD_THREAD_CARD]}
+                      dropTarget={onUseNote === undefined ? undefined : THREAD_DROP}
+                      dropLabel={dropTarget?.on === THREAD_DROP ? dropTarget.label : undefined}
+                      link={link}
+                      resize={resize}
+                      onMove={dragBy}
+                      onDrop={dropItem}
+                      footer={roomParts.prompt}
+                      onOpen={onOpenThread}
+                      steadyFor={
+                        roomBox === undefined
+                          ? undefined
+                          : { boxId: roomBox.id, begun: messages.length > 0 || agentWorking }
+                      }
+                      box={{
+                        agent: (
+                          <BoxAgent
+                            boxId={ROOM_BOARD_ROOM_BOX}
+                            names={roomParts.names}
+                            model={roomParts.model}
+                          />
+                        ),
+                        whose: roomParts.whose,
+                        // From a computer whose Tinkjam Sync does not report its runs.
+                        note: hasProgress
+                          ? undefined
+                          : needsApproval
+                            ? "Needs approval"
+                            : agentWorking
+                              ? "Working"
+                              : undefined,
+                        menu: (
+                          <BoxMenu
+                            cardName={MAIN_BOX_TITLE}
+                            menuOf={() => ({
+                              actions: fixedCardActions(cardRef(ROOM_BOARD_THREAD_CARD)),
+                            })}
+                          />
+                        ),
                       }}
                     >
-                      <ToggleGroup
-                        aria-label="Line shape"
-                        value={[shape]}
-                        onValueChange={(next) => {
-                          const picked = next[0];
-                          if (picked === "curve" || picked === "elbow") shapeEdge(edge, picked);
+                      {roomParts.body}
+                      <RoomCode
+                        code={ownerCode}
+                        onOpenPullRequest={viewer === null ? onOpenPullRequest : undefined}
+                        openingPullRequest={openingPullRequest}
+                      />
+                      {roomParts.prompt !== undefined || roomParts.only === undefined ? null : (
+                        <p className="text-xs text-muted-foreground" data-box-only>
+                          {roomParts.only}
+                        </p>
+                      )}
+                    </BoardCard>
+                  ) : null}
+                  {guestCards.map((guest) => {
+                    const id = guestCardId(guest);
+                    const here = online.includes(guest.id);
+                    return (
+                      <BoardCard
+                        key={id}
+                        at={positions[id]!}
+                        title={guest.name}
+                        kind={here ? "viewing now" : "away"}
+                        color={boardCursorColor(guests, guest.id)}
+                        dashed
+                        id={id}
+                        size={sizes[id]}
+                        action={
+                          here && guest.id !== viewer
+                            ? followButton(guest.id, guest.name)
+                            : undefined
+                        }
+                        link={link}
+                        resize={resize}
+                        onMove={dragBy}
+                        onDrop={dropItem}
+                      >
+                        <GuestDetails
+                          guest={guest}
+                          messages={room?.messages ?? NO_GUEST_MESSAGES}
+                          boxes={threadBoxes}
+                          viewer={viewer}
+                        />
+                      </BoardCard>
+                    );
+                  })}
+                  {agents.map((agent) => {
+                    const { guest, turns, running: now } = agent;
+                    const id = agentCardId(guest);
+                    const latest = turns.at(-1);
+                    const own = canGive && guest.id === viewer;
+                    return (
+                      <BoardCard
+                        key={id}
+                        at={positions[id]!}
+                        title={guest.id === viewer ? "Your agent" : `${guest.name}'s agent`}
+                        color={boardCursorColor(guests, guest.id)}
+                        kind={
+                          now !== undefined
+                            ? "working"
+                            : `${turns.length} ${turns.length === 1 ? "answer" : "answers"}`
+                        }
+                        id={id}
+                        size={sizes[id]}
+                        dropTarget={own ? OWN_AGENT_DROP : undefined}
+                        dropLabel={
+                          own && dropTarget?.on === OWN_AGENT_DROP ? dropTarget.label : undefined
+                        }
+                        link={link}
+                        resize={resize}
+                        onMove={dragBy}
+                        onDrop={dropItem}
+                      >
+                        <p className="text-2xs text-muted-foreground">Runs on their computer</p>
+                        {now !== undefined ? (
+                          <p
+                            role="status"
+                            className="text-xs font-medium text-primary first-letter:uppercase"
+                          >
+                            {boardAgentName(people, guest.id)} is working
+                          </p>
+                        ) : latest !== undefined ? (
+                          <>
+                            {latest.prompt ? (
+                              <p className="line-clamp-2 border-s-2 border-foreground/15 ps-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                                {latest.prompt}
+                              </p>
+                            ) : null}
+                            <p className="line-clamp-6 text-xs [overflow-wrap:anywhere]">
+                              {roomBoxExcerpt(latest.reply, ROOM_BOX_REPLY_MAX_LENGTH)}
+                            </p>
+                          </>
+                        ) : null}
+                        <RoomCode
+                          code={boardAgentCode(agent)}
+                          onOpenPullRequest={guest.id === viewer ? onOpenPullRequest : undefined}
+                          openingPullRequest={openingPullRequest}
+                        />
+                      </BoardCard>
+                    );
+                  })}
+                  {shown.notes.map((note) => {
+                    if (note.kind === "comment" || note.section === true) return null;
+                    if (note.kind === undefined && isBoardShapeOrText(note)) {
+                      return (
+                        <SteadyBoardShape
+                          key={note.id}
+                          note={note}
+                          selected={selected.has(noteRef(note.id))}
+                          alone={selected.size === 1 && selected.has(noteRef(note.id))}
+                          canEdit={canEdit}
+                          link={link}
+                          onResize={noteDo.resize}
+                          onMove={noteDo.move}
+                          onDrop={noteDo.drop}
+                          onBlur={noteDo.blur}
+                          onEscape={noteDo.escape}
+                          onText={noteDo.text}
+                        />
+                      );
+                    }
+                    // A live view shows, restores and edits the artifact it follows.
+                    const artifactSource =
+                      note.viewOf === undefined ? undefined : roomArtifactSource(shown, note.id);
+                    const artifactOf = artifactSource ?? note;
+                    const threadBox = {
+                      id: note.id,
+                      guestId: note.guestId,
+                      title: note.text.trim(),
+                    };
+                    // Like "New artifact", and only for whoever can prompt the box.
+                    const canPage =
+                      onPromptBox !== undefined &&
+                      canEdit &&
+                      !full &&
+                      !artifactsFull &&
+                      canPromptBoardBox(threadBox, viewer) &&
+                      contexts.get(note.id)?.artifact === null;
+                    const box =
+                      note.kind === "thread" && cards === undefined
+                        ? boxParts(
+                            threadBox,
+                            <BoxTurns
+                              boxId={note.id}
+                              box={threadBox}
+                              turns={note.thread?.turns ?? []}
+                              setAside={setAsideTurns}
+                              people={people}
+                              onPageToArtifact={
+                                canPage ? (title) => void pageToArtifact(note.id, title) : undefined
+                              }
+                            />,
+                          )
+                        : undefined;
+                    return (
+                      <SteadyBoardNote
+                        key={note.id}
+                        note={note}
+                        selected={selected.has(noteRef(note.id))}
+                        alone={selected.size === 1 && selected.has(noteRef(note.id))}
+                        slide={slideCardOf(note)}
+                        people={people}
+                        guests={guests}
+                        canEdit={canEdit}
+                        link={link}
+                        quote={boardNoteQuote(note, messages)}
+                        onResize={canEdit ? noteDo.resize : undefined}
+                        onEmbedUse={noteDo.enterEmbed}
+                        onEmbedRelease={noteDo.releaseEmbed}
+                        embed={
+                          note.kind === "link"
+                            ? {
+                                live: liveEmbeds.has(note.id),
+                                active: embedInUse === note.id && liveEmbeds.has(note.id),
+                                zoomedOut: view.zoom < BOARD_EMBED_MIN_ZOOM,
+                              }
+                            : note.kind === "artifact"
+                              ? {
+                                  live: liveFrames.has(note.id),
+                                  active: embedInUse === note.id,
+                                }
+                              : undefined
+                        }
+                        markNumber={marks.numbers.get(note.id)}
+                        artifactMarks={
+                          note.kind === "artifact" && canEdit && onChange !== undefined
+                            ? {
+                                pins: marks.pins.get(artifactOf.id) ?? NO_MARK_PINS,
+                                onAdd: (mark, words) => markArtifact(note, artifactOf, mark, words),
+                              }
+                            : undefined
+                        }
+                        artifactLinks={
+                          note.kind === "artifact"
+                            ? {
+                                spot: pageSpots.get(note.id),
+                                unmade:
+                                  note.viewOf === undefined &&
+                                  note.artifact === undefined &&
+                                  edges.some(
+                                    (edge) =>
+                                      edge.to === noteRef(note.id) &&
+                                      roomBoardNoteOfRef(shown, edge.from)?.kind === "artifact",
+                                  ),
+                                onOpenBeside:
+                                  canEdit && onChange !== undefined
+                                    ? (link) => openLinkBeside(note, link)
+                                    : undefined,
+                              }
+                            : undefined
+                        }
+                        onAddNext={canEdit && !full && followsOn(note) ? noteDo.addNext : undefined}
+                        onMove={noteDo.move}
+                        onDrop={noteDo.drop}
+                        onBlur={noteDo.blur}
+                        onRevert={noteDo.revert}
+                        onEscape={noteDo.escape}
+                        onText={noteDo.text}
+                        onTick={noteDo.tick}
+                        onPasteLink={full ? undefined : noteDo.pasteLink}
+                        onDelete={noteDo.remove}
+                        onOpenReply={noteDo.openReply}
+                        worker={running.find((agent) => agent.taskId === note.id)}
+                        taskRun={
+                          note.kind === "task" && note.run !== undefined ? (
+                            <TaskRunChip
+                              run={note.run}
+                              done={note.done === true}
+                              boxName={boxName(note.run.boxId)}
+                              color={boardCursorColor(
+                                guests,
+                                threadBoxes.find((box) => box.id === note.run?.boxId)?.guestId,
+                              )}
+                              waiting={boxWaiting(note.run.boxId)}
+                              end={boxRunEnd?.(note.run.boxId)}
+                              onShowBox={() => note.run !== undefined && showBox(note.run.boxId)}
+                              onStop={stopBox?.(note.run.boxId)}
+                              onClear={
+                                canEdit && onChange !== undefined
+                                  ? () =>
+                                      void queueChange(noteRef(note.id), () =>
+                                        onChange({
+                                          type: "task.run",
+                                          noteId: note.id,
+                                          boxId: null,
+                                        }),
+                                      )
+                                  : undefined
+                              }
+                            />
+                          ) : null
+                        }
+                        onUse={messageOf(note) === undefined ? undefined : noteDo.use}
+                        onGive={giveOf(note) === undefined ? undefined : noteDo.give}
+                        artifactSource={artifactSource}
+                        onKeepArtifact={keepOf(note, artifactSource)}
+                        artifactAuthor={
+                          artifactOf.artifact === undefined
+                            ? undefined
+                            : boardArtifactAuthor(artifactOf.artifact, people)
+                        }
+                        artifactWriting={
+                          note.kind === "artifact"
+                            ? boardArtifactWriting(
+                                artifactOf.id,
+                                running,
+                                hasProgress ? null : ownerWritingArtifactId,
+                                people,
+                              )
+                            : null
+                        }
+                        artifactVersionNote={
+                          note.kind === "artifact"
+                            ? boardArtifactVersionNote(shown, note, replyTargets.has(note.id))
+                            : null
+                        }
+                        boxNames={boxNames}
+                        onRestore={restoreOf(artifactOf)}
+                        onAttachAgent={attachAgentOf(note)}
+                        bringIn={linkBringIn(note)}
+                        onBringIn={noteDo.bringIn}
+                        snapshotMark={bringIn.snapshotOf(note)}
+                        onWrite={writeOf(artifactOf)}
+                        onAsk={
+                          note.kind === "artifact" && askTargets.length > 0
+                            ? () => askAboutArtifact(note)
+                            : undefined
+                        }
+                        onOpenInChats={
+                          note.kind === "artifact" && openInCode !== undefined
+                            ? () => {
+                                const open = chatsOpenerFor(note);
+                                open?.();
+                                return open !== undefined;
+                              }
+                            : undefined
+                        }
+                        onPickColor={editsRoomCards ? noteDo.pickColor : undefined}
+                        onFramePage={editsRoomCards ? noteDo.framePage : undefined}
+                        onReact={
+                          editsRoomCards && onChange !== undefined ? noteDo.react : undefined
+                        }
+                        changedLabel={catchUpLabels.get(note.id)}
+                        refused={refusedOf(note)}
+                        agentWork={agentsAtWork ? undefined : agentWorkOf(note.id)}
+                        agentStatus={noteStatusOf(note)}
+                        onResend={canEdit && onChange !== undefined ? noteDo.resend : undefined}
+                        compact={view.zoom < COMPACT_CARD_ZOOM}
+                        // Its menu follows the board while it is open, so then the card does too.
+                        menuOf={menuOn === note.id ? noteMenu : noteDo.menu}
+                        onMenu={setMenuOn}
+                        box={
+                          box === undefined
+                            ? undefined
+                            : {
+                                ...box,
+                                footer: box.prompt,
+                                requests: (note.thread?.turns ?? []).map((turn) => turn.prompt),
+                              }
+                        }
+                        codeWindow={
+                          note.kind === "code"
+                            ? codeWindowOf(note)
+                            : note.kind === "pull-request"
+                              ? pullRequestWindowOf(note)
+                              : null
+                        }
+                      />
+                    );
+                  })}
+                  {[...commentNotes, ...(draftNote === null ? [] : [draftNote])].map((note) =>
+                    hiddenComment(note) ? null : (
+                      <CommentPin
+                        key={note.id}
+                        note={note}
+                        people={people}
+                        open={openComment === note.id}
+                        scale={pinScale}
+                        itemRef={noteRef(note.id)}
+                        handle={
+                          note === draftNote ? null : (
+                            <PinLinkHandle from={noteRef(note.id)} link={link} />
+                          )
+                        }
+                        movable={canEdit && note !== draftNote && pinFree(note)}
+                        onDrag={dragPin}
+                        onDrop={dropPin}
+                        onToggle={togglePin}
+                        unread={unread(note)}
+                      />
+                    ),
+                  )}
+                  {edges.map((edge) => {
+                    const from = boxes.get(edge.from);
+                    const to = boxes.get(edge.to);
+                    if (selectedEdge !== edge.id || from === undefined || to === undefined)
+                      return null;
+                    if (linking?.again?.edge.id === edge.id) return null;
+                    const shape = edge.shape ?? "curve";
+                    const ends = { sides: lineSides.get(edge.id), slots: lineSlots.get(edge.id) };
+                    const { middle } = boardLine(
+                      shape,
+                      from,
+                      to,
+                      ends,
+                      lineObstacles.filter((box) => box.ref !== edge.from && box.ref !== edge.to),
+                    );
+                    const spot = boardLineControlSpot(
+                      from,
+                      to,
+                      middle,
+                      view,
+                      { ...(surfaceSize ?? { width: 600, height: 400 }), top: headerHeight },
+                      boardLineEnds(from, to, ends),
+                      edgePress?.id === edge.id ? edgePress.at : undefined,
+                    );
+                    const flipped = edges.some(
+                      (other) => other.from === edge.to && other.to === edge.from,
+                    );
+                    if (labellingEdge === edge.id) {
+                      return (
+                        <BoardLineLabelField
+                          key={edge.id}
+                          at={middle}
+                          style={scales}
+                          initial={edge.label ?? ""}
+                          onDone={(text) => thenBoard(() => labelEdge(edge, text))}
+                          onCancel={() => thenBoard(() => setLabelling(null))}
+                        />
+                      );
+                    }
+                    return (
+                      <div
+                        key={edge.id}
+                        // Kept at least its own size as the board zooms out, so it stays readable and pressable.
+                        className="absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 shadow-sm outline-none [scale:var(--board-line-scale,1)]"
+                        style={{ left: spot.x, top: spot.y, ...scales }}
+                        role="toolbar"
+                        aria-label="Line"
+                        tabIndex={-1}
+                        // The toolbar, not a button in it, so the keys work at once and no tooltip
+                        // opens. Without scrolling: the browser would scroll the moved board's box.
+                        ref={focusInPlace}
+                        onPointerDown={stopPointer}
+                        // On the group, so the keys work from the shape buttons too.
+                        onKeyDown={(event) => {
+                          if (event.key === "Delete" || event.key === "Backspace") {
+                            event.stopPropagation();
+                            thenBoard(() => removeEdge(edge.id));
+                          }
+                          if (event.key === "Escape") thenBoard(() => setSelectedEdge(null));
                         }}
                       >
-                        <Toggle value="curve">Curved</Toggle>
-                        <Toggle value="elbow">Elbow</Toggle>
-                      </ToggleGroup>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              aria-label={edge.label === undefined ? "Add label" : "Edit label"}
-                              onPointerDown={stopPointer}
-                              onClick={() => setLabelling(edge.id)}
-                            />
-                          }
+                        <ToggleGroup
+                          aria-label="Line shape"
+                          value={[shape]}
+                          onValueChange={(next) => {
+                            const picked = next[0];
+                            if (picked === "curve" || picked === "elbow") shapeEdge(edge, picked);
+                          }}
                         >
-                          <TypeIcon />
-                          <span className="hidden sm:inline">
+                          <Toggle value="curve">Curved</Toggle>
+                          <Toggle value="elbow">Elbow</Toggle>
+                        </ToggleGroup>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                aria-label={edge.label === undefined ? "Add label" : "Edit label"}
+                                onPointerDown={stopPointer}
+                                onClick={() => setLabelling(edge.id)}
+                              />
+                            }
+                          >
+                            <TypeIcon />
+                            <span className="hidden sm:inline">
+                              {edge.label === undefined ? "Add label" : "Edit label"}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">
                             {edge.label === undefined ? "Add label" : "Edit label"}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipPopup side="top">
-                          {edge.label === undefined ? "Add label" : "Edit label"}
-                        </TooltipPopup>
-                      </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              aria-label="Flip line"
-                              disabled={flipped}
-                              onPointerDown={stopPointer}
-                              onClick={() => redrawEdge(edge, edge.to, edge.from)}
-                            />
-                          }
-                        >
-                          <ArrowRightLeftIcon />
-                          <span className="hidden sm:inline">Flip</span>
-                        </TooltipTrigger>
-                        <TooltipPopup side="top">
-                          {flipped ? "A line already goes the other way" : "Flip line"}
-                        </TooltipPopup>
-                      </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              aria-label="Delete line"
-                              onPointerDown={stopPointer}
-                              onClick={() => thenBoard(() => removeEdge(edge.id))}
-                            />
-                          }
-                        >
-                          <Trash2Icon />
-                          <span className="hidden sm:inline">Delete</span>
-                        </TooltipTrigger>
-                        <TooltipPopup side="top">Delete line</TooltipPopup>
-                      </Tooltip>
-                    </div>
-                  );
-                })}
-                <svg
-                  className="pointer-events-none absolute overflow-visible"
-                  style={{ left: edgeArea.x, top: edgeArea.y, ...scales }}
-                  width={edgeArea.width}
-                  height={edgeArea.height}
-                >
-                  <g
-                    ref={setEdgesOver}
-                    tabIndex={-1}
-                    transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}
-                  />
-                  {linking === null ? null : (
-                    <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
-                      <path
-                        ref={linkPath}
-                        d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
-                        fill="none"
-                        stroke="var(--color-primary)"
-                        style={{ strokeWidth: boardStroke(2.5) }}
-                        strokeDasharray="6 5"
-                        markerEnd={`url(#${markerId}-selected)`}
-                      />
-                    </g>
+                          </TooltipPopup>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                aria-label="Flip line"
+                                disabled={flipped}
+                                onPointerDown={stopPointer}
+                                onClick={() => redrawEdge(edge, edge.to, edge.from)}
+                              />
+                            }
+                          >
+                            <ArrowRightLeftIcon />
+                            <span className="hidden sm:inline">Flip</span>
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">
+                            {flipped ? "A line already goes the other way" : "Flip line"}
+                          </TooltipPopup>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                aria-label="Delete line"
+                                onPointerDown={stopPointer}
+                                onClick={() => thenBoard(() => removeEdge(edge.id))}
+                              />
+                            }
+                          >
+                            <Trash2Icon />
+                            <span className="hidden sm:inline">Delete</span>
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">Delete line</TooltipPopup>
+                        </Tooltip>
+                      </div>
+                    );
+                  })}
+                  <svg
+                    className="pointer-events-none absolute overflow-visible"
+                    style={{ left: edgeArea.x, top: edgeArea.y, ...scales }}
+                    width={edgeArea.width}
+                    height={edgeArea.height}
+                  >
+                    <g
+                      ref={setEdgesOver}
+                      tabIndex={-1}
+                      transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}
+                    />
+                    {linking === null ? null : (
+                      <g transform={`translate(${-edgeArea.x} ${-edgeArea.y})`}>
+                        <path
+                          ref={linkPath}
+                          d={linkingPath(linking, { ...linking.to, width: 0, height: 0 })}
+                          fill="none"
+                          stroke="var(--color-primary)"
+                          style={{ strokeWidth: boardStroke(2.5) }}
+                          strokeDasharray="6 5"
+                          markerEnd={`url(#${markerId}-selected)`}
+                        />
+                      </g>
+                    )}
+                  </svg>
+                  {workshopLink === undefined ? null : (
+                    <BoardVoteLayer
+                      link={workshopLink}
+                      board={shown}
+                      surfaceRef={surfaceRef}
+                      closed={voteClosed}
+                    />
                   )}
-                </svg>
-                {workshopLink === undefined ? null : (
-                  <BoardVoteLayer
-                    link={workshopLink}
-                    board={shown}
-                    surfaceRef={surfaceRef}
-                    closed={voteClosed}
+                  <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
+                  <AgentCursorsLayer
+                    activity={agentActivity}
+                    following={follow.following}
+                    onFollow={follow.onFollow}
+                    onView={follow.onView}
+                    onGone={follow.onGone}
+                    zoom={view.zoom}
                   />
-                )}
-                <BoardFollowContext value={follow}>{cursorLayer}</BoardFollowContext>
-                <AgentCursorsLayer
-                  activity={agentActivity}
-                  following={follow.following}
-                  onFollow={follow.onFollow}
-                  onView={follow.onView}
-                  onGone={follow.onGone}
-                  zoom={view.zoom}
-                />
-                {voice.offered ? (
-                  <BoardVoiceCompanionLayer store={voice.store} zoom={view.zoom} />
-                ) : null}
-              </div>
+                  {voice.offered ? (
+                    <BoardVoiceCompanionLayer store={voice.store} zoom={view.zoom} />
+                  ) : null}
+                </div>
+              </BoardFarContext>
             </BoardScaleContext>
           </BoardSelectionContext>
           <div
@@ -11790,7 +11823,7 @@ export function RoomBoard({
           />
         )}
         {slideEditor === null || slideEditorDeck === undefined || !canEdit ? null : (
-          <SlideEditor
+          <SlideEditorLater
             slides={deckSlides(slideEditorDeck)}
             slideId={slideEditor.slideId}
             title={slideEditorDeck.title}
@@ -12529,6 +12562,8 @@ function BoardImageFill({ src, alt }: { readonly src: string; readonly alt: stri
 
 function BoardNote({
   note,
+  selected,
+  alone,
   people,
   guests,
   canEdit,
@@ -12554,7 +12589,7 @@ function BoardNote({
   artifactVersionNote,
   artifactSource,
   onKeepArtifact,
-  boxName,
+  boxNames,
   onRestore,
   onAttachAgent,
   onWrite,
@@ -12567,14 +12602,19 @@ function BoardNote({
   codeWindow,
   compact,
   menuOf,
+  onMenu,
   onAddNext,
   changedLabel,
   refused,
   agentStatus,
-  agentDone,
+  onResend,
   agentWork,
   embed,
+  onEmbedUse,
+  onEmbedRelease,
   bringIn,
+  onBringIn,
+  snapshotMark,
   markNumber,
   artifactMarks,
   artifactLinks,
@@ -12582,10 +12622,18 @@ function BoardNote({
 }: {
   /** A slide's tile in place of the page card: its place in its deck, and its actions. */
   readonly slide?: BoardSlideCard | undefined;
+  readonly selected: boolean;
+  /** Whether it is the whole selection. */
+  readonly alone: boolean;
   /** What the links in an artifact's page open, and what a card one of them opened shows first. */
   readonly artifactLinks?: ArtifactLinks | undefined;
-  /** A link card's Bring in, or a snapshot artifact's mark with Refresh. */
-  readonly bringIn?: ReactNode;
+  /** A link card's Bring in, and whether it can run now. */
+  readonly bringIn?:
+    | { readonly label: string; readonly hint: string; readonly runs: boolean }
+    | undefined;
+  readonly onBringIn: (note: RoomBoardNote) => void;
+  /** A snapshot artifact's mark with Refresh. */
+  readonly snapshotMark?: ReactNode;
   /** A marked note's number on the artifact it points into, while a line joins them. */
   readonly markNumber?: number | undefined;
   /** An artifact's marks and how one is added. Absent where the viewer may not add to the board. */
@@ -12597,27 +12645,30 @@ function BoardNote({
         readonly active: boolean;
         /** The board is too far out for a framed page to load. */
         readonly zoomedOut?: boolean;
-        readonly onUse: () => void;
-        readonly onRelease: () => void;
       }
     | undefined;
+  readonly onEmbedUse: (note: RoomBoardNote) => void;
+  readonly onEmbedRelease: () => void;
   /** Why it is marked as changed since this person was last here; absent when it is not. */
   readonly changedLabel?: string | undefined;
   /** Text this person typed here that the room refused, and their choice of whose to keep. */
   readonly refused?: RefusedTextChoice | undefined;
-  /** Where a connected note stands with the agent its line reaches, and whether that is done. */
-  readonly agentStatus?: ReactNode;
-  readonly agentDone?: boolean | undefined;
+  /** Where a connected note stands with the agent its line reaches. */
+  readonly agentStatus?: BoardNoteAgentStatus | undefined;
+  /** Sends it again with the next prompt. Absent where the viewer may not. */
+  readonly onResend?: ((note: RoomBoardNote) => void) | undefined;
   /** The box whose agent just added or changed it, for a few seconds. */
   readonly agentWork?:
     | { readonly name: string; readonly color: string; readonly stamp: number }
     | undefined;
   /** Adds a blank note beside this one, ready to type. Absent where none can be added. */
-  readonly onAddNext?: (() => void) | undefined;
+  readonly onAddNext?: ((note: RoomBoardNote) => void) | undefined;
   /** Drawn too small for its header's buttons, which fold into one menu. */
   readonly compact: boolean;
   /** Its header's buttons as one menu, which its right-click menu starts with too. */
   readonly menuOf: (note: RoomBoardNote) => CardMenu;
+  /** Its menu opening, by its id, or closing. */
+  readonly onMenu: (noteId: string | null) => void;
   readonly note: RoomBoardNote;
   readonly people: BoardPeople;
   readonly guests: ReadonlyArray<ThreadGuest>;
@@ -12657,9 +12708,9 @@ function BoardNote({
   readonly worker: RoomAgentActivity | undefined;
   /** Which box runs this task and how that goes, while it has a run. */
   readonly taskRun?: ReactNode;
-  readonly onUse: (() => void) | undefined;
+  readonly onUse: ((note: RoomBoardNote) => void) | undefined;
   /** Opens the note as a draft for this guest's own agent. */
-  readonly onGive: (() => void) | undefined;
+  readonly onGive: ((note: RoomBoardNote) => void) | undefined;
   /** Whose agent wrote the artifact's current version. */
   readonly artifactAuthor: string | undefined;
   /** Who is writing the artifact now, from a guest's machine or an older server, or null. */
@@ -12672,7 +12723,8 @@ function BoardNote({
   readonly onKeepArtifact:
     | { readonly label: string; readonly run: () => Promise<boolean> }
     | undefined;
-  readonly boxName: (boxId: string) => string;
+  /** What each box on the board is called, by its id. */
+  readonly boxNames: Readonly<Record<string, string>>;
   readonly onRestore: (() => Promise<boolean>) | undefined;
   /** Gives the viewer a thread box that rewrites this artifact, or shows the one they have. */
   readonly onAttachAgent:
@@ -12717,6 +12769,8 @@ function BoardNote({
   readonly codeWindow: ReactNode;
 }) {
   const target = { kind: "note", id: note.id } as const;
+  const boxName = (id: string) =>
+    boxNames[id] ?? boardBoxName({ id, guestId: undefined, title: "" }, people);
   const author =
     note.agent === undefined
       ? boardPersonName(people, note.guestId)
@@ -12760,10 +12814,14 @@ function BoardNote({
   const boxNameRef = useRef<HTMLTextAreaElement | null>(null);
   // The day the card was drawn on, which its due day is read against.
   const [today] = useState(() => boardPlanToday(new Date()));
-  // The board renders every card again as it pans: handlers that keep their identity let each
-  // card's menus, tooltips and grips skip that render.
-  const use = useStableCallback(() => onUse?.());
-  const give = useStableCallback(() => onGive?.());
+  // Handlers that keep their identity let a card's menus, tooltips and grips skip its renders.
+  const use = useStableCallback(() => onUse?.(note));
+  const give = useStableCallback(() => onGive?.(note));
+  const addNext = useStableCallback(() => onAddNext?.(note));
+  const runBringIn = useStableCallback(() => onBringIn(note));
+  const resend = useStableCallback(() => onResend?.(note));
+  const enterEmbed = useStableCallback(() => onEmbedUse(note));
+  const menuOpen = useStableCallback((open: boolean) => onMenu(open ? note.id : null));
   const react = useStableCallback((emoji: RoomBoardReactionEmoji) => onReact?.(note, emoji));
   const vote = useStableCallback(() => onReact?.(note, BOARD_VOTE));
   const pickColor = useStableCallback((color: RoomBoardNoteColor) => onPickColor?.(note, color));
@@ -12772,7 +12830,6 @@ function BoardNote({
       onResize?.(note, edges, from, dx, dy),
   );
   const endResize = useStableCallback(() => onBlur(target));
-  const selected = useBoardSelected(noteRef(note.id));
   const liveDrag = useBoardLiveDrag(noteRef(note.id));
   const live = boardLiveRect({ x: note.x, y: note.y, w: size?.w, h: size?.h }, liveDrag);
   // Once this person types here, their own draft shows until they leave it, whoever else types.
@@ -12784,6 +12841,14 @@ function BoardNote({
   );
   // Notes and tasks are paper in a paint; titled cards, links among them, are windows.
   const paper = note.kind === undefined || note.kind === "task";
+  const statusChip =
+    agentStatus === undefined ? null : (
+      <NoteAgentChip
+        status={agentStatus}
+        boxName={boxName(agentStatus.boxId)}
+        onResend={onResend === undefined ? undefined : resend}
+      />
+    );
   const reactions = note.reactions ?? NO_REACTIONS;
   const paperVotes = paper ? reactions.filter(({ emoji }) => emoji === BOARD_VOTE) : NO_REACTIONS;
   const voteChip =
@@ -12796,7 +12861,16 @@ function BoardNote({
       />
     );
   // Paper keeps its size and its words shrink to fit it, as a sticky note's do.
-  const fitRef = useBoardTextFit(text, paper);
+  const far = useContext(BoardFarContext);
+  const fitRef = useBoardTextFit(text, paper, far);
+  // From afar a note's words spread over its top strip and its hidden footer. Both keep their
+  // place, so a card is the same size at every zoom.
+  const spreads =
+    far !== null &&
+    paper &&
+    note.kind !== "task" &&
+    note.pinnedTo === undefined &&
+    !note.mentions?.length;
   const textRows = note.kind === "link" ? 2 : titleLine ? 1 : note.kind === "task" ? 3 : 4;
   const cardExcerpt = excerpt === "" ? boardCardExcerpt(linked?.title ?? "") : excerpt;
   const cardKind =
@@ -12827,7 +12901,6 @@ function BoardNote({
   // types in it, and a click on a card already selected keeps it selected, so Delete still
   // deletes the card. A finger, which a board without browser gestures gives no double-tap,
   // types with a second tap on the card it selected alone.
-  const alone = useBoardSelectedAlone(noteRef(note.id));
   const typesAt = (on: EventTarget | null, x: number, y: number) => {
     if (
       (paper || titled) &&
@@ -12847,9 +12920,144 @@ function BoardNote({
         typesAt(on, event.clientX, event.clientY);
       }
       // A click on an embed's page, not a drag, hands the page the pointer.
-      if (on instanceof Element && on.closest("[data-board-embed-cover]") !== null) embed?.onUse();
+      if (on instanceof Element && on.closest("[data-board-embed-cover]") !== null) enterEmbed();
     },
   );
+  // A page, code or pull request window keeps its name in its bar; a link's is below its source.
+  const titleInBar = titled && linked === null && !thread;
+  const wordsField =
+    slideCard !== undefined ||
+    image !== null ||
+    (pullRequest && note.text === "") ||
+    box !== undefined ? null : (
+      <textarea
+        aria-label={
+          note.kind === "task"
+            ? "Task"
+            : note.kind === "link"
+              ? "Title"
+              : artifact
+                ? "Page title"
+                : code
+                  ? "Code window title"
+                  : pullRequest
+                    ? "Pull request window title"
+                    : thread
+                      ? "Agent box name"
+                      : "Note"
+        }
+        ref={fitRef}
+        value={text}
+        readOnly={!canChange}
+        maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
+        rows={textRows}
+        // Paper's rows at its own size, whatever size its words shrink to.
+        style={
+          paper && size === undefined
+            ? {
+                height: `calc(${textRows} * 1.375 * var(--text-ui-md) + ${spreads ? "3.125rem" : "0.375rem"})`,
+              }
+            : undefined
+        }
+        placeholder={
+          note.kind === "task"
+            ? "Write a task"
+            : note.kind === "link"
+              ? (linked?.title ?? "Add a title")
+              : artifact
+                ? "Name this page"
+                : code
+                  ? "Name this code window"
+                  : pullRequest
+                    ? "Add a title"
+                    : thread
+                      ? canChange
+                        ? "Name this agent box"
+                        : "Untitled agent box"
+                      : "Write a note, or paste a link"
+        }
+        className={cn(
+          "peer resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder",
+          // Paper shows where the keyboard is with the card's ring.
+          !paper &&
+            "data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
+          // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
+          // that do not fit at the smallest size fade at the bottom while there is more.
+          paper &&
+            "px-4 pt-0.5 pb-1 leading-snug font-medium placeholder:text-paint-ink-muted data-[text-more]:mask-b-from-75%",
+          paper && (note.kind === "task" ? "text-ui-md" : "text-base/snug"),
+          spreads && "relative -mt-2.5 -mb-8.5 px-3",
+          note.kind === "task" && note.done === true && "text-paint-ink-muted line-through",
+          // Finished with, so it reads quieter; its words stay as they were written.
+          agentStatus?.state === "done" && "text-paint-ink-muted",
+          titleInBar
+            ? "h-[1.6em] w-full p-0 text-ui-md/[1.6] font-semibold whitespace-nowrap board-far:text-(length:--board-far-text)"
+            : titleLine
+              ? "mb-2 shrink-0 pt-2.5 pb-0 text-ui-md/snug font-semibold board-far:text-(length:--board-far-text)"
+              : size !== undefined && "min-h-0 flex-1",
+          !canChange && "cursor-default",
+          paper && "cursor-default focus:cursor-text",
+          titled && "cursor-grab focus:cursor-text",
+          // A link's title read from its address shows as its title until someone names it.
+          linked !== null && "placeholder:text-card-foreground focus:placeholder:text-placeholder",
+        )}
+        // A window's title, like a note's text, moves its card until a click on the card
+        // selected alone puts the caret in it.
+        data-board-rest={paper ? "" : titled ? "title" : undefined}
+        onPointerDown={paper || titled ? undefined : stopPointer}
+        onChange={(event) => {
+          setDrafting(true);
+          onText(note, event.target.value);
+          if (paper) mention.track(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          if (mention.keyDown(event)) return;
+          // A title goes back to what is stored on Escape; a note's text is kept, and saved.
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            if (titleLine) onRevert(target);
+            else onEscape?.(target);
+            leaveText(event.currentTarget);
+          }
+          if (titleLine && event.key === "Enter") {
+            event.preventDefault();
+            leaveText(event.currentTarget);
+          }
+        }}
+        onBlur={(event) => {
+          setDrafting(false);
+          mention.close();
+          // A long note rests at its first lines, not where typing left it scrolled.
+          event.currentTarget.scrollTop = 0;
+          onBlur(target);
+        }}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData("text/plain");
+          const url = boardUrlIn(pasted);
+          if (plain && note.text === "" && onPasteLink !== undefined && url !== null) {
+            event.preventDefault();
+            onPasteLink(note, url);
+            return;
+          }
+          if (!paper) return;
+          const field = event.currentTarget;
+          const fit = boardPasteFit(
+            field.value,
+            field.selectionEnd - field.selectionStart,
+            pasted,
+            ROOM_BOARD_NOTE_MAX_LENGTH,
+          );
+          if (fit.fits === fit.pasted) return;
+          const holds = `${note.kind === "task" ? "A task" : "A note"} holds ${ROOM_BOARD_NOTE_MAX_LENGTH} characters.`;
+          toastManager.add({
+            type: "info",
+            title:
+              fit.fits === 0 ? "Nothing pasted" : `Pasted ${fit.fits} of ${fit.pasted} characters`,
+            description: fit.fits === 0 ? `${holds} This one is full.` : holds,
+          });
+        }}
+      />
+    );
   return (
     <div
       role="group"
@@ -12864,7 +13072,7 @@ function BoardNote({
           ),
         paper
           ? cn(
-              "rounded-md text-paint-ink shadow-paint",
+              "board-paper rounded-sm shadow-paint",
               // Its text's keyboard focus shows as the card's own rounded ring, never a square in it.
               "has-[textarea[data-board-keyboard-focus]]:ring-2 has-[textarea[data-board-keyboard-focus]]:ring-primary has-[textarea[data-board-keyboard-focus]]:ring-inset",
               noteColorClassName(note.kind === "task" ? (note.color ?? "green") : note.color),
@@ -12950,7 +13158,7 @@ function BoardNote({
           </Tooltip>
           {note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
           <div className={cn("flex items-center gap-0.5", !selected && BOARD_HOVER_CHROME_CLASS)}>
-            <CardActionsMenu {...menuOf(note)} cardName={cardName} />
+            <CardActionsMenu {...menuOf(note)} cardName={cardName} onShow={menuOpen} />
             {canDelete ? (
               <button
                 type="button"
@@ -12997,7 +13205,10 @@ function BoardNote({
               />
             }
           />
-          <span className="min-w-0 shrink-[2] truncate text-muted-foreground" data-box-whose>
+          <span
+            className="min-w-0 shrink-[2] truncate text-muted-foreground board-far:hidden"
+            data-box-whose
+          >
             {box.whose}
           </span>
           <BoxHeaderEnd boxId={note.id} note={box.offline}>
@@ -13062,29 +13273,32 @@ function BoardNote({
               {markNumber}
             </BoardChip>
           )}
-          {/* A window's bar says what it is; its own title is below, and who added it beside. */}
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              titled ? "font-medium text-muted-foreground" : "text-2xs opacity-60",
-            )}
-          >
-            {thread
-              ? "Agent box"
-              : artifact
-                ? "Page"
-                : code
-                  ? "Code window"
-                  : pullRequest
-                    ? "Pull request"
-                    : linked !== null
-                      ? linked.kind
-                      : note.pinnedTo === undefined
-                        ? paper
-                          ? null
-                          : author
-                        : `${author} on a reply`}
-          </span>
+          {titleInBar && wordsField !== null ? (
+            <div className="min-w-0 flex-1">{wordsField}</div>
+          ) : (
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                titled ? "font-medium text-muted-foreground" : "text-2xs opacity-60",
+              )}
+            >
+              {thread
+                ? "Agent box"
+                : artifact
+                  ? "Page"
+                  : code
+                    ? "Code window"
+                    : pullRequest
+                      ? "Pull request"
+                      : linked !== null
+                        ? linked.kind
+                        : note.pinnedTo === undefined
+                          ? paper
+                            ? null
+                            : author
+                          : `${author} on a reply`}
+            </span>
+          )}
           {artifact && note.viewOf !== undefined ? <BoardChip tone="live">Live</BoardChip> : null}
           {titled && linked === null && !thread
             ? (agentFace ?? <AddedBy name={author} color={authorColor} imageUrl={authorPicture} />)
@@ -13099,7 +13313,36 @@ function BoardNote({
             )}
             onPointerDown={paper ? stopPointer : undefined}
           >
-            {folded ? <CardActionsMenu {...menuOf(note)} cardName={cardName} /> : null}
+            {folded ? (
+              <CardActionsMenu {...menuOf(note)} cardName={cardName} onShow={menuOpen} />
+            ) : null}
+            {/* Selected, the selection's bar offers Ask in its place. */}
+            {!artifact || onAsk === undefined || selected ? null : (
+              <WhatItDoes hint="Ask an agent to change this page. Its reply replaces what it shows, for everyone. You can go back to this version.">
+                <button
+                  type="button"
+                  aria-label="Ask an agent"
+                  className={cn(BOARD_ICON_BUTTON_CLASS, BOARD_CARD_TOUCH_CLASS)}
+                  onPointerDown={stopPointer}
+                  onClick={onAsk}
+                >
+                  <BotIcon className="size-3.5" />
+                </button>
+              </WhatItDoes>
+            )}
+            {!artifact || onAttachAgent === undefined ? null : (
+              <WhatItDoes hint={`${onAttachAgent.label}. ${onAttachAgent.hint}`}>
+                <button
+                  type="button"
+                  aria-label={onAttachAgent.label}
+                  className={cn(BOARD_ICON_BUTTON_CLASS, BOARD_CARD_TOUCH_CLASS)}
+                  onPointerDown={stopPointer}
+                  onClick={onAttachAgent.run}
+                >
+                  <PlugIcon className="size-3.5" />
+                </button>
+              </WhatItDoes>
+            )}
             {folded || onUse === undefined ? null : (
               <Tooltip>
                 <TooltipTrigger
@@ -13183,135 +13426,7 @@ function BoardNote({
             ) : null}
           </div>
         )}
-        {slideCard !== undefined ||
-        image !== null ||
-        (pullRequest && note.text === "") ||
-        box !== undefined ? null : (
-          <textarea
-            aria-label={
-              note.kind === "task"
-                ? "Task"
-                : note.kind === "link"
-                  ? "Title"
-                  : artifact
-                    ? "Page title"
-                    : code
-                      ? "Code window title"
-                      : pullRequest
-                        ? "Pull request window title"
-                        : thread
-                          ? "Agent box name"
-                          : "Note"
-            }
-            ref={fitRef}
-            value={text}
-            readOnly={!canChange}
-            maxLength={ROOM_BOARD_NOTE_MAX_LENGTH}
-            rows={textRows}
-            // Paper's rows at its own size, whatever size its words shrink to.
-            style={
-              paper && size === undefined
-                ? { height: `calc(${textRows} * 1.375 * var(--text-ui-md) + 0.375rem)` }
-                : undefined
-            }
-            placeholder={
-              note.kind === "task"
-                ? "Write a task"
-                : note.kind === "link"
-                  ? (linked?.title ?? "Add a title")
-                  : artifact
-                    ? "Name this page"
-                    : code
-                      ? "Name this code window"
-                      : pullRequest
-                        ? "Add a title"
-                        : thread
-                          ? canChange
-                            ? "Name this agent box"
-                            : "Untitled agent box"
-                          : "Write a note, or paste a link"
-            }
-            className={cn(
-              "peer resize-none bg-transparent px-3 pb-3 text-sm leading-snug outline-none placeholder:text-placeholder",
-              // Paper shows where the keyboard is with the card's ring.
-              !paper &&
-                "data-[board-keyboard-focus]:ring-2 data-[board-keyboard-focus]:ring-ring data-[board-keyboard-focus]:ring-inset",
-              // Paper reads like the designs' sticky notes: larger, medium-weight words. Words
-              // that do not fit at the smallest size fade at the bottom while there is more.
-              paper &&
-                "px-4 pt-0.5 pb-1 text-ui-md leading-snug font-medium placeholder:text-paint-ink-muted data-[text-more]:mask-b-from-75%",
-              note.kind === "task" && note.done === true && "text-paint-ink-muted line-through",
-              // Finished with, so it reads quieter; its words stay as they were written.
-              agentDone === true && "text-paint-ink-muted",
-              titleLine
-                ? "shrink-0 pt-2.5 pb-2 font-semibold"
-                : size !== undefined && "min-h-0 flex-1",
-              !canChange && "cursor-default",
-              paper && "cursor-default focus:cursor-text",
-              titled && "cursor-grab focus:cursor-text",
-              // A link's title read from its address shows as its title until someone names it.
-              linked !== null &&
-                "placeholder:text-card-foreground focus:placeholder:text-placeholder",
-            )}
-            // A window's title, like a note's text, moves its card until a click on the card
-            // selected alone puts the caret in it.
-            data-board-rest={paper ? "" : titled ? "title" : undefined}
-            onPointerDown={paper || titled ? undefined : stopPointer}
-            onChange={(event) => {
-              setDrafting(true);
-              onText(note, event.target.value);
-              if (paper) mention.track(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (mention.keyDown(event)) return;
-              // A title goes back to what is stored on Escape; a note's text is kept, and saved.
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                if (titleLine) onRevert(target);
-                else onEscape?.(target);
-                leaveText(event.currentTarget);
-              }
-              if (titleLine && event.key === "Enter") {
-                event.preventDefault();
-                leaveText(event.currentTarget);
-              }
-            }}
-            onBlur={(event) => {
-              setDrafting(false);
-              mention.close();
-              // A long note rests at its first lines, not where typing left it scrolled.
-              event.currentTarget.scrollTop = 0;
-              onBlur(target);
-            }}
-            onPaste={(event) => {
-              const pasted = event.clipboardData.getData("text/plain");
-              const url = boardUrlIn(pasted);
-              if (plain && note.text === "" && onPasteLink !== undefined && url !== null) {
-                event.preventDefault();
-                onPasteLink(note, url);
-                return;
-              }
-              if (!paper) return;
-              const field = event.currentTarget;
-              const fit = boardPasteFit(
-                field.value,
-                field.selectionEnd - field.selectionStart,
-                pasted,
-                ROOM_BOARD_NOTE_MAX_LENGTH,
-              );
-              if (fit.fits === fit.pasted) return;
-              const holds = `${note.kind === "task" ? "A task" : "A note"} holds ${ROOM_BOARD_NOTE_MAX_LENGTH} characters.`;
-              toastManager.add({
-                type: "info",
-                title:
-                  fit.fits === 0
-                    ? "Nothing pasted"
-                    : `Pasted ${fit.fits} of ${fit.pasted} characters`,
-                description: fit.fits === 0 ? `${holds} This one is full.` : holds,
-              });
-            }}
-          />
-        )}
+        {titleInBar ? null : wordsField}
         {paper && text.length > ROOM_BOARD_NOTE_MAX_LENGTH - NOTE_COUNT_SHOWN_WITHIN ? (
           // Quiet, and only while writing near the limit.
           <span className="pointer-events-none absolute right-3 bottom-1 hidden text-2xs text-paint-ink-muted tabular-nums peer-focus:block">
@@ -13325,9 +13440,8 @@ function BoardNote({
         ) : null}
         {note.kind === "task" ? taskRun : null}
         {/* Paper says where it stands with its agent beside who wrote it, in its footer. */}
-        {paper && note.pinnedTo === undefined ? null : agentStatus === undefined ||
-          agentStatus === null ? null : (
-          <div className="px-3 pb-1.5">{agentStatus}</div>
+        {(paper && note.pinnedTo === undefined) || statusChip === null ? null : (
+          <div className="px-3 pb-1.5">{statusChip}</div>
         )}
         {note.kind === "task" &&
         (note.priority !== undefined || note.due !== undefined || note.assignee !== undefined) ? (
@@ -13369,51 +13483,17 @@ function BoardNote({
             agent's face stays, as it says the task came from an agent. The row keeps a task as
             tall as the board places it. */}
         {paper && note.pinnedTo === undefined ? (
-          <div className="mt-auto flex min-h-8.5 shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-2.5">
+          <div className="mt-auto flex min-h-8.5 shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-2.5 board-far:invisible">
             {note.kind === "task"
               ? (agentFace ?? null)
               : (agentFace ?? (
-                  <p className="min-w-0 truncate text-xs font-semibold text-paint-ink-muted">
-                    {author}
-                  </p>
+                  <p className="min-w-0 truncate text-xs text-paint-ink-muted">{author}</p>
                 ))}
             {voteChip}
-            {agentStatus}
+            {statusChip}
           </div>
         ) : null}
-        {/* Selected, the selection's bar offers Ask in its place. */}
-        {artifact &&
-        slideCard === undefined &&
-        (onAttachAgent !== undefined || (onAsk !== undefined && !selected)) ? (
-          <div className={cn("flex shrink-0 flex-wrap gap-1 px-3 pb-1.5", BOARD_CARD_TOUCH_CLASS)}>
-            {onAsk === undefined || selected ? null : (
-              <WhatItDoes hint="Ask one of your agent boxes to change this page. Its reply replaces what it shows, for everyone. You can go back to this version.">
-                <Button
-                  size="micro-touch"
-                  variant="ghost-muted"
-                  onPointerDown={stopPointer}
-                  onClick={onAsk}
-                >
-                  Ask an agent
-                </Button>
-              </WhatItDoes>
-            )}
-            {onAttachAgent === undefined ? null : (
-              <WhatItDoes hint={onAttachAgent.hint}>
-                <Button
-                  size="micro-touch"
-                  variant="ghost-muted"
-                  onPointerDown={stopPointer}
-                  onClick={onAttachAgent.run}
-                >
-                  <BotIcon />
-                  {onAttachAgent.label}
-                </Button>
-              </WhatItDoes>
-            )}
-          </div>
-        ) : null}
-        {artifact && slideCard === undefined ? bringIn : null}
+        {artifact && slideCard === undefined ? snapshotMark : null}
         {slideCard !== undefined ? (
           <RoomSlideLive
             noteId={(artifactSource ?? note).id}
@@ -13448,8 +13528,8 @@ function BoardNote({
             onWrite={onWrite}
             people={people}
             active={embed?.active === true}
-            onRelease={embed?.onRelease}
-            onUse={embed?.onUse}
+            onRelease={embed === undefined ? undefined : onEmbedRelease}
+            onUse={embed === undefined ? undefined : enterEmbed}
             marks={artifactMarks}
             links={artifactLinks}
             live={embed?.live !== false || selected}
@@ -13463,12 +13543,22 @@ function BoardNote({
             live={embed?.live === true}
             active={embed?.active === true}
             zoomedOut={embed?.zoomedOut === true}
-            onRelease={() => embed?.onRelease()}
-            onUse={embed?.onUse}
+            onRelease={onEmbedRelease}
+            onUse={embed === undefined ? undefined : enterEmbed}
             framed={note.framed === true}
             onFrame={onFramePage === undefined ? undefined : (framed) => onFramePage(note, framed)}
             addedBy={<AddedBy name={author} color={authorColor} imageUrl={authorPicture} named />}
-            actions={bringIn}
+            actions={
+              bringIn === undefined ? undefined : (
+                <BoardBringInButton
+                  action={{
+                    label: bringIn.label,
+                    hint: bringIn.hint,
+                    run: bringIn.runs ? runBringIn : undefined,
+                  }}
+                />
+              )
+            }
           />
         )}
         {box === undefined ? null : (
@@ -13485,7 +13575,10 @@ function BoardNote({
             )}
             {box.footer === undefined ? (
               box.only === undefined ? null : (
-                <p className="shrink-0 px-3 pb-3 text-xs text-muted-foreground" data-box-only>
+                <p
+                  className="shrink-0 px-3 pb-3 text-xs text-muted-foreground board-far:hidden"
+                  data-box-only
+                >
                   {box.only}
                 </p>
               )
@@ -13602,7 +13695,7 @@ function BoardNote({
                 size="icon"
                 variant="ghost"
                 aria-label="Add a note beside it"
-                onClick={onAddNext}
+                onClick={addNext}
               >
                 <PlusIcon />
               </Button>
@@ -13623,7 +13716,7 @@ function BoardNote({
                   size="icon-xs"
                   variant="outline"
                   aria-label="Add a note beside it"
-                  onClick={onAddNext}
+                  onClick={addNext}
                 />
               }
             >
@@ -13636,6 +13729,68 @@ function BoardNote({
     </div>
   );
 }
+
+// Props the board makes anew at each render, compared by what they say.
+const CARD_PROPS_BY_VALUE: ReadonlySet<string> = new Set([
+  "note",
+  "people",
+  "guests",
+  "boxNames",
+  "embed",
+  "worker",
+  "agentStatus",
+  "bringIn",
+]);
+
+const sameCardProps = <Props extends object>(before: Props, after: Props) => {
+  const changed = (Object.keys(after) as Array<keyof Props & string>).filter(
+    (name) => !Object.is(before[name], after[name]),
+  );
+  return (
+    changed.every((name) => CARD_PROPS_BY_VALUE.has(name)) &&
+    changed.every((name) => JSON.stringify(before[name]) === JSON.stringify(after[name]))
+  );
+};
+
+/** A card that renders only when its own props change, not each time the board does. */
+const SteadyBoardNote = memo(BoardNote, sameCardProps);
+
+/** A shape or plain text with its grips, which renders only when its own props change. */
+const SteadyBoardShape = memo(function SteadyBoardShape({
+  link,
+  onResize,
+  ...card
+}: Omit<ComponentProps<typeof BoardShapeCard>, "handles"> & {
+  readonly link: LinkHandlers | undefined;
+  readonly onResize: (
+    note: RoomBoardNote,
+    edges: BoardResizeEdges,
+    from: BoardRect,
+    dx: number,
+    dy: number,
+    even: boolean,
+  ) => void;
+}) {
+  const { note, canEdit, onBlur } = card;
+  return (
+    <BoardShapeCard
+      {...card}
+      handles={
+        <ItemHandles
+          from={noteRef(note.id)}
+          link={link}
+          across={note.textStyle !== undefined}
+          onResize={
+            canEdit
+              ? (edges, from, dx, dy, even) => onResize(note, edges, from, dx, dy, even)
+              : undefined
+          }
+          onEnd={() => onBlur({ kind: "note", id: note.id })}
+        />
+      }
+    />
+  );
+}, sameCardProps);
 
 /** A guest's agent working on a task, or the start of the reply that answered it. */
 function TaskProgress({
@@ -13825,7 +13980,10 @@ function BoardCard({
         >
           {box.agent}
           <h2 className="sr-only">{title}</h2>
-          <span className="min-w-0 shrink-[2] truncate text-muted-foreground" data-box-whose>
+          <span
+            className="min-w-0 shrink-[2] truncate text-muted-foreground board-far:hidden"
+            data-box-whose
+          >
             {box.whose}
           </span>
           <BoxHeaderEnd boxId={steadyFor?.boxId ?? id} note={box.note}>

@@ -1,10 +1,12 @@
-import { PinIcon, RotateCcwIcon } from "lucide-react";
+import { CircleCheckIcon, PinIcon, RotateCcwIcon, SendIcon } from "lucide-react";
 import { type PointerEvent, useState } from "react";
 
 import { boardTimeLabel } from "../boards/boardsHome.logic";
+import { cn } from "~/lib/utils";
+
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BoardChip } from "./BoardChrome";
+import { BOARD_HOVER_CHROME_CLASS, BoardChip } from "./BoardChrome";
 import { type BoardNoteAgentStatus, boardNoteAgentState } from "./roomBoard.logic";
 import { useBoxProgress } from "./roomBoardLive";
 
@@ -50,49 +52,55 @@ export function NoteAgentChip({
         : state === "sent"
           ? `Sent to ${boxName}. It goes again once it changes.`
           : `${boxName} finished with it${finished === null ? "" : ` · ${finished.toLowerCase()}`}`;
+  const quiet = pinned ? undefined : state === "done" ? (
+    <CircleCheckIcon aria-hidden className="size-4" />
+  ) : state === "sent" ? (
+    <SendIcon aria-hidden className="size-3.5" />
+  ) : undefined;
   return (
     <div
       className="flex min-w-0 items-center justify-end gap-1"
       role="status"
       data-note-agent={state}
     >
+      {state === "done" && onResend !== undefined ? (
+        <span className={cn("flex", BOARD_HOVER_CHROME_CLASS)}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label="Not fixed, send again"
+                  onPointerDown={stopPointer}
+                  onClick={onResend}
+                />
+              }
+            >
+              <RotateCcwIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="top">Not fixed, send again with the next prompt</TooltipPopup>
+          </Tooltip>
+        </span>
+      ) : null}
       <Tooltip>
         <TooltipTrigger render={<span className="flex min-w-0" />}>
-          {/* A small pill on the card's paper, its words in the state's tone. */}
-          <BoardChip
-            tone={
-              pinned || state === "going" || state === "working"
-                ? "primary"
-                : state === "done"
-                  ? "success"
-                  : "neutral"
-            }
-            className="bg-card dark:bg-card"
-          >
-            {pinned ? <PinIcon aria-hidden className="size-3" /> : null}
-            {label}
-          </BoardChip>
+          {/* Finished with, it is a tick or a sent mark; still to come, a small pill in words. */}
+          {quiet === undefined ? null : (
+            <span className="grid size-5 place-items-center text-paint-ink-muted">
+              {quiet}
+              <span className="sr-only">{label}</span>
+            </span>
+          )}
+          {quiet !== undefined ? null : (
+            <BoardChip tone="primary" className="bg-card dark:bg-card">
+              {pinned ? <PinIcon aria-hidden className="size-3" /> : null}
+              {label}
+            </BoardChip>
+          )}
         </TooltipTrigger>
         <TooltipPopup side="top">{detail}</TooltipPopup>
       </Tooltip>
-      {state === "done" && onResend !== undefined ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label="Not fixed, send again"
-                onPointerDown={stopPointer}
-                onClick={onResend}
-              />
-            }
-          >
-            <RotateCcwIcon />
-          </TooltipTrigger>
-          <TooltipPopup side="top">Not fixed, send again with the next prompt</TooltipPopup>
-        </Tooltip>
-      ) : null}
     </div>
   );
 }

@@ -37,6 +37,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { boardChromeAt } from "./BoardChrome";
 import { boardAgentIcon } from "./agentActivity.logic";
 import { AgentFace, PersonFace } from "./BoardFaces";
 import { MentionText, useMentionPicker } from "./BoardMentions";
@@ -431,12 +432,20 @@ export function CommentThreadPanel({
   const deleteArmed = confirm.isArmed("thread");
   const panel = useRef<HTMLElement | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const [area, setArea] = useState<BoardSize | null>(null);
+  const [area, setArea] = useState<(BoardSize & { readonly top: number }) | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the thread inside the board, whose size only the browser knows, before it paints
   useLayoutEffect(() => {
     const board = panel.current?.parentElement;
     if (board === null || board === undefined) return;
-    const measure = () => setArea({ width: board.clientWidth, height: board.clientHeight });
+    const measure = () => {
+      const { top } = board.getBoundingClientRect();
+      const headers = board.parentElement === null ? [] : boardChromeAt(board.parentElement, "top");
+      setArea({
+        width: board.clientWidth,
+        height: board.clientHeight,
+        top: Math.max(0, ...headers.map((header) => header.getBoundingClientRect().bottom - top)),
+      });
+    };
     measure();
     return observeResize(board, measure);
   }, []);

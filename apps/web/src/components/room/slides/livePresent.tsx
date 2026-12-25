@@ -24,7 +24,8 @@ import { Button } from "../../ui/button";
 import { BoardFloat } from "../BoardChrome";
 import type { SlidePlayAt } from "./slidePlay.logic";
 import type { PresentAnswer, PresentAt } from "./slidePresent.logic";
-import { SlidePresent } from "./SlidePresent";
+import type { SlidePresent } from "./SlidePresent";
+import { SlidePresentLater } from "./slidesLater";
 import type { SlidePoint } from "./SlideStage";
 
 /**
@@ -214,7 +215,7 @@ export function LiveSlidePresent({
   /** Opened to follow: from a link to present, or the board's Follow. */
   readonly follow: boolean;
 }) {
-  if (link === undefined) return <SlidePresent {...props} />;
+  if (link === undefined) return <SlidePresentLater {...props} />;
   return <LinkedSlidePresent link={link} deckId={deckId} follow={follow} {...props} />;
 }
 
@@ -242,7 +243,7 @@ function LinkedSlidePresent({
       ? Promise.resolve<PresentAnswer>("failed")
       : link.send({ ...request, stream } as GuestPresentRequest);
   return (
-    <SlidePresent
+    <SlidePresentLater
       {...props}
       live={{
         show,
